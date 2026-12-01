@@ -6124,6 +6124,341 @@
         }
       }
     },
+    "/plans": {
+      "get": {
+        "summary": "Ekip kartları: plan, gerçekleşen, bloke olanlar, notlar",
+        "tags": [
+          "ekip"
+        ],
+        "description": "Ekip üyeleri birbirinin kartını süreler olmadan, yönetici zinciri (vekalet dahil) sürelerle görür. Kullanıcının görebildiği üyesi olmayan bir ekip istenirse 403 döner.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+            },
+            "in": "query",
+            "name": "tarih",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            },
+            "in": "query",
+            "name": "ekip",
+            "required": false
+          }
+        ],
+        "security": [
+          {
+            "crmKullanici": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "tarih": {
+                      "type": "string",
+                      "format": "date",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                    },
+                    "ekip": {
+                      "type": "object",
+                      "properties": {
+                        "crm_birim_id": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "ad": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "crm_birim_id",
+                        "ad"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "kartlar": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "employee_id": {
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          },
+                          "crm_personel_id": {
+                            "type": "string"
+                          },
+                          "ad_soyad": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "plan_durumu": {
+                            "type": "string",
+                            "enum": [
+                              "GIRILDI",
+                              "BEKLENIYOR",
+                              "PLAN_YOK",
+                              "BEKLENMIYOR"
+                            ]
+                          },
+                          "rapor_girildi": {
+                            "type": "boolean"
+                          },
+                          "plan_notu": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "yarin_notu": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "gorevler": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "task_id": {
+                                  "type": "string",
+                                  "format": "uuid",
+                                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                },
+                                "baslik": {
+                                  "type": "string"
+                                },
+                                "gorev_durumu": {
+                                  "type": "string",
+                                  "enum": [
+                                    "ACIK",
+                                    "TAMAMLANDI"
+                                  ]
+                                },
+                                "planli": {
+                                  "type": "boolean"
+                                },
+                                "durum": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string",
+                                      "enum": [
+                                        "TAMAMLANDI",
+                                        "DEVAM",
+                                        "BLOKE"
+                                      ]
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "bloke_nedeni": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                },
+                                "sure_sn": {
+                                  "anyOf": [
+                                    {
+                                      "type": "integer",
+                                      "minimum": -9007199254740991,
+                                      "maximum": 9007199254740991
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "task_id",
+                                "baslik",
+                                "gorev_durumu",
+                                "planli",
+                                "durum",
+                                "bloke_nedeni",
+                                "sure_sn"
+                              ],
+                              "additionalProperties": false
+                            }
+                          },
+                          "sureler": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "net_calisma_sn": {
+                                    "anyOf": [
+                                      {
+                                        "type": "integer",
+                                        "minimum": -9007199254740991,
+                                        "maximum": 9007199254740991
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "gorev_orani": {
+                                    "type": [
+                                      "number",
+                                      "null"
+                                    ]
+                                  },
+                                  "aciklanmamis_sn": {
+                                    "anyOf": [
+                                      {
+                                        "type": "integer",
+                                        "minimum": -9007199254740991,
+                                        "maximum": 9007199254740991
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "net_calisma_sn",
+                                  "gorev_orani",
+                                  "aciklanmamis_sn"
+                                ],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "employee_id",
+                          "crm_personel_id",
+                          "ad_soyad",
+                          "plan_durumu",
+                          "rapor_girildi",
+                          "plan_notu",
+                          "yarin_notu",
+                          "gorevler",
+                          "sureler"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "tarih",
+                    "ekip",
+                    "kartlar"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "hata": {
+                      "type": "string"
+                    },
+                    "ayrinti": {}
+                  },
+                  "required": [
+                    "hata"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "hata": {
+                      "type": "string"
+                    },
+                    "ayrinti": {}
+                  },
+                  "required": [
+                    "hata"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "hata": {
+                      "type": "string"
+                    },
+                    "ayrinti": {}
+                  },
+                  "required": [
+                    "hata"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "hata": {
+                      "type": "string"
+                    },
+                    "ayrinti": {}
+                  },
+                  "required": [
+                    "hata"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/sync/employees": {
       "post": {
         "summary": "CRM'den personel kartları, birimler ve ekip üyelikleri (servis hesabı)",

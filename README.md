@@ -277,6 +277,7 @@ Yapılan:
 - Tepsi kanalı (Unix soketi), `gtts-tray` (StatusNotifierItem tepsi, toplantı düğmesi, Wayland/GNOME boşta algılama)
 - `gtts-ui` pencereleri: mola, sabah planı (görev seçimi, yeni görev, ertele, zamanlayıcı), akşam raporu (durumlar, dağıtım, onay); sunucunun pencere ipuçları
 - RLS (kullanıcı bağlamı, kapsam fonksiyonları, politikalar) ve aylık bölüm işi
+- Ekip kartları (`GET /plans`): plan, gerçekleşen, bloke olanlar, notlar; ekip arkadaşı süresiz (`plan_kartlari`), yönetici zinciri sürelerle (RLS); plan durumu GIRILDI / BEKLENIYOR / PLAN_YOK (yerel 11:00) / BEKLENMIYOR
 - Vekaletin CRM'den aktarımı (`/sync/employees` → `vekaletler`): CRM kimliğiyle ekleme/güncelleme, iptal (kayıt silinmez), her değişiklik ve süre bitişi `audit_log`'a; vekil süre boyunca verenin birimlerini görür
 - Kolon düzeyi görünürlük: İK için mesai görünümü, ekip arkadaşı için süresiz plan kartları, izin türü ve saha notu maskeleme
 - Linux paketleri (.deb, pacman), kurulum sonrası servisler; ajan `/etc/gtts-agent/agent.env`'i okur
