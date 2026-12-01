@@ -10,7 +10,12 @@ use gtts_agent_core::{
 use reqwest::StatusCode;
 use uuid::Uuid;
 
-use crate::oauth::{TokenError, TokenManager};
+use crate::{
+    gate::Gate,
+    oauth::{TokenError, TokenManager},
+    platform,
+};
+use gtts_agent_core::settings::AgentSettings;
 
 #[derive(Debug, thiserror::Error)]
 pub enum SendError {
@@ -27,21 +32,22 @@ pub enum SendError {
 /// kurulur ve her istek CRM erişim token'ını taşır.
 pub struct Sender {
     http: reqwest::Client,
-    url: String,
+    server_url: String,
     device_id: Uuid,
     tokens: Arc<TokenManager>,
+    gate: Arc<Gate>,
 }
 
 impl Sender {
-    pub fn new(http: reqwest::Client, server_url: &str, device_id: Uuid, tokens: Arc<TokenManager>) -> Self {
-        Self { http, url: format!("{server_url}/agent/events"), device_id, tokens }
+    pub fn new(http: reqwest::Client, server_url: &str, device_id: Uuid, tokens: Arc<TokenManager>, gate: Arc<Gate>) -> Self {
+        Self { http, server_url: server_url.to_owned(), device_id, tokens, gate }
     }
 
-    async fn post(&self, body: &EventsRequest<'_>) -> Result<reqwest::Response, SendError> {
-        // Token sunucuda reddedilirse (ör. CRM'de iptal) bir kez yenileyip tekrar dener.
+    /// İsteği token ile gönderir; token sunucuda reddedilirse (ör. CRM'de iptal) bir kez yenileyip tekrar dener.
+    async fn send(&self, build: impl Fn(&reqwest::Client) -> reqwest::RequestBuilder) -> Result<reqwest::Response, SendError> {
         for attempt in 0..2 {
             let token = self.tokens.access_token().await?;
-            let res = self.http.post(&self.url).bearer_auth(token).json(body).send().await.context("sunucuya ulaşılamadı")?;
+            let res = build(&self.http).bearer_auth(token).send().await.context("sunucuya ulaşılamadı")?;
             if res.status() == StatusCode::UNAUTHORIZED && attempt == 0 {
                 self.tokens.invalidate().await;
                 continue;
@@ -49,6 +55,23 @@ impl Sender {
             return Ok(res);
         }
         unreachable!("döngü en fazla iki kez döner")
+    }
+
+    /// Ajan ayarlarını çeker ve kapıyı günceller.
+    pub async fn refresh_settings(&self) -> Result<(), SendError> {
+        let url = format!("{}/agent/config", self.server_url);
+        let res = self.send(|http| http.get(&url)).await?;
+        let status = res.status();
+        if status != StatusCode::OK {
+            let text = res.text().await.unwrap_or_default();
+            return Err(match status {
+                StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => SendError::Rejected(status, text),
+                _ => anyhow::anyhow!("ayarlar alınamadı ({status}): {text}").into(),
+            });
+        }
+        let settings: AgentSettings = res.json().await.context("ayar yanıtı okunamadı")?;
+        self.gate.update(settings);
+        Ok(())
     }
 
     /// Kuyruk boşalana kadar 500'lük gruplar halinde gönderir.
@@ -62,12 +85,13 @@ impl Sender {
             let body = EventsRequest {
                 device_id: self.device_id,
                 gonderim_zamani: Local::now().fixed_offset(),
-                // TODO: ağ geçidi MAC adresi (kişisel cihazda yalnızca mesai saatinde).
-                ag_gecidi_mac: None,
+                // Kişisel cihazda yalnızca toplama penceresinde okunur.
+                ag_gecidi_mac: if self.gate.is_open() { platform::gateway_mac() } else { None },
                 events: &events,
             };
 
-            let res = self.post(&body).await?;
+            let url = format!("{}/agent/events", self.server_url);
+            let res = self.send(|http| http.post(&url).json(&body)).await?;
             let status = res.status();
             if status != StatusCode::ACCEPTED {
                 let text = res.text().await.unwrap_or_default();

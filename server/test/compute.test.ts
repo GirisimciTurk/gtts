@@ -2,6 +2,7 @@ import type { AgentEventType } from "@gtts/api";
 import { describe, expect, it } from "vitest";
 import type { RawEvent } from "../src/compute/activity.js";
 import { dayCalendar, type EmployeeCalendar } from "../src/compute/calendar.js";
+import { personalWindow } from "../src/compute/collection.js";
 import { computeDay, type DayInput } from "../src/compute/day.js";
 import { addDays, businessDayOf, businessDayWindow, localRange, zonedToUtc } from "../src/compute/tz.js";
 
@@ -311,5 +312,29 @@ describe("beklenen çalışma takvimi", () => {
     const c = dayCalendar(GUN, window, emp, [], [{ aralik: iv("14:00", "16:00"), birim: "SAAT", ozelNitelikli: false }], []);
     expect(c.gunDurumu).toBe("SAATLIK_IZIN");
     expect(c.beklenenMs).toBe(7 * H * 1000);
+  });
+});
+
+describe("kişisel cihaz toplama penceresi", () => {
+  const window = businessDayWindow(GUN, TZ);
+  const cal = (holidays: { kapsam: "TAM" | "OGLEDEN_SONRA"; baslangicSaati: null }[] = []) =>
+    dayCalendar(GUN, window, emp, holidays, [], []);
+
+  it("mesaiden 1 saat önce başlar, 2 saat sonra biter", () => {
+    expect(personalWindow(GUN, emp, cal())).toEqual(iv("08:00", "20:00"));
+  });
+
+  it("mesai girilmemişse 09:00–18:00 varsayılır", () => {
+    expect(personalWindow(GUN, { ...emp, mesaiBaslangic: null, mesaiBitis: null }, cal())).toEqual(iv("08:00", "20:00"));
+  });
+
+  it("tam gün tatil, izin ve hafta tatilinde pencere açılmaz; yarım gün tatilde açılır", () => {
+    expect(personalWindow(GUN, emp, cal([{ kapsam: "TAM", baslangicSaati: null }]))).toBeNull();
+    expect(personalWindow(GUN, emp, cal([{ kapsam: "OGLEDEN_SONRA", baslangicSaati: null }]))).not.toBeNull();
+    const izin = dayCalendar(GUN, window, emp, [], [{ aralik: window, birim: "GUN", ozelNitelikli: false }], []);
+    expect(personalWindow(GUN, emp, izin)).toBeNull();
+    const cumartesi = "2026-12-05";
+    const c = dayCalendar(cumartesi, businessDayWindow(cumartesi, TZ), emp, [], [], []);
+    expect(personalWindow(cumartesi, emp, c)).toBeNull();
   });
 });

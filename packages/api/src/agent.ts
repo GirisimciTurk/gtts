@@ -61,6 +61,8 @@ export const AgentEventsResponse = z.object({
   saat_sapmasi: z.boolean(),
   /** Ajanın mola penceresi açması gereken aralıklar. */
   siniflandir: z.array(ClassifyInterval),
+  /** Kişisel cihazda toplama penceresi dışında kalıp kaydedilmeyen olay sayısı. */
+  yok_sayilan: z.number().int().nonnegative(),
 });
 export type AgentEventsResponse = z.infer<typeof AgentEventsResponse>;
 
@@ -96,3 +98,30 @@ export const AgentRegisterResponse = z.object({
   ofis_id: z.number().int().nullable(),
 });
 export type AgentRegisterResponse = z.infer<typeof AgentRegisterResponse>;
+
+const LocalTime = z.string().regex(/^\d{2}:\d{2}$/, "SS:DD biçiminde olmalı");
+const LocalRange = z.object({ baslangic: LocalTime, bitis: LocalTime });
+
+/** GET /agent/config — ajanın çalışma ayarları. Ajan saatte bir ve her açılışta çeker. */
+export const AgentConfigResponse = z.object({
+  /** Boşta eşiği (sn): bu kadar girdi yoksa IDLE_START. Birim bazında değişebilir; varsayılan 900. */
+  bosta_esigi_sn: z.number().int(),
+  /** Aktifken HEARTBEAT aralığı (sn). */
+  heartbeat_sn: z.number().int(),
+  saat_dilimi: z.string(),
+  /** Personel kartındaki mesai saatleri (çalışanın yerel saatiyle); yoksa null. */
+  mesai: LocalRange.nullable(),
+  /** ISO günleri: 1 = Pazartesi … 7 = Pazar. */
+  calisma_gunleri: z.array(z.number().int().min(1).max(7)),
+  /** Ofisin öğle arası penceresi (ofisin yerel saatiyle); yoksa null. */
+  ogle_arasi: LocalRange.nullable(),
+  sahiplik: z.enum(DEVICE_OWNERSHIP),
+  /**
+   * Kişisel cihazda olay toplanabilecek aralıklar (dün – 3 gün sonrası). Şirket cihazında null:
+   * sınır yoktur. Ajan bu aralıkların dışında olay toplamaz ve ağ geçidi MAC adresini okumaz.
+   */
+  toplama_pencereleri: z.array(ClassifyInterval).nullable(),
+  /** Bu ana kadar yeniden çekilmezse kişisel cihaz toplamayı durdurur. */
+  gecerlilik_bitis: Timestamp,
+});
+export type AgentConfigResponse = z.infer<typeof AgentConfigResponse>;

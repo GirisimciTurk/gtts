@@ -12,6 +12,7 @@ import { healthRoutes, SERVICE_VERSION } from "./routes/health.js";
 import { meRoutes } from "./routes/me.js";
 import { presenceRoutes } from "./routes/presence.js";
 import { agentRegisterRoutes } from "./routes/agent-register.js";
+import { agentConfigRoutes } from "./routes/agent-config.js";
 import type { UserAuthOptions } from "./auth/user-token.js";
 import type { AgentAuthOptions } from "./auth/agent-auth.js";
 
@@ -62,6 +63,7 @@ export async function buildApp(db: Db, opts: FastifyServerOptions = {}, deps: Ap
       await v1.register(healthRoutes(db));
       await v1.register(agentRegisterRoutes(db, deps.agentAuth ?? null));
       await v1.register(agentEventsRoutes(db, deps.agentAuth ?? null));
+      await v1.register(agentConfigRoutes(db, deps.agentAuth ?? null));
       await v1.register(meRoutes(db, deps.userAuth ?? null));
       await v1.register(presenceRoutes(db, deps.userAuth ?? null));
     },

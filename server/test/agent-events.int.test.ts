@@ -151,6 +151,80 @@ describe.skipIf(!url)("ajan uç noktaları", () => {
     });
   });
 
+  describe("GET /agent/config", () => {
+    const config = (headers: Record<string, string>) =>
+      app.inject({ method: "GET", url: "/api/v1/agent/config", headers });
+
+    it("şirket cihazında toplama sınırı yoktur; boşta eşiği birimden ve üst birimden okunur", async () => {
+      const res = await config(device.headers);
+      expect(res.statusCode).toBe(200);
+      expect(res.json()).toMatchObject({
+        bosta_esigi_sn: 900,
+        heartbeat_sn: 300,
+        saat_dilimi: "Europe/Istanbul",
+        sahiplik: "SIRKET",
+        toplama_pencereleri: null,
+      });
+
+      const dept = randomUUID();
+      const team = randomUUID();
+      await pool.query(
+        `INSERT INTO org_units (id, ad, tur, ust_birim_id, bosta_esigi_sn) VALUES ($1, 'Destek', 'DEPARTMAN', NULL, 600), ($2, 'Ekip', 'EKIP', $1, NULL)`,
+        [dept, team],
+      );
+      await pool.query(`INSERT INTO unit_memberships (employee_id, unit_id, baslangic) VALUES ($1, $2, '2026-01-01')`, [employeeId, team]);
+      expect((await config(device.headers)).json().bosta_esigi_sn).toBe(600);
+    });
+
+    it("sertifika olmadan 401 döner", async () => {
+      expect((await config({ authorization: device.headers.authorization! })).statusCode).toBe(401);
+    });
+  });
+
+  describe("kişisel cihaz", () => {
+    let kisisel: RegisteredDevice;
+    // Bugün (İstanbul) yerel saatle: pencere 08:00–20:00 (mesai 09:00–18:00).
+    const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Istanbul" }).format(new Date());
+    const local = (hhmm: string) => new Date(`${today}T${hhmm}:00+03:00`).toISOString();
+    const send = (times: string[]) =>
+      post(
+        {
+          device_id: kisisel.deviceId,
+          gonderim_zamani: now(),
+          events: times.map((t) => ({ event_uuid: randomUUID(), tip: "HEARTBEAT", cihaz_zamani: t })),
+        },
+        kisisel.headers,
+      );
+
+    beforeAll(async () => {
+      await pool.query(
+        `UPDATE employees SET mesai_baslangic = '09:00', mesai_bitis = '18:00', calisma_gunleri = '{1,2,3,4,5,6,7}' WHERE id = $1`,
+        [otherId],
+      );
+      kisisel = await registerDevice(app, auth, "CRM-2", { sahiplik: "KISISEL" });
+    });
+
+    it("ayarlarda bugünün toplama penceresi bulunur", async () => {
+      const res = await app.inject({ method: "GET", url: "/api/v1/agent/config", headers: kisisel.headers });
+      const body = res.json();
+      expect(body.sahiplik).toBe("KISISEL");
+      expect(body.toplama_pencereleri).toContainEqual({ baslangic: local("08:00"), bitis: local("20:00") });
+    });
+
+    it("pencere dışındaki olayları kaydetmez", async () => {
+      const res = await send([local("10:00"), local("21:30"), local("07:59")]);
+      expect(res.json()).toMatchObject({ kabul: 1, yok_sayilan: 2, tekrar: 0 });
+    });
+
+    it("resmi tatilde hiç olay kaydetmez", async () => {
+      await pool.query(`INSERT INTO holidays (id, tarih, ad, tur) VALUES ($1, $2, 'Test tatili', 'RESMI')`, [randomUUID(), today]);
+      const res = await send([local("11:00")]);
+      expect(res.json()).toMatchObject({ kabul: 0, yok_sayilan: 1 });
+      const cfg = (await app.inject({ method: "GET", url: "/api/v1/agent/config", headers: kisisel.headers })).json();
+      expect(cfg.toplama_pencereleri).not.toContainEqual({ baslangic: local("08:00"), bitis: local("20:00") });
+    });
+  });
+
   describe("POST /agent/events", () => {
     it("olayları kabul eder ve tekrar gönderimde çift kayıt oluşturmaz", async () => {
       const events = [

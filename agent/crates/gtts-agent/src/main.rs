@@ -5,6 +5,7 @@
 //! (Tauri) çalışacaktır; bu süreç onlarla yerel bir kanaldan konuşacaktır.
 
 mod config;
+mod gate;
 mod http;
 mod identity;
 mod oauth;
@@ -22,6 +23,8 @@ use gtts_agent_core::{
     register::Ownership,
 };
 use tokio::sync::mpsc;
+
+const SETTINGS_REFRESH: std::time::Duration = std::time::Duration::from_secs(60 * 60);
 
 const USAGE: &str = "Kullanım:
   gtts-agent                          ajanı çalıştırır (önce kayıt gerekir)
@@ -53,12 +56,15 @@ async fn run(config: config::Config) -> anyhow::Result<()> {
     let tokens = state.load_tokens()?.context("tokens.json yok; `gtts-agent register` ile yeniden giriş yapın")?;
     let oidc = oauth::Oidc::discover(http::crm_client()?, &config.crm_issuer).await?;
     let token_manager = Arc::new(oauth::TokenManager::new(oidc, state.clone(), tokens));
-    let sender = sender::Sender::new(
+    let ownership: Ownership = device.sahiplik.parse().map_err(anyhow::Error::msg)?;
+    let gate = Arc::new(gate::Gate::new(ownership, state.clone()));
+    let sender = Arc::new(sender::Sender::new(
         http::device_client(&config, &state.identity_pem()?)?,
         &config.server_url,
         device.device_id,
         token_manager,
-    );
+        gate.clone(),
+    ));
     if device.sertifika_bitis < chrono::Utc::now() + chrono::TimeDelta::days(30) {
         tracing::warn!(bitis = %device.sertifika_bitis, "cihaz sertifikasının süresi 30 günden az kaldı");
     }
@@ -69,6 +75,18 @@ async fn run(config: config::Config) -> anyhow::Result<()> {
     ));
     tracing::info!(sunucu = %config.server_url, cihaz = %device.device_id, sahiplik = %device.sahiplik, "ajan başladı");
 
+    // Ayarlar (boşta eşiği, kişisel cihaz toplama pencereleri): açılışta ve saatte bir.
+    let settings_sender = sender.clone();
+    tokio::spawn(async move {
+        let mut tick = tokio::time::interval(SETTINGS_REFRESH);
+        loop {
+            tick.tick().await;
+            if let Err(e) = settings_sender.refresh_settings().await {
+                tracing::warn!(error = %e, "ajan ayarları alınamadı; son bilinen ayarlar geçerli");
+            }
+        }
+    });
+
     let (tx, mut rx) = mpsc::channel::<AgentEvent>(256);
     let present = platform::spawn_collectors(tx.clone());
 
@@ -77,12 +95,13 @@ async fn run(config: config::Config) -> anyhow::Result<()> {
     // ajan yeniden başladığında ilk HEARTBEAT 5 dakika beklemez. TODO: boşta algılama
     // (kullanıcı süreci) gelince boştayken de gönderilmeyecek.
     let hb_tx = tx.clone();
+    let hb_gate = gate.clone();
     tokio::spawn(async move {
         let mut tick = tokio::time::interval(std::time::Duration::from_secs(30));
         let mut last: Option<tokio::time::Instant> = None;
         loop {
             tick.tick().await;
-            if !present.load(std::sync::atomic::Ordering::Relaxed) {
+            if !present.load(std::sync::atomic::Ordering::Relaxed) || !hb_gate.is_open() {
                 last = None; // dönüşte (UNLOCK/WAKE) sayaç sıfırdan başlar
                 continue;
             }
@@ -96,10 +115,16 @@ async fn run(config: config::Config) -> anyhow::Result<()> {
         }
     });
 
-    // Toplayıcılardan gelen her olay önce kuyruğa yazılır.
+    // Toplayıcılardan gelen her olay önce kuyruğa yazılır. Kişisel cihazda toplama penceresi
+    // dışındaki olaylar hiç yazılmaz.
     let q = queue.clone();
+    let q_gate = gate.clone();
     tokio::spawn(async move {
         while let Some(ev) = rx.recv().await {
+            if !q_gate.is_open() {
+                tracing::debug!(olay = ev.tip.as_str(), "toplama penceresi dışında; kaydedilmedi");
+                continue;
+            }
             if let Err(e) = q.lock().expect("kuyruk kilidi").push(&ev) {
                 tracing::error!(error = %e, "olay kuyruğa yazılamadı");
             }
@@ -129,7 +154,9 @@ async fn run(config: config::Config) -> anyhow::Result<()> {
             }
             _ = shutdown_signal() => {
                 tracing::info!("durduruluyor");
-                let _ = queue.lock().expect("kuyruk kilidi").push(&AgentEvent::now(EventType::AgentStop));
+                if gate.is_open() {
+                    let _ = queue.lock().expect("kuyruk kilidi").push(&AgentEvent::now(EventType::AgentStop));
+                }
                 let _ = sender.flush(&queue).await;
                 return Ok(());
             }

@@ -7,6 +7,7 @@ pub mod event;
 pub mod presence;
 pub mod queue;
 pub mod register;
+pub mod settings;
 
 use std::time::Duration;
 

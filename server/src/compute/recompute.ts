@@ -7,9 +7,10 @@ import { sql } from "drizzle-orm";
 import type { AgentEventType } from "@gtts/api";
 import { queryRows, type Db } from "../db/client.js";
 import type { RawEvent } from "./activity.js";
-import { dayCalendar, type HolidayInput, type LeaveInput } from "./calendar.js";
+import { dayCalendar, type DayCalendar, type HolidayInput, type LeaveInput } from "./calendar.js";
 import { computeDay, type DayResult } from "./day.js";
-import { businessDayWindow, localRange, type Interval } from "./tz.js";
+import { personalWindow } from "./collection.js";
+import { addDays, businessDayWindow, localRange, type Interval } from "./tz.js";
 
 /** Gün kapandıktan sonra geç gelen olaylar için bekleme payı. */
 export const CLOSE_GRACE_MS = 30 * 60 * 1000;
@@ -49,6 +50,51 @@ export async function loadEmployee(db: Db, employeeId: string): Promise<Employee
   return row ?? null;
 }
 
+/** Bir günün beklenen çalışma takvimi: tatiller, onaylı izin/rapor ve saha aralıkları. */
+export async function loadDayCalendar(
+  db: Db,
+  emp: EmployeeRow,
+  isGunu: string,
+  window: Interval,
+): Promise<{ calendar: DayCalendar; fieldIntervals: Interval[] }> {
+  const ws = window.baslangic.toISOString();
+  const we = window.bitis.toISOString();
+  const [fieldDays, holidays, leaves] = await Promise.all([
+    rows<{ baslangic: Date; bitis: Date }>(
+      db,
+      sql`SELECT lower(r) AS baslangic, upper(r) AS bitis
+          FROM (SELECT coalesce(gerceklesen, planlanan) AS r FROM field_days
+                WHERE employee_id = ${emp.id} AND durum = 'ONAYLANDI') f
+          WHERE r && tstzrange(${ws}, ${we})`,
+    ),
+    rows<HolidayInput>(
+      db,
+      sql`SELECT kapsam, baslangic_saati::text AS "baslangicSaati" FROM holidays
+          WHERE tarih = ${isGunu} AND ulke = ${emp.ulke}
+            AND (office_id IS NULL OR office_id IS NOT DISTINCT FROM ${emp.officeId})`,
+    ),
+    rows<{ baslangic: Date; bitis: Date; birim: LeaveInput["birim"]; ozelNitelikli: boolean }>(
+      db,
+      // Rapor, İK onaylayana kadar da izinli sayılır (şartname: onaylanana kadar "İzinli" görünür).
+      sql`SELECT r.baslangic, r.bitis, t.birim, t.ozel_nitelikli AS "ozelNitelikli"
+          FROM leave_requests r JOIN leave_types t ON t.id = r.leave_type_id
+          WHERE r.employee_id = ${emp.id}
+            AND (r.durum = 'ONAYLANDI' OR (r.durum = 'BEKLIYOR' AND t.ozel_nitelikli))
+            AND r.baslangic < ${we} AND r.bitis > ${ws}`,
+    ),
+  ]);
+  const fieldIntervals = fieldDays.map((f) => ({ baslangic: f.baslangic, bitis: f.bitis }));
+  const calendar = dayCalendar(
+    isGunu,
+    window,
+    emp,
+    holidays,
+    leaves.map((l) => ({ aralik: { baslangic: l.baslangic, bitis: l.bitis }, birim: l.birim, ozelNitelikli: l.ozelNitelikli })),
+    fieldIntervals,
+  );
+  return { calendar, fieldIntervals };
+}
+
 /** Bir çalışanın bir iş gününü hesaplar (yazmaz). `now` gün içindeyse o ana kadar hesaplanır. */
 export async function computeEmployeeDay(
   db: Db,
@@ -63,7 +109,7 @@ export async function computeEmployeeDay(
   const ws = window.baslangic.toISOString();
   const we = window.bitis.toISOString();
 
-  const [events, timer, classifications, meetings, fieldDays, allocations, holidays, leaves] = await Promise.all([
+  const [events, timer, classifications, meetings, allocations, { calendar, fieldIntervals }] = await Promise.all([
     rows<{ deviceId: string; tip: AgentEventType; zaman: Date; officeId: number | null }>(
       db,
       sql`SELECT device_id AS "deviceId", tip, cihaz_zamani AS zaman, office_id AS "officeId"
@@ -88,44 +134,14 @@ export async function computeEmployeeDay(
       sql`SELECT id, baslangic, bitis FROM calendar_events
           WHERE employee_id = ${emp.id} AND baslangic < ${we} AND bitis > ${ws}`,
     ),
-    rows<{ baslangic: Date; bitis: Date }>(
-      db,
-      sql`SELECT lower(r) AS baslangic, upper(r) AS bitis
-          FROM (SELECT coalesce(gerceklesen, planlanan) AS r FROM field_days
-                WHERE employee_id = ${emp.id} AND durum = 'ONAYLANDI') f
-          WHERE r && tstzrange(${ws}, ${we})`,
-    ),
     rows<{ baslangic: Date; bitis: Date; taskId: string; zaman: Date }>(
       db,
       sql`SELECT lower(aralik) AS baslangic, upper(aralik) AS bitis, task_id AS "taskId", zaman FROM allocations
           WHERE employee_id = ${emp.id} AND is_gunu = ${isGunu}`,
     ),
-    rows<HolidayInput>(
-      db,
-      sql`SELECT kapsam, baslangic_saati::text AS "baslangicSaati" FROM holidays
-          WHERE tarih = ${isGunu} AND ulke = ${emp.ulke}
-            AND (office_id IS NULL OR office_id IS NOT DISTINCT FROM ${emp.officeId})`,
-    ),
-    rows<{ baslangic: Date; bitis: Date; birim: LeaveInput["birim"]; ozelNitelikli: boolean }>(
-      db,
-      // Rapor, İK onaylayana kadar da izinli sayılır (şartname: onaylanana kadar "İzinli" görünür).
-      sql`SELECT r.baslangic, r.bitis, t.birim, t.ozel_nitelikli AS "ozelNitelikli"
-          FROM leave_requests r JOIN leave_types t ON t.id = r.leave_type_id
-          WHERE r.employee_id = ${emp.id}
-            AND (r.durum = 'ONAYLANDI' OR (r.durum = 'BEKLIYOR' AND t.ozel_nitelikli))
-            AND r.baslangic < ${we} AND r.bitis > ${ws}`,
-    ),
+    loadDayCalendar(db, emp, isGunu, window),
   ]);
 
-  const fieldIntervals = fieldDays.map((f) => ({ baslangic: f.baslangic, bitis: f.bitis }));
-  const calendar = dayCalendar(
-    isGunu,
-    window,
-    emp,
-    holidays,
-    leaves.map((l) => ({ aralik: { baslangic: l.baslangic, bitis: l.bitis }, birim: l.birim, ozelNitelikli: l.ozelNitelikli })),
-    fieldIntervals,
-  );
   const lunch =
     emp.ogleBaslangic && emp.ogleBitis
       ? localRange(isGunu, emp.ogleBaslangic, emp.ogleBitis, emp.ofisSaatDilimi ?? emp.saatDilimi)
@@ -202,4 +218,15 @@ export async function recomputeDay(db: Db, employeeId: string, isGunu: string, n
         gunluk_sinir_asildi = EXCLUDED.gunluk_sinir_asildi, hesaplama_zamani = EXCLUDED.hesaplama_zamani`);
   });
   return true;
+}
+
+/** Kişisel cihazın [from, to] iş günleri arasındaki toplama pencereleri (sıralı). */
+export async function personalWindows(db: Db, emp: EmployeeRow, from: string, to: string): Promise<Interval[]> {
+  const out: Interval[] = [];
+  for (let d = from; d <= to; d = addDays(d, 1)) {
+    const { calendar } = await loadDayCalendar(db, emp, d, businessDayWindow(d, emp.saatDilimi));
+    const w = personalWindow(d, emp, calendar);
+    if (w) out.push(w);
+  }
+  return out;
 }

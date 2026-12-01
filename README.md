@@ -164,6 +164,16 @@ Sistem servisi olarak çalışır (`agent/packaging/linux/gtts-agent.service`, y
 | HEARTBEAT | Yalnızca ön planda, kilidi açık bir oturum varken ve uykuda değilken, 5 dakikada bir |
 | AGENT_STOP | SIGTERM / Ctrl+C |
 
+**Ayarlar (`GET /agent/config`):** ajan açılışta ve saatte bir çeker, `config.json`'a yazar. Boşta
+eşiği birimden (yoksa üst birimden, o da yoksa 15 dk) gelir. **Kişisel cihazda** sunucu toplama
+pencerelerini hesaplar: çalışma günlerinde mesai başlangıcından 1 saat önce – bitişinden 2 saat sonra;
+resmi tatil, tam gün izin, raporlu gün ve hafta tatilinde pencere yok; mesai girilmemişse 09:00–18:00.
+Ajan pencere dışında olay yazmaz, HEARTBEAT göndermez, MAC okumaz; ayar hiç alınamadıysa ya da 3 günden
+eskiyse kişisel cihaz hiç toplamaz. Sunucu da pencere dışından gelen olayları kaydetmez (`yok_sayilan`).
+
+**Ofis doğrulaması:** varsayılan ağ geçidinin MAC adresi `/proc/net/route` + `/proc/net/arp`'tan okunur
+ve her gönderimde iletilir; sunucu ofisin kayıtlı adresleriyle karşılaştırır (`ag_eslesti`).
+
 Olay eşlemesi platformdan bağımsızdır (`gtts-agent-core/src/presence.rs`); Windows ve macOS
 toplayıcıları aynı izleyiciyi besleyecek. Ajan başladığında zaten açık olan oturum için LOGON
 üretilmez; sunucu ilk HEARTBEAT'i aktifliğin başı sayar.
@@ -180,12 +190,14 @@ Yapılan:
 - `GET /me/day/{tarih}`, `GET /me/week` ("Benim günüm"), `GET /presence/live` ("Canlı durum")
 - Ajan kimliği: cihaz akışıyla giriş, `/agent/register`, cihaz CA'sı, Caddy mTLS, token yenileme
 - Linux toplayıcısı (logind): LOGON/LOGOFF, LOCK/UNLOCK, SLEEP/WAKE; HEARTBEAT yalnızca kullanıcı başındayken; systemd servisi
+- `GET /agent/config`, kişisel cihaz toplama pencereleri (ajan ve sunucu), birim bazında boşta eşiği, ağ geçidi MAC adresi (Linux)
 
 Sıradaki:
 - Sertifika yenileme uç noktası (sertifikalar 1 yıllık) ve yönetim ekranından cihaz devre dışı bırakma
 - Özel anahtarın işletim sistemi anahtar deposuna taşınması (kuyruk şifrelemesiyle birlikte)
 - Platform toplayıcıları (Windows → macOS) ve Tauri kullanıcı süreci (tepsi, boşta algılama: GNOME Mutter IdleMonitor, KDE GetSessionIdleTime, COSMIC)
-- Linux paketleri (.deb, pacman) ve kişisel cihaz modu (yalnızca mesai saatinde toplama; `/agent/config` gerekir)
+- Linux paketleri (.deb, pacman); Windows ve macOS'ta ağ geçidi MAC adresi
+- Kişisel cihazda "Güne başla" / "Günü kapat" (tepsi menüsü gelince)
 - Kuyruk şifrelemesi (SQLCipher + işletim sistemi anahtar deposu)
 - RLS politikaları ve aylık bölüm oluşturma işi
 - `/agent/events` yanıtında öğle arası kuralı (şimdilik yalnızca toplantı çakışması eleniyor)

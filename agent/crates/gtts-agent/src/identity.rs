@@ -8,6 +8,7 @@
 //! | `device-key.pem`  | Cihazın özel anahtarı (ECDSA P-256, PKCS#8)    | 0600 |
 //! | `device-cert.pem` | Cihaz CA'sının imzaladığı istemci sertifikası  | 0644 |
 //! | `tokens.json`     | CRM yenileme ve erişim token'ları              | 0600 |
+//! | `config.json`     | Son alınan ajan ayarları (`/agent/config`)     | 0644 |
 //!
 //! Özel anahtar cihazdan hiç çıkmaz. İşletim sistemi anahtar deposuna taşınması, kuyruk
 //! şifrelemesiyle (SQLCipher) birlikte ayrı bir iştir.
@@ -19,6 +20,7 @@ use std::{
 
 use anyhow::{Context, bail};
 use chrono::{DateTime, Utc};
+use gtts_agent_core::settings::AgentSettings;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use uuid::Uuid;
 
@@ -124,6 +126,14 @@ impl StateDir {
 
     pub fn save_tokens(&self, tokens: &Tokens) -> anyhow::Result<()> {
         write_atomic(&self.path("tokens.json"), &serde_json::to_vec(tokens)?, true)
+    }
+
+    pub fn load_settings(&self) -> anyhow::Result<Option<AgentSettings>> {
+        self.read_json("config.json")
+    }
+
+    pub fn save_settings(&self, settings: &AgentSettings) -> anyhow::Result<()> {
+        write_atomic(&self.path("config.json"), &serde_json::to_vec_pretty(settings)?, false)
     }
 }
 

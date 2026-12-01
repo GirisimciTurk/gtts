@@ -4,6 +4,9 @@ import { AgentEventsRequest, AgentEventsResponse, ErrorResponse } from "@gtts/ap
 import type { Db } from "../db/client.js";
 import { agentEventIds, agentEvents, calendarEvents, offices } from "../db/schema.js";
 import { requireDevice, type AgentAuthOptions } from "../auth/agent-auth.js";
+import { contains } from "../compute/intervals.js";
+import { loadEmployee, personalWindows } from "../compute/recompute.js";
+import { addDays, businessDayOf } from "../compute/tz.js";
 import {
   classifiableIntervals,
   hasClockSkew,
@@ -53,7 +56,20 @@ export const agentEventsRoutes = (db: Db, auth: AgentAuthOptions | null): Fastif
         const agEslesti = matchesOfficeNetwork(body.ag_gecidi_mac, device.officeMacs);
 
         // Aynı gönderimde tekrarlanan event_uuid'leri bir kez say.
-        const unique = [...new Map(body.events.map((e) => [e.event_uuid, e])).values()];
+        let unique = [...new Map(body.events.map((e) => [e.event_uuid, e])).values()];
+
+        // Kişisel cihaz: toplama penceresi dışındaki olaylar kaydedilmez (ajan zaten göndermemeli).
+        let yokSayilan = 0;
+        if (authDevice.sahiplik === "KISISEL") {
+          const inWindow = await personalFilter(db, device.employeeId, unique.map((e) => new Date(e.cihaz_zamani)));
+          const kept = unique.filter((_, i) => inWindow[i]);
+          yokSayilan = unique.length - kept.length;
+          unique = kept;
+          if (yokSayilan > 0) req.log.warn({ device_id: authDevice.id, yok_sayilan: yokSayilan }, "kişisel cihazdan pencere dışı olay");
+        }
+        if (unique.length === 0) {
+          return reply.code(202).send({ kabul: 0, tekrar: body.events.length - yokSayilan, saat_sapmasi: saatSapmasi, siniflandir: [], yok_sayilan: yokSayilan });
+        }
 
         const accepted = await db.transaction(async (tx) => {
           const inserted = await tx
@@ -97,16 +113,27 @@ export const agentEventsRoutes = (db: Db, auth: AgentAuthOptions | null): Fastif
 
         return reply.code(202).send({
           kabul: accepted.length,
-          tekrar: body.events.length - accepted.length,
+          tekrar: body.events.length - accepted.length - yokSayilan,
           saat_sapmasi: saatSapmasi,
           siniflandir: siniflandir.map((i) => ({
             baslangic: i.baslangic.toISOString(),
             bitis: i.bitis.toISOString(),
           })),
+          yok_sayilan: yokSayilan,
         });
       },
     );
   };
+
+/** Her an için: kişisel cihazın toplama penceresi içinde mi. */
+async function personalFilter(db: Db, employeeId: string, times: readonly Date[]): Promise<boolean[]> {
+  const emp = await loadEmployee(db, employeeId);
+  if (!emp || times.length === 0) return times.map(() => false);
+  const days = times.map((t) => businessDayOf(t, emp.saatDilimi)).sort();
+  // Gece yarısını geçen mesai için bir önceki günün penceresi de gerekir.
+  const windows = await personalWindows(db, emp, addDays(days[0]!, -1), days[days.length - 1]!);
+  return times.map((t) => windows.some((w) => contains(w, t)));
+}
 
 /** Yeni olaylardan mola penceresi gerektiren aralıkları bulur; toplantıyla çakışanları çıkarır. */
 async function intervalsToClassify(

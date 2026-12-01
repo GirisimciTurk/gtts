@@ -1,0 +1,75 @@
+import { sql } from "drizzle-orm";
+import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
+import { AgentConfigResponse, ErrorResponse } from "@gtts/api";
+import { queryRows, type Db } from "../db/client.js";
+import { requireDevice, type AgentAuthOptions } from "../auth/agent-auth.js";
+import { loadEmployee, personalWindows } from "../compute/recompute.js";
+import { addDays, businessDayOf } from "../compute/tz.js";
+
+/** Varsayılan boşta eşiği: 15 dakika. */
+export const DEFAULT_IDLE_THRESHOLD_SN = 15 * 60;
+export const HEARTBEAT_SN = 5 * 60;
+/** Kişisel cihaz pencereleri dünden itibaren bu kadar gün için verilir (çevrimdışı çalışma payı). */
+const WINDOW_DAYS_AHEAD = 3;
+
+const hhmm = (t: string | null) => (t ? t.slice(0, 5) : null);
+
+/** Çalışanın bugünkü ekibinden yukarı doğru ilk tanımlı boşta eşiği. */
+async function idleThreshold(db: Db, employeeId: string, tarih: string): Promise<number> {
+  const [row] = await queryRows<{ esik: number | null }>(
+    db,
+    sql`WITH RECURSIVE zincir AS (
+          SELECT u.id, u.ust_birim_id, u.bosta_esigi_sn, 0 AS derinlik
+          FROM unit_memberships m JOIN org_units u ON u.id = m.unit_id
+          WHERE m.employee_id = ${employeeId} AND m.baslangic <= ${tarih}::date
+            AND (m.bitis IS NULL OR m.bitis > ${tarih}::date)
+          UNION ALL
+          SELECT u.id, u.ust_birim_id, u.bosta_esigi_sn, z.derinlik + 1
+          FROM org_units u JOIN zincir z ON u.id = z.ust_birim_id
+        )
+        SELECT bosta_esigi_sn AS esik FROM zincir WHERE bosta_esigi_sn IS NOT NULL ORDER BY derinlik LIMIT 1`,
+  );
+  return row?.esik ?? DEFAULT_IDLE_THRESHOLD_SN;
+}
+
+/**
+ * GET /api/v1/agent/config — şartname v2 → API → Ajan: "Boşta eşiği, mesai saatleri, öğle arası
+ * penceresi, kişisel cihaz toplama penceresi". Kişisel cihazın pencereleri sunucuda hesaplanır;
+ * ajan saat dilimi ve tatil kuralı bilmez, yalnızca anları karşılaştırır.
+ */
+export const agentConfigRoutes = (db: Db, auth: AgentAuthOptions | null): FastifyPluginAsyncZod =>
+  async (app) => {
+    app.get(
+      "/agent/config",
+      {
+        preHandler: requireDevice(db, auth),
+        schema: {
+          tags: ["ajan"],
+          summary: "Ajan ayarları ve kişisel cihaz toplama pencereleri",
+          security: [{ cihazSertifikasi: [], ajanToken: [] }],
+          response: { 200: AgentConfigResponse, 401: ErrorResponse, 403: ErrorResponse, 503: ErrorResponse },
+        },
+      },
+      async (req) => {
+        const device = req.authDevice!;
+        const emp = (await loadEmployee(db, device.employeeId))!;
+        const now = new Date();
+        const bugun = businessDayOf(now, emp.saatDilimi);
+        const kisisel = device.sahiplik === "KISISEL";
+        const pencereler = kisisel ? await personalWindows(db, emp, addDays(bugun, -1), addDays(bugun, WINDOW_DAYS_AHEAD)) : null;
+
+        return {
+          bosta_esigi_sn: await idleThreshold(db, emp.id, bugun),
+          heartbeat_sn: HEARTBEAT_SN,
+          saat_dilimi: emp.saatDilimi,
+          mesai: emp.mesaiBaslangic && emp.mesaiBitis ? { baslangic: hhmm(emp.mesaiBaslangic)!, bitis: hhmm(emp.mesaiBitis)! } : null,
+          calisma_gunleri: emp.calismaGunleri,
+          ogle_arasi: emp.ogleBaslangic && emp.ogleBitis ? { baslangic: hhmm(emp.ogleBaslangic)!, bitis: hhmm(emp.ogleBitis)! } : null,
+          sahiplik: device.sahiplik,
+          toplama_pencereleri:
+            pencereler?.map((w) => ({ baslangic: w.baslangic.toISOString(), bitis: w.bitis.toISOString() })) ?? null,
+          gecerlilik_bitis: new Date(now.getTime() + WINDOW_DAYS_AHEAD * 86_400_000).toISOString(),
+        };
+      },
+    );
+  };

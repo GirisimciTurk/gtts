@@ -16,6 +16,16 @@ use tokio::sync::mpsc::Sender;
 
 #[cfg(target_os = "linux")]
 mod linux;
+#[cfg(target_os = "linux")]
+mod netinfo_linux;
+
+/// Varsayılan ağ geçidinin MAC adresi (ofis doğrulaması); okunamazsa `None`.
+pub fn gateway_mac() -> Option<String> {
+    #[cfg(target_os = "linux")]
+    return netinfo_linux::gateway_mac();
+    #[cfg(not(target_os = "linux"))]
+    None // TODO: Windows GetIpNetTable2, macOS `route get default` + ARP
+}
 
 /// Toplayıcıları başlatır. Dönen bayrak, kullanıcının bilgisayar başında olabileceğini
 /// (ön planda, kilidi açık bir oturum var ve uykuda değil) gösterir; HEARTBEAT yalnızca
