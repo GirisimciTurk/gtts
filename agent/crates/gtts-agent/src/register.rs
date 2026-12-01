@@ -76,6 +76,9 @@ pub async fn run(config: &Config, sahiplik: Ownership) -> anyhow::Result<()> {
     if reg.ofis_id.is_none() {
         println!("Not: personel kartınızda ofis tanımlı değil; ofis eşlemesi yapılamayacak.");
     }
+    if cfg!(target_os = "linux") {
+        println!("Ajanı başlatmak için: sudo systemctl start gtts-agent");
+    }
     Ok(())
 }
 

@@ -45,12 +45,15 @@ pub fn spawn(threshold_sn: watch::Receiver<u32>, tx: mpsc::UnboundedSender<IdleC
     }
 }
 
-/// Yoklama yapan arka uçlar için durum makinesi: boşta süresi ve eşikten geçişleri çıkarır.
+/// Yoklama yapan arka uçlar için durum makinesi: boşta süresi ve eşikten geçişleri çıkarır
+/// (şimdilik yalnızca Linux/GNOME kullanır).
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 #[derive(Debug, Default)]
 pub struct PollState {
     idle: bool,
 }
 
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 impl PollState {
     /// `idle_ms`: son girdiden bu yana geçen süre; `inhibited`: bir uygulama boşta sayılmayı engelliyor.
     pub fn update(&mut self, idle_ms: u64, threshold_ms: u64, inhibited: bool, now: DateTime<FixedOffset>) -> Option<IdleChange> {

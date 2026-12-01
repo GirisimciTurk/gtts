@@ -1,0 +1,8 @@
+#!/bin/sh
+set -e
+systemctl daemon-reload || true
+# Kimlik ve kuyruk yalnızca tamamen kaldırmada silinir (purge).
+if [ "$1" = "purge" ]; then
+    rm -rf /var/lib/gtts-agent /etc/gtts-agent
+fi
+exit 0

@@ -1,0 +1,8 @@
+#!/bin/sh
+set -e
+if [ "$1" = "remove" ]; then
+    systemctl stop gtts-agent.service || true
+    systemctl disable gtts-agent.service || true
+    systemctl --global disable gtts-tray.service || true
+fi
+exit 0

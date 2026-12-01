@@ -68,3 +68,26 @@ jobs:
           workspaces: agent
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
+
+  # Ubuntu paketi Ubuntu'da derlenir (glibc uyumu). Pacman paketi CachyOS'ta build-packages.sh ile üretilir.
+  paket:
+    name: Linux paketi (.deb)
+    if: github.event_name != 'pull_request'
+    needs: agent
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Bağımlılıklar
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: agent
+      - run: agent/packaging/linux/build-packages.sh paketler
+      - uses: actions/upload-artifact@v7
+        with:
+          name: gtts-agent-deb
+          path: paketler/*.deb
+          retention-days: 30

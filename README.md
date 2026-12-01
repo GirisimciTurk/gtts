@@ -203,6 +203,21 @@ kilitten dönüş ve rapor onaylanmamış; tatil/izin günlerinde gelmez). Tepsi
 GNOME'da Mutter IdleMonitor (15 sn'de bir; oturum yöneticisinin boşta engellemesine bakılır). Eşik
 `/agent/config`'ten gelir. Tepsi "boşta" bildirince ajan IDLE_START yazar ve HEARTBEAT'i durdurur.
 
+## Linux paketleri
+
+```sh
+agent/packaging/linux/build-packages.sh [çıktı]   # .deb (dpkg-deb ya da ar+tar) ve pacman paketi (makepkg)
+```
+
+CI her `main` gönderiminde Ubuntu'da `.deb` üretir (Actions → çalıştırma → `gtts-agent-deb`); pacman
+paketi CachyOS'ta bu betikle üretilir. Pilotta paketler imzasızdır.
+
+Kurulum: paketi kurun, `/etc/gtts-agent/agent.env` içine `GTTS_SERVER_URL` ve `GTTS_CRM_ISSUER` yazın,
+`sudo gtts-agent register --sahiplik SIRKET` (ya da `KISISEL`) ile çalışan girişi yapsın, sonra
+`sudo systemctl start gtts-agent`. Ajan servisi cihaz kaydedilene kadar başlamaz; tepsi her kullanıcı
+oturumunda (`systemctl --global enable gtts-tray`) açılır. Ajan ayarları ortamda yoksa
+`/etc/gtts-agent/agent.env`'den okur (`GTTS_CONFIG_FILE` ile değiştirilir).
+
 ## Linux ajanı
 
 Sistem servisi olarak çalışır (`agent/packaging/linux/gtts-agent.service`, yapılandırma
@@ -246,6 +261,7 @@ Yapılan:
 - Tepsi kanalı (Unix soketi), `gtts-tray` (StatusNotifierItem tepsi, toplantı düğmesi, Wayland/GNOME boşta algılama)
 - `gtts-ui` pencereleri: mola, sabah planı (görev seçimi, yeni görev, ertele, zamanlayıcı), akşam raporu (durumlar, dağıtım, onay); sunucunun pencere ipuçları
 - RLS (kullanıcı bağlamı, kapsam fonksiyonları, politikalar) ve aylık bölüm işi
+- Linux paketleri (.deb, pacman), kurulum sonrası servisler; ajan `/etc/gtts-agent/agent.env`'i okur
 - `GET /agent/config`, kişisel cihaz toplama pencereleri (ajan ve sunucu), birim bazında boşta eşiği, ağ geçidi MAC adresi (Linux)
 - Çalışan girdileri: `POST /agent/classify` (mola penceresi), `PUT /agent/timer`, `GET/POST /agent/tasks`,
   `POST /agent/meeting` (başlat/bitir; bitirilmezse 2 saat sonra biter), katılımcı önerileri
@@ -261,7 +277,7 @@ Sıradaki:
 - Özel anahtarın işletim sistemi anahtar deposuna taşınması (kuyruk şifrelemesiyle birlikte)
 - Pencereler: saha bildirimi, toplantı katılımcısı seçimi ve öneriler; kişisel cihazda "Güne başla/Günü kapat"
 - Platform toplayıcıları ve tepsi (Windows → macOS): olaylar, boşta algılama, tepsi simgesi, named pipe kanalı; X11 boşta algılama
-- Linux paketleri (.deb, pacman); Windows ve macOS'ta ağ geçidi MAC adresi
+- Windows ve macOS'ta ağ geçidi MAC adresi; paketlerin imzalanması ve apt/pacman deposu (4. aşama)
 - Kişisel cihazda "Güne başla" / "Günü kapat" (tepsi menüsü gelince)
 - Kuyruk şifrelemesi (SQLCipher + işletim sistemi anahtar deposu)
 - Ekip arkadaşı için süresiz görünümler (plan kartları) ve İK için yalnızca mesai kolonları (görünüm)

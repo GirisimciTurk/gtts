@@ -1,9 +1,12 @@
 //! Sistem sürecine (ajan servisi) yerel soketle bağlanan istemci. Bağlantı koparsa yeniden bağlanır.
 //! Tepsi sunucuya doğrudan bağlanmaz; bütün sunucu çağrıları buradan, sistem süreci üzerinden gider.
 
+// Windows kanalı (named pipe) henüz yok; o yolda Unix kodu derlenmez.
+#![cfg_attr(not(unix), allow(unused_imports, dead_code))]
+
 use std::{
     collections::HashMap,
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::{
         Arc, Mutex,
         atomic::{AtomicU64, Ordering},
@@ -11,7 +14,7 @@ use std::{
     time::Duration,
 };
 
-use anyhow::{Context, anyhow};
+use anyhow::anyhow;
 use crate::{
     event::{ClassifyInterval, WindowKind},
     ipc::{Message, PROTOCOL_VERSION, Request, Status},
@@ -104,15 +107,25 @@ impl AgentClient {
         }
     }
 
+    /// TODO: Windows'ta named pipe.
+    #[cfg(not(unix))]
     async fn session(
         &self,
-        path: &PathBuf,
+        path: &Path,
+        _outgoing: &mut mpsc::UnboundedReceiver<Request>,
+        _status: &watch::Sender<Option<Status>>,
+    ) -> anyhow::Result<()> {
+        Err(anyhow!("bu platformda ajan servisi kanalı henüz yok ({})", path.display()))
+    }
+
+    #[cfg(unix)]
+    async fn session(
+        &self,
+        path: &Path,
         outgoing: &mut mpsc::UnboundedReceiver<Request>,
         status: &watch::Sender<Option<Status>>,
     ) -> anyhow::Result<()> {
-        #[cfg(not(unix))]
-        anyhow::bail!("bu platformda ajan servisi kanalı henüz yok ({})", path.display());
-        #[cfg(unix)]
+        use anyhow::Context;
         let stream = tokio::net::UnixStream::connect(path).await.with_context(|| format!("{} açılamadı", path.display()))?;
         tracing::info!(soket = %path.display(), "ajan servisine bağlanıldı");
         let (read, mut write) = stream.into_split();
@@ -148,6 +161,7 @@ impl AgentClient {
     }
 }
 
+#[cfg(unix)]
 async fn write_line(w: &mut (impl AsyncWriteExt + Unpin), req: &Request) -> anyhow::Result<()> {
     let mut line = serde_json::to_vec(req)?;
     line.push(b'\n');
