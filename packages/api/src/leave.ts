@@ -76,3 +76,11 @@ export const LeaveBalanceAdjust = z.object({
     .refine((g) => Math.abs(g) <= 100, { message: "En fazla 100 gün" }),
   gerekce: z.string().trim().min(1).max(500),
 });
+
+/** Ajan penceresi: izin türleri, kendi talepleri ve bekleyenler düşülünce kalan bakiye. */
+export const AgentLeaveResponse = z.object({
+  turler: z.array(LeaveType),
+  izinler: z.array(LeaveRequest),
+  bakiye_gun: z.number(),
+  bakiye_sonrasi_gun: z.number(),
+});

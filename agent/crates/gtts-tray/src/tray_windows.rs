@@ -58,6 +58,7 @@ fn command(id: &str) -> Option<TrayCommand> {
         "plan" => TrayCommand::Plan,
         "rapor" => TrayCommand::Report,
         "saha" => TrayCommand::FieldDay,
+        "izin" => TrayCommand::OpenWindow("izin"),
         "hakkinda" => TrayCommand::OpenWindow("hakkinda"),
         _ => return None,
     })
@@ -77,6 +78,7 @@ fn menu(status: Option<&Status>, meeting_open: bool) -> Menu {
         &MenuItem::with_id("plan", "Sabah planı…", connected, None),
         &MenuItem::with_id("rapor", "Akşam raporu / Günü kapat…", connected, None),
         &MenuItem::with_id("saha", "Saha bildirimi…", connected, None),
+        &MenuItem::with_id("izin", "İzin talebi…", connected, None),
         &PredefinedMenuItem::separator(),
         &MenuItem::with_id("hakkinda", "GTTS hakkında", true, None),
     ]);

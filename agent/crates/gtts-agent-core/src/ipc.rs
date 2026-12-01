@@ -66,6 +66,7 @@ pub const ALLOWED_API_PREFIXES: &[&str] = &[
     "/agent/people",
     "/agent/day/",
     "/agent/field-days",
+    "/agent/leave",
 ];
 
 /// Yol izinli mi: izinli bir önekle başlar, `..` ve sorgu dışı garip karakter içermez.

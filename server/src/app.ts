@@ -16,6 +16,7 @@ import { planRoutes } from "./routes/plans.js";
 import { approvalRoutes } from "./routes/approvals.js";
 import { exceptionRoutes } from "./routes/exceptions.js";
 import { leaveRoutes } from "./routes/leave.js";
+import { agentLeaveRoutes } from "./routes/agent-leave.js";
 import { agentRegisterRoutes } from "./routes/agent-register.js";
 import { agentConfigRoutes } from "./routes/agent-config.js";
 import { agentInputRoutes } from "./routes/agent-inputs.js";
@@ -95,6 +96,7 @@ export async function buildApp(db: Db, opts: FastifyServerOptions = {}, deps: Ap
       await v1.register(agentConfigRoutes(db, deps.agentAuth ?? null));
       await v1.register(agentInputRoutes(db, deps.agentAuth ?? null));
       await v1.register(agentDayRoutes(db, deps.agentAuth ?? null));
+      await v1.register(agentLeaveRoutes(db, deps.agentAuth ?? null));
       await v1.register(meRoutes(db, deps.userAuth ?? null));
       await v1.register(presenceRoutes(db, deps.userAuth ?? null));
       await v1.register(planRoutes(db, deps.userAuth ?? null));

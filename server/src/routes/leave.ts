@@ -95,16 +95,22 @@ async function loadMeta(db: Db, ids: readonly string[]): Promise<Map<string, Met
   return new Map(rows.map((r) => [r.id, r]));
 }
 
-const isHr = (u: AuthUser) => u.roller.has("IK");
+/** İşlemi yapan: CRM kullanıcısı ya da (ajan üzerinden) çalışanın kendisi. */
+export interface Actor {
+  employeeId: string;
+  hr: boolean;
+}
+const isHr = (u: Actor) => u.hr;
+const actorOf = (u: AuthUser): Actor => ({ employeeId: u.employeeId, hr: u.roller.has("IK") });
 const dayOf = (m: Meta) => businessDayOf(m.baslangic, m.saat_dilimi);
 
-async function mayDecide(db: Db, u: AuthUser, m: Meta): Promise<boolean> {
+async function mayDecide(db: Db, u: Actor, m: Meta): Promise<boolean> {
   if (m.durum !== "BEKLIYOR" || m.employee_id === u.employeeId) return false;
   if (m.ozel) return isHr(u);
   return isHr(u) || (await canDecide(db, u.employeeId, m.employee_id, dayOf(m)));
 }
 
-async function mayCancel(db: Db, u: AuthUser, m: Meta, now: Date): Promise<boolean> {
+async function mayCancel(db: Db, u: Actor, m: Meta, now: Date): Promise<boolean> {
   if (isHr(u) && m.durum !== "REDDEDILDI" && m.durum !== "IPTAL") return true;
   if (m.durum === "BEKLIYOR") return m.employee_id === u.employeeId;
   if (m.durum !== "ONAYLANDI" || m.baslangic <= now) return false;
@@ -112,7 +118,7 @@ async function mayCancel(db: Db, u: AuthUser, m: Meta, now: Date): Promise<boole
 }
 
 /** Kuyrukta görünür mü: rapor İK'nın, diğerleri hesaplanan onaylayanın kuyruğundadır. */
-async function inQueue(db: Db, u: AuthUser, m: Meta): Promise<boolean> {
+async function inQueue(db: Db, u: Actor, m: Meta): Promise<boolean> {
   if (m.durum !== "BEKLIYOR" || m.employee_id === u.employeeId) return false;
   return m.ozel ? isHr(u) : (await resolveApprover(db, m.employee_id, dayOf(m))) === u.employeeId;
 }
@@ -153,6 +159,141 @@ async function workdayShares(db: Db, emp: EmployeeRow, ilk: string, son: string)
   return out;
 }
 
+/** Talebi doğrular ve yazar; aynı kimlik tekrar gelirse false döner (kayıt değişmez). */
+export async function submitLeave(db: Db, employeeId: string, b: z.infer<typeof LeaveRequestCreate>): Promise<boolean> {
+  const now = new Date();
+  const emp = await loadEmployee(db, employeeId);
+  if (!emp) throw new HttpError(404, "Çalışan bulunamadı");
+  const [type] = await queryRows<{ id: number; birim: "GUN" | "YARIM_GUN" | "SAAT"; bakiyeden_duser: boolean; ozel_nitelikli: boolean }>(
+    db,
+    sql`SELECT id, birim, bakiyeden_duser, ozel_nitelikli FROM leave_types WHERE id = ${b.leave_type_id} AND aktif`,
+  );
+  if (!type) throw new HttpError(400, "İzin türü bulunamadı");
+  if (type.birim !== b.aralik.kapsam) throw new HttpError(400, `Bu izin türü ${type.birim} kapsamıyla girilir`);
+
+  let aralik: Interval;
+  let gun: number;
+  const a = b.aralik;
+  if (a.kapsam === "GUN") {
+    if (a.son_gun < a.ilk_gun) throw new HttpError(400, "Son gün ilk günden önce olamaz");
+    if (addDays(a.ilk_gun, MAX_DAYS - 1) < a.son_gun) throw new HttpError(400, `En fazla ${MAX_DAYS} gün`);
+    aralik = { baslangic: businessDayWindow(a.ilk_gun, emp.saatDilimi).baslangic, bitis: businessDayWindow(a.son_gun, emp.saatDilimi).bitis };
+    gun = [...(await workdayShares(db, emp, a.ilk_gun, a.son_gun)).values()].reduce((s, x) => s + x, 0);
+    if (gun === 0 && !type.ozel_nitelikli) throw new HttpError(400, "Seçilen günlerde çalışma beklenmiyor (hafta tatili ya da resmi tatil)");
+  } else if (a.kapsam === "YARIM_GUN") {
+    const share = (await workdayShares(db, emp, a.tarih, a.tarih)).get(a.tarih) ?? 0;
+    if (share < 1) throw new HttpError(400, "Bu gün tam çalışma günü değil");
+    const mesai = workHours(emp, a.tarih);
+    // Ofisin öğle arası yoksa gün 13:00'te bölünür (aynı uçlu localRange ertesi güne taşar; doğrudan an kullanılır).
+    const split = zonedToUtc(a.tarih, HALF_DAY_HOLIDAY_START, emp.saatDilimi);
+    const lunch = lunchWindow(emp, a.tarih) ?? { baslangic: split, bitis: split };
+    aralik = a.yarim === "SABAH" ? { baslangic: mesai.baslangic, bitis: lunch.bitis } : { baslangic: lunch.baslangic, bitis: mesai.bitis };
+    if (aralik.bitis <= aralik.baslangic) throw new HttpError(400, "Mesai saatleri yarım gün izne uygun değil");
+    gun = 0.5;
+  } else {
+    aralik = { baslangic: new Date(a.baslangic), bitis: new Date(a.bitis) };
+    if (aralik.bitis <= aralik.baslangic) throw new HttpError(400, "Bitiş başlangıçtan sonra olmalı");
+    const tarih = businessDayOf(aralik.baslangic, emp.saatDilimi);
+    if (aralik.bitis > businessDayWindow(tarih, emp.saatDilimi).bitis) throw new HttpError(400, "Saatlik izin tek bir iş günü içinde olmalı");
+    const mesai = workHours(emp, tarih);
+    gun = round1((aralik.bitis.getTime() - aralik.baslangic.getTime()) / (mesai.bitis.getTime() - mesai.baslangic.getTime()));
+  }
+  const dusulen = type.bakiyeden_duser ? gun : null;
+  if (aralik.baslangic < now && !type.ozel_nitelikli && !b.not_metni) {
+    throw new HttpError(400, "Başlamış ya da geçmiş tarihli izin için gerekçe yazılmalı");
+  }
+
+  const [overlap] = await queryRows<{ id: string }>(
+    db,
+    sql`SELECT id FROM leave_requests WHERE employee_id = ${employeeId} AND id <> ${b.id} AND durum IN ('BEKLIYOR','ONAYLANDI')
+        AND tstzrange(baslangic, bitis) && tstzrange(${aralik.baslangic.toISOString()}, ${aralik.bitis.toISOString()})`,
+  );
+  if (overlap) throw new HttpError(409, "Bu aralıkla çakışan bir izin talebi var");
+
+  return db.transaction(async (tx) => {
+    const res = await tx.execute(sql`
+      INSERT INTO leave_requests (id, employee_id, leave_type_id, baslangic, bitis, dusulen_gun, durum, talep_eden, not_metni)
+      VALUES (${b.id}, ${employeeId}, ${type.id}, ${aralik.baslangic.toISOString()}, ${aralik.bitis.toISOString()}, ${dusulen},
+              'BEKLIYOR', ${employeeId}, ${b.not_metni ?? null})
+      ON CONFLICT (id) DO NOTHING`);
+    if (!res.rowCount) return false;
+    await audit(tx, employeeId, "IZIN_TALEP", `leave_request:${b.id}`, { leave_type_id: type.id, dusulen_gun: dusulen });
+    // Rapor onaylanana kadar da izinli sayılır: takvim hemen değişir.
+    if (type.ozel_nitelikli) await enqueueRange(tx, employeeId, aralik.baslangic, aralik.bitis);
+    return true;
+  });
+}
+
+/** İzni iptal eder ya da bekleyen talebi geri çeker (yetki: mayCancel). */
+export async function cancelLeave(db: Db, u: Actor, id: string, gerekceIn?: string): Promise<void> {
+  const now = new Date();
+  const m = (await loadMeta(db, [id])).get(id);
+  if (!m) throw new HttpError(404, "İzin talebi bulunamadı");
+  if (m.durum === "IPTAL" || m.durum === "REDDEDILDI") throw new HttpError(409, "Talep zaten kapanmış");
+  if (!(await mayCancel(db, u, m, now))) {
+    throw new HttpError(403, m.durum === "ONAYLANDI" && m.baslangic <= now ? "Başlamış izni yalnızca İK iptal edebilir" : "Bu izni iptal etme yetkin yok");
+  }
+  const gerekce = gerekceIn?.trim() || null;
+  const done = await db.transaction(async (tx) => {
+    const res = await tx.execute(sql`UPDATE leave_requests SET durum = 'IPTAL' WHERE id = ${m.id} AND durum = ${m.durum} RETURNING id`);
+    if (!res.rowCount) return false;
+    const gun = Number(m.dusulen_gun ?? 0);
+    if (m.durum === "ONAYLANDI" && gun > 0) {
+      await tx.execute(sql`
+        INSERT INTO leave_balances (employee_id, hareket, gun, leave_request_id, gerekce)
+        VALUES (${m.employee_id}, 'DUZELTME', ${gun}, ${m.id}, 'İzin iptali')`);
+    }
+    await enqueueRange(tx, m.employee_id, m.baslangic, m.bitis);
+    await audit(tx, u.employeeId, "IZIN_IPTAL", `leave_request:${m.id}`, { calisan: m.employee_id, onceki_durum: m.durum, gerekce });
+    return true;
+  });
+  if (!done) throw new HttpError(409, "Talep bu sırada değişti; yeniden deneyin");
+}
+
+/** Çalışanın kendi talepleri (son 60 gün ve ilerisi), türüyle; ajan penceresi için. */
+export async function ownLeaves(db: Db, employeeId: string): Promise<z.infer<typeof LeaveRequestsResponse>["izinler"]> {
+  const rows = await queryRows<{
+    id: string; crm_personel_id: string; ad_soyad: string | null; baslangic: Date; bitis: Date; tur: string; durum: Durum;
+    ozel: boolean; dusulen_gun: string | null; not_metni: string | null; karar_gerekcesi: string | null; talep_zamani: Date;
+  }>(
+    db,
+    sql`SELECT r.id, e.crm_personel_id, e.ad_soyad, r.baslangic, r.bitis, t.ad AS tur, r.durum, t.ozel_nitelikli AS ozel,
+               r.dusulen_gun, r.not_metni, r.karar_gerekcesi, r.talep_zamani
+        FROM leave_requests r JOIN leave_types t ON t.id = r.leave_type_id JOIN employees e ON e.id = r.employee_id
+        WHERE r.employee_id = ${employeeId} AND r.bitis > now() - interval '60 days'
+        ORDER BY r.baslangic DESC`,
+  );
+  const meta = await loadMeta(db, rows.map((r) => r.id));
+  const now = new Date();
+  const self: Actor = { employeeId, hr: false };
+  return Promise.all(
+    rows.map(async (r) => ({
+      id: r.id,
+      calisan: { employee_id: employeeId, crm_personel_id: r.crm_personel_id, ad_soyad: r.ad_soyad },
+      baslangic: r.baslangic.toISOString(),
+      bitis: r.bitis.toISOString(),
+      tur: r.tur,
+      durum: r.durum,
+      etkin: r.durum === "ONAYLANDI" || (r.durum === "BEKLIYOR" && r.ozel),
+      dusulen_gun: r.dusulen_gun === null ? null : Number(r.dusulen_gun),
+      not_metni: r.not_metni,
+      karar_gerekcesi: r.karar_gerekcesi,
+      talep_zamani: r.talep_zamani.toISOString(),
+      karar_verebilir: false,
+      iptal_edebilir: await mayCancel(db, self, meta.get(r.id)!, now),
+    })),
+  );
+}
+
+/** Bekleyen taleplerin de düşüleceği varsayımıyla kalan yıllık izin bakiyesi. */
+export async function balanceAfterPending(db: Db, employeeId: string): Promise<number> {
+  const [pending] = await queryRows<{ gun: string | null }>(
+    db,
+    sql`SELECT sum(dusulen_gun) AS gun FROM leave_requests WHERE employee_id = ${employeeId} AND durum = 'BEKLIYOR'`,
+  );
+  return round1((await leaveBalance(db, employeeId)).bakiye_gun - Number(pending?.gun ?? 0));
+}
+
 const workHours = (emp: EmployeeRow, tarih: string): Interval =>
   localRange(tarih, emp.mesaiBaslangic ?? DEFAULT_WORK_HOURS.baslangic, emp.mesaiBitis ?? DEFAULT_WORK_HOURS.bitis, emp.saatDilimi);
 
@@ -160,7 +301,7 @@ export const leaveRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPlugin
   async (app) => {
     app.addHook("preHandler", requireUser(db, auth));
 
-    const toItem = async (u: AuthUser, r: ViewRow, m: Meta | undefined, now: Date) => ({
+    const toItem = async (u: Actor, r: ViewRow, m: Meta | undefined, now: Date) => ({
       id: r.id,
       calisan: { employee_id: r.employee_id, crm_personel_id: r.crm_personel_id, ad_soyad: r.ad_soyad },
       baslangic: r.baslangic.toISOString(),
@@ -176,7 +317,7 @@ export const leaveRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPlugin
       iptal_edebilir: m ? await mayCancel(db, u, m, now) : false,
     });
 
-    const viewerOf = (u: AuthUser) => ({ employeeId: u.employeeId, ik: isHr(u) });
+    const viewerOf = (u: Actor) => ({ employeeId: u.employeeId, ik: u.hr });
 
     app.get(
       "/leave-types",
@@ -204,9 +345,10 @@ export const leaveRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPlugin
         },
       },
       async (req) => {
-        const u = req.authUser!;
+        const user = req.authUser!;
+        const u = actorOf(user);
         const now = new Date();
-        const bugun = businessDayOf(now, u.saatDilimi);
+        const bugun = businessDayOf(now, user.saatDilimi);
         const from = req.query.from ?? addDays(bugun, -30);
         const to = req.query.to ?? addDays(bugun, 60);
         const rows = await withViewer(db, viewerOf(u), (v) =>
@@ -240,80 +382,16 @@ export const leaveRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPlugin
         },
       },
       async (req, reply) => {
-        const u = req.authUser!;
+        const user = req.authUser!;
+        const u = actorOf(user);
         const b = req.body;
         const now = new Date();
-        const emp = await loadEmployee(db, u.employeeId);
-        if (!emp) throw new HttpError(404, "Çalışan bulunamadı");
-        const [type] = await queryRows<{ id: number; birim: "GUN" | "YARIM_GUN" | "SAAT"; bakiyeden_duser: boolean; ozel_nitelikli: boolean }>(
-          db,
-          sql`SELECT id, birim, bakiyeden_duser, ozel_nitelikli FROM leave_types WHERE id = ${b.leave_type_id} AND aktif`,
-        );
-        if (!type) throw new HttpError(400, "İzin türü bulunamadı");
-        if (type.birim !== b.aralik.kapsam) throw new HttpError(400, `Bu izin türü ${type.birim} kapsamıyla girilir`);
-
-        let aralik: Interval;
-        let gun: number;
-        const a = b.aralik;
-        if (a.kapsam === "GUN") {
-          if (a.son_gun < a.ilk_gun) throw new HttpError(400, "Son gün ilk günden önce olamaz");
-          if (addDays(a.ilk_gun, MAX_DAYS - 1) < a.son_gun) throw new HttpError(400, `En fazla ${MAX_DAYS} gün`);
-          aralik = { baslangic: businessDayWindow(a.ilk_gun, emp.saatDilimi).baslangic, bitis: businessDayWindow(a.son_gun, emp.saatDilimi).bitis };
-          gun = [...(await workdayShares(db, emp, a.ilk_gun, a.son_gun)).values()].reduce((s, x) => s + x, 0);
-          if (gun === 0 && !type.ozel_nitelikli) throw new HttpError(400, "Seçilen günlerde çalışma beklenmiyor (hafta tatili ya da resmi tatil)");
-        } else if (a.kapsam === "YARIM_GUN") {
-          const share = (await workdayShares(db, emp, a.tarih, a.tarih)).get(a.tarih) ?? 0;
-          if (share < 1) throw new HttpError(400, "Bu gün tam çalışma günü değil");
-          const mesai = workHours(emp, a.tarih);
-          // Ofisin öğle arası yoksa gün 13:00'te bölünür (aynı uçlu localRange ertesi güne taşar; doğrudan an kullanılır).
-          const split = zonedToUtc(a.tarih, HALF_DAY_HOLIDAY_START, emp.saatDilimi);
-          const lunch = lunchWindow(emp, a.tarih) ?? { baslangic: split, bitis: split };
-          aralik = a.yarim === "SABAH" ? { baslangic: mesai.baslangic, bitis: lunch.bitis } : { baslangic: lunch.baslangic, bitis: mesai.bitis };
-          if (aralik.bitis <= aralik.baslangic) throw new HttpError(400, "Mesai saatleri yarım gün izne uygun değil");
-          gun = 0.5;
-        } else {
-          aralik = { baslangic: new Date(a.baslangic), bitis: new Date(a.bitis) };
-          if (aralik.bitis <= aralik.baslangic) throw new HttpError(400, "Bitiş başlangıçtan sonra olmalı");
-          const tarih = businessDayOf(aralik.baslangic, emp.saatDilimi);
-          if (aralik.bitis > businessDayWindow(tarih, emp.saatDilimi).bitis) throw new HttpError(400, "Saatlik izin tek bir iş günü içinde olmalı");
-          const mesai = workHours(emp, tarih);
-          gun = round1((aralik.bitis.getTime() - aralik.baslangic.getTime()) / (mesai.bitis.getTime() - mesai.baslangic.getTime()));
-        }
-        const dusulen = type.bakiyeden_duser ? gun : null;
-        if (aralik.baslangic < now && !type.ozel_nitelikli && !b.not_metni) {
-          throw new HttpError(400, "Başlamış ya da geçmiş tarihli izin için gerekçe yazılmalı");
-        }
-
-        const [overlap] = await queryRows<{ id: string }>(
-          db,
-          sql`SELECT id FROM leave_requests WHERE employee_id = ${u.employeeId} AND id <> ${b.id} AND durum IN ('BEKLIYOR','ONAYLANDI')
-              AND tstzrange(baslangic, bitis) && tstzrange(${aralik.baslangic.toISOString()}, ${aralik.bitis.toISOString()})`,
-        );
-        if (overlap) throw new HttpError(409, "Bu aralıkla çakışan bir izin talebi var");
-
-        const created = await db.transaction(async (tx) => {
-          const res = await tx.execute(sql`
-            INSERT INTO leave_requests (id, employee_id, leave_type_id, baslangic, bitis, dusulen_gun, durum, talep_eden, not_metni)
-            VALUES (${b.id}, ${u.employeeId}, ${type.id}, ${aralik.baslangic.toISOString()}, ${aralik.bitis.toISOString()}, ${dusulen},
-                    'BEKLIYOR', ${u.employeeId}, ${b.not_metni ?? null})
-            ON CONFLICT (id) DO NOTHING`);
-          if (!res.rowCount) return false;
-          await audit(tx, u.employeeId, "IZIN_TALEP", `leave_request:${b.id}`, { leave_type_id: type.id, dusulen_gun: dusulen });
-          // Rapor onaylanana kadar da izinli sayılır: takvim hemen değişir.
-          if (type.ozel_nitelikli) await enqueueRange(tx, u.employeeId, aralik.baslangic, aralik.bitis);
-          return true;
-        });
-
+        const created = await submitLeave(db, u.employeeId, b);
         const [row] = await withViewer(db, viewerOf(u), (v) => queryRows<ViewRow>(v, sql`${viewSelect} WHERE v.id = ${b.id} AND v.employee_id = gtts_izleyen()`));
         if (!row) throw new HttpError(409, "Bu kimlik başka bir kayıtta kullanılmış");
         const meta = await loadMeta(db, [b.id]);
-        const [pending] = await queryRows<{ gun: string | null }>(
-          db,
-          sql`SELECT sum(dusulen_gun) AS gun FROM leave_requests WHERE employee_id = ${u.employeeId} AND durum = 'BEKLIYOR'`,
-        );
-        const bakiye = (await leaveBalance(db, u.employeeId)).bakiye_gun - Number(pending?.gun ?? 0);
         const item = await toItem(u, row, meta.get(b.id), now);
-        return reply.code(created ? 201 : 200).send({ ...item, bakiye_sonrasi_gun: round1(bakiye) });
+        return reply.code(created ? 201 : 200).send({ ...item, bakiye_sonrasi_gun: await balanceAfterPending(db, u.employeeId) });
       },
     );
 
@@ -331,7 +409,8 @@ export const leaveRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPlugin
         },
       },
       async (req) => {
-        const u = req.authUser!;
+        const user = req.authUser!;
+        const u = actorOf(user);
         const m = (await loadMeta(db, [req.params.id])).get(req.params.id);
         if (!m) throw new HttpError(404, "İzin talebi bulunamadı");
         if (m.durum !== "BEKLIYOR") throw new HttpError(409, "Bu talebe zaten karar verilmiş");
@@ -376,29 +455,9 @@ export const leaveRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPlugin
         },
       },
       async (req, reply) => {
-        const u = req.authUser!;
-        const now = new Date();
-        const m = (await loadMeta(db, [req.params.id])).get(req.params.id);
-        if (!m) throw new HttpError(404, "İzin talebi bulunamadı");
-        if (m.durum === "IPTAL" || m.durum === "REDDEDILDI") throw new HttpError(409, "Talep zaten kapanmış");
-        if (!(await mayCancel(db, u, m, now))) {
-          throw new HttpError(403, m.durum === "ONAYLANDI" && m.baslangic <= now ? "Başlamış izni yalnızca İK iptal edebilir" : "Bu izni iptal etme yetkin yok");
-        }
-        const gerekce = req.body.gerekce?.trim() || null;
-        const done = await db.transaction(async (tx) => {
-          const res = await tx.execute(sql`UPDATE leave_requests SET durum = 'IPTAL' WHERE id = ${m.id} AND durum = ${m.durum} RETURNING id`);
-          if (!res.rowCount) return false;
-          const gun = Number(m.dusulen_gun ?? 0);
-          if (m.durum === "ONAYLANDI" && gun > 0) {
-            await tx.execute(sql`
-              INSERT INTO leave_balances (employee_id, hareket, gun, leave_request_id, gerekce)
-              VALUES (${m.employee_id}, 'DUZELTME', ${gun}, ${m.id}, 'İzin iptali')`);
-          }
-          await enqueueRange(tx, m.employee_id, m.baslangic, m.bitis);
-          await audit(tx, u.employeeId, "IZIN_IPTAL", `leave_request:${m.id}`, { calisan: m.employee_id, onceki_durum: m.durum, gerekce });
-          return true;
-        });
-        if (!done) throw new HttpError(409, "Talep bu sırada değişti; yeniden deneyin");
+        const user = req.authUser!;
+        const u = actorOf(user);
+        await cancelLeave(db, u, req.params.id, req.body.gerekce);
         return reply.code(204).send(null);
       },
     );
@@ -415,7 +474,8 @@ export const leaveRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPlugin
         },
       },
       async (req) => {
-        const u = req.authUser!;
+        const user = req.authUser!;
+        const u = actorOf(user);
         if (req.params.employee_id !== u.employeeId && !isHr(u)) throw new HttpError(403, "Başkasının izin bakiyesini yalnızca İK görür");
         return leaveBalance(db, req.params.employee_id);
       },
@@ -435,7 +495,8 @@ export const leaveRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPlugin
         },
       },
       async (req) => {
-        const u = req.authUser!;
+        const user = req.authUser!;
+        const u = actorOf(user);
         if (!isHr(u)) throw new HttpError(403, "Bakiyeyi yalnızca İK düzeltebilir");
         if (req.params.employee_id === u.employeeId) throw new HttpError(403, "Kendi bakiyeni düzeltemezsin");
         const [e] = await queryRows<{ id: string }>(db, sql`SELECT id FROM employees WHERE id = ${req.params.employee_id}`);

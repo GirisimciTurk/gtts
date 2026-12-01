@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<title>İzin talebi</title>
+<link rel="stylesheet" href="ortak.css">
+</head>
+<body>
+  <h1>İzin talebi</h1>
+  <p class="alt" id="bakiye"></p>
+  <section>
+    <h2>Yeni talep</h2>
+    <div class="satir"><select id="tur" style="flex:1"></select></div>
+    <div class="satir" id="gun">
+      <label>İlk gün <input type="date" id="ilk"></label>
+      <label>Son gün <input type="date" id="son"></label>
+    </div>
+    <div class="satir" id="yarim" hidden>
+      <input type="date" id="yarimTarih">
+      <label><input type="radio" name="yarim" value="SABAH" checked> Sabah</label>
+      <label><input type="radio" name="yarim" value="OGLEDEN_SONRA"> Öğleden sonra</label>
+    </div>
+    <div class="satir" id="saat" hidden>
+      <input type="date" id="saatTarih">
+      <label>Başlangıç <input type="time" id="bas" value="09:00"></label>
+      <label>Bitiş <input type="time" id="bit" value="11:00"></label>
+    </div>
+    <p class="alt" id="raporNotu" hidden>Raporun yalnızca tarihlerini gir; tanı ve hastane bilgisi yazma. Rapor İK'ya gider, yöneticin yalnızca "izinli" görür.</p>
+    <textarea id="not" maxlength="500" placeholder="Not (isteğe bağlı; geçmiş bir gün için gerekçe zorunlu)"></textarea>
+    <div class="dugmeler"><button class="ana" id="gonder">Talep et</button></div>
+  </section>
+  <section>
+    <h2>Taleplerim</h2>
+    <div class="liste" id="liste"></div>
+  </section>
+  <div class="hata" id="hata"></div>
+  <div class="dugmeler"><button id="kapat">Kapat</button></div>
+  <script type="module">
+    import { kapat, api, saatMetni, gunMetni, el, yerelAn, bugunYerel } from "./ortak.js";
+
+    const $ = (id) => document.getElementById(id);
+    const hata = $("hata");
+    const DURUM = { BEKLIYOR: "Onay bekliyor", ONAYLANDI: "Onaylandı", REDDEDILDI: "Reddedildi", IPTAL: "İptal" };
+    let turler = [];
+    for (const id of ["ilk", "son", "yarimTarih", "saatTarih"]) $(id).value = bugunYerel();
+    $("kapat").addEventListener("click", kapat);
+
+    const secili = () => turler.find((t) => String(t.id) === $("tur").value);
+    function kapsamGoster() {
+      const t = secili();
+      if (!t) return;
+      $("gun").hidden = t.birim !== "GUN";
+      $("yarim").hidden = t.birim !== "YARIM_GUN";
+      $("saat").hidden = t.birim !== "SAAT";
+      $("raporNotu").hidden = !t.ozel_nitelikli;
+    }
+    $("tur").addEventListener("change", kapsamGoster);
+
+    function goster(d) {
+      if (!turler.length) {
+        turler = d.turler;
+        $("tur").replaceChildren(...turler.map((t) => el("option", { value: String(t.id) }, t.ad)));
+        kapsamGoster();
+      }
+      $("bakiye").textContent = `Yıllık izin bakiyen: ${d.bakiye_gun} gün` +
+        (d.bakiye_sonrasi_gun !== d.bakiye_gun ? ` (bekleyen talepler onaylanırsa ${d.bakiye_sonrasi_gun} gün)` : "");
+      $("liste").replaceChildren(...(d.izinler.length ? d.izinler.map(satir) : [el("p", { class: "bos" }, "Talep yok.")]));
+    }
+
+    function satir(i) {
+      // Gün kapsamlı izin 05:00'ten 05:00'e tam gün katlarıdır: tarih aralığı; değilse saatler.
+      const ms = new Date(i.bitis) - new Date(i.baslangic);
+      const sonGun = gunMetni(new Date(new Date(i.bitis) - 1).toISOString());
+      const aralik = ms % 86400000 === 0
+        ? (ms === 86400000 ? gunMetni(i.baslangic) : `${gunMetni(i.baslangic)} – ${sonGun}`)
+        : `${gunMetni(i.baslangic)} ${saatMetni(i.baslangic)} – ${saatMetni(i.bitis)}`;
+      return el("div", { class: "satir" },
+        el("span", { class: "baslik" }, `${i.tur} · ${aralik}`),
+        i.dusulen_gun ? el("span", { class: "sure" }, `${i.dusulen_gun} gün`) : null,
+        el("span", { class: "etiket" }, DURUM[i.durum] ?? i.durum),
+        i.karar_gerekcesi ? el("span", { class: "sure" }, i.karar_gerekcesi) : null,
+        i.iptal_edebilir
+          ? el("button", { onclick: async () => {
+              const r = await api("POST", `/agent/leave/${i.id}/cancel`, {});
+              if (r.durum === 200) goster(r.govde); else hata.textContent = r.govde?.hata ?? "İptal edilemedi.";
+            } }, i.durum === "BEKLIYOR" ? "Geri çek" : "İptal et")
+          : null);
+    }
+
+    $("gonder").addEventListener("click", async () => {
+      hata.textContent = "";
+      const t = secili();
+      let aralik;
+      if (t.birim === "GUN") aralik = { kapsam: "GUN", ilk_gun: $("ilk").value, son_gun: $("son").value || $("ilk").value };
+      else if (t.birim === "YARIM_GUN") aralik = { kapsam: "YARIM_GUN", tarih: $("yarimTarih").value, yarim: document.querySelector("input[name=yarim]:checked").value };
+      else aralik = { kapsam: "SAAT", baslangic: yerelAn($("saatTarih").value, $("bas").value), bitis: yerelAn($("saatTarih").value, $("bit").value) };
+      const govde = { id: crypto.randomUUID(), leave_type_id: t.id, aralik };
+      if ($("not").value.trim()) govde.not_metni = $("not").value.trim();
+      const r = await api("POST", "/agent/leave", govde);
+      if (r.durum === 200 || r.durum === 201) { $("not").value = ""; goster(r.govde); }
+      else hata.textContent = r.govde?.hata ?? "Talep kaydedilemedi.";
+    });
+
+    const r = await api("GET", "/agent/leave");
+    if (r.durum === 200) goster(r.govde); else hata.textContent = r.govde?.hata ?? "İzin bilgileri alınamadı.";
+  </script>
+</body>
+</html>

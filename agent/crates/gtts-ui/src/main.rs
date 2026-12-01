@@ -22,6 +22,7 @@ const WINDOWS: &[(&str, &str, f64, f64)] = &[
     ("plan", "GTTS — Sabah planı", 500.0, 640.0),
     ("rapor", "GTTS — Akşam raporu", 580.0, 700.0),
     ("saha", "GTTS — Saha bildirimi", 480.0, 620.0),
+    ("izin", "GTTS — İzin talebi", 500.0, 640.0),
     ("toplanti", "GTTS — Toplantıya giriyorum", 440.0, 560.0),
     ("oneri", "GTTS — Toplantı önerileri", 460.0, 440.0),
 ];

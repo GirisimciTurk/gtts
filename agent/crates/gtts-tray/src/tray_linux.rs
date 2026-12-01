@@ -125,6 +125,15 @@ impl ksni::Tray for GttsTray {
                 ..Default::default()
             }
             .into(),
+            StandardItem {
+                label: "İzin talebi…".into(),
+                enabled: connected,
+                activate: Box::new(|t: &mut Self| {
+                    let _ = t.cmd.send(TrayCommand::OpenWindow("izin"));
+                }),
+                ..Default::default()
+            }
+            .into(),
             MenuItem::Separator,
             StandardItem {
                 label: "GTTS hakkında".into(),

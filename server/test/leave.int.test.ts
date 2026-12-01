@@ -8,7 +8,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { buildApp } from "../src/app.js";
 import { createDb } from "../src/db/client.js";
 import { migrate } from "../src/db/migrate.js";
-import { createTestAuth, type TestAuth } from "./helpers/auth.js";
+import { createTestAuth, registerDevice, type RegisteredDevice, type TestAuth } from "./helpers/auth.js";
 
 const url = process.env.TEST_DATABASE_URL;
 
@@ -45,7 +45,7 @@ describe.skipIf(!url)("izin talepleri", () => {
     await pool.query(`INSERT INTO leave_balances (employee_id, hareket, gun, gerekce) VALUES ($1, 'HAK_EDIS', 14, 'test')`, [id.ali]);
     await pool.query(`INSERT INTO holidays (id, tarih, ad, ulke, kapsam, tur) VALUES ($1, '2027-03-08', 'Test tatili', 'TR', 'TAM', 'RESMI')`, [randomUUID()]);
     auth = await createTestAuth();
-    app = await buildApp(createDb(pool), { logger: false }, { userAuth: auth.userAuth });
+    app = await buildApp(createDb(pool), { logger: false }, { userAuth: auth.userAuth, agentAuth: auth.agentAuth });
   });
 
   afterAll(async () => {
@@ -134,5 +134,32 @@ describe.skipIf(!url)("izin talepleri", () => {
     expect((await call("ik", "POST", `/leave-balances/${id.ali}/adjust`, { gun: 0.3, gerekce: "x" }, IK)).statusCode).toBe(400);
     const { rows } = await pool.query(`SELECT count(*)::int AS n FROM audit_log WHERE islem = 'IZIN_BAKIYE_DUZELTME'`);
     expect(rows[0].n).toBe(1);
+  });
+
+  describe("ajan (tepsi) üzerinden", () => {
+    let cihaz: RegisteredDevice;
+    const ajan = (method: "GET" | "POST", path: string, payload?: object) =>
+      app.inject({ method, url: `/api/v1${path}`, headers: cihaz.headers, payload });
+
+    it("türler, kendi talepleri ve bakiye; talep açar ve geri çeker", async () => {
+      cihaz = await registerDevice(app, auth, "ali");
+      const ilk = (await ajan("GET", "/agent/leave")).json();
+      expect(ilk.turler).toHaveLength(6);
+      expect(ilk.izinler.every((i: { calisan: { crm_personel_id: string } }) => i.calisan.crm_personel_id === "ali")).toBe(true);
+      const talepId = randomUUID();
+      const res = await ajan("POST", "/agent/leave", { id: talepId, leave_type_id: 1, aralik: { kapsam: "GUN", ilk_gun: "2027-04-05", son_gun: "2027-04-06" } });
+      expect(res.statusCode).toBe(201);
+      const body = res.json();
+      expect(body.izinler.find((i: { id: string }) => i.id === talepId)).toMatchObject({ tur: "Yıllık ücretli izin", durum: "BEKLIYOR", dusulen_gun: 2, iptal_edebilir: true });
+      expect(body.bakiye_sonrasi_gun).toBe(body.bakiye_gun - 2);
+      const geri = await ajan("POST", `/agent/leave/${talepId}/cancel`, {});
+      expect(geri.statusCode).toBe(200);
+      expect(geri.json().izinler.find((i: { id: string }) => i.id === talepId).durum).toBe("IPTAL");
+    });
+
+    it("başkasının talebi ajan üzerinden iptal edilemez", async () => {
+      const ayse = (await talep("ayse", { leave_type_id: 1, aralik: { kapsam: "GUN", ilk_gun: "2027-05-03", son_gun: "2027-05-03" } })).json().id;
+      expect((await ajan("POST", `/agent/leave/${ayse}/cancel`, {})).statusCode).toBe(404);
+    });
   });
 });
