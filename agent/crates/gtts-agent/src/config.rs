@@ -1,39 +1,58 @@
 use std::{path::PathBuf, time::Duration};
 
 use anyhow::{Context, bail};
-use uuid::Uuid;
 
-/// Ajan yapılandırması. Pilotta ortam değişkenlerinden okunur; kayıt akışı
-/// (`/agent/register`, OAuth2 cihaz akışı) gelince cihaz kimliği oradan alınacak.
+/// Ajan yapılandırması (ortam değişkenleri). Cihaz kimliği, sertifika ve token'lar
+/// kayıt sırasında durum klasörüne yazılır (bkz. `identity`).
 #[derive(Debug, Clone)]
 pub struct Config {
     /// Zaman Servisi taban adresi, ör. https://gtts.example.com/api/v1
     pub server_url: String,
-    pub device_id: Uuid,
-    pub queue_path: PathBuf,
+    /// CRM'in OIDC yayıncısı; cihaz akışı ve token yenileme uçları buradan keşfedilir.
+    pub crm_issuer: String,
+    /// Kimlik, token ve kuyruk dosyalarının klasörü.
+    pub state_dir: PathBuf,
+    /// Yalnızca geliştirme: sunucu sertifikasını imzalayan ek kök CA (PEM).
+    pub server_ca_file: Option<PathBuf>,
     pub flush_interval: Duration,
+}
+
+/// Sistem servisi olarak çalışan ajanın varsayılan durum klasörü.
+fn default_state_dir() -> PathBuf {
+    if cfg!(target_os = "windows") {
+        PathBuf::from(std::env::var_os("ProgramData").unwrap_or_else(|| "C:\\ProgramData".into())).join("GTTS")
+    } else if cfg!(target_os = "macos") {
+        PathBuf::from("/Library/Application Support/GTTS")
+    } else {
+        PathBuf::from("/var/lib/gtts-agent")
+    }
+}
+
+fn require_https(name: &str, url: &str) -> anyhow::Result<String> {
+    let local = url.starts_with("http://localhost") || url.starts_with("http://127.0.0.1");
+    if !url.starts_with("https://") && !local {
+        bail!("{name} https olmalı (yalnızca localhost için http kabul edilir)");
+    }
+    Ok(url.trim_end_matches('/').to_owned())
 }
 
 impl Config {
     pub fn from_env() -> anyhow::Result<Self> {
         let server_url = std::env::var("GTTS_SERVER_URL").context("GTTS_SERVER_URL tanımlı değil")?;
-        if !server_url.starts_with("https://") && !server_url.starts_with("http://localhost") {
-            bail!("GTTS_SERVER_URL https olmalı (yalnızca localhost için http kabul edilir)");
-        }
-        let device_id = std::env::var("GTTS_DEVICE_ID")
-            .context("GTTS_DEVICE_ID tanımlı değil")?
-            .parse()
-            .context("GTTS_DEVICE_ID geçerli bir UUID değil")?;
-        let queue_path = std::env::var_os("GTTS_QUEUE_PATH")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| PathBuf::from("gtts-queue.db"));
+        let crm_issuer = std::env::var("GTTS_CRM_ISSUER").context("GTTS_CRM_ISSUER tanımlı değil")?;
+        let state_dir = std::env::var_os("GTTS_STATE_DIR").map(PathBuf::from).unwrap_or_else(default_state_dir);
         let flush_secs = std::env::var("GTTS_FLUSH_SECS").ok().and_then(|s| s.parse().ok()).unwrap_or(30);
 
         Ok(Self {
-            server_url: server_url.trim_end_matches('/').to_owned(),
-            device_id,
-            queue_path,
+            server_url: require_https("GTTS_SERVER_URL", &server_url)?,
+            crm_issuer: require_https("GTTS_CRM_ISSUER", &crm_issuer)?,
+            state_dir,
+            server_ca_file: std::env::var_os("GTTS_SERVER_CA_FILE").map(PathBuf::from),
             flush_interval: Duration::from_secs(flush_secs),
         })
+    }
+
+    pub fn queue_path(&self) -> PathBuf {
+        self.state_dir.join("queue.db")
     }
 }

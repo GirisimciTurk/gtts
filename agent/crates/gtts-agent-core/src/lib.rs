@@ -5,6 +5,7 @@
 
 pub mod event;
 pub mod queue;
+pub mod register;
 
 use std::time::Duration;
 

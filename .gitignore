@@ -1,6 +1,8 @@
 node_modules/
 dist/
 coverage/
+# Yerel geliştirme anahtarları ve sertifikaları (tools/dev-crm, device-ca)
+.dev/
 *.log
 .env
 .env.*
@@ -14,3 +16,6 @@ agent/target/
 .idea/
 .vscode/*
 !.vscode/extensions.json
+
+# Cihaz CA anahtarı (deploy/secrets)
+deploy/secrets/

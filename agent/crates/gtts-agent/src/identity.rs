@@ -1,0 +1,163 @@
+//! Cihaz kimliği: kayıtta üretilen anahtar, sunucunun imzaladığı sertifika ve CRM token'ları.
+//!
+//! Durum klasöründeki dosyalar:
+//!
+//! | Dosya             | İçerik                                         | İzin |
+//! |-------------------|------------------------------------------------|------|
+//! | `device.json`     | Cihaz kimliği, sahiplik, sertifika bitişi      | 0644 |
+//! | `device-key.pem`  | Cihazın özel anahtarı (ECDSA P-256, PKCS#8)    | 0600 |
+//! | `device-cert.pem` | Cihaz CA'sının imzaladığı istemci sertifikası  | 0644 |
+//! | `tokens.json`     | CRM yenileme ve erişim token'ları              | 0600 |
+//!
+//! Özel anahtar cihazdan hiç çıkmaz. İşletim sistemi anahtar deposuna taşınması, kuyruk
+//! şifrelemesiyle (SQLCipher) birlikte ayrı bir iştir.
+
+use std::{
+    io::Write,
+    path::{Path, PathBuf},
+};
+
+use anyhow::{Context, bail};
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use uuid::Uuid;
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct DeviceInfo {
+    pub device_id: Uuid,
+    pub sahiplik: String,
+    pub ofis_id: Option<i64>,
+    pub sertifika_bitis: DateTime<Utc>,
+    pub kayit_zamani: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Tokens {
+    pub refresh_token: String,
+    pub access_token: Option<String>,
+    pub access_expires: Option<DateTime<Utc>>,
+}
+
+pub struct StateDir {
+    root: PathBuf,
+}
+
+/// Dosyayı önce geçici bir ada yazar, sonra yerine taşır; yarım yazılmış dosya kalmaz.
+fn write_atomic(path: &Path, data: &[u8], secret: bool) -> anyhow::Result<()> {
+    let tmp = path.with_extension("tmp");
+    {
+        let mut opts = std::fs::OpenOptions::new();
+        opts.write(true).create(true).truncate(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            opts.mode(if secret { 0o600 } else { 0o644 });
+        }
+        #[cfg(not(unix))]
+        let _ = secret; // Windows/macOS: ProgramData ve /Library izinleri kurulum paketinde ayarlanır.
+        let mut f = opts.open(&tmp).with_context(|| format!("{} yazılamadı", tmp.display()))?;
+        f.write_all(data)?;
+        f.sync_all()?;
+    }
+    std::fs::rename(&tmp, path).with_context(|| format!("{} yazılamadı", path.display()))?;
+    Ok(())
+}
+
+impl StateDir {
+    pub fn new(root: impl Into<PathBuf>) -> Self {
+        Self { root: root.into() }
+    }
+
+    pub fn create(&self) -> anyhow::Result<()> {
+        std::fs::create_dir_all(&self.root).with_context(|| format!("{} oluşturulamadı", self.root.display()))?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&self.root, std::fs::Permissions::from_mode(0o700))?;
+        }
+        Ok(())
+    }
+
+    fn path(&self, name: &str) -> PathBuf {
+        self.root.join(name)
+    }
+
+    fn read_json<T: DeserializeOwned>(&self, name: &str) -> anyhow::Result<Option<T>> {
+        let p = self.path(name);
+        match std::fs::read(&p) {
+            Ok(bytes) => Ok(Some(serde_json::from_slice(&bytes).with_context(|| format!("{} bozuk", p.display()))?)),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(e).with_context(|| format!("{} okunamadı", p.display())),
+        }
+    }
+
+    pub fn is_registered(&self) -> bool {
+        self.path("device.json").exists()
+    }
+
+    /// Kaydı yazar: önce anahtar ve sertifika, en son device.json (kayıt tamamlandı işareti).
+    pub fn save_registration(&self, info: &DeviceInfo, key_pem: &str, cert_pem: &str, tokens: &Tokens) -> anyhow::Result<()> {
+        self.create()?;
+        write_atomic(&self.path("device-key.pem"), key_pem.as_bytes(), true)?;
+        write_atomic(&self.path("device-cert.pem"), cert_pem.as_bytes(), false)?;
+        self.save_tokens(tokens)?;
+        write_atomic(&self.path("device.json"), &serde_json::to_vec_pretty(info)?, false)
+    }
+
+    pub fn load_device(&self) -> anyhow::Result<DeviceInfo> {
+        match self.read_json("device.json")? {
+            Some(d) => Ok(d),
+            None => bail!("cihaz kayıtlı değil; önce `gtts-agent register` çalıştırın"),
+        }
+    }
+
+    /// İstemci kimliği: sertifika + özel anahtar (reqwest `Identity::from_pem` biçimi).
+    pub fn identity_pem(&self) -> anyhow::Result<Vec<u8>> {
+        let mut pem = std::fs::read(self.path("device-cert.pem")).context("device-cert.pem okunamadı")?;
+        pem.extend(std::fs::read(self.path("device-key.pem")).context("device-key.pem okunamadı")?);
+        Ok(pem)
+    }
+
+    pub fn load_tokens(&self) -> anyhow::Result<Option<Tokens>> {
+        self.read_json("tokens.json")
+    }
+
+    pub fn save_tokens(&self, tokens: &Tokens) -> anyhow::Result<()> {
+        write_atomic(&self.path("tokens.json"), &serde_json::to_vec(tokens)?, true)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn kayit_yazilir_ve_okunur() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = StateDir::new(dir.path().join("gtts"));
+        assert!(!state.is_registered());
+        assert!(state.load_device().is_err());
+
+        let info = DeviceInfo {
+            device_id: Uuid::new_v4(),
+            sahiplik: "SIRKET".into(),
+            ofis_id: Some(1),
+            sertifika_bitis: Utc::now(),
+            kayit_zamani: Utc::now(),
+        };
+        let tokens = Tokens { refresh_token: "r".into(), access_token: None, access_expires: None };
+        state.save_registration(&info, "KEY", "CERT", &tokens).unwrap();
+
+        assert!(state.is_registered());
+        assert_eq!(state.load_device().unwrap(), info);
+        assert_eq!(state.load_tokens().unwrap(), Some(tokens));
+        assert_eq!(state.identity_pem().unwrap(), b"CERTKEY");
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(dir.path().join("gtts/device-key.pem")).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o600);
+        }
+    }
+}

@@ -2,7 +2,8 @@ import { and, desc, eq, gt, inArray, lt, sql } from "drizzle-orm";
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
 import { AgentEventsRequest, AgentEventsResponse, ErrorResponse } from "@gtts/api";
 import type { Db } from "../db/client.js";
-import { agentEventIds, agentEvents, calendarEvents, devices, offices } from "../db/schema.js";
+import { agentEventIds, agentEvents, calendarEvents, offices } from "../db/schema.js";
+import { requireDevice, type AgentAuthOptions } from "../auth/agent-auth.js";
 import {
   classifiableIntervals,
   hasClockSkew,
@@ -14,39 +15,38 @@ import {
 
 /**
  * POST /api/v1/agent/events — ajanın olay toplu gönderimi.
- *
- * TODO(1. aşama): mTLS cihaz sertifikası + OIDC token doğrulaması. Şimdilik cihaz yalnızca
- * `device_id` ile tanınır; bu uç nokta kimlik doğrulama eklenmeden dışarı açılmamalıdır.
+ * Kimlik: cihaz sertifikası (vekil üzerinden mTLS) + ajan token'ı; gövdedeki `device_id`
+ * sertifikadaki cihazla aynı olmalıdır.
  */
-export const agentEventsRoutes = (db: Db): FastifyPluginAsyncZod =>
+export const agentEventsRoutes = (db: Db, auth: AgentAuthOptions | null): FastifyPluginAsyncZod =>
   async (app) => {
     app.post(
       "/agent/events",
       {
+        preHandler: requireDevice(db, auth),
         schema: {
           tags: ["ajan"],
           summary: "Olay toplu gönderimi (en fazla 500 olay)",
+          security: [{ cihazSertifikasi: [], ajanToken: [] }],
           body: AgentEventsRequest,
-          response: { 202: AgentEventsResponse, 403: ErrorResponse, 404: ErrorResponse },
+          response: { 202: AgentEventsResponse, 401: ErrorResponse, 403: ErrorResponse, 503: ErrorResponse },
         },
       },
       async (req, reply) => {
         const body = req.body;
         const sunucuZamani = new Date();
+        const authDevice = req.authDevice!;
+        if (body.device_id !== authDevice.id) {
+          return reply.code(403).send({ hata: "device_id cihaz sertifikasıyla uyuşmuyor" });
+        }
 
-        const [device] = await db
-          .select({
-            employeeId: devices.employeeId,
-            officeId: devices.officeId,
-            aktif: devices.aktif,
-            officeMacs: offices.agGecidiMaclari,
-          })
-          .from(devices)
-          .leftJoin(offices, eq(offices.id, devices.officeId))
-          .where(eq(devices.id, body.device_id));
-
-        if (!device) return reply.code(404).send({ hata: "Cihaz kayıtlı değil" });
-        if (!device.aktif) return reply.code(403).send({ hata: "Cihaz devre dışı" });
+        const [office] = authDevice.officeId === null
+          ? []
+          : await db
+              .select({ macs: offices.agGecidiMaclari })
+              .from(offices)
+              .where(eq(offices.id, authDevice.officeId));
+        const device = { employeeId: authDevice.employeeId, officeId: authDevice.officeId, officeMacs: office?.macs ?? null };
 
         const gonderim = new Date(body.gonderim_zamani);
         const saatSapmasi = hasClockSkew(gonderim, sunucuZamani);

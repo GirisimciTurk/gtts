@@ -1,0 +1,22 @@
+{
+  "name": "@gtts/dev-crm",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Yalnızca geliştirme: sahte CRM (OAuth2 cihaz akışı, token, JWKS) ve yerel mTLS vekili",
+  "type": "module",
+  "scripts": {
+    "start": "tsx src/main.ts",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "echo \"@gtts/dev-crm: test yok\""
+  },
+  "dependencies": {
+    "@peculiar/x509": "^3.1.0",
+    "jose": "^6.2.18",
+    "reflect-metadata": "^0.2.2"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2"
+  }
+}

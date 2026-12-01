@@ -4,7 +4,6 @@
  */
 import { randomUUID } from "node:crypto";
 import pg from "pg";
-import { SignJWT, createLocalJWKSet, exportJWK, generateKeyPair, type CryptoKey } from "jose";
 import type { FastifyBaseLogger } from "fastify";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { buildApp } from "../src/app.js";
@@ -12,12 +11,11 @@ import { createDb, type Db } from "../src/db/client.js";
 import { migrate } from "../src/db/migrate.js";
 import { runDailyCompute } from "../src/jobs/daily-compute.js";
 import { zonedToUtc } from "../src/compute/tz.js";
+import { createTestAuth, registerDevice, type RegisteredDevice, type TestAuth } from "./helpers/auth.js";
 
 const url = process.env.TEST_DATABASE_URL;
 const TZ = "Europe/Istanbul";
 const GUN = "2026-11-30"; // Pazartesi
-const ISSUER = "https://crm.test";
-const AUDIENCE = "gtts-zaman-servisi";
 
 const at = (hhmm: string, date = GUN) => zonedToUtc(date, hhmm, TZ).toISOString();
 
@@ -25,7 +23,8 @@ describe.skipIf(!url)("günlük hesaplama, Benim günüm, Canlı durum", () => {
   let pool: pg.Pool;
   let db: Db;
   let app: Awaited<ReturnType<typeof buildApp>>;
-  let privateKey: CryptoKey;
+  let auth: TestAuth;
+  const devices: Record<"d1" | "d2", RegisteredDevice> = {} as never;
 
   const id = {
     sirket: randomUUID(),
@@ -38,31 +37,19 @@ describe.skipIf(!url)("günlük hesaplama, Benim günüm, Canlı durum", () => {
     mudur: randomUUID(),
     ofisMuduru: randomUUID(),
     ik: randomUUID(),
-    d1: randomUUID(),
-    d2: randomUUID(),
   };
 
-  async function token(sub: string, extra: Record<string, unknown> = {}, aud = AUDIENCE) {
-    return new SignJWT({ ...extra })
-      .setProtectedHeader({ alg: "ES256" })
-      .setSubject(sub)
-      .setIssuer(ISSUER)
-      .setAudience(aud)
-      .setIssuedAt()
-      .setExpirationTime("5m")
-      .sign(privateKey);
-  }
-
   async function get(path: string, sub: string, extra: Record<string, unknown> = {}) {
-    return app.inject({ method: "GET", url: `/api/v1${path}`, headers: { authorization: `Bearer ${await token(sub, extra)}` } });
+    return app.inject({ method: "GET", url: `/api/v1${path}`, headers: { authorization: `Bearer ${await auth.userToken(sub, extra)}` } });
   }
 
-  async function send(deviceId: string, events: { tip: string; cihaz_zamani: string }[]) {
+  async function send(d: "d1" | "d2", events: { tip: string; cihaz_zamani: string }[]) {
     const res = await app.inject({
       method: "POST",
       url: "/api/v1/agent/events",
+      headers: devices[d].headers,
       payload: {
-        device_id: deviceId,
+        device_id: devices[d].deviceId,
         gonderim_zamani: new Date().toISOString(),
         events: events.map((e) => ({ event_uuid: randomUUID(), ...e })),
       },
@@ -120,18 +107,11 @@ describe.skipIf(!url)("günlük hesaplama, Benim günüm, Canlı durum", () => {
          ($1, $4, '2026-01-01'), ($2, $4, '2026-01-01'), ($3, $5, '2026-01-01')`,
       [id.e1, id.e2, id.e3, id.ekipA, id.ekipB],
     );
-    await q(
-      `INSERT INTO devices (id, employee_id, platform, sahiplik, office_id, sertifika_parmakizi) VALUES
-         ($1, $2, 'linux', 'SIRKET', 1, 'x'), ($3, $4, 'windows', 'SIRKET', 1, 'y')`,
-      [id.d1, id.e1, id.d2, id.e2],
-    );
 
-    const keys = await generateKeyPair("ES256");
-    privateKey = keys.privateKey;
-    const jwk = { ...(await exportJWK(keys.publicKey)), alg: "ES256", kid: "test" };
-    app = await buildApp(db, { logger: false }, {
-      userAuth: { getKey: createLocalJWKSet({ keys: [jwk] }), issuer: ISSUER, audience: AUDIENCE },
-    });
+    auth = await createTestAuth();
+    app = await buildApp(db, { logger: false }, { userAuth: auth.userAuth, agentAuth: auth.agentAuth });
+    devices.d1 = await registerDevice(app, auth, "CRM-1");
+    devices.d2 = await registerDevice(app, auth, "CRM-2", { platform: "windows" });
   });
 
   afterAll(async () => {
@@ -140,7 +120,7 @@ describe.skipIf(!url)("günlük hesaplama, Benim günüm, Canlı durum", () => {
   });
 
   it("ajan olayları günü kuyruğa yazar, iş kapanan günü hesaplar ve kaydeder", async () => {
-    await send(id.d1, [
+    await send("d1", [
       { tip: "UNLOCK", cihaz_zamani: at("08:47") },
       ...heartbeats(at("08:47"), at("12:30")),
       { tip: "IDLE_START", cihaz_zamani: at("12:30") },
@@ -190,7 +170,7 @@ describe.skipIf(!url)("günlük hesaplama, Benim günüm, Canlı durum", () => {
   });
 
   it("geç gelen olay günü yeniden hesaplatır", async () => {
-    await send(id.d1, [
+    await send("d1", [
       { tip: "UNLOCK", cihaz_zamani: at("19:00") },
       ...heartbeats(at("19:00"), at("20:00")),
       { tip: "LOCK", cihaz_zamani: at("20:00") },
@@ -241,14 +221,7 @@ describe.skipIf(!url)("günlük hesaplama, Benim günüm, Canlı durum", () => {
 
   it("token yoksa, kitlesi yanlışsa ya da çalışan bilinmiyorsa reddeder", async () => {
     expect((await app.inject({ method: "GET", url: `/api/v1/me/day/${GUN}` })).statusCode).toBe(401);
-    const wrongAud = await new SignJWT({})
-      .setProtectedHeader({ alg: "ES256" })
-      .setSubject("CRM-1")
-      .setIssuer(ISSUER)
-      .setAudience("baska")
-      .setIssuedAt()
-      .setExpirationTime("5m")
-      .sign(privateKey);
+    const wrongAud = await auth.userToken("CRM-1", {}, { aud: "baska" });
     const bad = await app.inject({ method: "GET", url: `/api/v1/me/day/${GUN}`, headers: { authorization: `Bearer ${wrongAud}` } });
     expect(bad.statusCode).toBe(401);
     expect((await get(`/me/day/${GUN}`, "CRM-YOK")).statusCode).toBe(403);
@@ -266,8 +239,8 @@ describe.skipIf(!url)("günlük hesaplama, Benim günüm, Canlı durum", () => {
     const ago = (m: number) => new Date(Date.now() - m * 60_000).toISOString();
 
     beforeAll(async () => {
-      await send(id.d1, [{ tip: "UNLOCK", cihaz_zamani: ago(20) }, ...heartbeats(ago(20), ago(0))]);
-      await send(id.d2, [
+      await send("d1", [{ tip: "UNLOCK", cihaz_zamani: ago(20) }, ...heartbeats(ago(20), ago(0))]);
+      await send("d2", [
         { tip: "UNLOCK", cihaz_zamani: ago(40) },
         ...heartbeats(ago(40), ago(10)),
         { tip: "LOCK", cihaz_zamani: ago(10) },

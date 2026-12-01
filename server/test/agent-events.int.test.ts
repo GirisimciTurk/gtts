@@ -1,5 +1,5 @@
 /**
- * Gerçek PostgreSQL'e karşı entegrasyon testi. TEST_DATABASE_URL tanımlı değilse atlanır.
+ * Cihaz kaydı ve olay gönderimi, gerçek PostgreSQL'e karşı. TEST_DATABASE_URL tanımlı değilse atlanır.
  * Örnek: TEST_DATABASE_URL=postgres://postgres:gtts@localhost:55432/gtts_test pnpm test
  * Veritabanı her çalıştırmada sıfırlanır; üretim veritabanını vermeyin.
  */
@@ -7,16 +7,28 @@ import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { buildApp } from "../src/app.js";
+import { issueDeviceCertificate } from "../src/auth/device-ca.js";
 import { createDb } from "../src/db/client.js";
 import { migrate } from "../src/db/migrate.js";
+import {
+  CERT_HEADER,
+  certHeaderValue,
+  createTestAuth,
+  makeCsr,
+  registerDevice,
+  type RegisteredDevice,
+  type TestAuth,
+} from "./helpers/auth.js";
 
 const url = process.env.TEST_DATABASE_URL;
 
-describe.skipIf(!url)("POST /api/v1/agent/events", () => {
+describe.skipIf(!url)("ajan uç noktaları", () => {
   let pool: pg.Pool;
   let app: Awaited<ReturnType<typeof buildApp>>;
+  let auth: TestAuth;
+  let device: RegisteredDevice;
   const employeeId = randomUUID();
-  const deviceId = randomUUID();
+  const otherId = randomUUID();
 
   beforeAll(async () => {
     const admin = new pg.Client({ connectionString: url });
@@ -26,16 +38,14 @@ describe.skipIf(!url)("POST /api/v1/agent/events", () => {
     await migrate(url!, () => {});
 
     pool = new pg.Pool({ connectionString: url });
+    await pool.query(`INSERT INTO offices (id, ad, ag_gecidi_maclari) VALUES (1, 'Merkez', '{aa:bb:cc:dd:ee:ff}')`);
     await pool.query(
-      `INSERT INTO offices (id, ad, ag_gecidi_maclari) VALUES (1, 'Merkez', '{aa:bb:cc:dd:ee:ff}')`,
+      `INSERT INTO employees (id, crm_personel_id, office_id) VALUES ($1, 'CRM-1', 1), ($2, 'CRM-2', 1)`,
+      [employeeId, otherId],
     );
-    await pool.query(`INSERT INTO employees (id, crm_personel_id) VALUES ($1, 'CRM-1')`, [employeeId]);
-    await pool.query(
-      `INSERT INTO devices (id, employee_id, platform, sahiplik, office_id, sertifika_parmakizi)
-       VALUES ($1, $2, 'linux', 'SIRKET', 1, 'test')`,
-      [deviceId, employeeId],
-    );
-    app = await buildApp(createDb(pool), { logger: false });
+    auth = await createTestAuth();
+    app = await buildApp(createDb(pool), { logger: false }, { userAuth: auth.userAuth, agentAuth: auth.agentAuth });
+    device = await registerDevice(app, auth, "CRM-1", { cihaz_adi: "masa-01" });
   });
 
   afterAll(async () => {
@@ -45,83 +55,157 @@ describe.skipIf(!url)("POST /api/v1/agent/events", () => {
 
   const now = () => new Date().toISOString();
   const minutesAgo = (m: number) => new Date(Date.now() - m * 60_000).toISOString();
+  const heartbeat = () => ({
+    device_id: device.deviceId,
+    gonderim_zamani: now(),
+    events: [{ event_uuid: randomUUID(), tip: "HEARTBEAT", cihaz_zamani: now() }],
+  });
+  const post = (payload: object, headers: Record<string, string> = device.headers) =>
+    app.inject({ method: "POST", url: "/api/v1/agent/events", headers, payload });
 
-  it("olayları kabul eder ve tekrar gönderimde çift kayıt oluşturmaz", async () => {
-    const events = [
-      { event_uuid: randomUUID(), tip: "UNLOCK", cihaz_zamani: minutesAgo(40) },
-      { event_uuid: randomUUID(), tip: "IDLE_START", cihaz_zamani: minutesAgo(30) },
-      { event_uuid: randomUUID(), tip: "IDLE_END", cihaz_zamani: minutesAgo(5) },
-    ];
-    const payload = { device_id: deviceId, gonderim_zamani: now(), ag_gecidi_mac: "AA:BB:CC:DD:EE:FF", events };
+  describe("POST /agent/register", () => {
+    it("cihazı çalışana ve ofisine bağlar, sertifika parmak izini kaydeder", async () => {
+      const { rows } = await pool.query(
+        `SELECT employee_id, office_id, platform, sahiplik, cihaz_adi, aktif, sertifika_bitis > now() + interval '364 days' AS bir_yil
+         FROM devices WHERE id = $1`,
+        [device.deviceId],
+      );
+      expect(rows[0]).toEqual({
+        employee_id: employeeId,
+        office_id: 1,
+        platform: "linux",
+        sahiplik: "SIRKET",
+        cihaz_adi: "masa-01",
+        aktif: true,
+        bir_yil: true,
+      });
+    });
 
-    const first = await app.inject({ method: "POST", url: "/api/v1/agent/events", payload });
-    expect(first.statusCode).toBe(202);
-    const body = first.json();
-    expect(body).toMatchObject({ kabul: 3, tekrar: 0, saat_sapmasi: false });
-    expect(body.siniflandir).toHaveLength(1);
+    it("ajan token'ı olmadan ya da CRM ekranı token'ıyla kayıt yapılamaz", async () => {
+      const payload = { csr: await makeCsr(), platform: "linux", sahiplik: "SIRKET" };
+      const none = await app.inject({ method: "POST", url: "/api/v1/agent/register", payload });
+      expect(none.statusCode).toBe(401);
+      const screen = await app.inject({
+        method: "POST",
+        url: "/api/v1/agent/register",
+        headers: { authorization: `Bearer ${await auth.userToken("CRM-1")}` },
+        payload,
+      });
+      expect(screen.statusCode).toBe(401);
+      const unknown = await app.inject({
+        method: "POST",
+        url: "/api/v1/agent/register",
+        headers: { authorization: `Bearer ${await auth.agentToken("CRM-YOK")}` },
+        payload,
+      });
+      expect(unknown.statusCode).toBe(403);
+    });
 
-    const again = await app.inject({ method: "POST", url: "/api/v1/agent/events", payload });
-    expect(again.json()).toMatchObject({ kabul: 0, tekrar: 3, siniflandir: [] });
-
-    const { rows } = await pool.query(
-      `SELECT count(*)::int AS n, bool_and(ag_eslesti) AS eslesti, bool_or(gecikmeli) AS gecikmeli
-       FROM agent_events WHERE device_id = $1`,
-      [deviceId],
-    );
-    expect(rows[0]).toEqual({ n: 3, eslesti: true, gecikmeli: true });
+    it("geçersiz CSR'yi 400 ile reddeder", async () => {
+      const res = await app.inject({
+        method: "POST",
+        url: "/api/v1/agent/register",
+        headers: { authorization: `Bearer ${await auth.agentToken("CRM-1")}` },
+        payload: { csr: "-----BEGIN CERTIFICATE REQUEST-----\n" + "A".repeat(200) + "\n-----END CERTIFICATE REQUEST-----", platform: "linux", sahiplik: "SIRKET" },
+      });
+      expect(res.statusCode).toBe(400);
+    });
   });
 
-  it("toplantıyla çakışan boşta kalma için mola penceresi istemez", async () => {
-    await pool.query(
-      `INSERT INTO calendar_events (id, employee_id, harici_id, kaynak, baslangic, bitis)
-       VALUES ($1, $2, 'm1', 'ajan', now() - interval '25 minutes', now() - interval '5 minutes')`,
-      [randomUUID(), employeeId],
-    );
-    const res = await app.inject({
-      method: "POST",
-      url: "/api/v1/agent/events",
-      payload: {
-        device_id: deviceId,
+  describe("cihaz kimlik doğrulaması", () => {
+    it("sertifika ya da token yoksa 401 döner", async () => {
+      expect((await post(heartbeat(), { authorization: device.headers.authorization! })).statusCode).toBe(401);
+      expect((await post(heartbeat(), { [CERT_HEADER]: device.headers[CERT_HEADER]! })).statusCode).toBe(401);
+      expect((await post(heartbeat(), { ...device.headers, [CERT_HEADER]: "bozuk" })).statusCode).toBe(401);
+    });
+
+    it("başka bir çalışanın token'ını kabul etmez", async () => {
+      const res = await post(heartbeat(), { ...device.headers, authorization: `Bearer ${await auth.agentToken("CRM-2")}` });
+      expect(res.statusCode).toBe(403);
+    });
+
+    it("gövdedeki device_id sertifikadakiyle aynı olmalı", async () => {
+      const other = await registerDevice(app, auth, "CRM-2");
+      const res = await post({ ...heartbeat(), device_id: other.deviceId });
+      expect(res.statusCode).toBe(403);
+    });
+
+    it("aynı CA'dan ama kayıtlı olmayan sertifikayı reddeder", async () => {
+      const rogue = await issueDeviceCertificate(auth.agentAuth.ca, await makeCsr(), device.deviceId);
+      const res = await post(heartbeat(), { ...device.headers, [CERT_HEADER]: certHeaderValue(rogue.certPem) });
+      expect(res.statusCode).toBe(401);
+    });
+
+    it("devre dışı cihaz 403 alır", async () => {
+      const off = await registerDevice(app, auth, "CRM-1");
+      await pool.query(`UPDATE devices SET aktif = false WHERE id = $1`, [off.deviceId]);
+      const res = await post({ ...heartbeat(), device_id: off.deviceId }, off.headers);
+      expect(res.statusCode).toBe(403);
+    });
+
+    it("yapılandırma yoksa 503 döner", async () => {
+      const bare = await buildApp(createDb(pool), { logger: false });
+      const res = await bare.inject({ method: "POST", url: "/api/v1/agent/events", payload: heartbeat() });
+      expect(res.statusCode).toBe(503);
+      await bare.close();
+    });
+  });
+
+  describe("POST /agent/events", () => {
+    it("olayları kabul eder ve tekrar gönderimde çift kayıt oluşturmaz", async () => {
+      const events = [
+        { event_uuid: randomUUID(), tip: "UNLOCK", cihaz_zamani: minutesAgo(40) },
+        { event_uuid: randomUUID(), tip: "IDLE_START", cihaz_zamani: minutesAgo(30) },
+        { event_uuid: randomUUID(), tip: "IDLE_END", cihaz_zamani: minutesAgo(5) },
+      ];
+      const payload = { device_id: device.deviceId, gonderim_zamani: now(), ag_gecidi_mac: "AA:BB:CC:DD:EE:FF", events };
+
+      const first = await post(payload);
+      expect(first.statusCode).toBe(202);
+      const body = first.json();
+      expect(body).toMatchObject({ kabul: 3, tekrar: 0, saat_sapmasi: false });
+      expect(body.siniflandir).toHaveLength(1);
+
+      const again = await post(payload);
+      expect(again.json()).toMatchObject({ kabul: 0, tekrar: 3, siniflandir: [] });
+
+      const { rows } = await pool.query(
+        `SELECT count(*)::int AS n, bool_and(ag_eslesti) AS eslesti, bool_or(gecikmeli) AS gecikmeli
+         FROM agent_events WHERE device_id = $1 AND tip <> 'HEARTBEAT'`,
+        [device.deviceId],
+      );
+      expect(rows[0]).toEqual({ n: 3, eslesti: true, gecikmeli: true });
+    });
+
+    it("toplantıyla çakışan boşta kalma için mola penceresi istemez", async () => {
+      await pool.query(
+        `INSERT INTO calendar_events (id, employee_id, harici_id, kaynak, baslangic, bitis)
+         VALUES ($1, $2, 'm1', 'ajan', now() - interval '25 minutes', now() - interval '5 minutes')`,
+        [randomUUID(), employeeId],
+      );
+      const res = await post({
+        device_id: device.deviceId,
         gonderim_zamani: now(),
         events: [
           { event_uuid: randomUUID(), tip: "LOCK", cihaz_zamani: minutesAgo(24) },
           { event_uuid: randomUUID(), tip: "UNLOCK", cihaz_zamani: minutesAgo(4) },
         ],
-      },
+      });
+      expect(res.json()).toMatchObject({ kabul: 2, siniflandir: [] });
     });
-    expect(res.json()).toMatchObject({ kabul: 2, siniflandir: [] });
-  });
 
-  it("saat sapmasını gönderim anında ölçer", async () => {
-    const res = await app.inject({
-      method: "POST",
-      url: "/api/v1/agent/events",
-      payload: {
-        device_id: deviceId,
+    it("saat sapmasını gönderim anında ölçer", async () => {
+      const res = await post({
+        device_id: device.deviceId,
         gonderim_zamani: minutesAgo(3),
         events: [{ event_uuid: randomUUID(), tip: "HEARTBEAT", cihaz_zamani: minutesAgo(3) }],
-      },
+      });
+      expect(res.json()).toMatchObject({ kabul: 1, saat_sapmasi: true });
     });
-    expect(res.json()).toMatchObject({ kabul: 1, saat_sapmasi: true });
-  });
 
-  it("bilinmeyen cihazı reddeder, geçersiz gövdeyi 400 ile döner", async () => {
-    const unknown = await app.inject({
-      method: "POST",
-      url: "/api/v1/agent/events",
-      payload: {
-        device_id: randomUUID(),
-        gonderim_zamani: now(),
-        events: [{ event_uuid: randomUUID(), tip: "HEARTBEAT", cihaz_zamani: now() }],
-      },
+    it("geçersiz gövdeyi 400 ile döner", async () => {
+      const invalid = await post({ device_id: device.deviceId, gonderim_zamani: now(), events: [] });
+      expect(invalid.statusCode).toBe(400);
     });
-    expect(unknown.statusCode).toBe(404);
-
-    const invalid = await app.inject({
-      method: "POST",
-      url: "/api/v1/agent/events",
-      payload: { device_id: deviceId, gonderim_zamani: now(), events: [] },
-    });
-    expect(invalid.statusCode).toBe(400);
   });
 });

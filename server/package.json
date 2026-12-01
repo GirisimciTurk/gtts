@@ -12,16 +12,19 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
     "db:migrate": "tsx src/db/migrate.ts",
-    "openapi": "tsx src/openapi.ts"
+    "openapi": "tsx src/openapi.ts",
+    "device-ca": "tsx src/tools/device-ca.ts"
   },
   "dependencies": {
     "@fastify/swagger": "^9.9.5",
     "@gtts/api": "workspace:*",
+    "@peculiar/x509": "^3.1.0",
     "drizzle-orm": "^0.45.4",
     "fastify": "^5.12.8",
     "fastify-type-provider-zod": "^7.0.0",
     "jose": "^6.2.18",
     "pg": "^8.23.1",
+    "reflect-metadata": "^0.2.2",
     "zod": "^4.6.7"
   },
   "devDependencies": {

@@ -17,10 +17,24 @@ const Env = z.object({
     .default("true")
     .transform((v) => v === "true"),
   JOB_INTERVAL_SEC: z.coerce.number().int().min(30).default(300),
-}).refine((e) => !e.CRM_JWKS_URL || e.CRM_ISSUER, {
-  message: "CRM_JWKS_URL verildiyse CRM_ISSUER da verilmeli",
-  path: ["CRM_ISSUER"],
-});
+  /** Cihaz CA'sı (PEM). Üçü de verilmezse ajan uç noktaları 503 döner. */
+  DEVICE_CA_CERT_FILE: z.string().min(1).optional(),
+  DEVICE_CA_KEY_FILE: z.string().min(1).optional(),
+  /** Ters vekilin doğrulanmış istemci sertifikasını (base64 DER) ilettiği başlık. */
+  CLIENT_CERT_HEADER: z
+    .string()
+    .min(1)
+    .transform((v) => v.toLowerCase())
+    .optional(),
+})
+  .refine((e) => !e.CRM_JWKS_URL || e.CRM_ISSUER, {
+    message: "CRM_JWKS_URL verildiyse CRM_ISSUER da verilmeli",
+    path: ["CRM_ISSUER"],
+  })
+  .refine((e) => !e.DEVICE_CA_CERT_FILE === !e.DEVICE_CA_KEY_FILE, {
+    message: "DEVICE_CA_CERT_FILE ve DEVICE_CA_KEY_FILE birlikte verilmeli",
+    path: ["DEVICE_CA_KEY_FILE"],
+  });
 
 export type Config = z.infer<typeof Env>;
 

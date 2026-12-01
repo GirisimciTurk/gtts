@@ -17,7 +17,8 @@ zamanını gönderir, bütün hesaplama Zaman Servisinde yapılır.
 | `server` | Zaman Servisi: TypeScript, Fastify, Drizzle, PostgreSQL 16 |
 | `server/migrations` | Elle yazılmış SQL migration'ları (şemanın kaynağı) |
 | `agent` | Masaüstü ajanı: Rust workspace (`gtts-agent-core`, `gtts-agent`); Tauri kullanıcı süreci eklenecek |
-| `deploy` | Docker Compose (PostgreSQL, Redis, RustFS, ClamAV, Zaman Servisi) |
+| `deploy` | Docker Compose (Caddy, PostgreSQL, Redis, RustFS, ClamAV, Zaman Servisi) |
+| `tools/dev-crm` | Yalnızca geliştirme: sahte CRM (cihaz akışı, token, JWKS) ve Caddy yerine yerel mTLS vekili |
 
 ## Geliştirme
 
@@ -41,10 +42,45 @@ DATABASE_URL=postgres://postgres:gtts@localhost:55432/gtts_test pnpm dev
 # OpenAPI belgesini yeniden üret (rota şeması değişince)
 pnpm --filter @gtts/server openapi
 
-# Ajan
+# Ajan testleri
 cd agent && cargo test --workspace
-GTTS_SERVER_URL=http://localhost:8080/api/v1 GTTS_DEVICE_ID=<devices.id> RUST_LOG=info cargo run -p gtts-agent
 ```
+
+### Yerelde uçtan uca (sahte CRM + mTLS + ajan)
+
+```sh
+mkdir -p .dev && pnpm --filter @gtts/server device-ca "$PWD/.dev"   # cihaz CA'sı (bir kez)
+pnpm --filter @gtts/dev-crm start        # CRM :9000, mTLS vekili :8443 → :8080
+
+# Zaman Servisi (ayrı terminal); CRM_ISSUER'daki personel numarası employees.crm_personel_id ile eşleşmeli
+cd server && DATABASE_URL=postgres://postgres:gtts@localhost:55432/gtts_dev \
+  CRM_JWKS_URL=http://localhost:9000/jwks CRM_ISSUER=http://localhost:9000 \
+  DEVICE_CA_CERT_FILE=../.dev/device-ca.pem DEVICE_CA_KEY_FILE=../.dev/device-ca-key.pem \
+  CLIENT_CERT_HEADER=X-Client-Cert pnpm dev
+
+# Ajan (ayrı terminal)
+export GTTS_SERVER_URL=https://localhost:8443/api/v1 GTTS_CRM_ISSUER=http://localhost:9000 \
+  GTTS_STATE_DIR=$PWD/.dev/agent GTTS_SERVER_CA_FILE=$PWD/.dev/tls-ca.pem RUST_LOG=info
+cargo run --manifest-path agent/Cargo.toml -p gtts-agent -- register --sahiplik SIRKET
+#   → gösterilen adresi açın: ali@sirket.test / gtts  (DEV_CRM_USERS ile değiştirilir)
+cargo run --manifest-path agent/Cargo.toml -p gtts-agent
+
+# CRM ekranı token'ı (Benim günüm, Canlı durum denemek için)
+curl -s localhost:9000/dev/token -d '{"sub":"CRM-1"}'
+```
+
+## Kurulum (sunucu)
+
+```sh
+cd deploy && cp .env.example .env              # parolalar, GTTS_DOMAIN, CRM_JWKS_URL, CRM_ISSUER
+mkdir -p secrets && sudo chown 1000:1000 secrets   # imajdaki node kullanıcısı
+docker compose run --rm --no-deps -v "$PWD/secrets:/out" migrate \
+  node server/dist/tools/device-ca.js /out      # cihaz CA'sı (bir kez; anahtarı yedekleyin)
+docker compose up -d
+```
+
+`secrets/device-ca-key.pem` kaybolursa ya da değişirse bütün cihazlar yeniden kaydolmak zorundadır.
+Zaman Servisinin portu dışarı açılmaz; `X-Client-Cert` başlığına yalnızca Caddy üzerinden güvenilir.
 
 ## Veritabanı kuralları
 
@@ -93,6 +129,28 @@ Zaman Servisi imzayı `CRM_JWKS_URL` adresindeki anahtarlarla doğrular.
 Yöneticilik ve ofis müdürlüğü token'dan alınmaz; hiyerarşiden (`org_units.yonetici_id`,
 `offices.mudur_id`) ve vekaletlerden (`delegations`) hesaplanır.
 
+## Ajan kimliği
+
+1. **Giriş (OAuth2 cihaz akışı, RFC 8628):** `gtts-agent register --sahiplik SIRKET|KISISEL` CRM'in
+   `{CRM_ISSUER}/.well-known/openid-configuration` belgesinden uçları bulur, adres ve kodu gösterir;
+   çalışan tarayıcıda şirket e-postası ve CRM şifresiyle onaylar. İstemci kimliği `gtts-ajan`, kapsam
+   `openid offline_access`.
+2. **Kayıt:** ajan ECDSA P-256 anahtar çiftini kendisi üretir ve `POST /agent/register`'a yalnızca CSR
+   gönderir. Zaman Servisi cihazı çalışana ve personel kartındaki ofise bağlar, CSR'yi cihaz CA'sıyla
+   imzalar (1 yıl, CN = cihaz kimliği) ve parmak izini `devices`'a yazar.
+3. **Her istek:** mTLS (cihaz sertifikası, Caddy doğrular ve `X-Client-Cert` ile iletir) + Bearer
+   erişim token'ı. Sunucu sertifikayı CA'ya göre yeniden doğrular, parmak izini ve cihazın aktifliğini
+   kontrol eder, token'ın `sub`'ının cihaz sahibi olduğuna bakar. Cihazı devre dışı bırakmak sertifikayı
+   anında geçersiz kılar.
+4. **Token yenileme:** erişim token'ı bitmeden 60 sn önce yenileme token'ıyla yenilenir; CRM yenileme
+   token'ını reddederse (çalışan ayrıldı) olaylar kuyrukta bekler ve yeniden kayıt gerekir.
+
+CRM'in ajan için sağlaması gerekenler: `gtts-ajan` istemcisi, cihaz akışı ve `refresh_token` grant'i,
+erişim token'ında `azp: "gtts-ajan"`, en fazla 1 saat ömür, aynı JWKS. Örnek uygulama: `tools/dev-crm`.
+
+Durum klasörü (`GTTS_STATE_DIR`; Linux'ta varsayılan `/var/lib/gtts-agent`): `device.json`,
+`device-key.pem` (0600), `device-cert.pem`, `tokens.json` (0600), `queue.db`.
+
 ## Durum (1. aşama)
 
 Yapılan:
@@ -103,9 +161,11 @@ Yapılan:
 - Günlük hesaplama işi: `time_entries`, `daily_summaries`, yeniden hesaplama kuyruğu
 - CRM kullanıcı token'ı doğrulaması (JWKS)
 - `GET /me/day/{tarih}`, `GET /me/week` ("Benim günüm"), `GET /presence/live` ("Canlı durum")
+- Ajan kimliği: cihaz akışıyla giriş, `/agent/register`, cihaz CA'sı, Caddy mTLS, token yenileme
 
 Sıradaki:
-- Kimlik: CRM OAuth2 cihaz akışı, `/agent/register`, mTLS + OIDC doğrulaması
+- Sertifika yenileme uç noktası (sertifikalar 1 yıllık) ve yönetim ekranından cihaz devre dışı bırakma
+- Özel anahtarın işletim sistemi anahtar deposuna taşınması (kuyruk şifrelemesiyle birlikte)
 - Platform toplayıcıları (Linux logind → Windows → macOS) ve Tauri kullanıcı süreci (tepsi, boşta algılama)
 - Kuyruk şifrelemesi (SQLCipher + işletim sistemi anahtar deposu)
 - RLS politikaları ve aylık bölüm oluşturma işi

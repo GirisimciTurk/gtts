@@ -5,28 +5,69 @@
 //! (Tauri) çalışacaktır; bu süreç onlarla yerel bir kanaldan konuşacaktır.
 
 mod config;
+mod http;
+mod identity;
+mod oauth;
 mod platform;
+mod register;
 mod sender;
 
 use std::sync::{Arc, Mutex};
 
-use anyhow::Context;
+use anyhow::{Context, bail};
 use gtts_agent_core::{
     HEARTBEAT_INTERVAL, QUEUE_RETENTION_DAYS,
     event::{AgentEvent, EventType},
     queue::Queue,
+    register::Ownership,
 };
 use tokio::sync::mpsc;
+
+const USAGE: &str = "Kullanım:
+  gtts-agent                          ajanı çalıştırır (önce kayıt gerekir)
+  gtts-agent register --sahiplik S    CRM'e giriş yapar ve cihazı kaydeder (S: SIRKET | KISISEL)
+
+Ortam değişkenleri: GTTS_SERVER_URL, GTTS_CRM_ISSUER, GTTS_STATE_DIR, GTTS_SERVER_CA_FILE (geliştirme),
+GTTS_FLUSH_SECS, RUST_LOG";
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     tracing_subscriber::fmt().with_env_filter(tracing_subscriber::EnvFilter::from_default_env()).init();
-
+    let args: Vec<String> = std::env::args().skip(1).collect();
     let config = config::Config::from_env().context("yapılandırma okunamadı")?;
+
+    match args.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
+        [] => run(config).await,
+        ["register", "--sahiplik", s] => register::run(&config, s.parse::<Ownership>().map_err(anyhow::Error::msg)?).await,
+        ["-h" | "--help"] => {
+            println!("{USAGE}");
+            Ok(())
+        }
+        _ => bail!("{USAGE}"),
+    }
+}
+
+async fn run(config: config::Config) -> anyhow::Result<()> {
+    let state = Arc::new(identity::StateDir::new(&config.state_dir));
+    let device = state.load_device()?;
+    let tokens = state.load_tokens()?.context("tokens.json yok; `gtts-agent register` ile yeniden giriş yapın")?;
+    let oidc = oauth::Oidc::discover(http::crm_client()?, &config.crm_issuer).await?;
+    let token_manager = Arc::new(oauth::TokenManager::new(oidc, state.clone(), tokens));
+    let sender = sender::Sender::new(
+        http::device_client(&config, &state.identity_pem()?)?,
+        &config.server_url,
+        device.device_id,
+        token_manager,
+    );
+    if device.sertifika_bitis < chrono::Utc::now() + chrono::TimeDelta::days(30) {
+        tracing::warn!(bitis = %device.sertifika_bitis, "cihaz sertifikasının süresi 30 günden az kaldı");
+    }
+
+    let queue_path = config.queue_path();
     let queue = Arc::new(Mutex::new(
-        Queue::open(&config.queue_path).with_context(|| format!("kuyruk açılamadı: {}", config.queue_path.display()))?,
+        Queue::open(&queue_path).with_context(|| format!("kuyruk açılamadı: {}", queue_path.display()))?,
     ));
-    tracing::info!(sunucu = %config.server_url, cihaz = %config.device_id, "ajan başladı");
+    tracing::info!(sunucu = %config.server_url, cihaz = %device.device_id, sahiplik = %device.sahiplik, "ajan başladı");
 
     let (tx, mut rx) = mpsc::channel::<AgentEvent>(256);
     platform::spawn_collectors(tx.clone());
@@ -54,15 +95,18 @@ async fn main() -> anyhow::Result<()> {
         }
     });
 
-    let sender = sender::Sender::new(&config)?;
     let mut flush = tokio::time::interval(config.flush_interval);
     let mut purge = tokio::time::interval(std::time::Duration::from_secs(6 * 60 * 60));
 
     loop {
         tokio::select! {
             _ = flush.tick() => {
-                if let Err(e) = sender.flush(&queue).await {
-                    tracing::warn!(error = %e, "gönderim başarısız; olaylar kuyrukta bekliyor");
+                match sender.flush(&queue).await {
+                    Ok(()) => {}
+                    Err(e @ (sender::SendError::Rejected(..) | sender::SendError::Token(oauth::TokenError::SessionEnded))) => {
+                        tracing::error!(error = %e, "gönderim reddedildi; olaylar kuyrukta bekliyor");
+                    }
+                    Err(e) => tracing::warn!(error = %e, "gönderim başarısız; olaylar kuyrukta bekliyor"),
                 }
             }
             _ = purge.tick() => {

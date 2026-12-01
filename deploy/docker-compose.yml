@@ -47,11 +47,32 @@ services:
       CRM_JWKS_URL: ${CRM_JWKS_URL:-}
       CRM_ISSUER: ${CRM_ISSUER:-}
       JOBS_ENABLED: "true"
-    ports:
-      - "127.0.0.1:8080:8080"   # dışarıya TLS sonlandıran ters vekil (ör. Caddy) üzerinden açılır
+      DEVICE_CA_CERT_FILE: /run/gtts/device-ca.pem
+      DEVICE_CA_KEY_FILE: /run/gtts/device-ca-key.pem
+      CLIENT_CERT_HEADER: X-Client-Cert
+    volumes:
+      - ./secrets:/run/gtts:ro
+    # Port dışarıya açılmaz: X-Client-Cert başlığına yalnızca Caddy üzerinden gelen isteklerde güvenilir.
+    expose: ["8080"]
     depends_on:
       migrate: { condition: service_completed_successfully }
     mem_limit: 384m
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment:
+      GTTS_DOMAIN: ${GTTS_DOMAIN:?}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./secrets/device-ca.pem:/etc/caddy/device-ca.pem:ro
+      - caddydata:/data
+      - caddyconfig:/config
+    depends_on: [server]
+    mem_limit: 64m
 
   redis:
     image: redis:7-alpine
@@ -86,6 +107,8 @@ services:
     mem_limit: 1280m
 
 volumes:
+  caddydata:
+  caddyconfig:
   pgdata:
   redisdata:
   rustfsdata:

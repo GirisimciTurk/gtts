@@ -11,11 +11,15 @@ import { agentEventsRoutes } from "./routes/agent-events.js";
 import { healthRoutes, SERVICE_VERSION } from "./routes/health.js";
 import { meRoutes } from "./routes/me.js";
 import { presenceRoutes } from "./routes/presence.js";
+import { agentRegisterRoutes } from "./routes/agent-register.js";
 import type { UserAuthOptions } from "./auth/user-token.js";
+import type { AgentAuthOptions } from "./auth/agent-auth.js";
 
 export interface AppDeps {
   /** CRM kullanıcı token'ı doğrulaması; yoksa CRM uç noktaları 503 döner. */
   userAuth?: UserAuthOptions | null;
+  /** Ajan kimlik doğrulaması (cihaz CA'sı + token); yoksa ajan uç noktaları 503 döner. */
+  agentAuth?: AgentAuthOptions | null;
 }
 
 export async function buildApp(db: Db, opts: FastifyServerOptions = {}, deps: AppDeps = {}) {
@@ -36,6 +40,17 @@ export async function buildApp(db: Db, opts: FastifyServerOptions = {}, deps: Ap
             bearerFormat: "JWT",
             description: "CRM'in oturumdaki kullanıcı için ürettiği kısa ömürlü JWT (en fazla 15 dk)",
           },
+          ajanToken: {
+            type: "http",
+            scheme: "bearer",
+            bearerFormat: "JWT",
+            description: "CRM cihaz akışıyla alınan erişim token'ı (azp = gtts-ajan, en fazla 1 saat)",
+          },
+          // OpenAPI 3.1 türü; @fastify/swagger tipleri yalnızca 3.0 türlerini tanıyor.
+          cihazSertifikasi: {
+            type: "mutualTLS",
+            description: "Cihaz CA'sının imzaladığı istemci sertifikası; ters vekil doğrular ve iletir",
+          } as unknown as { type: "http"; scheme: "mutualTLS" },
         },
       },
     },
@@ -45,7 +60,8 @@ export async function buildApp(db: Db, opts: FastifyServerOptions = {}, deps: Ap
   await app.register(
     async (v1) => {
       await v1.register(healthRoutes(db));
-      await v1.register(agentEventsRoutes(db));
+      await v1.register(agentRegisterRoutes(db, deps.agentAuth ?? null));
+      await v1.register(agentEventsRoutes(db, deps.agentAuth ?? null));
       await v1.register(meRoutes(db, deps.userAuth ?? null));
       await v1.register(presenceRoutes(db, deps.userAuth ?? null));
     },

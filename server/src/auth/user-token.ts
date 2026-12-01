@@ -12,6 +12,9 @@
  *   exp    zorunlu
  *   roller isteğe bağlı dizi: "IK", "SISTEM_YONETICISI"
  *
+ * Ajanın OAuth2 cihaz akışıyla aldığı erişim token'ı aynı anahtarlarla imzalanır; farkı
+ * `azp` = "gtts-ajan" taşıması ve 1 saate kadar geçerli olabilmesidir (bkz. agent-auth.ts).
+ *
  * Yöneticilik ve ofis müdürlüğü token'dan değil, hiyerarşiden (org_units.yonetici_id,
  * offices.mudur_id) okunur. Doğrulanmamış başlıklara (X-Acting-User vb.) güvenilmez.
  */
@@ -23,6 +26,42 @@ import type { Db } from "../db/client.js";
 export const USER_ROLES = ["IK", "SISTEM_YONETICISI"] as const;
 export type UserRole = (typeof USER_ROLES)[number];
 export const MAX_TOKEN_AGE = "15m";
+
+export class TokenError extends Error {}
+
+export interface VerifiedToken {
+  sub: string;
+  roller: UserRole[];
+}
+
+/** CRM imzalı bir JWT'yi doğrular; geçersizse TokenError fırlatır. */
+export async function verifyCrmToken(
+  opts: UserAuthOptions,
+  token: string,
+  check: { maxAge: string; azp?: string } = { maxAge: MAX_TOKEN_AGE },
+): Promise<VerifiedToken> {
+  try {
+    const { payload } = await jwtVerify(token, opts.getKey, {
+      issuer: opts.issuer,
+      audience: opts.audience,
+      requiredClaims: ["sub", "iat", "exp"],
+      maxTokenAge: check.maxAge,
+      clockTolerance: 30,
+    });
+    if (check.azp !== undefined && payload.azp !== check.azp) throw new TokenError("azp uyuşmuyor");
+    const raw = Array.isArray(payload.roller) ? payload.roller : [];
+    return {
+      sub: payload.sub!,
+      roller: raw.filter((r): r is UserRole => (USER_ROLES as readonly unknown[]).includes(r)),
+    };
+  } catch (err) {
+    throw err instanceof TokenError ? err : new TokenError("Geçersiz ya da süresi dolmuş token", { cause: err });
+  }
+}
+
+export function bearer(header: string | undefined): string | null {
+  return header?.startsWith("Bearer ") ? header.slice(7).trim() || null : null;
+}
 
 export interface UserAuthOptions {
   getKey: JWTVerifyGetKey;
@@ -53,23 +92,13 @@ export function requireUser(db: Db, opts: UserAuthOptions | null) {
     if (!opts) {
       return reply.code(503).send({ hata: "Kullanıcı kimlik doğrulaması yapılandırılmadı (CRM_JWKS_URL)" });
     }
-    const header = req.headers.authorization;
-    const token = header?.startsWith("Bearer ") ? header.slice(7).trim() : null;
+    const token = bearer(req.headers.authorization);
     if (!token) return reply.code(401).send({ hata: "Bearer token gerekli" });
 
     let sub: string;
     let roller: UserRole[];
     try {
-      const { payload } = await jwtVerify(token, opts.getKey, {
-        issuer: opts.issuer,
-        audience: opts.audience,
-        requiredClaims: ["sub", "iat", "exp"],
-        maxTokenAge: MAX_TOKEN_AGE,
-        clockTolerance: 30,
-      });
-      sub = payload.sub!;
-      const raw = Array.isArray(payload.roller) ? payload.roller : [];
-      roller = raw.filter((r): r is UserRole => (USER_ROLES as readonly unknown[]).includes(r));
+      ({ sub, roller } = await verifyCrmToken(opts, token));
     } catch {
       return reply.code(401).send({ hata: "Geçersiz ya da süresi dolmuş token" });
     }

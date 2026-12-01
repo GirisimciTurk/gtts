@@ -1,0 +1,25 @@
+# GTTS ters vekili · TLS (Let's Encrypt) ve ajan mTLS doğrulaması
+#
+# İstemci sertifikası isteğe bağlıdır (verify_if_given): CRM, mobil uygulama ve /agent/register
+# sertifikasız gelir. Sertifika gönderilirse cihaz CA'sına göre doğrulanır ve Zaman Servisine
+# X-Client-Cert başlığıyla (base64 DER) iletilir. Başlık her istekte atanır: istemcinin kendi
+# gönderdiği X-Client-Cert ezilir, sertifika yoksa boş gider. ("header_up -X-Client-Cert" eklemeyin:
+# Caddy silmeyi atamadan sonra uygular ve başlık hiç gitmez; denendi.)
+# Cihazın iptali (devre dışı) Zaman Servisinde kontrol edilir.
+
+{$GTTS_DOMAIN} {
+	tls {
+		client_auth {
+			mode verify_if_given
+			trust_pool file /etc/caddy/device-ca.pem
+		}
+	}
+
+	reverse_proxy server:8080 {
+		header_up X-Client-Cert {http.request.tls.client.certificate_der_base64}
+	}
+
+	request_body {
+		max_size 30MB
+	}
+}

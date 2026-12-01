@@ -1,0 +1,299 @@
+//! CRM girişi: OAuth2 cihaz akışı (RFC 8628) ve token yenileme.
+//!
+//! Çalışan, ajanın gösterdiği adresi tarayıcıda açar, kodu girer ve şirket e-postası ile CRM
+//! şifresiyle giriş yapar. Ajan bu sırada token uç noktasını yoklar. Alınan erişim token'ı
+//! (en fazla 1 saat) her istekte gönderilir, süresi dolmadan yenileme token'ıyla yenilenir.
+
+use std::{sync::Arc, time::Duration};
+
+use anyhow::{Context, anyhow, bail};
+use chrono::{TimeDelta, Utc};
+use serde::Deserialize;
+use tokio::sync::Mutex;
+
+use crate::identity::{StateDir, Tokens};
+
+/// CRM'de ajan için tanımlı OAuth2 istemcisi; token'larda `azp` olarak döner.
+pub const CLIENT_ID: &str = "gtts-ajan";
+const SCOPE: &str = "openid offline_access";
+const DEVICE_CODE_GRANT: &str = "urn:ietf:params:oauth:grant-type:device_code";
+/// Erişim token'ı bitmeden bu kadar önce yenilenir.
+const REFRESH_MARGIN: TimeDelta = TimeDelta::seconds(60);
+
+#[derive(Debug, Deserialize)]
+struct Discovery {
+    device_authorization_endpoint: String,
+    token_endpoint: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct DeviceAuthorization {
+    pub device_code: String,
+    pub user_code: String,
+    pub verification_uri: String,
+    pub verification_uri_complete: Option<String>,
+    pub expires_in: u64,
+    pub interval: Option<u64>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct TokenResponse {
+    pub access_token: String,
+    pub expires_in: Option<i64>,
+    pub refresh_token: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct OAuthError {
+    error: String,
+    error_description: Option<String>,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum TokenError {
+    /// Yenileme token'ı geçersiz (çalışan ayrıldı, oturum iptal edildi): yeniden kayıt gerekir.
+    #[error("CRM oturumu sona erdi; `gtts-agent register` ile yeniden giriş yapılmalı")]
+    SessionEnded,
+    #[error("{0:#}")]
+    Other(#[from] anyhow::Error),
+}
+
+pub struct Oidc {
+    http: reqwest::Client,
+    device_endpoint: String,
+    token_endpoint: String,
+}
+
+impl Oidc {
+    pub async fn discover(http: reqwest::Client, issuer: &str) -> anyhow::Result<Self> {
+        let url = format!("{issuer}/.well-known/openid-configuration");
+        let d: Discovery = http
+            .get(&url)
+            .send()
+            .await
+            .with_context(|| format!("CRM'e ulaşılamadı: {url}"))?
+            .error_for_status()?
+            .json()
+            .await
+            .context("CRM OIDC yapılandırması okunamadı")?;
+        Ok(Self { http, device_endpoint: d.device_authorization_endpoint, token_endpoint: d.token_endpoint })
+    }
+
+    pub async fn start_device_flow(&self) -> anyhow::Result<DeviceAuthorization> {
+        let res = self
+            .http
+            .post(&self.device_endpoint)
+            .form(&[("client_id", CLIENT_ID), ("scope", SCOPE)])
+            .send()
+            .await
+            .context("cihaz akışı başlatılamadı")?;
+        if !res.status().is_success() {
+            bail!("cihaz akışı reddedildi: {}", res.text().await.unwrap_or_default());
+        }
+        Ok(res.json().await?)
+    }
+
+    async fn token_request(&self, form: &[(&str, &str)]) -> anyhow::Result<Result<TokenResponse, OAuthError>> {
+        let res = self.http.post(&self.token_endpoint).form(form).send().await.context("CRM'e ulaşılamadı")?;
+        if res.status().is_success() {
+            Ok(Ok(res.json().await.context("token yanıtı okunamadı")?))
+        } else {
+            let status = res.status();
+            let body = res.text().await.unwrap_or_default();
+            Ok(Err(serde_json::from_str(&body).map_err(|_| anyhow!("token uç noktası {status} döndü: {body}"))?))
+        }
+    }
+
+    /// Kullanıcı onaylayana kadar token uç noktasını yoklar (RFC 8628 §3.4–3.5).
+    pub async fn poll(&self, auth: &DeviceAuthorization) -> anyhow::Result<TokenResponse> {
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(auth.expires_in);
+        let mut interval = Duration::from_secs(auth.interval.unwrap_or(5));
+        loop {
+            if tokio::time::Instant::now() >= deadline {
+                bail!("kodun süresi doldu; yeniden deneyin");
+            }
+            tokio::time::sleep(interval).await;
+            let form = [("grant_type", DEVICE_CODE_GRANT), ("device_code", &auth.device_code), ("client_id", CLIENT_ID)];
+            match self.token_request(&form).await? {
+                Ok(tokens) => return Ok(tokens),
+                Err(e) => match e.error.as_str() {
+                    "authorization_pending" => {}
+                    "slow_down" => interval += Duration::from_secs(5),
+                    "access_denied" => bail!("giriş reddedildi"),
+                    "expired_token" => bail!("kodun süresi doldu; yeniden deneyin"),
+                    other => bail!("giriş başarısız: {other} {}", e.error_description.unwrap_or_default()),
+                },
+            }
+        }
+    }
+
+    pub async fn refresh(&self, refresh_token: &str) -> Result<TokenResponse, TokenError> {
+        let form = [("grant_type", "refresh_token"), ("refresh_token", refresh_token), ("client_id", CLIENT_ID)];
+        match self.token_request(&form).await? {
+            Ok(t) => Ok(t),
+            Err(e) if e.error == "invalid_grant" => Err(TokenError::SessionEnded),
+            Err(e) => Err(anyhow!("token yenilenemedi: {}", e.error).into()),
+        }
+    }
+}
+
+/// Token yanıtını saklanacak biçime çevirir; yanıtta yenileme token'ı yoksa eskisi korunur.
+pub fn to_tokens(resp: TokenResponse, previous_refresh: Option<&str>) -> anyhow::Result<Tokens> {
+    let refresh_token = resp
+        .refresh_token
+        .or_else(|| previous_refresh.map(str::to_owned))
+        .context("CRM yenileme token'ı vermedi (offline_access kapsamı gerekli)")?;
+    Ok(Tokens {
+        refresh_token,
+        access_expires: Some(Utc::now() + TimeDelta::seconds(resp.expires_in.unwrap_or(3600))),
+        access_token: Some(resp.access_token),
+    })
+}
+
+/// Geçerli bir erişim token'ı sağlar; gerektiğinde yeniler ve yeni token'ları diske yazar.
+pub struct TokenManager {
+    oidc: Oidc,
+    state: Arc<StateDir>,
+    tokens: Mutex<Tokens>,
+}
+
+impl TokenManager {
+    pub fn new(oidc: Oidc, state: Arc<StateDir>, tokens: Tokens) -> Self {
+        Self { oidc, state, tokens: Mutex::new(tokens) }
+    }
+
+    pub async fn access_token(&self) -> Result<String, TokenError> {
+        let mut t = self.tokens.lock().await;
+        if let (Some(token), Some(exp)) = (&t.access_token, t.access_expires)
+            && exp - REFRESH_MARGIN > Utc::now()
+        {
+            return Ok(token.clone());
+        }
+        let resp = self.oidc.refresh(&t.refresh_token).await?;
+        *t = to_tokens(resp, Some(&t.refresh_token))?;
+        self.state.save_tokens(&t)?;
+        tracing::debug!("erişim token'ı yenilendi");
+        Ok(t.access_token.clone().expect("az önce yazıldı"))
+    }
+
+    /// Sunucu token'ı reddettiyse bir sonraki çağrıda yenilensin.
+    pub async fn invalidate(&self) {
+        self.tokens.lock().await.access_token = None;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use wiremock::{
+        Mock, MockServer, ResponseTemplate,
+        matchers::{body_string_contains, method, path},
+    };
+
+    use super::*;
+
+    async fn crm() -> (MockServer, Oidc) {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/.well-known/openid-configuration"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "device_authorization_endpoint": format!("{}/device", server.uri()),
+                "token_endpoint": format!("{}/token", server.uri()),
+            })))
+            .mount(&server)
+            .await;
+        let oidc = Oidc::discover(reqwest::Client::new(), &server.uri()).await.unwrap();
+        (server, oidc)
+    }
+
+    fn auth() -> DeviceAuthorization {
+        DeviceAuthorization {
+            device_code: "dc".into(),
+            user_code: "ABCD-EFGH".into(),
+            verification_uri: "http://crm/device".into(),
+            verification_uri_complete: None,
+            expires_in: 60,
+            interval: Some(0),
+        }
+    }
+
+    #[tokio::test]
+    async fn onay_gelene_kadar_yoklar() {
+        let (server, oidc) = crm().await;
+        Mock::given(method("POST"))
+            .and(path("/token"))
+            .and(body_string_contains("device_code=dc"))
+            .respond_with(ResponseTemplate::new(400).set_body_json(serde_json::json!({ "error": "authorization_pending" })))
+            .up_to_n_times(2)
+            .mount(&server)
+            .await;
+        Mock::given(method("POST"))
+            .and(path("/token"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "access_token": "at", "token_type": "Bearer", "expires_in": 3600, "refresh_token": "rt"
+            })))
+            .mount(&server)
+            .await;
+
+        let t = oidc.poll(&auth()).await.unwrap();
+        assert_eq!(t.access_token, "at");
+        assert_eq!(t.refresh_token.as_deref(), Some("rt"));
+        assert_eq!(server.received_requests().await.unwrap().iter().filter(|r| r.url.path() == "/token").count(), 3);
+    }
+
+    #[tokio::test]
+    async fn reddedilen_giris_hata_verir() {
+        let (server, oidc) = crm().await;
+        Mock::given(method("POST"))
+            .and(path("/token"))
+            .respond_with(ResponseTemplate::new(400).set_body_json(serde_json::json!({ "error": "access_denied" })))
+            .mount(&server)
+            .await;
+        let err = oidc.poll(&auth()).await.unwrap_err();
+        assert!(err.to_string().contains("reddedildi"));
+    }
+
+    #[tokio::test]
+    async fn suresi_yaklasan_token_yenilenir_ve_kaydedilir() {
+        let (server, oidc) = crm().await;
+        Mock::given(method("POST"))
+            .and(path("/token"))
+            .and(body_string_contains("grant_type=refresh_token"))
+            .and(body_string_contains("refresh_token=eski"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "access_token": "yeni-at", "expires_in": 3600, "refresh_token": "yeni-rt"
+            })))
+            .expect(1)
+            .mount(&server)
+            .await;
+
+        let dir = tempfile::tempdir().unwrap();
+        let state = Arc::new(StateDir::new(dir.path()));
+        let expiring = Tokens {
+            refresh_token: "eski".into(),
+            access_token: Some("eski-at".into()),
+            access_expires: Some(Utc::now() + TimeDelta::seconds(30)),
+        };
+        let mgr = TokenManager::new(oidc, state.clone(), expiring);
+        assert_eq!(mgr.access_token().await.unwrap(), "yeni-at");
+        // İkinci çağrı önbellekten gelir (expect(1)).
+        assert_eq!(mgr.access_token().await.unwrap(), "yeni-at");
+        assert_eq!(state.load_tokens().unwrap().unwrap().refresh_token, "yeni-rt");
+    }
+
+    #[tokio::test]
+    async fn gecersiz_yenileme_tokeni_oturumu_bitirir() {
+        let (server, oidc) = crm().await;
+        Mock::given(method("POST"))
+            .and(path("/token"))
+            .respond_with(ResponseTemplate::new(400).set_body_json(serde_json::json!({ "error": "invalid_grant" })))
+            .mount(&server)
+            .await;
+        let dir = tempfile::tempdir().unwrap();
+        let mgr = TokenManager::new(
+            oidc,
+            Arc::new(StateDir::new(dir.path())),
+            Tokens { refresh_token: "iptal".into(), access_token: None, access_expires: None },
+        );
+        assert!(matches!(mgr.access_token().await, Err(TokenError::SessionEnded)));
+    }
+}

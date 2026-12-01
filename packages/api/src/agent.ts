@@ -66,3 +66,33 @@ export type AgentEventsResponse = z.infer<typeof AgentEventsResponse>;
 
 /** Saat sapması eşiği (ms): 2 dakika. */
 export const CLOCK_SKEW_THRESHOLD_MS = 2 * 60 * 1000;
+
+export const DEVICE_PLATFORMS = ["windows", "macos", "linux"] as const;
+export const DEVICE_OWNERSHIP = ["SIRKET", "KISISEL"] as const;
+
+/**
+ * POST /agent/register — cihaz akışıyla giriş yapan ajanın cihazını kaydeder.
+ * Ajan anahtar çiftini kendisi üretir (ECDSA P-256) ve yalnızca CSR gönderir.
+ */
+export const AgentRegisterRequest = z.object({
+  /** PEM biçiminde PKCS#10 sertifika isteği. */
+  csr: z.string().min(100).max(8000),
+  platform: z.enum(DEVICE_PLATFORMS),
+  /** Şirket cihazı ya da çalışanın kişisel cihazı (kişisel cihaz modu). */
+  sahiplik: z.enum(DEVICE_OWNERSHIP),
+  /** Bilgisayar adı; yalnızca yönetim ekranında cihazı tanımak için. */
+  cihaz_adi: z.string().min(1).max(100).optional(),
+});
+export type AgentRegisterRequest = z.infer<typeof AgentRegisterRequest>;
+
+export const AgentRegisterResponse = z.object({
+  device_id: z.uuid(),
+  /** PEM biçiminde cihaz sertifikası (istemci kimlik doğrulaması için). */
+  sertifika: z.string(),
+  /** Cihaz CA'sının sertifikası. */
+  ca_sertifikasi: z.string(),
+  gecerlilik_bitis: Timestamp,
+  /** Cihazın bağlandığı ofis (personel kartından); yoksa null. */
+  ofis_id: z.number().int().nullable(),
+});
+export type AgentRegisterResponse = z.infer<typeof AgentRegisterResponse>;

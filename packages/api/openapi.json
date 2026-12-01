@@ -11,6 +11,16 @@
         "scheme": "bearer",
         "bearerFormat": "JWT",
         "description": "CRM'in oturumdaki kullanıcı için ürettiği kısa ömürlü JWT (en fazla 15 dk)"
+      },
+      "ajanToken": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT",
+        "description": "CRM cihaz akışıyla alınan erişim token'ı (azp = gtts-ajan, en fazla 1 saat)"
+      },
+      "cihazSertifikasi": {
+        "type": "mutualTLS",
+        "description": "Cihaz CA'sının imzaladığı istemci sertifikası; ters vekil doğrular ve iletir"
       }
     },
     "schemas": {}
@@ -79,6 +89,192 @@
                     "durum",
                     "veritabani",
                     "surum"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/agent/register": {
+      "post": {
+        "summary": "Cihaz kaydı: CSR'yi imzalar, cihaz sertifikası verir",
+        "tags": [
+          "ajan"
+        ],
+        "description": "Bearer: CRM cihaz akışıyla alınmış ajan token'ı (azp = gtts-ajan). İstemci sertifikası gerekmez.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "csr": {
+                    "type": "string",
+                    "minLength": 100,
+                    "maxLength": 8000
+                  },
+                  "platform": {
+                    "type": "string",
+                    "enum": [
+                      "windows",
+                      "macos",
+                      "linux"
+                    ]
+                  },
+                  "sahiplik": {
+                    "type": "string",
+                    "enum": [
+                      "SIRKET",
+                      "KISISEL"
+                    ]
+                  },
+                  "cihaz_adi": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100
+                  }
+                },
+                "required": [
+                  "csr",
+                  "platform",
+                  "sahiplik"
+                ]
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ajanToken": []
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "device_id": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "sertifika": {
+                      "type": "string"
+                    },
+                    "ca_sertifikasi": {
+                      "type": "string"
+                    },
+                    "gecerlilik_bitis": {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                    },
+                    "ofis_id": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "device_id",
+                    "sertifika",
+                    "ca_sertifikasi",
+                    "gecerlilik_bitis",
+                    "ofis_id"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "hata": {
+                      "type": "string"
+                    },
+                    "ayrinti": {}
+                  },
+                  "required": [
+                    "hata"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "hata": {
+                      "type": "string"
+                    },
+                    "ayrinti": {}
+                  },
+                  "required": [
+                    "hata"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "hata": {
+                      "type": "string"
+                    },
+                    "ayrinti": {}
+                  },
+                  "required": [
+                    "hata"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "hata": {
+                      "type": "string"
+                    },
+                    "ayrinti": {}
+                  },
+                  "required": [
+                    "hata"
                   ],
                   "additionalProperties": false
                 }
@@ -165,6 +361,12 @@
             }
           }
         },
+        "security": [
+          {
+            "cihazSertifikasi": [],
+            "ajanToken": []
+          }
+        ],
         "responses": {
           "202": {
             "description": "Default Response",
@@ -221,6 +423,26 @@
               }
             }
           },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "hata": {
+                      "type": "string"
+                    },
+                    "ayrinti": {}
+                  },
+                  "required": [
+                    "hata"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
           "403": {
             "description": "Default Response",
             "content": {
@@ -241,7 +463,7 @@
               }
             }
           },
-          "404": {
+          "503": {
             "description": "Default Response",
             "content": {
               "application/json": {
