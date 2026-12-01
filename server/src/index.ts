@@ -58,7 +58,7 @@ if (!attachments) app.log.warn("ATTACHMENT_STORE tanımlı değil: ek uç noktal
 else if (config.ATTACHMENT_SCAN === "yok") app.log.warn("Virüs taraması kapalı (ATTACHMENT_SCAN=yok): yalnızca geliştirme için");
 
 const stopJobs = config.JOBS_ENABLED
-  ? scheduleDailyCompute(db, config.JOB_INTERVAL_SEC * 1000, app.log)
+  ? scheduleDailyCompute(db, config.JOB_INTERVAL_SEC * 1000, app.log, store)
   : async () => {};
 
 const shutdown = async () => {

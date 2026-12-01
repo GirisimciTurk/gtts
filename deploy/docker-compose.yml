@@ -75,8 +75,9 @@ services:
     environment:
       S3_ENDPOINT: http://rustfs:9000
       S3_BUCKET: gtts-ekler
-      S3_ACCESS_KEY_FILE: /run/gtts/s3-access-key
-      S3_SECRET_KEY_FILE: /run/gtts/s3-secret-key
+      # Kova oluşturma kök anahtarla; sunucu kilidi aşamayan kendi anahtarını kullanır (README → Ek deposu).
+      S3_ACCESS_KEY_FILE: /run/gtts/s3-root-access-key
+      S3_SECRET_KEY_FILE: /run/gtts/s3-root-secret-key
     volumes:
       - ./secrets:/run/gtts:ro
     depends_on: [rustfs]

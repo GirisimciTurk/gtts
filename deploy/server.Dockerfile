@@ -18,6 +18,7 @@ COPY --from=build /out/node_modules server/node_modules
 COPY --from=build /out/package.json server/package.json
 COPY --from=build /app/server/dist server/dist
 COPY --from=build /app/server/migrations server/migrations
+COPY --from=build /app/server/assets server/assets
 USER node
 EXPOSE 8080
 CMD ["node", "server/dist/index.js"]

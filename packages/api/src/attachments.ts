@@ -71,3 +71,21 @@ export const AgentAttachmentQuery = z
     message: "kayit_id gerekli (akşam raporu için tarih de verilebilir)",
     path: ["kayit_id"],
   });
+
+/** İK imha emri (onay). Silmeyi imha hesabıyla çalışan ayrı araç yapar; tutanak o sırada üretilir. */
+export const AttachmentDestroyRequest = z.object({ gerekce: z.string().trim().min(1).max(1000) });
+
+export const AttachmentDestruction = z.object({
+  id: z.uuid(),
+  attachment_id: z.uuid(),
+  dosya_adi: z.string(),
+  talep_eden: z.uuid(),
+  gerekce: z.string(),
+  onay_zamani: z.iso.datetime({ offset: true }),
+  durum: z.enum(["ONAYLANDI", "TAMAMLANDI"]),
+  imha_zamani: z.iso.datetime({ offset: true }).nullable(),
+  /** İmha tutanağı (imha edilince): ek kimliği, özet, onay, imha hesabı, silinen sürümler. */
+  tutanak: z.record(z.string(), z.unknown()).nullable(),
+});
+
+export const AttachmentDestructionsResponse = z.object({ imhalar: z.array(AttachmentDestruction) });

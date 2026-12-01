@@ -3,7 +3,7 @@
  * sunucu örneği varsa PostgreSQL advisory lock ile yalnızca biri işler.
  *
  * 0. agent_events'in bu ay ve sonraki iki ayının bölümlerini açar (yoksa); süresi biten
- *    vekaletleri denetim kaydına yazar.
+ *    vekaletleri denetim kaydına yazar; ek deposu varsa ek kilitlerini uzatır.
  * 1. Kapanmış son 3 iş gününden özeti olmayanları kuyruğa ekler (olay gelmeyen günler dahil:
  *    izin, tatil ve devamsızlık günleri de özet satırı alır).
  * 2. Kuyruktaki kapanmış günleri yeniden hesaplar. Ajan olayları, düzeltmeler ve sınıflandırmalar
@@ -14,6 +14,8 @@ import type { FastifyBaseLogger } from "fastify";
 import { queryRows, type Db } from "../db/client.js";
 import { CLOSE_GRACE_MS, recomputeDay } from "../compute/recompute.js";
 import { accruals } from "../compute/leave.js";
+import type { ObjectStore } from "../attachments/store.js";
+import { extendAttachmentLocks } from "./attachment-retention.js";
 
 /** Advisory lock anahtarı ("GTTS" + iş no). */
 const LOCK_KEY = 0x47545453_01;
@@ -31,14 +33,14 @@ export interface RunResult {
   hatali: number;
 }
 
-export async function runDailyCompute(db: Db, now = new Date(), log?: FastifyBaseLogger): Promise<RunResult> {
+export async function runDailyCompute(db: Db, now = new Date(), log?: FastifyBaseLogger, store?: ObjectStore | null): Promise<RunResult> {
   const pool = db.$client;
   const lockClient = await pool.connect();
   try {
     const { rows } = await lockClient.query<{ ok: boolean }>("SELECT pg_try_advisory_lock($1) AS ok", [LOCK_KEY]);
     if (!rows[0]?.ok) return { calisti: false, kuyruga_eklenen: 0, hesaplanan: 0, hatali: 0 };
     try {
-      return await runLocked(db, now, log);
+      return await runLocked(db, now, log, store ?? null);
     } finally {
       await lockClient.query("SELECT pg_advisory_unlock($1)", [LOCK_KEY]);
     }
@@ -50,7 +52,7 @@ export async function runDailyCompute(db: Db, now = new Date(), log?: FastifyBas
 /** agent_events için bu ay ve sonraki iki ayın bölümleri (fonksiyon tablo sahibi yetkisiyle çalışır). */
 export const PARTITION_MONTHS_AHEAD = 2;
 
-async function runLocked(db: Db, now: Date, log?: FastifyBaseLogger): Promise<RunResult> {
+async function runLocked(db: Db, now: Date, log: FastifyBaseLogger | undefined, store: ObjectStore | null): Promise<RunResult> {
   const n = now.toISOString();
   await db.execute(sql`
     SELECT gtts_ensure_month_partition((date_trunc('month', ${n}::timestamptz) + make_interval(months => m))::date)
@@ -59,6 +61,10 @@ async function runLocked(db: Db, now: Date, log?: FastifyBaseLogger): Promise<Ru
 
   await accrueLeave(db, now);
   await closeExpiredDelegations(db, now);
+  if (store) {
+    const kilit = await extendAttachmentLocks(db, store, now, log);
+    if (kilit.uzatilan || kilit.hatali) log?.info(kilit, "ek kilitleri uzatıldı");
+  }
 
   const enqueued = await db.execute(sql`
     INSERT INTO recompute_queue (employee_id, is_gunu)
@@ -136,11 +142,11 @@ function localDate(now: Date, tz: string): string {
 }
 
 /** İşi belirli aralıklarla çalıştırır; döndürülen fonksiyon zamanlayıcıyı durdurur. */
-export function scheduleDailyCompute(db: Db, intervalMs: number, log: FastifyBaseLogger): () => Promise<void> {
+export function scheduleDailyCompute(db: Db, intervalMs: number, log: FastifyBaseLogger, store?: ObjectStore | null): () => Promise<void> {
   let running: Promise<unknown> | null = null;
   const tick = () => {
     if (running) return;
-    running = runDailyCompute(db, new Date(), log)
+    running = runDailyCompute(db, new Date(), log, store)
       .then((r) => {
         if (r.kuyruga_eklenen || r.hesaplanan || r.hatali) log.info(r, "günlük hesaplama");
       })

@@ -76,10 +76,39 @@ cd deploy && cp .env.example .env              # parolalar, GTTS_DOMAIN, CRM_JWK
 mkdir -p secrets && sudo chown 1000:1000 secrets   # imajdaki node kullanıcısı
 docker compose run --rm --no-deps -v "$PWD/secrets:/out" migrate \
   node server/dist/tools/device-ca.js /out      # cihaz CA'sı (bir kez; anahtarı yedekleyin)
-# Ek deposu (RustFS) anahtarları .env'deki RUSTFS_ACCESS_KEY / RUSTFS_SECRET_KEY ile aynı olmalı
-. ./.env && printf %s "$RUSTFS_ACCESS_KEY" > secrets/s3-access-key && printf %s "$RUSTFS_SECRET_KEY" > secrets/s3-secret-key
+# Ek deposu kök anahtarı (yalnızca kova kurulumu): .env'deki RUSTFS_ACCESS_KEY / RUSTFS_SECRET_KEY
+. ./.env && printf %s "$RUSTFS_ACCESS_KEY" > secrets/s3-root-access-key && printf %s "$RUSTFS_SECRET_KEY" > secrets/s3-root-secret-key
 openssl rand -base64 32 > secrets/ozel-ek-anahtari   # sağlık raporu ekleri (bir kez; yedekleyin)
-docker compose up -d                              # bucket-init kovayı nesne kilidi açık olarak oluşturur
+docker compose up -d rustfs && docker compose run --rm bucket-init   # kova, nesne kilidi açık
+# Uygulama anahtarı (yazar, okur, kilidi uzatır; silemez) → secrets/s3-access-key, s3-secret-key
+# (aşağıdaki "Ek deposu hesapları"), sonra:
+docker compose up -d
+```
+
+### Ek deposu hesapları
+
+Uygulama kök anahtarla çalışmaz: kilitli eki silebilecek yetki yalnızca ayrı imha hesabındadır.
+`deploy/rustfs/` altındaki politikalar MinIO'da denendi (uygulama anahtarı silmede `AccessDenied`,
+imha anahtarı yazmada `AccessDenied`); RustFS konsolundan ya da S3 yönetim istemcisiyle aynı politikalar
+tanımlanır:
+
+```sh
+mc alias set gtts http://127.0.0.1:9000 "$RUSTFS_ACCESS_KEY" "$RUSTFS_SECRET_KEY"   # SSH tüneliyle
+mc admin policy create gtts gtts-app  deploy/rustfs/gtts-app-policy.json
+mc admin policy create gtts gtts-imha deploy/rustfs/gtts-imha-policy.json
+mc admin user add gtts gtts-app  "$(openssl rand -hex 20)"     # parolayı secrets/s3-secret-key'e yazın
+mc admin policy attach gtts gtts-app --user gtts-app
+mc admin user add gtts gtts-imha "$(openssl rand -hex 20)"     # imha görevlisinde kalır, sunucuya konmaz
+mc admin policy attach gtts gtts-imha --user gtts-imha
+```
+
+İmha (İK onayından sonra, imha görevlisi; tutanak `GET /attachment-destructions`'ta):
+
+```sh
+docker compose run --rm --no-deps -e IMHA_DATABASE_URL=postgres://gtts_imha_user:…@postgres:5432/gtts \
+  -e ATTACHMENT_STORE=s3 -e S3_ENDPOINT=http://rustfs:9000 -e S3_BUCKET=gtts-ekler \
+  -e S3_ACCESS_KEY_FILE=/imha/key -e S3_SECRET_KEY_FILE=/imha/secret -e IMHA_OPERATOR="Ad Soyad" \
+  -v /guvenli/yer/imha:/imha:ro migrate node server/dist/tools/attachment-destroy.js
 ```
 
 `secrets/device-ca-key.pem` kaybolursa ya da değişirse bütün cihazlar yeniden kaydolmak zorundadır.
@@ -284,6 +313,7 @@ Yapılan:
 - RLS (kullanıcı bağlamı, kapsam fonksiyonları, politikalar) ve aylık bölüm işi
 - Düzeltme talepleri (`GET/POST /corrections`, `POST /corrections/{id}/decision`): SINIFLANDIRMA, GOREV, SAHA ("müşterideydim" → onaylı saha günü), MESAI (geliş/çıkış; hesaplama onaylı son düzeltmeyi esas alır); eski değer sunucuda doldurulur, onaylanan düzeltme ayrı kayıt olarak eklenir, RLS: çalışan ve yönetici zinciri
 - Ekler (`POST/GET /attachments`, `GET /attachments/{id}`, `/verify`, `/withdraw`): tür içerikten (JPG, PNG, HEIC, PDF, DOCX, XLSX; 25 MB), ClamAV taraması (zararlı → karantina, indirilemez; tarayıcı yoksa yükleme reddedilir), SHA-256 ham dosyadan, EXIF çekim zamanı ve 24 saat farkı uyarısı, belgeler zstd, sağlık raporu ayrı anahtarla AES-256-GCM, S3 nesne kilidi (yönetişim, 1 yıl; MinIO'ya karşı test edildi) ya da geliştirmede klasör deposu; görünürlük RLS'de kayıt türüne göre; her indirme access_log'a, yükleme ve geri çekme denetim kaydına
+- Ek kanıt değeri: PDF doğrulama raporu (`/attachments/{id}/verify.pdf`; DejaVu Sans gömülü, doğrulama da erişim kaydına), kilit süresi işi (yaklaşan kilit 1 yıl uzar, ayrılanınki ayrılış + 6 yıla sabitlenir, kısaltılmaz), kalıcı silme (`/attachments/{id}/destroy` İK emri → `attachment-destroy` aracı imha hesabıyla bütün sürümleri siler, IMHA, tutanak; uygulama anahtarı silemez)
 - Ajandan ek: akşam raporu, saha ve izin pencerelerinde "Dosya ekle" (liste, geri çekme). Dosya pencereden ajan servisine tepsi kanalında 128 KB'lık parçalarla gelir (kanal sürümü 2, en fazla 25 MB, iki eşzamanlı; ajan dosya yolu okumaz), ajan `POST /agent/attachments`'a yükler. JPEG pencerede en fazla 2560 piksele küçültülüp %80 kaliteyle yeniden kodlanır (konum dahil üst veri düşer), EXIF çekim zamanı önceden okunup gönderilir. Akşam raporu eki tarihle bağlanır (gün kaydı yoksa açılır)
 - Tepsiden izin talebi: "İzin talebi…" menüsü ve `izin` penceresi (tür, gün / yarım gün / saat, bakiye, taleplerim, geri çekme / iptal); ajan uçları `GET/POST /agent/leave`, `POST /agent/leave/{id}/cancel` (yalnızca kendi talebi)
 - İzin talep ve onay akışı (`/leave-types`, `/leave-requests`, karar, iptal) ve bakiye (`/leave-balances/{id}`, İK düzeltmesi): düşülen gün hafta tatili ve resmi tatil hariç; rapor İK'ya; başlamış izni yalnızca İK iptal eder; iptal edilen onaylı iznin günleri bakiyeye döner; varsayılan izin türleri göçle gelir
@@ -317,5 +347,5 @@ Sıradaki:
 - macOS ajanı (LaunchDaemon/Agent, olaylar, boşta algılama, tepsi, keychain); X11 boşta algılama
 - macOS'ta ağ geçidi MAC adresi; paketlerin imzalanması ve apt/pacman deposu (4. aşama)
 - Benim günüm ekranından düzeltme talebi için zaman çizelgesi bağlamı; istisnaların yöneticiye anlık bildirimi (şimdilik ekranda listelenir)
-- Ekler: PDF doğrulama raporu, kilit süresini yıllık uzatan iş ve ayrılışta "ayrılış + 6 yıl" sabitleme, kalıcı silme (İK onayı, imha hesabı, tutanak)
+- Ek deposu hesap ve politikalarının RustFS'te denenmesi; CI'da S3 ve gerçek ClamAV testi
 - İK için izin türü ve tatil takvimi yönetimi (`/holidays`)

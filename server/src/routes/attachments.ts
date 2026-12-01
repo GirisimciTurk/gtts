@@ -19,6 +19,9 @@ import {
   AttachmentUploadQuery,
   AttachmentsResponse,
   AttachmentVerifyResponse,
+  AttachmentDestroyRequest,
+  AttachmentDestruction,
+  AttachmentDestructionsResponse,
   ErrorResponse,
 } from "@gtts/api";
 import { queryRows, withViewer, type Db } from "../db/client.js";
@@ -28,6 +31,7 @@ import { audit } from "../audit.js";
 import type { ObjectStore } from "../attachments/store.js";
 import type { Scanner } from "../attachments/scanner.js";
 import { decode, encode, isImage, MAX_BYTES, sha256, sniff } from "../attachments/codec.js";
+import { verificationPdf } from "../attachments/report.js";
 
 export interface AttachmentDeps {
   store: ObjectStore;
@@ -290,6 +294,26 @@ export const attachmentRoutes = (db: Db, auth: UserAuthOptions | null, deps: Att
       },
     );
 
+    const KAPSAM: Record<string, string> = { EK: "İndirme", EK_DOGRULAMA: "Doğrulama" };
+    /** Dosyayı depodan okuyup özeti yeniden hesaplar; doğrulama da erişim kaydına yazılır. */
+    const verify = async (u: AuthUser, id: string) => {
+      const row = await visible(u, id);
+      const data = decode(await deps!.store.get(row.depo_anahtari), row.depo_anahtari, row.id, deps!.specialKey);
+      await db.execute(sql`
+        INSERT INTO access_log (goruntuleyen, hedef_employee, kapsam) VALUES (${u.employeeId}, ${row.employee_id}, ${`EK_DOGRULAMA:${row.id}`})`);
+      const [kisiler] = await queryRows<{ yukleyen: string | null; olusturan: string | null }>(
+        db,
+        sql`SELECT (SELECT ad_soyad FROM employees WHERE id = ${row.yukleyen}) AS yukleyen,
+                   (SELECT ad_soyad FROM employees WHERE id = ${u.employeeId}) AS olusturan`,
+      );
+      const erisimler = await queryRows<{ ad_soyad: string | null; kapsam: string; zaman: Date }>(
+        db,
+        sql`SELECT e.ad_soyad, a.kapsam, a.zaman FROM access_log a LEFT JOIN employees e ON e.id = a.goruntuleyen
+            WHERE a.kapsam IN (${`EK:${row.id}`}, ${`EK_DOGRULAMA:${row.id}`}) ORDER BY a.zaman`,
+      );
+      return { row, hesaplanan: sha256(data), kisiler, erisimler };
+    };
+
     app.get(
       "/attachments/:id/verify",
       {
@@ -302,27 +326,65 @@ export const attachmentRoutes = (db: Db, auth: UserAuthOptions | null, deps: Att
         },
       },
       async (req) => {
-        const u = req.authUser!;
-        const row = await visible(u, req.params.id);
-        const data = decode(await deps!.store.get(row.depo_anahtari), row.depo_anahtari, row.id, deps!.specialKey);
-        const hesaplanan = sha256(data);
-        const [yukleyen] = await queryRows<{ ad_soyad: string | null }>(db, sql`SELECT ad_soyad FROM employees WHERE id = ${row.yukleyen}`);
-        const erisimler = await queryRows<{ ad_soyad: string | null; kapsam: string; zaman: Date }>(
-          db,
-          sql`SELECT e.ad_soyad, a.kapsam, a.zaman FROM access_log a LEFT JOIN employees e ON e.id = a.goruntuleyen
-              WHERE a.kapsam = ${`EK:${row.id}`} ORDER BY a.zaman`,
-        );
+        const { row, hesaplanan, kisiler, erisimler } = await verify(req.authUser!, req.params.id);
         return {
           id: row.id,
           dosya_adi: row.dosya_adi,
           sha256_kayitli: row.sha256,
           sha256_hesaplanan: hesaplanan,
           eslesiyor: hesaplanan === row.sha256,
-          yukleyen: { employee_id: row.yukleyen, ad_soyad: yukleyen?.ad_soyad ?? null },
+          yukleyen: { employee_id: row.yukleyen, ad_soyad: kisiler?.yukleyen ?? null },
           yukleme_zamani: row.yukleme_zamani.toISOString(),
           kilit_bitis: row.kilit_bitis.toISOString(),
-          erisimler: erisimler.map((e) => ({ goruntuleyen: e.ad_soyad, kapsam: "İndirme", zaman: e.zaman.toISOString() })),
+          erisimler: erisimler.map((e) => ({
+            goruntuleyen: e.ad_soyad,
+            kapsam: KAPSAM[e.kapsam.split(":")[0]!] ?? e.kapsam,
+            zaman: e.zaman.toISOString(),
+          })),
         };
+      },
+    );
+
+    app.get(
+      "/attachments/:id/verify.pdf",
+      {
+        schema: {
+          tags: ["ekler"],
+          summary: "Doğrulama raporu (PDF): dosya adı, özetler, yükleyen, yükleme zamanı, erişim geçmişi",
+          security,
+          params: AttachmentParams,
+          response: { 200: z.any(), ...errors },
+        },
+      },
+      async (req, reply) => {
+        const u = req.authUser!;
+        const { row, hesaplanan, kisiler, erisimler } = await verify(u, req.params.id);
+        const pdf = await verificationPdf(
+          {
+            id: row.id,
+            dosya_adi: row.dosya_adi,
+            kayit_turu: row.kayit_turu,
+            mime: row.mime,
+            boyut_bayt: Number(row.boyut_bayt),
+            sha256_kayitli: row.sha256,
+            sha256_hesaplanan: hesaplanan,
+            eslesiyor: hesaplanan === row.sha256,
+            yukleyen: kisiler?.yukleyen ?? row.yukleyen,
+            kaynak: row.kaynak,
+            yukleme_zamani: row.yukleme_zamani,
+            cekim_zamani: row.cekim_zamani,
+            kilit_bitis: row.kilit_bitis,
+            durum: row.durum,
+            olusturan: kisiler?.olusturan ?? u.employeeId,
+            olusturma_zamani: new Date(),
+            erisimler: erisimler.map((e) => ({ kim: e.ad_soyad ?? "—", tur: KAPSAM[e.kapsam.split(":")[0]!] ?? e.kapsam, zaman: e.zaman })),
+          },
+          u.saatDilimi,
+        );
+        return reply
+          .header("content-type", "application/pdf")
+          .header("content-disposition", `attachment; filename="dogrulama-${row.id}.pdf"`)
+          .send(Buffer.from(pdf));
       },
     );
 
@@ -348,6 +410,76 @@ export const attachmentRoutes = (db: Db, auth: UserAuthOptions | null, deps: Att
           await audit(tx, u.employeeId, "EK_GERI_CEK", `attachment:${row.id}`, {});
         });
         return toAttachment({ ...row, durum: "GERI_CEKILDI" }, u.employeeId);
+      },
+    );
+
+    // ───────────── Kalıcı silme (İK onayı; silme ayrı imha hesabıyla) ─────────────
+
+    interface DestructionRow {
+      id: string; attachment_id: string; dosya_adi: string; talep_eden: string; gerekce: string; onay_zamani: Date;
+      durum: "ONAYLANDI" | "TAMAMLANDI"; imha_zamani: Date | null; tutanak: Record<string, unknown> | null;
+    }
+    const toDestruction = (r: DestructionRow) => ({
+      ...r,
+      onay_zamani: r.onay_zamani.toISOString(),
+      imha_zamani: r.imha_zamani?.toISOString() ?? null,
+    });
+    const destructionSelect = sql`
+      SELECT d.id, d.attachment_id, a.dosya_adi, d.talep_eden, d.gerekce, d.onay_zamani, d.durum, d.imha_zamani, d.tutanak
+      FROM attachment_destructions d JOIN attachments a ON a.id = d.attachment_id`;
+    const requireHr = (u: AuthUser) => {
+      if (!u.roller.has("IK")) throw new HttpError(403, "Kalıcı silme yalnızca İK onayıyla yapılır");
+    };
+
+    app.post(
+      "/attachments/:id/destroy",
+      {
+        schema: {
+          tags: ["ekler"],
+          summary: "Kalıcı silme emri (İK onayı, gerekçeli)",
+          description:
+            "Yanlışlıkla yüklenen kişisel dosya için. Uygulama dosyayı silmez: ayrı imha hesabıyla çalışan araç " +
+            "(attachment-destroy) bütün sürümleri siler ve imha tutanağını üretir.",
+          security,
+          params: AttachmentParams,
+          body: AttachmentDestroyRequest,
+          response: { 201: AttachmentDestruction, ...errors },
+        },
+      },
+      async (req, reply) => {
+        const u = req.authUser!;
+        requireHr(u);
+        const [a] = await queryRows<{ id: string; durum: string }>(db, sql`SELECT id, durum FROM attachments WHERE id = ${req.params.id}`);
+        if (!a) throw new HttpError(404, "Ek bulunamadı");
+        if (a.durum === "IMHA") throw new HttpError(409, "Ek zaten imha edildi");
+        const id = randomUUID();
+        await db.transaction(async (tx) => {
+          const res = await tx.execute(sql`
+            INSERT INTO attachment_destructions (id, attachment_id, talep_eden, gerekce)
+            VALUES (${id}, ${a.id}, ${u.employeeId}, ${req.body.gerekce})
+            ON CONFLICT (attachment_id) DO NOTHING`);
+          if (!res.rowCount) throw new HttpError(409, "Bu ek için zaten bir imha emri var");
+          await audit(tx, u.employeeId, "EK_IMHA_ONAY", `attachment:${a.id}`, { gerekce: req.body.gerekce });
+        });
+        const [row] = await queryRows<DestructionRow>(db, sql`${destructionSelect} WHERE d.id = ${id}`);
+        return reply.code(201).send(toDestruction(row!));
+      },
+    );
+
+    app.get(
+      "/attachment-destructions",
+      {
+        schema: {
+          tags: ["ekler"],
+          summary: "İmha emirleri ve tutanakları (İK)",
+          security,
+          response: { 200: AttachmentDestructionsResponse, ...errors },
+        },
+      },
+      async (req) => {
+        requireHr(req.authUser!);
+        const rows = await queryRows<DestructionRow>(db, sql`${destructionSelect} ORDER BY d.onay_zamani DESC LIMIT 500`);
+        return { imhalar: rows.map(toDestruction) };
       },
     );
   };

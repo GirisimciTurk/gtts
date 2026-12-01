@@ -42,4 +42,11 @@ describe.skipIf(!endpoint)("S3 ek deposu (nesne kilidi)", () => {
     const head = await client.send(new HeadObjectCommand({ Bucket: bucket, Key: key }));
     expect(Math.abs(head.ObjectLockRetainUntilDate!.getTime() - uzun.getTime())).toBeLessThan(1000);
   });
+
+  it("imha: kilidi aşma yetkili hesap bütün sürümleri siler", async () => {
+    const k = `ekler/2026/12/${randomUUID()}`;
+    await store.put(k, Buffer.from("kişisel"), kilit);
+    expect(await store.destroy(k)).toBe(1);
+    await expect(store.get(k)).rejects.toThrow();
+  });
 });

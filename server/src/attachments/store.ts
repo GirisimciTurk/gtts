@@ -3,9 +3,16 @@
  * modunda: kilit süresi boyunca uygulama hesabı nesneyi değiştiremez ya da silemez. Geliştirme ve
  * testlerde yerel klasör: dosyalar yalnızca bir kez yazılır ve salt okunur bırakılır.
  */
-import { mkdir, readFile, writeFile, chmod } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
-import { GetObjectCommand, PutObjectCommand, PutObjectRetentionCommand, S3Client } from "@aws-sdk/client-s3";
+import { mkdir, readFile, writeFile, chmod, unlink } from "node:fs/promises";
+import {
+  DeleteObjectCommand,
+  GetObjectCommand,
+  ListObjectVersionsCommand,
+  PutObjectCommand,
+  PutObjectRetentionCommand,
+  S3Client,
+} from "@aws-sdk/client-s3";
 
 export interface ObjectStore {
   /** Yeni nesne yazar; aynı anahtar varsa hata verir. */
@@ -15,7 +22,12 @@ export interface ObjectStore {
   extendRetention(key: string, retainUntil: Date): Promise<void>;
 }
 
-export class FsStore implements ObjectStore {
+/** Yalnızca imha hesabıyla: nesnenin bütün sürümlerini kilidi aşarak siler; silinen sürüm sayısını döner. */
+export interface DestroyingStore extends ObjectStore {
+  destroy(key: string): Promise<number>;
+}
+
+export class FsStore implements DestroyingStore {
   constructor(private readonly root: string) {}
 
   private path(key: string): string {
@@ -36,6 +48,13 @@ export class FsStore implements ObjectStore {
   }
 
   async extendRetention(): Promise<void> {}
+
+  async destroy(key: string): Promise<number> {
+    const p = this.path(key);
+    await chmod(p, 0o644);
+    await unlink(p);
+    return 1;
+  }
 }
 
 export interface S3Options {
@@ -46,7 +65,7 @@ export interface S3Options {
   secretAccessKey: string;
 }
 
-export class S3Store implements ObjectStore {
+export class S3Store implements DestroyingStore {
   private readonly client: S3Client;
 
   constructor(private readonly o: S3Options) {
@@ -81,6 +100,16 @@ export class S3Store implements ObjectStore {
     await this.client.send(
       new PutObjectRetentionCommand({ Bucket: this.o.bucket, Key: key, Retention: { Mode: "GOVERNANCE", RetainUntilDate: retainUntil } }),
     );
+  }
+
+  /** Yönetişim kilidini aşar (s3:BypassGovernanceRetention yetkisi yalnızca imha anahtarında olmalı). */
+  async destroy(key: string): Promise<number> {
+    const res = await this.client.send(new ListObjectVersionsCommand({ Bucket: this.o.bucket, Prefix: key }));
+    const versions = [...(res.Versions ?? []), ...(res.DeleteMarkers ?? [])].filter((v) => v.Key === key);
+    for (const v of versions) {
+      await this.client.send(new DeleteObjectCommand({ Bucket: this.o.bucket, Key: key, VersionId: v.VersionId, BypassGovernanceRetention: true }));
+    }
+    return versions.length;
   }
 }
 
