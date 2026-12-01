@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<title>Saha bildirimi</title>
+<link rel="stylesheet" href="ortak.css">
+</head>
+<body>
+  <h1>Saha bildirimi</h1>
+  <p class="alt">Müşteri ziyareti ve saha işi çalışma sayılır. Bildirim yöneticine gider; konum bilgisi istenmez.</p>
+  <section>
+    <h2>Yeni bildirim</h2>
+    <div class="satir" style="flex-wrap:wrap">
+      <input type="date" id="tarih">
+      <button type="button" data-aralik="09:00-18:00">Tam gün</button>
+      <button type="button" data-aralik="09:00-13:00">Sabah</button>
+      <button type="button" data-aralik="13:00-18:00">Öğleden sonra</button>
+    </div>
+    <div class="satir">
+      <label>Başlangıç <input type="time" id="bas" value="09:00"></label>
+      <label>Bitiş <input type="time" id="bit" value="18:00"></label>
+    </div>
+    <div class="satir"><input type="text" id="musteri" maxlength="100" placeholder="CRM müşteri numarası (isteğe bağlı)" style="flex:1"></div>
+    <textarea id="not" maxlength="500" placeholder="Kısa not (geçmiş bir gün için gerekçe zorunlu)"></textarea>
+    <div class="dugmeler"><button class="ana" id="bildir">Bildir</button></div>
+  </section>
+  <section>
+    <h2>Bildirimlerim</h2>
+    <div class="liste" id="liste"></div>
+  </section>
+  <div class="hata" id="hata"></div>
+  <div class="dugmeler"><button id="kapat">Kapat</button></div>
+  <script type="module">
+    import { kapat, api, saatMetni, gunMetni, el, yerelAn, bugunYerel } from "./ortak.js";
+
+    const $ = (id) => document.getElementById(id);
+    const hata = $("hata");
+    const DURUM = { BEKLIYOR: "Onay bekliyor", ONAYLANDI: "Onaylandı", REDDEDILDI: "Reddedildi", IPTAL: "İptal" };
+    $("tarih").value = bugunYerel();
+    for (const b of document.querySelectorAll("[data-aralik]")) {
+      b.addEventListener("click", () => { [$("bas").value, $("bit").value] = b.dataset.aralik.split("-"); });
+    }
+    $("kapat").addEventListener("click", kapat);
+
+    $("bildir").addEventListener("click", async () => {
+      hata.textContent = "";
+      const govde = { islem: "BILDIR", id: crypto.randomUUID(), baslangic: yerelAn($("tarih").value, $("bas").value), bitis: yerelAn($("tarih").value, $("bit").value) };
+      if ($("musteri").value.trim()) govde.crm_musteri_id = $("musteri").value.trim();
+      if ($("not").value.trim()) govde.not_metni = $("not").value.trim();
+      const r = await api("POST", "/agent/field-days", govde);
+      if (r.durum === 200 || r.durum === 201) { $("not").value = ""; $("musteri").value = ""; yukle(); }
+      else hata.textContent = r.govde?.hata ?? "Bildirim kaydedilemedi.";
+    });
+
+    async function yukle() {
+      const r = await api("GET", "/agent/field-days");
+      if (r.durum !== 200) { hata.textContent = r.govde?.hata ?? "Bildirimler alınamadı."; return; }
+      const gunler = r.govde.saha_gunleri;
+      $("liste").replaceChildren(...(gunler.length ? gunler.map(satir) : [el("p", { class: "bos" }, "Son 30 günde bildirim yok.")]));
+    }
+
+    function satir(f) {
+      const p = f.planlanan;
+      const ust = el("div", { class: "satir" },
+        el("span", { class: "baslik" }, `${gunMetni(p.baslangic)} ${saatMetni(p.baslangic)} – ${saatMetni(p.bitis)}`),
+        f.sonradan ? el("span", { class: "etiket uyari" }, "sonradan") : null,
+        el("span", { class: "etiket" }, DURUM[f.durum] ?? f.durum));
+      if (f.durum !== "BEKLIYOR" && f.durum !== "ONAYLANDI") return ust;
+      // Gerçekleşen saatler: saha günü bitince girilir.
+      const g = f.gerceklesen ?? p;
+      const saat = (iso) => new Date(iso).toTimeString().slice(0, 5);
+      const tarih = new Date(p.baslangic);
+      const yerelTarih = `${tarih.getFullYear()}-${String(tarih.getMonth() + 1).padStart(2, "0")}-${String(tarih.getDate()).padStart(2, "0")}`;
+      const bas = el("input", { type: "time", value: saat(g.baslangic) });
+      const bit = el("input", { type: "time", value: saat(g.bitis) });
+      const kaydet = el("button", { onclick: async () => {
+        const r = await api("POST", "/agent/field-days", { islem: "GERCEKLESEN", id: f.id, baslangic: yerelAn(yerelTarih, bas.value), bitis: yerelAn(yerelTarih, bit.value) });
+        if (r.durum === 200) yukle(); else hata.textContent = r.govde?.hata ?? "Kaydedilemedi.";
+      } }, f.gerceklesen ? "Güncelle" : "Gerçekleşeni kaydet");
+      return el("div", {}, ust, el("div", { class: "satir" }, el("span", { class: "baslik" }, "Gerçekleşen"), bas, bit, kaydet));
+    }
+    yukle();
+  </script>
+</body>
+</html>

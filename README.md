@@ -276,6 +276,7 @@ Yapılan:
 - Kişisel cihazda "Güne başla" / "Günü kapat"
 - Kuyruk şifrelemesi (satır düzeyi XChaCha20-Poly1305) ve Linux anahtar deposu (systemd-creds)
 - Sertifika yenileme (`POST /agent/renew`; ajan bitişe 30 gün kala kendisi yeniler, önceki sertifika bir sonraki yenilemeye kadar geçerli)
+- Pencereler: saha bildirimi (bildirim, durum, gerçekleşen saatler), toplantı katılımcısı seçimi, gelen toplantı önerileri (5 dk'da bir yoklanır)
 - Yönetim (sistem yöneticisi): `GET /admin/devices`, cihaz devre dışı/etkin, `GET/PUT /admin/offices/{kod}`; `audit_log`
 - `GET /me/leave-balance` (yıllık izin hak edişi İş Kanunu m.53'e göre günlük işte; TR çalışanları) ve `GET /me/access-log`
 - `GET /agent/config`, kişisel cihaz toplama pencereleri (ajan ve sunucu), birim bazında boşta eşiği, ağ geçidi MAC adresi (Linux)
@@ -290,7 +291,6 @@ Yapılan:
 
 Sıradaki:
 - Windows (DPAPI) ve macOS (System keychain) anahtar deposu; token dosyasının da depoya taşınması
-- Pencereler: saha bildirimi, toplantı katılımcısı seçimi ve öneriler
 - Platform toplayıcıları ve tepsi (Windows → macOS): olaylar, boşta algılama, tepsi simgesi, named pipe kanalı; X11 boşta algılama
 - Windows ve macOS'ta ağ geçidi MAC adresi; paketlerin imzalanması ve apt/pacman deposu (4. aşama)
 - Ekip arkadaşı için süresiz görünümler (plan kartları) ve İK için yalnızca mesai kolonları (görünüm)

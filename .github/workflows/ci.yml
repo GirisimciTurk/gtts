@@ -11,6 +11,11 @@ on:
 permissions:
   contents: read
 
+# Aynı daldaki eski çalışma, yenisi gelince iptal edilir (Windows/Tauri derlemesi uzun sürer).
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   server:
     name: Zaman Servisi

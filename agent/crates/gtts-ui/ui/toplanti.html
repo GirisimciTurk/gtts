@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<title>Toplantıya giriyorum</title>
+<link rel="stylesheet" href="ortak.css">
+</head>
+<body>
+  <h1>Toplantıya giriyorum</h1>
+  <p class="alt">Toplantı süresince mola penceresi açılmaz. İstersen katılımcıları seç: aynı aralık onların ajanında önerilir, onaylarlarsa onların kaydına da işlenir.</p>
+  <input type="text" id="ara" placeholder="Ad ya da e-posta ara" style="width:100%;box-sizing:border-box;margin-bottom:8px">
+  <div class="liste" id="kisiler" style="max-height:300px;overflow:auto"></div>
+  <div class="hata" id="hata"></div>
+  <div class="dugmeler">
+    <button id="vazgec">Vazgeç</button>
+    <button class="ana" id="basla">Toplantıyı başlat</button>
+  </div>
+  <script type="module">
+    import { kapat, sonuc, api, el } from "./ortak.js";
+
+    const liste = document.getElementById("kisiler");
+    const r = await api("GET", "/agent/people");
+    const kisiler = r.durum === 200 ? r.govde.kisiler : [];
+    if (r.durum !== 200) document.getElementById("hata").textContent = "Çalışan listesi alınamadı; toplantı yine de başlatılabilir.";
+
+    const satirlar = kisiler.map((k) => {
+      const ad = k.ad_soyad ?? k.eposta ?? k.employee_id;
+      const satir = el("label", { class: "satir" },
+        el("input", { type: "checkbox", value: k.employee_id }),
+        el("span", { class: "baslik" }, ad),
+        k.eposta && k.ad_soyad ? el("span", { class: "sure" }, k.eposta) : null);
+      satir.dataset.ara = `${ad} ${k.eposta ?? ""}`.toLocaleLowerCase("tr");
+      return satir;
+    });
+    liste.replaceChildren(...(satirlar.length ? satirlar : [el("p", { class: "bos" }, "Listelenecek çalışan yok.")]));
+
+    document.getElementById("ara").addEventListener("input", (e) => {
+      const q = e.target.value.trim().toLocaleLowerCase("tr");
+      for (const s of satirlar) s.hidden = q !== "" && !s.dataset.ara.includes(q);
+    });
+    document.getElementById("vazgec").addEventListener("click", kapat);
+    document.getElementById("basla").addEventListener("click", () => {
+      const katilimcilar = [...liste.querySelectorAll("input:checked")].map((i) => i.value);
+      sonuc({ katilimcilar });
+    });
+  </script>
+</body>
+</html>

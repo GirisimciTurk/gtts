@@ -21,6 +21,9 @@ const WINDOWS: &[(&str, &str, f64, f64)] = &[
     ("mola", "GTTS — Bilgisayardan uzaktaydınız", 420.0, 430.0),
     ("plan", "GTTS — Sabah planı", 500.0, 640.0),
     ("rapor", "GTTS — Akşam raporu", 580.0, 700.0),
+    ("saha", "GTTS — Saha bildirimi", 480.0, 620.0),
+    ("toplanti", "GTTS — Toplantıya giriyorum", 440.0, 560.0),
+    ("oneri", "GTTS — Toplantı önerileri", 460.0, 440.0),
 ];
 
 /// "Ertele" ile kapanışın çıkış kodu; tepsi sabah planını 30 dk sonra yeniden açar.
@@ -63,6 +66,13 @@ fn ertele(app: tauri::AppHandle) {
     app.exit(EXIT_POSTPONE);
 }
 
+/// Pencerenin sonucunu tepsiye verir (standart çıktıya tek satır JSON) ve kapanır.
+#[tauri::command]
+fn sonuc(app: tauri::AppHandle, veri: Value) {
+    println!("{veri}");
+    app.exit(0);
+}
+
 fn main() {
     let mut args = std::env::args().skip(1);
     let name = args.next().unwrap_or_else(|| "hakkinda".into());
@@ -74,12 +84,12 @@ fn main() {
 
     tauri::Builder::default()
         .manage(UiState { data, client: OnceCell::new() })
-        .invoke_handler(tauri::generate_handler![pencere_verisi, api, kapat, ertele])
+        .invoke_handler(tauri::generate_handler![pencere_verisi, api, kapat, ertele, sonuc])
         .setup(move |app| {
             WebviewWindowBuilder::new(app, id, WebviewUrl::App(format!("{id}.html").into()))
                 .title(title)
                 .inner_size(width, height)
-                .resizable(id == "plan" || id == "rapor")
+                .resizable(matches!(id, "plan" | "rapor" | "saha"))
                 .always_on_top(true)
                 .center()
                 .build()?;

@@ -89,7 +89,7 @@ impl ksni::Tray for GttsTray {
         }
         items.extend([
             StandardItem {
-                label: if self.meeting_open { "Toplantı bitti" } else { "Toplantıya giriyorum" }.into(),
+                label: if self.meeting_open { "Toplantı bitti" } else { "Toplantıya giriyorum…" }.into(),
                 enabled: connected,
                 activate: Box::new(|t: &mut Self| {
                     let _ = t.cmd.send(TrayCommand::ToggleMeeting);
@@ -111,6 +111,15 @@ impl ksni::Tray for GttsTray {
                 enabled: connected,
                 activate: Box::new(|t: &mut Self| {
                     let _ = t.cmd.send(TrayCommand::Report);
+                }),
+                ..Default::default()
+            }
+            .into(),
+            StandardItem {
+                label: "Saha bildirimi…".into(),
+                enabled: connected,
+                activate: Box::new(|t: &mut Self| {
+                    let _ = t.cmd.send(TrayCommand::FieldDay);
                 }),
                 ..Default::default()
             }

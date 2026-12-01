@@ -18,6 +18,8 @@ export const saatMetni = (iso) => saat.format(new Date(iso));
 export const dakika = (a, b) => Math.round((new Date(b) - new Date(a)) / 60000);
 
 export const ertele = () => invoke("ertele");
+/** Sonucu tepsiye verip pencereyi kapatır. */
+export const sonuc = (veri) => invoke("sonuc", { veri });
 
 /** 3725 sn → "1 sa 2 dk". */
 export function sure(sn) {
@@ -40,3 +42,21 @@ export function el(tag, attrs = {}, ...children) {
   for (const c of children.flat()) if (c != null) e.append(c);
   return e;
 }
+
+/** ISO zaman damgasından yerel gün metni (ör. "3 Aralık Perşembe"). */
+export const gunMetni = (iso) =>
+  new Intl.DateTimeFormat("tr-TR", { day: "numeric", month: "long", weekday: "long" }).format(new Date(iso));
+
+/** Yerel tarih (YYYY-AA-GG) ve saatten (SS:DD) ISO zaman damgası (yerel saat dilimiyle). */
+export function yerelAn(tarih, saat) {
+  const d = new Date(`${tarih}T${saat}:00`);
+  const ofs = -d.getTimezoneOffset();
+  const isaret = ofs >= 0 ? "+" : "-";
+  const p = (n) => String(Math.floor(Math.abs(n))).padStart(2, "0");
+  return `${tarih}T${saat}:00${isaret}${p(ofs / 60)}:${p(ofs % 60)}`;
+}
+
+export const bugunYerel = () => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+};
