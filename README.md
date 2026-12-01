@@ -278,6 +278,7 @@ Yapılan:
 - `gtts-ui` pencereleri: mola, sabah planı (görev seçimi, yeni görev, ertele, zamanlayıcı), akşam raporu (durumlar, dağıtım, onay); sunucunun pencere ipuçları
 - RLS (kullanıcı bağlamı, kapsam fonksiyonları, politikalar) ve aylık bölüm işi
 - Düzeltme talepleri (`GET/POST /corrections`, `POST /corrections/{id}/decision`): SINIFLANDIRMA, GOREV, SAHA ("müşterideydim" → onaylı saha günü), MESAI (geliş/çıkış; hesaplama onaylı son düzeltmeyi esas alır); eski değer sunucuda doldurulur, onaylanan düzeltme ayrı kayıt olarak eklenir, RLS: çalışan ve yönetici zinciri
+- CRM'den saha bildirimi (`POST /field-days`): ajanla aynı kurallar (ortak `src/field-days.ts`); açılış denetim kaydına (`SAHA_TALEP`)
 - Onay yönlendirmesi (doğrudan yönetici; kendi biriminin yöneticisiyse üst birim; etkin vekalette vekil; yönetici izinli ve vekilsizse üst kademe) ve saha onayı: `GET /field-days` (liste ya da `bekleyen=true` kuyruk), `POST /field-days/{id}/decision` (ret gerekçeli, denetim kaydı, gün yeniden hesaplanır)
 - Ekip kartları (`GET /plans`): plan, gerçekleşen, bloke olanlar, notlar; ekip arkadaşı süresiz (`plan_kartlari`), yönetici zinciri sürelerle (RLS); plan durumu GIRILDI / BEKLENIYOR / PLAN_YOK (yerel 11:00) / BEKLENMIYOR
 - Vekaletin CRM'den aktarımı (`/sync/employees` → `vekaletler`): CRM kimliğiyle ekleme/güncelleme, iptal (kayıt silinmez), her değişiklik ve süre bitişi `audit_log`'a; vekil süre boyunca verenin birimlerini görür
@@ -306,5 +307,5 @@ Sıradaki:
 - macOS ajanı (LaunchDaemon/Agent, olaylar, boşta algılama, tepsi, keychain); X11 boşta algılama
 - macOS'ta ağ geçidi MAC adresi; paketlerin imzalanması ve apt/pacman deposu (4. aşama)
 - Vekalet atamasının CRM'den aktarımı (CRM ekranı ve uç nokta)
-- CRM'den saha bildirimi açma (`POST /field-days`); günlük istisnalar ("plan yok" bildirimi dahil); Benim günüm ekranından düzeltme talebi için zaman çizelgesi bağlamı
+- Günlük istisnalar ("plan yok" bildirimi dahil); Benim günüm ekranından düzeltme talebi için zaman çizelgesi bağlamı
 - İzin talep ve onay akışı (bakiyeden düşüm, tatillerin hariç tutulması), İK bakiye düzeltmesi

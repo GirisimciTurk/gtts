@@ -32,11 +32,10 @@ import { enqueueDays } from "../compute/queue.js";
 import { addDays, businessDayOf, businessDayWindow, zonedToUtc } from "../compute/tz.js";
 import type { TimeEntry } from "../compute/day.js";
 import { HttpError } from "../http-error.js";
+import { listOwnFieldDays, submitFieldDay } from "../field-days.js";
 
 /** Bu saate kadar plan girilmemişse gün "plan yok" sayılır (çalışanın yerel saati). */
 export const PLAN_DEADLINE_LOCAL = "11:00";
-const FUTURE_TOLERANCE_MS = 5 * 60 * 1000;
-const MAX_FIELD_DAY_MS = 24 * 60 * 60 * 1000;
 
 const errors = { 400: ErrorResponse, 401: ErrorResponse, 403: ErrorResponse, 404: ErrorResponse, 409: ErrorResponse, 503: ErrorResponse };
 const security = [{ cihazSertifikasi: [], ajanToken: [] }];
@@ -407,29 +406,6 @@ export const agentDayRoutes = (db: Db, auth: AgentAuthOptions | null): FastifyPl
 
     // ───────────── Saha bildirimi ─────────────
 
-    interface FieldRow {
-      id: string;
-      p_bas: Date;
-      p_bit: Date;
-      g_bas: Date | null;
-      g_bit: Date | null;
-      crm_musteri_id: string | null;
-      not_metni: string | null;
-      durum: FieldDay["durum"];
-      sonradan: boolean;
-    }
-    const fieldSelect = sql`SELECT id, lower(planlanan) AS p_bas, upper(planlanan) AS p_bit,
-      lower(gerceklesen) AS g_bas, upper(gerceklesen) AS g_bit, crm_musteri_id, not_metni, durum, sonradan FROM field_days`;
-    const toField = (r: FieldRow): FieldDay => ({
-      id: r.id,
-      planlanan: rangeOf({ baslangic: r.p_bas, bitis: r.p_bit }),
-      gerceklesen: r.g_bas && r.g_bit ? rangeOf({ baslangic: r.g_bas, bitis: r.g_bit }) : null,
-      crm_musteri_id: r.crm_musteri_id,
-      not_metni: r.not_metni,
-      durum: r.durum,
-      sonradan: r.sonradan,
-    });
-
     app.get(
       "/agent/field-days",
       {
@@ -440,14 +416,7 @@ export const agentDayRoutes = (db: Db, auth: AgentAuthOptions | null): FastifyPl
           response: { 200: FieldDaysResponse, ...errors },
         },
       },
-      async (req) => {
-        const rows = await queryRows<FieldRow>(
-          db,
-          sql`${fieldSelect} WHERE employee_id = ${req.authDevice!.employeeId} AND upper(planlanan) > now() - interval '30 days'
-              ORDER BY lower(planlanan) DESC`,
-        );
-        return { saha_gunleri: rows.map(toField) };
-      },
+      async (req) => ({ saha_gunleri: await listOwnFieldDays(db, req.authDevice!.employeeId) }),
     );
 
     app.post(
@@ -463,46 +432,8 @@ export const agentDayRoutes = (db: Db, auth: AgentAuthOptions | null): FastifyPl
         },
       },
       async (req, reply) => {
-        const me = req.authDevice!.employeeId;
-        const body = req.body;
-        const baslangic = new Date(body.baslangic);
-        const bitis = new Date(body.bitis);
-        if (bitis <= baslangic) throw new HttpError(400, "Bitiş başlangıçtan sonra olmalı");
-        if (bitis.getTime() - baslangic.getTime() > MAX_FIELD_DAY_MS) throw new HttpError(400, "Saha aralığı 24 saatten uzun olamaz");
-        const range = sql`tstzrange(${baslangic.toISOString()}, ${bitis.toISOString()})`;
-
-        if (body.islem === "BILDIR") {
-          const now = new Date();
-          const sonradan = baslangic < now;
-          if (sonradan && !body.not_metni?.trim()) throw new HttpError(400, "Başlamış ya da geçmiş saha günü için gerekçe yazılmalı");
-          const [overlap] = await queryRows<{ id: string }>(
-            db,
-            sql`SELECT id FROM field_days WHERE employee_id = ${me} AND id <> ${body.id}
-                AND durum IN ('BEKLIYOR','ONAYLANDI') AND planlanan && ${range}`,
-          );
-          if (overlap) throw new HttpError(409, "Bu aralıkla çakışan bir saha bildirimi var");
-          const created = await db.execute(sql`
-            INSERT INTO field_days (id, employee_id, planlanan, crm_musteri_id, not_metni, durum, sonradan)
-            VALUES (${body.id}, ${me}, ${range}, ${body.crm_musteri_id ?? null}, ${body.not_metni ?? null}, 'BEKLIYOR', ${sonradan})
-            ON CONFLICT (id) DO NOTHING`);
-          const [row] = await queryRows<FieldRow>(db, sql`${fieldSelect} WHERE id = ${body.id} AND employee_id = ${me}`);
-          if (!row) throw new HttpError(409, "Bu kimlik başka bir kayıtta kullanılmış");
-          return reply.code(created.rowCount ? 201 : 200).send(toField(row));
-        }
-
-        if (bitis.getTime() > Date.now() + FUTURE_TOLERANCE_MS) throw new HttpError(400, "Gerçekleşen saatler gelecekte olamaz");
-        const updated = await db.transaction(async (tx) => {
-          const res = await tx.execute(sql`
-            UPDATE field_days SET gerceklesen = ${range}
-            WHERE id = ${body.id} AND employee_id = ${me} AND durum IN ('BEKLIYOR','ONAYLANDI')
-            RETURNING durum`);
-          const row = res.rows[0] as { durum: string } | undefined;
-          if (row?.durum === "ONAYLANDI") await enqueueDays(tx, me, [baslangic, new Date(bitis.getTime() - 1)]);
-          return !!row;
-        });
-        if (!updated) throw new HttpError(404, "Açık ya da onaylı bir saha bildirimi bulunamadı");
-        const [row] = await queryRows<FieldRow>(db, sql`${fieldSelect} WHERE id = ${body.id}`);
-        return toField(row!);
+        const { created, field } = await submitFieldDay(db, req.authDevice!.employeeId, req.body);
+        return reply.code(created ? 201 : 200).send(field);
       },
     );
   };

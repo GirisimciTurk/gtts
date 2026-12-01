@@ -22,6 +22,8 @@ import {
   DecisionRequest,
   DecisionResponse,
   ErrorResponse,
+  FieldDay,
+  FieldDayRequest,
   FieldDaysListResponse,
   FieldDaysQuery,
 } from "@gtts/api";
@@ -32,6 +34,7 @@ import { audit } from "../audit.js";
 import { canDecide, resolveApprover } from "../approvals/approver.js";
 import { addDays, businessDayOf, businessDayWindow } from "../compute/tz.js";
 import { loadEmployee } from "../compute/recompute.js";
+import { submitFieldDay } from "../field-days.js";
 import { enqueueDays } from "../compute/queue.js";
 
 /** Gerçekleşen saat için saat farkı payı. */
@@ -159,6 +162,26 @@ export const approvalRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPlu
               karar_verebilir,
             })),
         };
+      },
+    );
+
+    app.post(
+      "/field-days",
+      {
+        schema: {
+          tags: ["onay"],
+          summary: "Kendi saha bildirimimi açar ya da gerçekleşen saatleri girer (CRM)",
+          description:
+            "Ajandaki /agent/field-days ile aynı kurallar: başlangıcı geçmiş bildirim gerekçe ister, aynı kimlikle tekrar " +
+            "gönderim çift kayıt açmaz, çakışan bildirim 409. Bildirim doğrudan yöneticinin onay kuyruğuna düşer. Konum istenmez.",
+          security,
+          body: FieldDayRequest,
+          response: { 200: FieldDay, 201: FieldDay, ...errors },
+        },
+      },
+      async (req, reply) => {
+        const { created, field } = await submitFieldDay(db, req.authUser!.employeeId, req.body);
+        return reply.code(created ? 201 : 200).send(field);
       },
     );
 

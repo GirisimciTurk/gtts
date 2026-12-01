@@ -127,6 +127,23 @@ describe.skipIf(!url)("onay yönlendirmesi ve saha kararı", () => {
     });
   });
 
+  describe("CRM'den saha bildirimi", () => {
+    it("çalışan CRM'den bildirim açar; doğrudan yöneticinin kuyruğuna düşer, denetime yazılır", async () => {
+      const yeni = randomUUID();
+      const body = { islem: "BILDIR", id: yeni, baslangic: "2099-03-02T06:00:00Z", bitis: "2099-03-02T15:00:00Z", crm_musteri_id: "M-7", not_metni: "Bakım" };
+      const res = await call("can", "POST", "/field-days", body);
+      expect(res.statusCode).toBe(201);
+      expect(res.json()).toMatchObject({ id: yeni, durum: "BEKLIYOR", sonradan: false, crm_musteri_id: "M-7" });
+      expect((await call("can", "POST", "/field-days", body)).statusCode).toBe(200); // tekrar gönderim
+      expect((await call("can", "POST", "/field-days", { ...body, id: randomUUID() })).statusCode).toBe(409);
+      expect((await call("can", "POST", "/field-days", { ...body, id: randomUUID(), baslangic: "2026-11-20T06:00:00Z", bitis: "2026-11-20T08:00:00Z", not_metni: undefined })).statusCode).toBe(400);
+      const kuyruk = (await call("mudur", "GET", "/field-days?bekleyen=true")).json().saha_gunleri;
+      expect(kuyruk.map((f: { id: string }) => f.id)).toContain(yeni);
+      const { rows } = await pool.query(`SELECT islem, yapan FROM audit_log WHERE hedef = $1`, [`field_day:${yeni}`]);
+      expect(rows).toEqual([{ islem: "SAHA_TALEP", yapan: id.can }]);
+    });
+  });
+
   describe("düzeltme talepleri", () => {
     const DUN = "2026-11-24"; // Salı; 09:00 yerel = 06:00Z
     const talep = (kim: string, body: object) => call(kim, "POST", "/corrections", body);
