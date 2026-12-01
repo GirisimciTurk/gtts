@@ -56,6 +56,42 @@ GTTS_SERVER_URL=http://localhost:8080/api/v1 GTTS_DEVICE_ID=<devices.id> RUST_LO
   uygulamanın UPDATE/DELETE yetkisi yoktur.
 - `agent_events` aylık bölümlenir. Zamanlanmış iş her ay tablo sahibi olarak
   `SELECT gtts_ensure_month_partition(<gelecek ay>)` çağırmalıdır (henüz yazılmadı).
+- Ham SQL okumaları `queryRows` ile yapılır: `db.execute` zaman damgalarını metin döndürür.
+
+## Günlük hesaplama
+
+Hesaplama saf bir fonksiyondur (`server/src/compute/day.ts`); ham olaylar ve çalışan girdileri
+verilince günün zaman çizelgesini ve özetini üretir. Türetilmiş tablolar (`time_entries`,
+`daily_summaries`) her zaman bu girdilerden yeniden üretilebilir.
+
+- **İş günü:** çalışanın yerel saatiyle 05:00 – ertesi 05:00. Gün 05:30'da "kapanır".
+- **Kuyruk:** ajan olayları düştükleri günü `recompute_queue`'ya yazar. Sunucu içindeki iş
+  (`JOBS_ENABLED`, `JOB_INTERVAL_SEC`, varsayılan 300 sn) kapanmış günleri hesaplar ve kaydeder;
+  olay gelmeyen günler (izin, tatil, devamsızlık) için de son 3 günün özetini oluşturur. Birden
+  çok sunucu örneğinde advisory lock ile tek örnek çalışır. Geç gelen olay günü yeniden kuyruğa alır.
+- **Geliş/çıkış:** aralarında 15 dakikadan kısa boşluk olan aktif aralıklar bir küme olur. İlk
+  10 dakikasında 2 dakika aktiflik olmayan küme sahte uyanmadır ve atılır. Geliş ilk kümenin başı,
+  çıkış son kümenin sonudur (son girdi anı: kilitleyip giden için LOCK, boşta bırakıp giden için
+  IDLE_START). Kapanış olayı yoksa son HEARTBEAT esas alınır ve çıkış "tahmini"dir.
+- **Beklenen süre** mesai saatleri − tatil/izin/rapor saatleridir ve öğle arasını içerir;
+  `mesai_sn` (çıkış − geliş) ile karşılaştırılır.
+- Bugün için "Benim günüm" o ana kadarki değerleri canlı hesaplar (`kesin: false`).
+
+## CRM token sözleşmesi
+
+CRM ekranları Zaman Servisini `Authorization: Bearer <JWT>` ile, oturumdaki kullanıcı adına çağırır.
+Zaman Servisi imzayı `CRM_JWKS_URL` adresindeki anahtarlarla doğrular.
+
+| Alan | Değer |
+| --- | --- |
+| `iss` | `CRM_ISSUER` |
+| `aud` | `CRM_AUDIENCE` (varsayılan `gtts-zaman-servisi`) |
+| `sub` | Çalışanın CRM personel numarası (`employees.crm_personel_id`) |
+| `iat`, `exp` | Zorunlu; token en fazla 15 dakikalık olabilir |
+| `roller` | İsteğe bağlı dizi: `IK`, `SISTEM_YONETICISI` |
+
+Yöneticilik ve ofis müdürlüğü token'dan alınmaz; hiyerarşiden (`org_units.yonetici_id`,
+`offices.mudur_id`) ve vekaletlerden (`delegations`) hesaplanır.
 
 ## Durum (1. aşama)
 
@@ -64,10 +100,14 @@ Yapılan:
 - `POST /api/v1/agent/events`: tekilleştirme, saat sapması, gecikme, ağ eşleşmesi, mola penceresi aralıkları (toplantı çakışması hariç)
 - `GET /api/v1/health`, OpenAPI üretimi
 - Ajan çekirdeği: olay modeli, SQLite kuyruğu (7 gün), toplu gönderim, HEARTBEAT, AGENT_STOP
+- Günlük hesaplama işi: `time_entries`, `daily_summaries`, yeniden hesaplama kuyruğu
+- CRM kullanıcı token'ı doğrulaması (JWKS)
+- `GET /me/day/{tarih}`, `GET /me/week` ("Benim günüm"), `GET /presence/live` ("Canlı durum")
 
 Sıradaki:
 - Kimlik: CRM OAuth2 cihaz akışı, `/agent/register`, mTLS + OIDC doğrulaması
 - Platform toplayıcıları (Linux logind → Windows → macOS) ve Tauri kullanıcı süreci (tepsi, boşta algılama)
 - Kuyruk şifrelemesi (SQLCipher + işletim sistemi anahtar deposu)
-- Günlük hesaplama işi, `daily_summaries`, "Benim günüm" ve "Canlı durum" API'leri
 - RLS politikaları ve aylık bölüm oluşturma işi
+- `/agent/events` yanıtında öğle arası kuralı (şimdilik yalnızca toplantı çakışması eleniyor)
+- "Benim günüm" kalanları: izin bakiyesi, verisini kimin görüntülediği (access_log)

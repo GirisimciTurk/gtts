@@ -44,6 +44,9 @@ services:
       DATABASE_URL: postgres://gtts_app_user:${GTTS_APP_PASSWORD}@postgres:5432/gtts
       PORT: 8080
       LOG_LEVEL: info
+      CRM_JWKS_URL: ${CRM_JWKS_URL:-}
+      CRM_ISSUER: ${CRM_ISSUER:-}
+      JOBS_ENABLED: "true"
     ports:
       - "127.0.0.1:8080:8080"   # dışarıya TLS sonlandıran ters vekil (ör. Caddy) üzerinden açılır
     depends_on:

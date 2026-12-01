@@ -1,0 +1,109 @@
+/**
+ * Günlük hesaplama işi. Zaman Servisi sürecinin içinde belirli aralıklarla çalışır; birden çok
+ * sunucu örneği varsa PostgreSQL advisory lock ile yalnızca biri işler.
+ *
+ * 1. Kapanmış son 3 iş gününden özeti olmayanları kuyruğa ekler (olay gelmeyen günler dahil:
+ *    izin, tatil ve devamsızlık günleri de özet satırı alır).
+ * 2. Kuyruktaki kapanmış günleri yeniden hesaplar. Ajan olayları, düzeltmeler ve sınıflandırmalar
+ *    ilgili günü kuyruğa yazar; gün henüz kapanmadıysa satır kuyrukta bekler.
+ */
+import { sql } from "drizzle-orm";
+import type { FastifyBaseLogger } from "fastify";
+import { queryRows, type Db } from "../db/client.js";
+import { CLOSE_GRACE_MS, recomputeDay } from "../compute/recompute.js";
+
+/** Advisory lock anahtarı ("GTTS" + iş no). */
+const LOCK_KEY = 0x47545453_01;
+const BATCH = 200;
+const BACKFILL_DAYS = 3;
+
+/** Bir çalışanın kapanmış son iş günü: yerel saat − (05:00 + bekleme payı) tarihinin bir gün öncesi. */
+const lastClosedDay = (now: string, tz: ReturnType<typeof sql>) =>
+  sql`(((${now}::timestamptz AT TIME ZONE ${tz}) - interval '5 hours' - make_interval(secs => ${CLOSE_GRACE_MS / 1000}))::date - 1)`;
+
+export interface RunResult {
+  calisti: boolean;
+  kuyruga_eklenen: number;
+  hesaplanan: number;
+  hatali: number;
+}
+
+export async function runDailyCompute(db: Db, now = new Date(), log?: FastifyBaseLogger): Promise<RunResult> {
+  const pool = db.$client;
+  const lockClient = await pool.connect();
+  try {
+    const { rows } = await lockClient.query<{ ok: boolean }>("SELECT pg_try_advisory_lock($1) AS ok", [LOCK_KEY]);
+    if (!rows[0]?.ok) return { calisti: false, kuyruga_eklenen: 0, hesaplanan: 0, hatali: 0 };
+    try {
+      return await runLocked(db, now, log);
+    } finally {
+      await lockClient.query("SELECT pg_advisory_unlock($1)", [LOCK_KEY]);
+    }
+  } finally {
+    lockClient.release();
+  }
+}
+
+async function runLocked(db: Db, now: Date, log?: FastifyBaseLogger): Promise<RunResult> {
+  const n = now.toISOString();
+  const closed = lastClosedDay(n, sql`e.saat_dilimi`);
+
+  const enqueued = await db.execute(sql`
+    INSERT INTO recompute_queue (employee_id, is_gunu)
+    SELECT e.id, d::date
+    FROM employees e
+    CROSS JOIN LATERAL generate_series(${closed} - ${BACKFILL_DAYS - 1}::int, ${closed}, interval '1 day') AS d
+    WHERE e.aktif
+      AND (e.ise_giris IS NULL OR d::date >= e.ise_giris)
+      AND (e.ayrilis IS NULL OR d::date <= e.ayrilis)
+      AND NOT EXISTS (SELECT 1 FROM daily_summaries s WHERE s.employee_id = e.id AND s.is_gunu = d::date)
+    ON CONFLICT DO NOTHING`);
+
+  // `eklenme` metin olarak okunur: mikrosaniye hassasiyeti Date'e çevrilince kaybolur.
+  const due = await queryRows<{ employee_id: string; is_gunu: string; eklenme: string }>(db, sql`
+    SELECT q.employee_id, q.is_gunu::text AS is_gunu, q.eklenme::text AS eklenme
+    FROM recompute_queue q JOIN employees e ON e.id = q.employee_id
+    WHERE q.is_gunu <= ${closed}
+    ORDER BY q.is_gunu, q.employee_id
+    LIMIT ${BATCH}`);
+
+  let hesaplanan = 0;
+  let hatali = 0;
+  for (const row of due) {
+    try {
+      await recomputeDay(db, row.employee_id, row.is_gunu, now);
+      // İşlenirken yeni bir değişiklik geldiyse `eklenme` değişmiştir; satır bir sonraki turda yeniden işlenir.
+      await db.execute(sql`
+        DELETE FROM recompute_queue
+        WHERE employee_id = ${row.employee_id} AND is_gunu = ${row.is_gunu} AND eklenme = ${row.eklenme}::timestamptz`);
+      hesaplanan++;
+    } catch (err) {
+      hatali++;
+      log?.error({ err, employee_id: row.employee_id, is_gunu: row.is_gunu }, "gün hesaplanamadı");
+    }
+  }
+  return { calisti: true, kuyruga_eklenen: enqueued.rowCount ?? 0, hesaplanan, hatali };
+}
+
+/** İşi belirli aralıklarla çalıştırır; döndürülen fonksiyon zamanlayıcıyı durdurur. */
+export function scheduleDailyCompute(db: Db, intervalMs: number, log: FastifyBaseLogger): () => Promise<void> {
+  let running: Promise<unknown> | null = null;
+  const tick = () => {
+    if (running) return;
+    running = runDailyCompute(db, new Date(), log)
+      .then((r) => {
+        if (r.kuyruga_eklenen || r.hesaplanan || r.hatali) log.info(r, "günlük hesaplama");
+      })
+      .catch((err: unknown) => log.error({ err }, "günlük hesaplama işi başarısız"))
+      .finally(() => {
+        running = null;
+      });
+  };
+  const first = setTimeout(tick, 10_000);
+  const timer = setInterval(tick, intervalMs);
+  return async () => {
+    clearTimeout(first);
+    clearInterval(timer);
+    await running;
+  };
+}

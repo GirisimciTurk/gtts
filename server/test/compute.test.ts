@@ -1,0 +1,315 @@
+import type { AgentEventType } from "@gtts/api";
+import { describe, expect, it } from "vitest";
+import type { RawEvent } from "../src/compute/activity.js";
+import { dayCalendar, type EmployeeCalendar } from "../src/compute/calendar.js";
+import { computeDay, type DayInput } from "../src/compute/day.js";
+import { addDays, businessDayOf, businessDayWindow, localRange, zonedToUtc } from "../src/compute/tz.js";
+
+const TZ = "Europe/Istanbul";
+const GUN = "2026-12-01"; // Salı
+const at = (hhmm: string, date = GUN) => zonedToUtc(date, hhmm, TZ);
+const iv = (a: string, b: string) => ({ baslangic: at(a), bitis: at(b) });
+const H = 3600;
+const M = 60;
+
+const emp: EmployeeCalendar = {
+  saatDilimi: TZ,
+  mesaiBaslangic: "09:00",
+  mesaiBitis: "18:00",
+  calismaGunleri: [1, 2, 3, 4, 5],
+};
+
+function ev(tip: AgentEventType, hhmm: string, date = GUN, deviceId = "d1"): RawEvent {
+  return { deviceId, tip, zaman: at(hhmm, date), officeId: 1 };
+}
+
+/** [from, to) arasında 5 dakikada bir HEARTBEAT (from dahil değil). */
+function heartbeats(from: string, to: string, deviceId = "d1"): RawEvent[] {
+  const out: RawEvent[] = [];
+  for (let t = at(from).getTime() + 5 * 60_000; t < at(to).getTime(); t += 5 * 60_000) {
+    out.push({ deviceId, tip: "HEARTBEAT", zaman: new Date(t), officeId: 1 });
+  }
+  return out;
+}
+
+function input(partial: Partial<DayInput> & { date?: string } = {}): DayInput {
+  const date = partial.date ?? GUN;
+  const window = businessDayWindow(date, TZ);
+  return {
+    window,
+    asOf: window.bitis,
+    events: [],
+    timer: [],
+    classifications: [],
+    meetings: [],
+    fieldDays: [],
+    allocations: [],
+    lunch: localRange(date, "12:00", "14:00", TZ),
+    calendar: dayCalendar(date, window, emp, [], [], []),
+    ...partial,
+  };
+}
+
+/** 08:47 geliş, 12:30–13:20 öğle, 18:00 kilit. */
+const normalDay: RawEvent[] = [
+  ev("UNLOCK", "08:47"),
+  ...heartbeats("08:47", "12:30"),
+  ev("IDLE_START", "12:30"),
+  ev("IDLE_END", "13:20"),
+  ...heartbeats("13:20", "18:00"),
+  ev("LOCK", "18:00"),
+];
+
+describe("saat dilimi", () => {
+  it("05:00'ten önceki anı önceki iş gününe yazar", () => {
+    expect(businessDayOf(at("04:59", "2026-12-02"), TZ)).toBe("2026-12-01");
+    expect(businessDayOf(at("05:00", "2026-12-02"), TZ)).toBe("2026-12-02");
+  });
+
+  it("Boston için yaz saatini hesaba katar", () => {
+    expect(zonedToUtc("2026-07-01", "09:00", "America/New_York").toISOString()).toBe("2026-07-01T13:00:00.000Z");
+    expect(zonedToUtc("2026-12-01", "09:00", "America/New_York").toISOString()).toBe("2026-12-01T14:00:00.000Z");
+    // 8 Mart 2026, 02:30 yaşanmaz (saat ileri alınır): sonraki geçerli an.
+    expect(zonedToUtc("2026-03-08", "02:30", "America/New_York").toISOString()).toBe("2026-03-08T07:30:00.000Z");
+  });
+
+  it("iş günü penceresi 05:00'ten ertesi 05:00'e", () => {
+    const w = businessDayWindow(GUN, TZ);
+    expect(w.baslangic.toISOString()).toBe("2026-12-01T02:00:00.000Z");
+    expect(w.bitis.toISOString()).toBe("2026-12-02T02:00:00.000Z");
+    expect(addDays("2026-12-31", 1)).toBe("2027-01-01");
+  });
+});
+
+describe("günlük hesaplama", () => {
+  it("normal günde geliş, çıkış, öğle arası ve görev süresini hesaplar", () => {
+    const { totals, entries } = computeDay(
+      input({
+        events: normalDay,
+        timer: [
+          { taskId: "t1", zaman: at("09:00") },
+          { taskId: null, zaman: at("11:00") },
+        ],
+        meetings: [{ id: "m1", aralik: iv("15:00", "16:00") }],
+      }),
+    );
+    expect(totals.gelis).toEqual(at("08:47"));
+    expect(totals.cikis).toEqual(at("18:00"));
+    expect(totals.tahminiCikis).toBe(false);
+    expect(totals.mesaiSn).toBe(9 * H + 13 * M);
+    expect(totals.molaSn).toBe(50 * M); // öğle kuralı: pencerede ilk ve 30 dk'dan uzun
+    expect(totals.toplantiSn).toBe(H);
+    expect(totals.gorevSn).toBe(2 * H);
+    expect(totals.aktifSn).toBe(9 * H + 13 * M - 50 * M - H);
+    expect(totals.netCalismaSn).toBe(9 * H + 13 * M - 50 * M);
+    expect(totals.aciklanmamisSn).toBe(0);
+    expect(totals.beklenenSn).toBe(9 * H);
+    expect(totals.gunDurumu).toBe("NORMAL");
+    expect(totals.gelisOfisi).toBe(1);
+    // Zaman çizelgesi boşluksuz ve sıralı.
+    for (let i = 1; i < entries.length; i++) expect(entries[i]!.baslangic).toEqual(entries[i - 1]!.bitis);
+    expect(entries.find((e) => e.kategori === "TOPLANTI")?.calendarEventId).toBe("m1");
+  });
+
+  it("gece kendiliğinden uyanan bilgisayarı geliş ya da çıkış saymaz", () => {
+    const { totals } = computeDay(
+      input({
+        events: [
+          ev("WAKE", "06:10"),
+          ev("SLEEP", "06:11"),
+          ...normalDay,
+          ev("WAKE", "03:00", "2026-12-02"),
+          ev("SLEEP", "03:01", "2026-12-02"),
+        ],
+      }),
+    );
+    expect(totals.gelis).toEqual(at("08:47"));
+    expect(totals.cikis).toEqual(at("18:00"));
+  });
+
+  it("kapanış olayı yoksa son HEARTBEAT'i tahmini çıkış sayar", () => {
+    const { totals } = computeDay(
+      input({ events: [ev("UNLOCK", "09:00"), ...heartbeats("09:00", "17:42")] }),
+    );
+    expect(totals.cikis).toEqual(at("17:40"));
+    expect(totals.tahminiCikis).toBe(true);
+  });
+
+  it("boşta bırakılıp gidilirse çıkış son girdi anıdır, sonraki kilit değil", () => {
+    const { totals } = computeDay(
+      input({
+        events: [ev("UNLOCK", "09:00"), ...heartbeats("09:00", "18:00"), ev("IDLE_START", "18:00"), ev("LOCK", "18:15")],
+      }),
+    );
+    expect(totals.cikis).toEqual(at("18:00"));
+    expect(totals.aciklanmamisSn).toBe(0);
+  });
+
+  it("kısa kilit aktif sürede kalır, uzun boşta kalma açıklanmamış olur", () => {
+    const { totals } = computeDay(
+      input({
+        events: [
+          ev("UNLOCK", "09:00"),
+          ...heartbeats("09:00", "10:00"),
+          ev("LOCK", "10:00"),
+          ev("UNLOCK", "10:05"), // 5 dk: aktif
+          ...heartbeats("10:05", "15:00"),
+          ev("IDLE_START", "15:00"),
+          ev("IDLE_END", "15:40"), // öğle penceresi dışı: açıklanmamış
+          ...heartbeats("15:40", "18:00"),
+          ev("LOCK", "18:00"),
+        ],
+      }),
+    );
+    expect(totals.aciklanmamisSn).toBe(40 * M);
+    expect(totals.aktifSn).toBe(9 * H - 40 * M);
+    expect(totals.netCalismaSn).toBe(9 * H); // açıklanmamış net çalışmaya dahildir
+  });
+
+  it("öğle arası kuralı yalnızca ilk uzun boşluğa uygulanır, açık sınıflandırma kuralı ezer", () => {
+    const events = [
+      ev("UNLOCK", "09:00"),
+      ...heartbeats("09:00", "12:00"),
+      ev("LOCK", "12:00"),
+      ev("UNLOCK", "12:45"),
+      ...heartbeats("12:45", "13:15"),
+      ev("LOCK", "13:15"),
+      ev("UNLOCK", "13:55"),
+      ...heartbeats("13:55", "18:00"),
+      ev("LOCK", "18:00"),
+    ];
+    const kural = computeDay(input({ events })).totals;
+    expect(kural.molaSn).toBe(45 * M);
+    expect(kural.aciklanmamisSn).toBe(40 * M);
+
+    const duzeltilmis = computeDay(
+      input({
+        events,
+        classifications: [
+          { aralik: iv("12:00", "12:45"), kategori: "DIGER", zaman: at("19:00") },
+          { aralik: iv("13:15", "13:55"), kategori: "MOLA", zaman: at("19:00") },
+        ],
+      }),
+    ).totals;
+    expect(duzeltilmis.molaSn).toBe(40 * M);
+    expect(duzeltilmis.digerSn).toBe(45 * M);
+    expect(duzeltilmis.aciklanmamisSn).toBe(0);
+  });
+
+  it("toplantı molayı, mola görevi ezer", () => {
+    const { totals } = computeDay(
+      input({
+        events: normalDay,
+        timer: [{ taskId: "t1", zaman: at("08:00") }],
+        meetings: [{ id: "m1", aralik: iv("12:15", "13:00") }],
+      }),
+    );
+    // 12:15–13:00 toplantı (öğle boşluğunun 12:30–13:00 kısmı dahil), kalan öğle 13:00–13:20 mola.
+    expect(totals.toplantiSn).toBe(45 * M);
+    expect(totals.molaSn).toBe(20 * M);
+  });
+
+  it("akşam raporu dağıtımı görevsiz süreyi göreve çevirir", () => {
+    const { totals, entries } = computeDay(
+      input({
+        events: normalDay,
+        allocations: [{ aralik: iv("14:00", "16:00"), taskId: "t9", zaman: at("18:30") }],
+      }),
+    );
+    expect(totals.gorevSn).toBe(2 * H);
+    expect(entries.some((e) => e.kategori === "GOREV" && e.taskId === "t9")).toBe(true);
+  });
+
+  it("saha gününde geliş ve çıkış saha saatleridir", () => {
+    const window = businessDayWindow(GUN, TZ);
+    const fieldDays = [iv("08:30", "17:00")];
+    const { totals } = computeDay(
+      input({ fieldDays, calendar: dayCalendar(GUN, window, emp, [], [], fieldDays) }),
+    );
+    expect(totals.gelis).toEqual(at("08:30"));
+    expect(totals.cikis).toEqual(at("17:00"));
+    expect(totals.sahaSn).toBe(8 * H + 30 * M);
+    expect(totals.gunDurumu).toBe("SAHA");
+    expect(totals.tahminiCikis).toBe(false);
+  });
+
+  it("çalışma yoksa yalnızca gün durumu ve beklenen süre döner", () => {
+    const { totals, entries } = computeDay(input());
+    expect(entries).toHaveLength(0);
+    expect(totals.gelis).toBeNull();
+    expect(totals.beklenenSn).toBe(9 * H);
+  });
+
+  it("gün sürerken hesaplama anına kadar olan değerleri verir", () => {
+    const asOf = at("11:02");
+    const { totals } = computeDay(
+      input({ asOf, events: [ev("UNLOCK", "09:00"), ...heartbeats("09:00", "11:01")] }),
+    );
+    expect(totals.devamEdiyor).toBe(true);
+    expect(totals.cikis).toEqual(asOf);
+  });
+
+  it("iki cihazın aktifliği birleştirilir", () => {
+    const { totals } = computeDay(
+      input({
+        events: [
+          ev("UNLOCK", "09:00", GUN, "d1"),
+          ...heartbeats("09:00", "12:00", "d1"),
+          ev("LOCK", "12:00", GUN, "d1"),
+          ev("UNLOCK", "11:30", GUN, "d2"),
+          ...heartbeats("11:30", "17:00", "d2"),
+          ev("LOCK", "17:00", GUN, "d2"),
+        ],
+      }),
+    );
+    expect(totals.gelis).toEqual(at("09:00"));
+    expect(totals.cikis).toEqual(at("17:00"));
+    expect(totals.aktifSn).toBe(8 * H);
+  });
+});
+
+describe("beklenen çalışma takvimi", () => {
+  const window = businessDayWindow(GUN, TZ);
+
+  it("hafta tatilinde çalışma beklenmez ve yapılan çalışma ayrı sayılır", () => {
+    const cumartesi = "2026-12-05";
+    const w = businessDayWindow(cumartesi, TZ);
+    const calendar = dayCalendar(cumartesi, w, emp, [], [], []);
+    expect(calendar.gunDurumu).toBe("HAFTA_TATILI");
+    expect(calendar.beklenenMs).toBe(0);
+    const { totals } = computeDay(
+      input({
+        date: cumartesi,
+        calendar,
+        lunch: null,
+        events: [ev("UNLOCK", "10:00", cumartesi), ...[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map((i) => ({ deviceId: "d1", tip: "HEARTBEAT" as const, zaman: new Date(at("10:00", cumartesi).getTime() + i * 5 * 60_000), officeId: 1 })), ev("LOCK", "11:00", cumartesi)],
+      }),
+    );
+    expect(totals.tatilCalismasiSn).toBe(H);
+  });
+
+  it("yarım gün resmi tatilde 13:00'e kadar çalışma beklenir", () => {
+    const c = dayCalendar(GUN, window, emp, [{ kapsam: "OGLEDEN_SONRA", baslangicSaati: null }], [], []);
+    expect(c.gunDurumu).toBe("YARIM_GUN_TATIL");
+    expect(c.beklenenMs).toBe(4 * H * 1000);
+  });
+
+  it("raporlu gün resmi tatile ve sahaya göre önceliklidir", () => {
+    const c = dayCalendar(
+      GUN,
+      window,
+      emp,
+      [{ kapsam: "TAM", baslangicSaati: null }],
+      [{ aralik: iv("00:00", "23:59"), birim: "GUN", ozelNitelikli: true }],
+      [iv("09:00", "17:00")],
+    );
+    expect(c.gunDurumu).toBe("RAPORLU");
+    expect(c.beklenenMs).toBe(0);
+  });
+
+  it("saatlik izin beklenen süreden düşülür", () => {
+    const c = dayCalendar(GUN, window, emp, [], [{ aralik: iv("14:00", "16:00"), birim: "SAAT", ozelNitelikli: false }], []);
+    expect(c.gunDurumu).toBe("SAATLIK_IZIN");
+    expect(c.beklenenMs).toBe(7 * H * 1000);
+  });
+});

@@ -81,6 +81,14 @@ export const agentEventsRoutes = (db: Db): FastifyPluginAsyncZod =>
                 };
               }),
             );
+            // Olayların düştüğü iş günleri yeniden hesaplanacak (gün kapanınca ya da geç gelen olayda).
+            const zamanlar = rows.map((e) => new Date(e.cihaz_zamani).toISOString());
+            await tx.execute(sql`
+              INSERT INTO recompute_queue (employee_id, is_gunu)
+              SELECT DISTINCT e.id, ((t AT TIME ZONE e.saat_dilimi) - interval '5 hours')::date
+              FROM employees e, unnest(${sql.param(zamanlar)}::timestamptz[]) AS t
+              WHERE e.id = ${device.employeeId}
+              ON CONFLICT (employee_id, is_gunu) DO UPDATE SET eklenme = clock_timestamp()`);
           }
           return rows;
         });

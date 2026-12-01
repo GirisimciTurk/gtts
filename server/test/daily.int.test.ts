@@ -1,0 +1,313 @@
+/**
+ * Günlük hesaplama işi, "Benim günüm" ve "Canlı durum" entegrasyon testi.
+ * TEST_DATABASE_URL tanımlı değilse atlanır; veritabanı sıfırlanır.
+ */
+import { randomUUID } from "node:crypto";
+import pg from "pg";
+import { SignJWT, createLocalJWKSet, exportJWK, generateKeyPair, type CryptoKey } from "jose";
+import type { FastifyBaseLogger } from "fastify";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { buildApp } from "../src/app.js";
+import { createDb, type Db } from "../src/db/client.js";
+import { migrate } from "../src/db/migrate.js";
+import { runDailyCompute } from "../src/jobs/daily-compute.js";
+import { zonedToUtc } from "../src/compute/tz.js";
+
+const url = process.env.TEST_DATABASE_URL;
+const TZ = "Europe/Istanbul";
+const GUN = "2026-11-30"; // Pazartesi
+const ISSUER = "https://crm.test";
+const AUDIENCE = "gtts-zaman-servisi";
+
+const at = (hhmm: string, date = GUN) => zonedToUtc(date, hhmm, TZ).toISOString();
+
+describe.skipIf(!url)("günlük hesaplama, Benim günüm, Canlı durum", () => {
+  let pool: pg.Pool;
+  let db: Db;
+  let app: Awaited<ReturnType<typeof buildApp>>;
+  let privateKey: CryptoKey;
+
+  const id = {
+    sirket: randomUUID(),
+    dept: randomUUID(),
+    ekipA: randomUUID(),
+    ekipB: randomUUID(),
+    e1: randomUUID(),
+    e2: randomUUID(),
+    e3: randomUUID(),
+    mudur: randomUUID(),
+    ofisMuduru: randomUUID(),
+    ik: randomUUID(),
+    d1: randomUUID(),
+    d2: randomUUID(),
+  };
+
+  async function token(sub: string, extra: Record<string, unknown> = {}, aud = AUDIENCE) {
+    return new SignJWT({ ...extra })
+      .setProtectedHeader({ alg: "ES256" })
+      .setSubject(sub)
+      .setIssuer(ISSUER)
+      .setAudience(aud)
+      .setIssuedAt()
+      .setExpirationTime("5m")
+      .sign(privateKey);
+  }
+
+  async function get(path: string, sub: string, extra: Record<string, unknown> = {}) {
+    return app.inject({ method: "GET", url: `/api/v1${path}`, headers: { authorization: `Bearer ${await token(sub, extra)}` } });
+  }
+
+  async function send(deviceId: string, events: { tip: string; cihaz_zamani: string }[]) {
+    const res = await app.inject({
+      method: "POST",
+      url: "/api/v1/agent/events",
+      payload: {
+        device_id: deviceId,
+        gonderim_zamani: new Date().toISOString(),
+        events: events.map((e) => ({ event_uuid: randomUUID(), ...e })),
+      },
+    });
+    expect(res.statusCode).toBe(202);
+  }
+
+  /** [from, to) arasında 5 dakikada bir HEARTBEAT. */
+  function heartbeats(fromIso: string, toIso: string) {
+    const out = [];
+    for (let t = Date.parse(fromIso) + 300_000; t < Date.parse(toIso); t += 300_000) {
+      out.push({ tip: "HEARTBEAT", cihaz_zamani: new Date(t).toISOString() });
+    }
+    return out;
+  }
+
+  beforeAll(async () => {
+    const admin = new pg.Client({ connectionString: url });
+    await admin.connect();
+    await admin.query("DROP SCHEMA public CASCADE; CREATE SCHEMA public;");
+    await admin.end();
+    await migrate(url!, () => {});
+
+    pool = new pg.Pool({ connectionString: url });
+    db = createDb(pool);
+    const q = (text: string, values: unknown[] = []) => pool.query(text, values);
+
+    await q(`INSERT INTO offices (id, ad, ogle_baslangic, ogle_bitis) VALUES (1, 'Merkez', '12:00', '14:00'), (2, 'Şube', '12:00', '14:00')`);
+    const people: [string, string, number][] = [
+      [id.e1, "CRM-1", 1],
+      [id.e2, "CRM-2", 1],
+      [id.e3, "CRM-3", 2],
+      [id.mudur, "CRM-M", 1],
+      [id.ofisMuduru, "CRM-OM", 1],
+      [id.ik, "CRM-IK", 2],
+    ];
+    for (const [pid, crm, office] of people) {
+      await q(
+        `INSERT INTO employees (id, crm_personel_id, mesai_baslangic, mesai_bitis, office_id, ise_giris)
+         VALUES ($1, $2, '09:00', '18:00', $3, '2026-01-01')`,
+        [pid, crm, office],
+      );
+    }
+    await q(`UPDATE offices SET mudur_id = $1 WHERE id = 1`, [id.ofisMuduru]);
+    await q(
+      `INSERT INTO org_units (id, ad, tur, ust_birim_id, yonetici_id) VALUES
+         ($1, 'Şirket', 'SIRKET', NULL, NULL),
+         ($2, 'Yazılım', 'DEPARTMAN', $1, $5),
+         ($3, 'Ekip A', 'EKIP', $2, NULL),
+         ($4, 'Ekip B', 'EKIP', $2, NULL)`,
+      [id.sirket, id.dept, id.ekipA, id.ekipB, id.mudur],
+    );
+    await q(
+      `INSERT INTO unit_memberships (employee_id, unit_id, baslangic) VALUES
+         ($1, $4, '2026-01-01'), ($2, $4, '2026-01-01'), ($3, $5, '2026-01-01')`,
+      [id.e1, id.e2, id.e3, id.ekipA, id.ekipB],
+    );
+    await q(
+      `INSERT INTO devices (id, employee_id, platform, sahiplik, office_id, sertifika_parmakizi) VALUES
+         ($1, $2, 'linux', 'SIRKET', 1, 'x'), ($3, $4, 'windows', 'SIRKET', 1, 'y')`,
+      [id.d1, id.e1, id.d2, id.e2],
+    );
+
+    const keys = await generateKeyPair("ES256");
+    privateKey = keys.privateKey;
+    const jwk = { ...(await exportJWK(keys.publicKey)), alg: "ES256", kid: "test" };
+    app = await buildApp(db, { logger: false }, {
+      userAuth: { getKey: createLocalJWKSet({ keys: [jwk] }), issuer: ISSUER, audience: AUDIENCE },
+    });
+  });
+
+  afterAll(async () => {
+    await app?.close();
+    await pool?.end();
+  });
+
+  it("ajan olayları günü kuyruğa yazar, iş kapanan günü hesaplar ve kaydeder", async () => {
+    await send(id.d1, [
+      { tip: "UNLOCK", cihaz_zamani: at("08:47") },
+      ...heartbeats(at("08:47"), at("12:30")),
+      { tip: "IDLE_START", cihaz_zamani: at("12:30") },
+      { tip: "IDLE_END", cihaz_zamani: at("13:20") },
+      ...heartbeats(at("13:20"), at("18:00")),
+      { tip: "LOCK", cihaz_zamani: at("18:00") },
+    ]);
+    const queued = await pool.query(`SELECT is_gunu::text FROM recompute_queue WHERE employee_id = $1`, [id.e1]);
+    expect(queued.rows).toEqual([{ is_gunu: GUN }]);
+
+    const now = new Date(at("12:00", "2026-12-02"));
+    const errors: unknown[] = [];
+    const log = { error: (o: { err: unknown }) => errors.push(o.err) } as unknown as FastifyBaseLogger;
+    const r = await runDailyCompute(db, now, log);
+    expect(errors[0]).toBeUndefined();
+    expect(r.calisti).toBe(true);
+    expect(r.hatali).toBe(0);
+    // 6 çalışan × kapanmış son 3 gün (29 Kasım – 1 Aralık) + 30 Kasım zaten kuyrukta.
+    expect(r.hesaplanan).toBe(6 * 3);
+
+    const { rows } = await pool.query(
+      `SELECT gun_durumu, mesai_sn, mola_sn, net_calisma_sn, aciklanmamis_sn, tahmini_cikis, ofis
+       FROM daily_summaries WHERE employee_id = $1 AND is_gunu = $2`,
+      [id.e1, GUN],
+    );
+    expect(rows[0]).toEqual({
+      gun_durumu: "NORMAL",
+      mesai_sn: 9 * 3600 + 13 * 60,
+      mola_sn: 50 * 60,
+      net_calisma_sn: 9 * 3600 + 13 * 60 - 50 * 60,
+      aciklanmamis_sn: 0,
+      tahmini_cikis: false,
+      ofis: "Merkez",
+    });
+    const entries = await pool.query(
+      `SELECT kategori, unit_id FROM time_entries WHERE employee_id = $1 AND is_gunu = $2 ORDER BY baslangic`,
+      [id.e1, GUN],
+    );
+    expect(entries.rows.map((e) => e.kategori)).toEqual(["GOREVSIZ", "MOLA", "GOREVSIZ"]);
+    expect(entries.rows[0].unit_id).toBe(id.ekipA);
+
+    const pazar = await pool.query(`SELECT gun_durumu, beklenen_sn FROM daily_summaries WHERE employee_id = $1 AND is_gunu = '2026-11-29'`, [id.e2]);
+    expect(pazar.rows[0]).toEqual({ gun_durumu: "HAFTA_TATILI", beklenen_sn: 0 });
+
+    const left = await pool.query(`SELECT count(*)::int AS n FROM recompute_queue WHERE is_gunu <= '2026-12-01'`);
+    expect(left.rows[0].n).toBe(0);
+  });
+
+  it("geç gelen olay günü yeniden hesaplatır", async () => {
+    await send(id.d1, [
+      { tip: "UNLOCK", cihaz_zamani: at("19:00") },
+      ...heartbeats(at("19:00"), at("20:00")),
+      { tip: "LOCK", cihaz_zamani: at("20:00") },
+    ]);
+    const r = await runDailyCompute(db, new Date(at("12:05", "2026-12-02")));
+    expect(r.hesaplanan).toBe(1);
+    const { rows } = await pool.query(
+      `SELECT cikis, aciklanmamis_sn FROM daily_summaries WHERE employee_id = $1 AND is_gunu = $2`,
+      [id.e1, GUN],
+    );
+    expect(rows[0].cikis.toISOString()).toBe(at("20:00"));
+    expect(rows[0].aciklanmamis_sn).toBe(3600);
+  });
+
+  it("aynı anda iki iş çalışırsa yalnızca biri işler", async () => {
+    const lock = await pool.connect();
+    await lock.query("SELECT pg_advisory_lock($1)", [0x47545453_01]);
+    try {
+      expect((await runDailyCompute(db, new Date())).calisti).toBe(false);
+    } finally {
+      await lock.query("SELECT pg_advisory_unlock($1)", [0x47545453_01]);
+      lock.release();
+    }
+  });
+
+  it("Benim günüm: kapanmış günün kayıtlı özetini ve zaman çizelgesini döner", async () => {
+    const res = await get(`/me/day/${GUN}`, "CRM-1");
+    expect(res.statusCode).toBe(200);
+    const body = res.json();
+    expect(body.ozet).toMatchObject({ tarih: GUN, kesin: true, gun_durumu: "NORMAL", gelis: at("08:47"), cikis: at("20:00") });
+    expect(body.zaman_cizelgesi.map((e: { kategori: string }) => e.kategori)).toEqual([
+      "GOREVSIZ",
+      "MOLA",
+      "GOREVSIZ",
+      "ACIKLANMAMIS",
+      "GOREVSIZ",
+    ]);
+  });
+
+  it("Benim günüm: haftalık toplamlar Pazartesi başlar", async () => {
+    const res = await get(`/me/week?tarih=${GUN}`, "CRM-1");
+    expect(res.statusCode).toBe(200);
+    const body = res.json();
+    expect(body.hafta_baslangic).toBe(GUN);
+    expect(body.gunler[0]).toMatchObject({ tarih: GUN, mola_sn: 3000 });
+    expect(body.toplam.mola_sn).toBeGreaterThanOrEqual(3000);
+  });
+
+  it("token yoksa, kitlesi yanlışsa ya da çalışan bilinmiyorsa reddeder", async () => {
+    expect((await app.inject({ method: "GET", url: `/api/v1/me/day/${GUN}` })).statusCode).toBe(401);
+    const wrongAud = await new SignJWT({})
+      .setProtectedHeader({ alg: "ES256" })
+      .setSubject("CRM-1")
+      .setIssuer(ISSUER)
+      .setAudience("baska")
+      .setIssuedAt()
+      .setExpirationTime("5m")
+      .sign(privateKey);
+    const bad = await app.inject({ method: "GET", url: `/api/v1/me/day/${GUN}`, headers: { authorization: `Bearer ${wrongAud}` } });
+    expect(bad.statusCode).toBe(401);
+    expect((await get(`/me/day/${GUN}`, "CRM-YOK")).statusCode).toBe(403);
+    expect((await get(`/me/day/2099-01-01`, "CRM-1")).statusCode).toBe(400);
+  });
+
+  it("CRM kimlik doğrulaması yapılandırılmamışsa 503 döner", async () => {
+    const bare = await buildApp(db, { logger: false });
+    const res = await bare.inject({ method: "GET", url: `/api/v1/me/day/${GUN}`, headers: { authorization: "Bearer x" } });
+    expect(res.statusCode).toBe(503);
+    await bare.close();
+  });
+
+  describe("Canlı durum", () => {
+    const ago = (m: number) => new Date(Date.now() - m * 60_000).toISOString();
+
+    beforeAll(async () => {
+      await send(id.d1, [{ tip: "UNLOCK", cihaz_zamani: ago(20) }, ...heartbeats(ago(20), ago(0))]);
+      await send(id.d2, [
+        { tip: "UNLOCK", cihaz_zamani: ago(40) },
+        ...heartbeats(ago(40), ago(10)),
+        { tip: "LOCK", cihaz_zamani: ago(10) },
+      ]);
+    });
+
+    const durumlar = async (sub: string, extra: Record<string, unknown> = {}, query = "") => {
+      const res = await get(`/presence/live${query}`, sub, extra);
+      expect(res.statusCode).toBe(200);
+      const body = res.json() as { kisiler: { crm_personel_id: string; durum: string; gelis: string | null }[] };
+      return Object.fromEntries(body.kisiler.map((k) => [k.crm_personel_id, k.durum]));
+    };
+
+    it("aktif, uzakta ve çevrimdışı durumlarını ayırır; süre döndürmez", async () => {
+      const res = await get("/presence/live", "CRM-1");
+      const kisi = res.json().kisiler.find((k: { crm_personel_id: string }) => k.crm_personel_id === "CRM-1");
+      expect(Object.keys(kisi).sort()).toEqual(["crm_personel_id", "durum", "employee_id", "gelis", "ofis_id"]);
+      expect(await durumlar("CRM-1")).toEqual({ "CRM-1": "AKTIF", "CRM-2": "UZAKTA" });
+    });
+
+    it("görünürlük hiyerarşiden hesaplanır", async () => {
+      expect(Object.keys(await durumlar("CRM-3"))).toEqual(["CRM-3"]);
+      expect(Object.keys(await durumlar("CRM-M")).sort()).toEqual(["CRM-1", "CRM-2", "CRM-3", "CRM-M"]);
+      expect(Object.keys(await durumlar("CRM-OM")).sort()).toEqual(["CRM-1", "CRM-2", "CRM-M", "CRM-OM"]);
+      expect(Object.keys(await durumlar("CRM-IK", { roller: ["IK"] }))).toHaveLength(6);
+      // Rol iddiası token'dan gelir; yöneticilik token'la verilemez.
+      expect(Object.keys(await durumlar("CRM-3", { roller: ["YONETICI"] }))).toEqual(["CRM-3"]);
+    });
+
+    it("ofis filtresi uygulanır", async () => {
+      expect(Object.keys(await durumlar("CRM-M", {}, "?ofis=2"))).toEqual(["CRM-3"]);
+    });
+
+    it("vekil, vekalet süresince veren yöneticinin birimlerini görür", async () => {
+      await pool.query(
+        `INSERT INTO delegations (id, veren_id, vekil_id, baslangic, bitis) VALUES ($1, $2, $3, now() - interval '1 hour', now() + interval '1 day')`,
+        [randomUUID(), id.mudur, id.e3],
+      );
+      // Veren yöneticinin kendisi birim üyesi olmadığı için listede yoktur.
+      expect(Object.keys(await durumlar("CRM-3")).sort()).toEqual(["CRM-1", "CRM-2", "CRM-3"]);
+    });
+  });
+});
