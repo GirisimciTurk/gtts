@@ -76,10 +76,15 @@ cd deploy && cp .env.example .env              # parolalar, GTTS_DOMAIN, CRM_JWK
 mkdir -p secrets && sudo chown 1000:1000 secrets   # imajdaki node kullanıcısı
 docker compose run --rm --no-deps -v "$PWD/secrets:/out" migrate \
   node server/dist/tools/device-ca.js /out      # cihaz CA'sı (bir kez; anahtarı yedekleyin)
-docker compose up -d
+# Ek deposu (RustFS) anahtarları .env'deki RUSTFS_ACCESS_KEY / RUSTFS_SECRET_KEY ile aynı olmalı
+. ./.env && printf %s "$RUSTFS_ACCESS_KEY" > secrets/s3-access-key && printf %s "$RUSTFS_SECRET_KEY" > secrets/s3-secret-key
+openssl rand -base64 32 > secrets/ozel-ek-anahtari   # sağlık raporu ekleri (bir kez; yedekleyin)
+docker compose up -d                              # bucket-init kovayı nesne kilidi açık olarak oluşturur
 ```
 
 `secrets/device-ca-key.pem` kaybolursa ya da değişirse bütün cihazlar yeniden kaydolmak zorundadır.
+`secrets/ozel-ek-anahtari` kaybolursa sağlık raporu ekleri okunamaz. Ek kovası nesne kilidi açık
+oluşturulmalıdır (sonradan açılamaz); `bucket-init` kova varsa kilidin açık olduğunu denetler.
 Zaman Servisinin portu dışarı açılmaz; `X-Client-Cert` başlığına yalnızca Caddy üzerinden güvenilir.
 
 ## Veritabanı kuralları
@@ -278,6 +283,7 @@ Yapılan:
 - `gtts-ui` pencereleri: mola, sabah planı (görev seçimi, yeni görev, ertele, zamanlayıcı), akşam raporu (durumlar, dağıtım, onay); sunucunun pencere ipuçları
 - RLS (kullanıcı bağlamı, kapsam fonksiyonları, politikalar) ve aylık bölüm işi
 - Düzeltme talepleri (`GET/POST /corrections`, `POST /corrections/{id}/decision`): SINIFLANDIRMA, GOREV, SAHA ("müşterideydim" → onaylı saha günü), MESAI (geliş/çıkış; hesaplama onaylı son düzeltmeyi esas alır); eski değer sunucuda doldurulur, onaylanan düzeltme ayrı kayıt olarak eklenir, RLS: çalışan ve yönetici zinciri
+- Ekler (`POST/GET /attachments`, `GET /attachments/{id}`, `/verify`, `/withdraw`): tür içerikten (JPG, PNG, HEIC, PDF, DOCX, XLSX; 25 MB), ClamAV taraması (zararlı → karantina, indirilemez; tarayıcı yoksa yükleme reddedilir), SHA-256 ham dosyadan, EXIF çekim zamanı ve 24 saat farkı uyarısı, belgeler zstd, sağlık raporu ayrı anahtarla AES-256-GCM, S3 nesne kilidi (yönetişim, 1 yıl; MinIO'ya karşı test edildi) ya da geliştirmede klasör deposu; görünürlük RLS'de kayıt türüne göre; her indirme access_log'a, yükleme ve geri çekme denetim kaydına
 - Tepsiden izin talebi: "İzin talebi…" menüsü ve `izin` penceresi (tür, gün / yarım gün / saat, bakiye, taleplerim, geri çekme / iptal); ajan uçları `GET/POST /agent/leave`, `POST /agent/leave/{id}/cancel` (yalnızca kendi talebi)
 - İzin talep ve onay akışı (`/leave-types`, `/leave-requests`, karar, iptal) ve bakiye (`/leave-balances/{id}`, İK düzeltmesi): düşülen gün hafta tatili ve resmi tatil hariç; rapor İK'ya; başlamış izni yalnızca İK iptal eder; iptal edilen onaylı iznin günleri bakiyeye döner; varsayılan izin türleri göçle gelir
 - Günlük istisnalar (`GET /exceptions`): geç gelme / erken çıkma (10 dk tolerans, yalnızca beklenen saatler), tahmini çıkış, 60 dk'yı aşan açıklanmamış süre, plan yok, farklı ağ, ajan durdurma, günlük 11 saat, yıllık fazla çalışma (220/270 saat, TR); İK yalnızca geç gelme, erken çıkma ve yasal sınırlar
@@ -310,4 +316,5 @@ Sıradaki:
 - macOS ajanı (LaunchDaemon/Agent, olaylar, boşta algılama, tepsi, keychain); X11 boşta algılama
 - macOS'ta ağ geçidi MAC adresi; paketlerin imzalanması ve apt/pacman deposu (4. aşama)
 - Benim günüm ekranından düzeltme talebi için zaman çizelgesi bağlamı; istisnaların yöneticiye anlık bildirimi (şimdilik ekranda listelenir)
-- Ekler (rapor belgesi, ziyaret formu; özel nitelikli ek ayrımı); İK için izin türü ve tatil takvimi yönetimi (`/holidays`)
+- Ekler: ajan "Dosya ekle" (akşam raporu, saha, izin/rapor pencereleri), PDF doğrulama raporu, kilit süresini yıllık uzatan iş ve ayrılışta "ayrılış + 6 yıl" sabitleme, kalıcı silme (İK onayı, imha hesabı, tutanak)
+- İK için izin türü ve tatil takvimi yönetimi (`/holidays`)

@@ -28,10 +28,29 @@ const Env = z.object({
     .min(1)
     .transform((v) => v.toLowerCase())
     .optional(),
+  /** Ek deposu: s3 (üretim; nesne kilidi açık kova) ya da fs (geliştirme). Verilmezse ek uç noktaları 503 döner. */
+  ATTACHMENT_STORE: z.enum(["s3", "fs"]).optional(),
+  ATTACHMENT_DIR: z.string().min(1).optional(),
+  S3_ENDPOINT: z.string().url().optional(),
+  S3_REGION: z.string().min(1).default("us-east-1"),
+  S3_BUCKET: z.string().min(1).optional(),
+  S3_ACCESS_KEY_FILE: z.string().min(1).optional(),
+  S3_SECRET_KEY_FILE: z.string().min(1).optional(),
+  /** Virüs taraması: clamav (varsayılan) ya da yok (yalnızca geliştirme). */
+  ATTACHMENT_SCAN: z.enum(["clamav", "yok"]).default("clamav"),
+  CLAMAV_HOST: z.string().min(1).default("clamav"),
+  CLAMAV_PORT: z.coerce.number().int().positive().default(3310),
+  /** Sağlık raporu ekleri için ayrı anahtar: 32 bayt, base64 (dosyada). Yoksa rapor eki yüklenemez. */
+  SPECIAL_KEY_FILE: z.string().min(1).optional(),
 })
   .refine((e) => !e.CRM_JWKS_URL || e.CRM_ISSUER, {
     message: "CRM_JWKS_URL verildiyse CRM_ISSUER da verilmeli",
     path: ["CRM_ISSUER"],
+  })
+  .refine((e) => e.ATTACHMENT_STORE !== "fs" || e.ATTACHMENT_DIR, { message: "ATTACHMENT_STORE=fs için ATTACHMENT_DIR gerekli", path: ["ATTACHMENT_DIR"] })
+  .refine((e) => e.ATTACHMENT_STORE !== "s3" || (e.S3_ENDPOINT && e.S3_BUCKET && e.S3_ACCESS_KEY_FILE && e.S3_SECRET_KEY_FILE), {
+    message: "ATTACHMENT_STORE=s3 için S3_ENDPOINT, S3_BUCKET, S3_ACCESS_KEY_FILE ve S3_SECRET_KEY_FILE gerekli",
+    path: ["S3_ENDPOINT"],
   })
   .refine((e) => !e.DEVICE_CA_CERT_FILE === !e.DEVICE_CA_KEY_FILE, {
     message: "DEVICE_CA_CERT_FILE ve DEVICE_CA_KEY_FILE birlikte verilmeli",

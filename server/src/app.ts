@@ -17,6 +17,8 @@ import { approvalRoutes } from "./routes/approvals.js";
 import { exceptionRoutes } from "./routes/exceptions.js";
 import { leaveRoutes } from "./routes/leave.js";
 import { agentLeaveRoutes } from "./routes/agent-leave.js";
+import { attachmentRoutes, type AttachmentDeps } from "./routes/attachments.js";
+import multipart from "@fastify/multipart";
 import { agentRegisterRoutes } from "./routes/agent-register.js";
 import { agentConfigRoutes } from "./routes/agent-config.js";
 import { agentInputRoutes } from "./routes/agent-inputs.js";
@@ -31,6 +33,8 @@ export interface AppDeps {
   userAuth?: UserAuthOptions | null;
   /** Ajan kimlik doğrulaması (cihaz CA'sı + token); yoksa ajan uç noktaları 503 döner. */
   agentAuth?: AgentAuthOptions | null;
+  /** Ek deposu ve virüs tarayıcısı; yoksa ek uç noktaları 503 döner. */
+  attachments?: AttachmentDeps | null;
 }
 
 export async function buildApp(db: Db, opts: FastifyServerOptions = {}, deps: AppDeps = {}) {
@@ -52,6 +56,8 @@ export async function buildApp(db: Db, opts: FastifyServerOptions = {}, deps: Ap
     return reply.code(status).send({ hata: err.message });
   });
 
+  // Çok parçalı gövde yalnızca ek yüklemede kullanılır; dosya boyutu sınırı rota içinde verilir.
+  await app.register(multipart, { limits: { fileSize: 25 * 1024 * 1024, files: 1, fields: 5 } });
   await app.register(swagger, {
     openapi: {
       openapi: "3.1.0",
@@ -103,6 +109,7 @@ export async function buildApp(db: Db, opts: FastifyServerOptions = {}, deps: Ap
       await v1.register(approvalRoutes(db, deps.userAuth ?? null));
       await v1.register(exceptionRoutes(db, deps.userAuth ?? null));
       await v1.register(leaveRoutes(db, deps.userAuth ?? null));
+      await v1.register(attachmentRoutes(db, deps.userAuth ?? null, deps.attachments ?? null));
       await v1.register(syncRoutes(db, deps.userAuth ?? null));
       await v1.register(adminRoutes(db, deps.userAuth ?? null));
     },

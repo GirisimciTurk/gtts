@@ -16,10 +16,13 @@
     "device-ca": "tsx src/tools/device-ca.ts"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "^3.1181.0",
+    "@fastify/multipart": "^10.1.9",
     "@fastify/swagger": "^9.9.5",
     "@gtts/api": "workspace:*",
     "@peculiar/x509": "^3.1.0",
     "drizzle-orm": "^0.45.4",
+    "exifr": "^7.1.3",
     "fastify": "^5.12.8",
     "fastify-type-provider-zod": "^7.0.0",
     "jose": "^6.2.18",

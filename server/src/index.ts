@@ -5,6 +5,8 @@ import { readFile } from "node:fs/promises";
 import { remoteJwks } from "./auth/user-token.js";
 import { loadDeviceCa } from "./auth/device-ca.js";
 import { scheduleDailyCompute } from "./jobs/daily-compute.js";
+import { FsStore, S3Store, type ObjectStore } from "./attachments/store.js";
+import { ClamdScanner, noScanner } from "./attachments/scanner.js";
 
 const config = loadConfig();
 const pool = createPool(config.DATABASE_URL);
@@ -29,9 +31,31 @@ const agentAuth =
         token: userAuth,
       }
     : null;
-const app = await buildApp(db, { logger: { level: config.LOG_LEVEL } }, { userAuth, agentAuth });
+const secret = async (file: string) => (await readFile(file, "utf8")).trim();
+let store: ObjectStore | null = null;
+if (config.ATTACHMENT_STORE === "fs") store = new FsStore(config.ATTACHMENT_DIR!);
+if (config.ATTACHMENT_STORE === "s3") {
+  store = new S3Store({
+    endpoint: config.S3_ENDPOINT!,
+    region: config.S3_REGION,
+    bucket: config.S3_BUCKET!,
+    accessKeyId: await secret(config.S3_ACCESS_KEY_FILE!),
+    secretAccessKey: await secret(config.S3_SECRET_KEY_FILE!),
+  });
+}
+let specialKey: Buffer | null = null;
+if (config.SPECIAL_KEY_FILE) {
+  specialKey = Buffer.from(await secret(config.SPECIAL_KEY_FILE), "base64");
+  if (specialKey.length !== 32) throw new Error("SPECIAL_KEY_FILE 32 baytlık base64 anahtar içermeli");
+}
+const attachments = store
+  ? { store, scanner: config.ATTACHMENT_SCAN === "yok" ? noScanner : new ClamdScanner(config.CLAMAV_HOST, config.CLAMAV_PORT), specialKey }
+  : null;
+const app = await buildApp(db, { logger: { level: config.LOG_LEVEL } }, { userAuth, agentAuth, attachments });
 if (!userAuth) app.log.warn("CRM_JWKS_URL tanımlı değil: CRM uç noktaları 503 döner");
 if (!agentAuth) app.log.warn("Cihaz CA'sı ya da CLIENT_CERT_HEADER tanımlı değil: ajan uç noktaları 503 döner");
+if (!attachments) app.log.warn("ATTACHMENT_STORE tanımlı değil: ek uç noktaları 503 döner");
+else if (config.ATTACHMENT_SCAN === "yok") app.log.warn("Virüs taraması kapalı (ATTACHMENT_SCAN=yok): yalnızca geliştirme için");
 
 const stopJobs = config.JOBS_ENABLED
   ? scheduleDailyCompute(db, config.JOB_INTERVAL_SEC * 1000, app.log)

@@ -1,0 +1,56 @@
+import { z } from "zod";
+
+/**
+ * Dosya ve fotoğraf ekleri (kanıt). Şartname v2 → Dosya ve fotoğraf ekleri. Yükleme anında SHA-256
+ * özeti ve sunucu zamanı kayda geçer, dosya değiştirilemez depoya yazılır. Bir eki, bağlı olduğu kaydı
+ * görebilen görür; sağlık raporunu yalnızca çalışan ve İK görür.
+ */
+
+export const ATTACHMENT_RECORDS = ["GOREV", "GUNLUK_RAPOR", "SAHA", "DUZELTME", "IZIN", "RAPOR"] as const;
+
+/** Yükleme: dosya çok parçalı gövdede (`dosya` alanı), bağlı kayıt sorgu dizgisinde. */
+export const AttachmentUploadQuery = z.object({
+  kayit_turu: z.enum(ATTACHMENT_RECORDS),
+  /** GOREV: görev; GUNLUK_RAPOR: günlük plan/rapor; SAHA: saha bildirimi; DUZELTME: düzeltme talebi; IZIN / RAPOR: izin talebi. */
+  kayit_id: z.uuid(),
+});
+
+export const AttachmentListQuery = AttachmentUploadQuery;
+export const AttachmentParams = z.object({ id: z.uuid() });
+
+export const Attachment = z.object({
+  id: z.uuid(),
+  kayit_turu: z.enum(ATTACHMENT_RECORDS),
+  kayit_id: z.uuid(),
+  dosya_adi: z.string(),
+  mime: z.string(),
+  boyut_bayt: z.number().int(),
+  sha256: z.string().length(64),
+  yukleyen: z.uuid(),
+  kaynak: z.enum(["CRM", "AJAN", "MOBIL"]).nullable(),
+  yukleme_zamani: z.iso.datetime({ offset: true }),
+  /** Fotoğrafın EXIF çekim zamanı (varsa). */
+  cekim_zamani: z.iso.datetime({ offset: true }).nullable(),
+  /** Çekim ile yükleme arasında 24 saatten fazla fark var: eski bir fotoğraf olabilir. */
+  cekim_farki_uyarisi: z.boolean(),
+  ozel_nitelikli: z.boolean(),
+  durum: z.enum(["AKTIF", "GERI_CEKILDI", "KARANTINA", "IMHA"]),
+  /** Yükleyen 24 saat içinde geri çekebilir. */
+  geri_cekilebilir: z.boolean(),
+});
+export type Attachment = z.infer<typeof Attachment>;
+
+export const AttachmentsResponse = z.object({ ekler: z.array(Attachment) });
+
+export const AttachmentVerifyResponse = z.object({
+  id: z.uuid(),
+  dosya_adi: z.string(),
+  sha256_kayitli: z.string(),
+  sha256_hesaplanan: z.string(),
+  eslesiyor: z.boolean(),
+  yukleyen: z.object({ employee_id: z.uuid(), ad_soyad: z.string().nullable() }),
+  yukleme_zamani: z.iso.datetime({ offset: true }),
+  kilit_bitis: z.iso.datetime({ offset: true }),
+  /** Erişim geçmişi (görüntüleme ve indirme). */
+  erisimler: z.array(z.object({ goruntuleyen: z.string().nullable(), kapsam: z.string(), zaman: z.iso.datetime({ offset: true }) })),
+});

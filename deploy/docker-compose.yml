@@ -50,13 +50,38 @@ services:
       DEVICE_CA_CERT_FILE: /run/gtts/device-ca.pem
       DEVICE_CA_KEY_FILE: /run/gtts/device-ca-key.pem
       CLIENT_CERT_HEADER: X-Client-Cert
+      # Ekler: RustFS (nesne kilidi açık kova) ve ClamAV. Sağlık raporu ekleri ayrı anahtarla şifrelenir.
+      ATTACHMENT_STORE: s3
+      S3_ENDPOINT: http://rustfs:9000
+      S3_BUCKET: gtts-ekler
+      S3_ACCESS_KEY_FILE: /run/gtts/s3-access-key
+      S3_SECRET_KEY_FILE: /run/gtts/s3-secret-key
+      CLAMAV_HOST: clamav
+      CLAMAV_PORT: "3310"
+      SPECIAL_KEY_FILE: /run/gtts/ozel-ek-anahtari
     volumes:
       - ./secrets:/run/gtts:ro
     # Port dışarıya açılmaz: X-Client-Cert başlığına yalnızca Caddy üzerinden gelen isteklerde güvenilir.
     expose: ["8080"]
     depends_on:
       migrate: { condition: service_completed_successfully }
+      bucket-init: { condition: service_completed_successfully }
     mem_limit: 384m
+
+  # Ek kovasını nesne kilidi açık olarak oluşturur (yoksa) ve çıkar.
+  bucket-init:
+    build: { context: .., dockerfile: deploy/server.Dockerfile }
+    command: ["node", "server/dist/tools/attachment-bucket.js"]
+    environment:
+      S3_ENDPOINT: http://rustfs:9000
+      S3_BUCKET: gtts-ekler
+      S3_ACCESS_KEY_FILE: /run/gtts/s3-access-key
+      S3_SECRET_KEY_FILE: /run/gtts/s3-secret-key
+    volumes:
+      - ./secrets:/run/gtts:ro
+    depends_on: [rustfs]
+    restart: "no"
+    mem_limit: 128m
 
   caddy:
     image: caddy:2-alpine
