@@ -10,6 +10,7 @@ mod http;
 mod identity;
 #[cfg(unix)]
 mod ipc_server;
+mod keystore;
 mod oauth;
 mod platform;
 mod register;
@@ -74,8 +75,9 @@ async fn run(config: config::Config) -> anyhow::Result<()> {
     }
 
     let queue_path = config.queue_path();
+    let queue_key = keystore::queue_key(state.root())?;
     let queue = Arc::new(Mutex::new(
-        Queue::open(&queue_path).with_context(|| format!("kuyruk açılamadı: {}", queue_path.display()))?,
+        Queue::open(&queue_path, &queue_key).with_context(|| format!("kuyruk açılamadı: {}", queue_path.display()))?,
     ));
     tracing::info!(sunucu = %config.server_url, cihaz = %device.device_id, sahiplik = %device.sahiplik, "ajan başladı");
 
@@ -185,6 +187,10 @@ async fn run(config: config::Config) -> anyhow::Result<()> {
                 }
             }
             _ = purge.tick() => {
+                let discarded = queue.lock().expect("kuyruk kilidi").take_discarded();
+                if discarded > 0 {
+                    tracing::warn!(atilan = discarded, "çözülemeyen kuyruk satırları atıldı (anahtar değişmiş olabilir)");
+                }
                 match queue.lock().expect("kuyruk kilidi").purge_older_than(QUEUE_RETENTION_DAYS) {
                     Ok(0) => {}
                     Ok(n) => tracing::warn!(silinen = n, "7 günden eski gönderilemeyen olaylar silindi"),

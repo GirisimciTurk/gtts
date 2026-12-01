@@ -5,13 +5,12 @@
 //! | Dosya             | İçerik                                         | İzin |
 //! |-------------------|------------------------------------------------|------|
 //! | `device.json`     | Cihaz kimliği, sahiplik, sertifika bitişi      | 0644 |
-//! | `device-key.pem`  | Cihazın özel anahtarı (ECDSA P-256, PKCS#8)    | 0600 |
+//! | `device-key.pem`  | Cihazın özel anahtarı (ECDSA P-256, PKCS#8); Linux'ta mümkünse systemd kimlik bilgisi deposunda (bkz. keystore) | 0600 |
 //! | `device-cert.pem` | Cihaz CA'sının imzaladığı istemci sertifikası  | 0644 |
 //! | `tokens.json`     | CRM yenileme ve erişim token'ları              | 0600 |
 //! | `config.json`     | Son alınan ajan ayarları (`/agent/config`)     | 0644 |
 //!
-//! Özel anahtar cihazdan hiç çıkmaz. İşletim sistemi anahtar deposuna taşınması, kuyruk
-//! şifrelemesiyle (SQLCipher) birlikte ayrı bir iştir.
+//! Özel anahtar cihazdan hiç çıkmaz.
 
 use std::{
     io::Write,
@@ -70,6 +69,10 @@ impl StateDir {
         Self { root: root.into() }
     }
 
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
     pub fn create(&self) -> anyhow::Result<()> {
         std::fs::create_dir_all(&self.root).with_context(|| format!("{} oluşturulamadı", self.root.display()))?;
         #[cfg(unix)]
@@ -100,7 +103,7 @@ impl StateDir {
     /// Kaydı yazar: önce anahtar ve sertifika, en son device.json (kayıt tamamlandı işareti).
     pub fn save_registration(&self, info: &DeviceInfo, key_pem: &str, cert_pem: &str, tokens: &Tokens) -> anyhow::Result<()> {
         self.create()?;
-        write_atomic(&self.path("device-key.pem"), key_pem.as_bytes(), true)?;
+        crate::keystore::store_secret(&self.root, crate::keystore::CRED_DEVICE, "device-key.pem", key_pem.as_bytes())?;
         write_atomic(&self.path("device-cert.pem"), cert_pem.as_bytes(), false)?;
         self.save_tokens(tokens)?;
         write_atomic(&self.path("device.json"), &serde_json::to_vec_pretty(info)?, false)
@@ -116,7 +119,10 @@ impl StateDir {
     /// İstemci kimliği: sertifika + özel anahtar (reqwest `Identity::from_pem` biçimi).
     pub fn identity_pem(&self) -> anyhow::Result<Vec<u8>> {
         let mut pem = std::fs::read(self.path("device-cert.pem")).context("device-cert.pem okunamadı")?;
-        pem.extend(std::fs::read(self.path("device-key.pem")).context("device-key.pem okunamadı")?);
+        pem.extend(
+            crate::keystore::load_secret(&self.root, crate::keystore::CRED_DEVICE, "device-key.pem")
+                .context("cihaz anahtarı okunamadı (device-key.pem ya da gtts-device-key kimlik bilgisi)")?,
+        );
         Ok(pem)
     }
 

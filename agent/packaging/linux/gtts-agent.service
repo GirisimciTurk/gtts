@@ -20,6 +20,9 @@ Restart=always
 RestartSec=5
 StateDirectory=gtts-agent
 StateDirectoryMode=0700
+# Kuyruk ve cihaz anahtarı systemd kimlik bilgisi deposunda (/etc/credstore.encrypted, TPM2 ya da
+# makine anahtarı); başlarken çözülüp yalnızca bu servise açılır. Yoksa durum klasöründeki 0600 dosya.
+ImportCredential=gtts-*
 # Tepsi kanalı: /run/gtts-agent/agent.sock (bağlanan kullanıcı logind oturumundan doğrulanır).
 RuntimeDirectory=gtts-agent
 RuntimeDirectoryMode=0755

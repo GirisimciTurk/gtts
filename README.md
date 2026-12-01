@@ -174,7 +174,15 @@ CRM'in ajan için sağlaması gerekenler: `gtts-ajan` istemcisi, cihaz akışı 
 erişim token'ında `azp: "gtts-ajan"`, en fazla 1 saat ömür, aynı JWKS. Örnek uygulama: `tools/dev-crm`.
 
 Durum klasörü (`GTTS_STATE_DIR`; Linux'ta varsayılan `/var/lib/gtts-agent`): `device.json`,
-`device-key.pem` (0600), `device-cert.pem`, `tokens.json` (0600), `queue.db`.
+`device-cert.pem`, `tokens.json` (0600), `queue.db`, `config.json`; `device-key.pem` ve `queue.key`
+(0600) yalnızca işletim sistemi deposu kullanılamıyorsa.
+
+**Kuyruk şifrelemesi:** her satırın olay türü ve zamanı XChaCha20-Poly1305 ile şifrelenir (olay kimliği
+AAD); açıkta yalnızca rastgele olay kimliği ve gün düzeyinde eklenme tarihi kalır. Eski düz kuyruk ilk
+açılışta şifrelenip taşınır ve `VACUUM` edilir. **Anahtarlar** (kuyruk anahtarı, cihaz özel anahtarı):
+Linux'ta servis root olarak ve systemd ≥ 254 ile çalışıyorsa `systemd-creds` ile şifrelenip
+`/etc/credstore.encrypted/gtts-*` altına yazılır; birim `ImportCredential=gtts-*` ile başlarken
+çözer. Aksi halde durum klasöründe 0600 dosya. Kuyruk anahtarı kaybolursa okunamayan satırlar atılır.
 
 ## Ajanın süreçleri
 
@@ -266,6 +274,7 @@ Yapılan:
 - RLS (kullanıcı bağlamı, kapsam fonksiyonları, politikalar) ve aylık bölüm işi
 - Linux paketleri (.deb, pacman), kurulum sonrası servisler; ajan `/etc/gtts-agent/agent.env`'i okur
 - Kişisel cihazda "Güne başla" / "Günü kapat"
+- Kuyruk şifrelemesi (satır düzeyi XChaCha20-Poly1305) ve Linux anahtar deposu (systemd-creds)
 - `GET /me/leave-balance` (yıllık izin hak edişi İş Kanunu m.53'e göre günlük işte; TR çalışanları) ve `GET /me/access-log`
 - `GET /agent/config`, kişisel cihaz toplama pencereleri (ajan ve sunucu), birim bazında boşta eşiği, ağ geçidi MAC adresi (Linux)
 - Çalışan girdileri: `POST /agent/classify` (mola penceresi), `PUT /agent/timer`, `GET/POST /agent/tasks`,
@@ -279,11 +288,10 @@ Yapılan:
 
 Sıradaki:
 - Sertifika yenileme uç noktası (sertifikalar 1 yıllık) ve yönetim ekranından cihaz devre dışı bırakma
-- Özel anahtarın işletim sistemi anahtar deposuna taşınması (kuyruk şifrelemesiyle birlikte)
+- Windows (DPAPI) ve macOS (System keychain) anahtar deposu; token dosyasının da depoya taşınması
 - Pencereler: saha bildirimi, toplantı katılımcısı seçimi ve öneriler
 - Platform toplayıcıları ve tepsi (Windows → macOS): olaylar, boşta algılama, tepsi simgesi, named pipe kanalı; X11 boşta algılama
 - Windows ve macOS'ta ağ geçidi MAC adresi; paketlerin imzalanması ve apt/pacman deposu (4. aşama)
-- Kuyruk şifrelemesi (SQLCipher + işletim sistemi anahtar deposu)
 - Ekip arkadaşı için süresiz görünümler (plan kartları) ve İK için yalnızca mesai kolonları (görünüm)
 - Vekalet ve ofis müdürü atamasının CRM'den aktarımı; ofis yönetimi (ağ parmak izi, öğle arası) uç noktaları
 - Yönetici tarafı: saha ve düzeltme onayı (`/field-days/{id}/decision`, `/corrections`), ekip kartları (`/plans`), "plan yok" bildirimi
