@@ -1,4 +1,5 @@
-import Fastify, { type FastifyServerOptions } from "fastify";
+import Fastify, { type FastifyError, type FastifyServerOptions } from "fastify";
+import { HttpError } from "./http-error.js";
 import swagger from "@fastify/swagger";
 import {
   jsonSchemaTransform,
@@ -15,6 +16,7 @@ import { agentRegisterRoutes } from "./routes/agent-register.js";
 import { agentConfigRoutes } from "./routes/agent-config.js";
 import { agentInputRoutes } from "./routes/agent-inputs.js";
 import { syncRoutes } from "./routes/sync.js";
+import { agentDayRoutes } from "./routes/agent-day.js";
 import type { UserAuthOptions } from "./auth/user-token.js";
 import type { AgentAuthOptions } from "./auth/agent-auth.js";
 
@@ -29,6 +31,20 @@ export async function buildApp(db: Db, opts: FastifyServerOptions = {}, deps: Ap
   const app = Fastify(opts).withTypeProvider<ZodTypeProvider>();
   app.setValidatorCompiler(validatorCompiler);
   app.setSerializerCompiler(serializerCompiler);
+
+  // Bütün hatalar ortak biçimde döner: { hata, ayrinti? } (packages/api → ErrorResponse).
+  app.setErrorHandler((err: FastifyError | HttpError, req, reply) => {
+    if (err instanceof HttpError) return reply.code(err.statusCode).send({ hata: err.message });
+    if ("validation" in err && err.validation) {
+      return reply.code(400).send({ hata: "Geçersiz istek", ayrinti: err.validation.map((v) => `${v.instancePath || err.validationContext} ${v.message}`) });
+    }
+    const status = err.statusCode ?? 500;
+    if (status >= 500) {
+      req.log.error({ err }, "beklenmeyen hata");
+      return reply.code(500).send({ hata: "Sunucu hatası" });
+    }
+    return reply.code(status).send({ hata: err.message });
+  });
 
   await app.register(swagger, {
     openapi: {
@@ -73,6 +89,7 @@ export async function buildApp(db: Db, opts: FastifyServerOptions = {}, deps: Ap
       await v1.register(agentEventsRoutes(db, deps.agentAuth ?? null));
       await v1.register(agentConfigRoutes(db, deps.agentAuth ?? null));
       await v1.register(agentInputRoutes(db, deps.agentAuth ?? null));
+      await v1.register(agentDayRoutes(db, deps.agentAuth ?? null));
       await v1.register(meRoutes(db, deps.userAuth ?? null));
       await v1.register(presenceRoutes(db, deps.userAuth ?? null));
       await v1.register(syncRoutes(db, deps.userAuth ?? null));

@@ -1,0 +1,135 @@
+import { z } from "zod";
+import { AgentTask } from "./agent.js";
+
+/**
+ * Sabah planı, akşam raporu ve saha bildirimi (ajan ve mobil uygulama).
+ * Şartname v2 → Sabah planı ve akşam raporu; Tatiller → Saha günleri.
+ */
+
+const Timestamp = z.iso.datetime({ offset: true });
+const Range = z.object({ baslangic: Timestamp, bitis: Timestamp });
+
+export const DayParams = z.object({ tarih: z.iso.date() });
+
+export const PLAN_ITEM_STATES = ["TAMAMLANDI", "DEVAM", "BLOKE"] as const;
+
+/** GET /agent/day/{tarih}/plan — "Bugün ne yapacaksın?" penceresinin içeriği. */
+export const PlanResponse = z.object({
+  tarih: z.iso.date(),
+  /** Girilmiş plan; yoksa null. */
+  plan: z
+    .object({
+      gorevler: z.array(z.uuid()),
+      not_metni: z.string().nullable(),
+      plan_zamani: Timestamp.nullable(),
+    })
+    .nullable(),
+  /** Seçilebilecek açık görevler: yöneticinin yeni atadıkları ve dünden yarım kalanlar en üstte. */
+  aday_gorevler: z.array(AgentTask.extend({ dunden_kalan: z.boolean() })),
+  /** Bugünkü toplantılar (yalnızca saat ve süre). */
+  toplantilar: z.array(Range.extend({ bitis: Timestamp.nullable() })),
+  /** Önceki raporun "Yarın için not" alanı. */
+  dunku_not: z.string().nullable(),
+  /** Yerel saatle 11:00'e kadar plan girilmedi. */
+  plan_yok: z.boolean(),
+  /** Kapatılmamış önceki rapor (sabah planından önce gösterilir); yoksa null. */
+  kapanmamis_rapor: z.iso.date().nullable(),
+  /** Gün akşam raporuyla kapatıldı; plan artık değiştirilemez. */
+  gun_kapali: z.boolean(),
+});
+export type PlanResponse = z.infer<typeof PlanResponse>;
+
+/** PUT /agent/day/{tarih}/plan — 1–5 görev ve isteğe bağlı not. */
+export const PlanRequest = z.object({
+  gorevler: z.array(z.uuid()).min(1).max(5),
+  not_metni: z.string().max(500).optional(),
+});
+
+const TaskTime = z.object({ task_id: z.uuid(), baslik: z.string(), sure_sn: z.number().int() });
+
+/** GET /agent/day/{tarih}/report — akşam raporu için ön doldurulmuş veri. */
+export const ReportResponse = z.object({
+  tarih: z.iso.date(),
+  gun_kapali: z.boolean(),
+  planli: z.array(TaskTime.extend({ durum: z.enum(PLAN_ITEM_STATES).nullable(), bloke_nedeni: z.string().nullable() })),
+  plan_disi: z.array(TaskTime),
+  toplantilar: z.array(Range.extend({ calendar_event_id: z.uuid().nullable(), sure_sn: z.number().int() })),
+  toplanti_sn: z.number().int(),
+  /** Görevlere dağıtılabilecek aktif süre. */
+  gorevsiz: z.array(Range),
+  gorevsiz_sn: z.number().int(),
+  /** Bir kategoriye ya da göreve dağıtılabilecek boşta süre. */
+  aciklanmamis: z.array(Range),
+  aciklanmamis_sn: z.number().int(),
+  /** Saha aralıkları (görevlere dağıtılabilir). */
+  saha: z.array(Range),
+  yarin_notu: z.string().nullable(),
+});
+export type ReportResponse = z.infer<typeof ReportResponse>;
+
+/** POST /agent/day/{tarih}/close — raporu onaylar ve günü kapatır. */
+export const CloseRequest = z.object({
+  /** Her planlı görev için durum (zorunlu). */
+  durumlar: z
+    .array(
+      z.object({
+        task_id: z.uuid(),
+        durum: z.enum(PLAN_ITEM_STATES),
+        bloke_nedeni: z.string().min(1).max(300).optional(),
+      }),
+    )
+    .max(20),
+  /** GÖREVSİZ, AÇIKLANMAMIŞ ya da SAHA süresinin görevlere dağıtımı. */
+  dagitimlar: z.array(Range.extend({ task_id: z.uuid() })).max(100).default([]),
+  /** Açıklanmamış sürenin ya da öğle arası etiketinin kategoriye çevrilmesi. */
+  siniflandirmalar: z
+    .array(Range.extend({ secim: z.enum(["MOLA", "TOPLANTI", "TELEFON", "BILGISAYAR_DISI", "DIGER"]), not_metni: z.string().max(500).optional() }))
+    .max(100)
+    .default([]),
+  yarin_notu: z.string().max(500).optional(),
+});
+export type CloseRequest = z.infer<typeof CloseRequest>;
+
+export const CloseResponse = z.object({ tarih: z.iso.date(), rapor_zamani: Timestamp });
+
+// ───────────── Saha bildirimi ─────────────
+
+export const FIELD_DAY_STATES = ["BEKLIYOR", "ONAYLANDI", "REDDEDILDI", "IPTAL"] as const;
+
+export const FieldDay = z.object({
+  id: z.uuid(),
+  planlanan: Range,
+  gerceklesen: Range.nullable(),
+  crm_musteri_id: z.string().nullable(),
+  not_metni: z.string().nullable(),
+  durum: z.enum(FIELD_DAY_STATES),
+  /** Başlangıcından sonra açılan (bildirimsiz) saha günü; gerekçe zorunludur. */
+  sonradan: z.boolean(),
+});
+
+export type FieldDay = z.infer<typeof FieldDay>;
+
+/**
+ * POST /agent/field-days — saha bildirimi açar ya da gerçekleşen saatleri girer.
+ * Tam gün / yarım gün / saat aralığı istemcide aralığa çevrilir.
+ */
+export const FieldDayRequest = z.discriminatedUnion("islem", [
+  z.object({
+    islem: z.literal("BILDIR"),
+    /** İstemcinin ürettiği kimlik (tekrar gönderimde çift kayıt olmaz). */
+    id: z.uuid(),
+    baslangic: Timestamp,
+    bitis: Timestamp,
+    crm_musteri_id: z.string().max(100).optional(),
+    /** Kısa not; başlangıçtan sonra açılan bildirimde gerekçe olarak zorunlu. */
+    not_metni: z.string().max(500).optional(),
+  }),
+  z.object({
+    islem: z.literal("GERCEKLESEN"),
+    id: z.uuid(),
+    baslangic: Timestamp,
+    bitis: Timestamp,
+  }),
+]);
+
+export const FieldDaysResponse = z.object({ saha_gunleri: z.array(FieldDay) });

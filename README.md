@@ -215,6 +215,9 @@ Yapılan:
   (`GET /agent/meeting/suggestions`, `POST /agent/meeting/suggestions/{id}`), `GET /agent/people`;
   `/agent/events` yanıtında öğle arası kuralı
 - `POST /sync/employees`: CRM servis hesabıyla personel kartı, birimler, ekip üyelikleri ve birim yöneticileri
+- Sabah planı ve akşam raporu: `GET/PUT /agent/day/{tarih}/plan`, `GET /agent/day/{tarih}/report` (ön doldurulmuş),
+  `POST /agent/day/{tarih}/close` (durumlar, dağıtım, sınıflandırma, günü kapatma); saha bildirimi `GET/POST /agent/field-days`
+- Bütün hatalar ortak `{ hata, ayrinti? }` biçiminde döner
 
 Sıradaki:
 - Sertifika yenileme uç noktası (sertifikalar 1 yıllık) ve yönetim ekranından cihaz devre dışı bırakma
@@ -225,5 +228,5 @@ Sıradaki:
 - Kuyruk şifrelemesi (SQLCipher + işletim sistemi anahtar deposu)
 - RLS politikaları ve aylık bölüm oluşturma işi
 - Vekalet ve ofis müdürü atamasının CRM'den aktarımı; ofis yönetimi (ağ parmak izi, öğle arası) uç noktaları
-- Plan ve rapor uçları (`/agent/day/{tarih}/plan|report|close`), saha bildirimi (`/agent/field-days`)
+- Yönetici tarafı: saha ve düzeltme onayı (`/field-days/{id}/decision`, `/corrections`), ekip kartları (`/plans`), "plan yok" bildirimi
 - "Benim günüm" kalanları: izin bakiyesi, verisini kimin görüntülediği (access_log)
