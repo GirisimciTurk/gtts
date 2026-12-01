@@ -1,0 +1,16 @@
+{
+  "name": "gtts",
+  "private": true,
+  "description": "GTTS — Girişimci Türk Takip Sistemi (çalışma süresi ve görev takip)",
+  "packageManager": "pnpm@11.25.0",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "build": "pnpm -r build",
+    "typecheck": "pnpm -r typecheck",
+    "test": "pnpm -r test",
+    "dev": "pnpm --filter @gtts/server dev",
+    "db:migrate": "pnpm --filter @gtts/server db:migrate"
+  }
+}

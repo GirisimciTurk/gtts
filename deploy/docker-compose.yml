@@ -1,0 +1,89 @@
+# GTTS — tek sunucu kurulumu (şartname v2 → Operasyon)
+# Pilot: AB'deki 4 GB RAM'li VPS. Bellek sınırları toplamı ~3,3 GB; 2 GB swap açık olmalı.
+# 4. aşamadan önce sunucu 8 GB'a yükseltilince sınırlar gevşetilir.
+#
+# Kullanım:  cp .env.example .env  →  değerleri doldur  →  docker compose up -d
+
+name: gtts
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: gtts
+      POSTGRES_USER: gtts_owner
+      POSTGRES_PASSWORD: ${POSTGRES_OWNER_PASSWORD:?}
+      GTTS_APP_PASSWORD: ${GTTS_APP_PASSWORD:?}
+      GTTS_IMHA_PASSWORD: ${GTTS_IMHA_PASSWORD:?}
+    command: ["postgres", "-c", "shared_buffers=256MB", "-c", "max_connections=40"]
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./postgres-init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U gtts_owner -d gtts"]
+      interval: 10s
+      retries: 10
+    mem_limit: 1g
+
+  # Şemayı uygular ve çıkar. Tablo sahibi olarak (gtts_owner) çalışır.
+  migrate:
+    build: { context: .., dockerfile: deploy/server.Dockerfile }
+    command: ["node", "server/dist/db/migrate.js"]
+    environment:
+      MIGRATION_DATABASE_URL: postgres://gtts_owner:${POSTGRES_OWNER_PASSWORD}@postgres:5432/gtts
+    depends_on:
+      postgres: { condition: service_healthy }
+    restart: "no"
+    mem_limit: 256m
+
+  server:
+    build: { context: .., dockerfile: deploy/server.Dockerfile }
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgres://gtts_app_user:${GTTS_APP_PASSWORD}@postgres:5432/gtts
+      PORT: 8080
+      LOG_LEVEL: info
+    ports:
+      - "127.0.0.1:8080:8080"   # dışarıya TLS sonlandıran ters vekil (ör. Caddy) üzerinden açılır
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    mem_limit: 384m
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--maxmemory", "96mb", "--maxmemory-policy", "noeviction", "--appendonly", "yes"]
+    volumes:
+      - redisdata:/data
+    mem_limit: 128m
+
+  rustfs:
+    image: rustfs/rustfs:1.0.7
+    restart: unless-stopped
+    environment:
+      RUSTFS_VOLUMES: /data
+      RUSTFS_ADDRESS: 0.0.0.0:9000
+      RUSTFS_CONSOLE_ADDRESS: 0.0.0.0:9001
+      RUSTFS_CONSOLE_ENABLE: "true"
+      RUSTFS_ACCESS_KEY: ${RUSTFS_ACCESS_KEY:?}
+      RUSTFS_SECRET_KEY: ${RUSTFS_SECRET_KEY:?}
+    ports:
+      - "127.0.0.1:9001:9001"   # konsol yalnızca SSH tüneliyle
+    volumes:
+      - rustfsdata:/data
+    mem_limit: 512m
+
+  clamav:
+    image: clamav/clamav:1.5-debian13-slim
+    restart: unless-stopped
+    volumes:
+      - clamavdb:/var/lib/clamav
+    # İmza veritabanı belleğe yüklenirken ~1 GB kullanır.
+    mem_limit: 1280m
+
+volumes:
+  pgdata:
+  redisdata:
+  rustfsdata:
+  clamavdb:

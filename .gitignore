@@ -1,0 +1,16 @@
+node_modules/
+dist/
+coverage/
+*.log
+.env
+.env.*
+!.env.example
+
+# Rust
+agent/target/
+
+# Editör / işletim sistemi
+.DS_Store
+.idea/
+.vscode/*
+!.vscode/extensions.json
