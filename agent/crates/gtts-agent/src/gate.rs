@@ -31,6 +31,11 @@ impl Gate {
         collecting(self.registered, self.settings.read().expect("ayar kilidi").as_ref(), Utc::now())
     }
 
+    /// Boşta eşiği (sn); ayar yoksa varsayılan 15 dakika.
+    pub fn idle_threshold_sn(&self) -> u32 {
+        self.settings.read().expect("ayar kilidi").as_ref().map_or(15 * 60, |s| s.bosta_esigi_sn)
+    }
+
     pub fn update(&self, settings: AgentSettings) {
         if let Err(e) = self.state.save_settings(&settings) {
             tracing::warn!(error = %e, "ayarlar diske yazılamadı");

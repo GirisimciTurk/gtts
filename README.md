@@ -16,7 +16,7 @@ zamanını gönderir, bütün hesaplama Zaman Servisinde yapılır.
 | `packages/api` | Ortak API sözleşmesi: zod şemaları ve üretilen `openapi.json`. CRM ve React Native uygulaması tipleri buradan alır |
 | `server` | Zaman Servisi: TypeScript, Fastify, Drizzle, PostgreSQL 16 |
 | `server/migrations` | Elle yazılmış SQL migration'ları (şemanın kaynağı) |
-| `agent` | Masaüstü ajanı: Rust workspace (`gtts-agent-core`, `gtts-agent`); Tauri kullanıcı süreci eklenecek |
+| `agent` | Masaüstü ajanı: Rust workspace. `gtts-agent` sistem servisi, `gtts-tray` kullanıcı süreci (tepsi, boşta algılama), `gtts-ui` pencereler (Tauri, gerektiğinde), `gtts-agent-core` ortak çekirdek |
 | `deploy` | Docker Compose (Caddy, PostgreSQL, Redis, RustFS, ClamAV, Zaman Servisi) |
 | `tools/dev-crm` | Yalnızca geliştirme: sahte CRM (cihaz akışı, token, JWKS) ve Caddy yerine yerel mTLS vekili |
 
@@ -170,10 +170,32 @@ erişim token'ında `azp: "gtts-ajan"`, en fazla 1 saat ömür, aynı JWKS. Örn
 Durum klasörü (`GTTS_STATE_DIR`; Linux'ta varsayılan `/var/lib/gtts-agent`): `device.json`,
 `device-key.pem` (0600), `device-cert.pem`, `tokens.json` (0600), `queue.db`.
 
+## Ajanın süreçleri
+
+| Süreç | Ne yapar | Bekleme belleği (Linux, sürüm derlemesi, Pss) |
+| --- | --- | --- |
+| `gtts-agent` (sistem servisi) | Oturum/kilit/uyku olayları, kuyruk, sunucu bağlantısı (mTLS + token), tepsi kanalı | ~13 MB |
+| `gtts-tray` (kullanıcı servisi) | Tepsi simgesi ve menüsü (Linux'ta StatusNotifierItem, GTK yok), boşta algılama | ~7 MB |
+| `gtts-ui` (yalnızca pencere açıkken) | Mola, sabah planı, akşam raporu pencereleri (Tauri); pencere kapanınca süreç biter | açıkken ~240 MB, kapalıyken 0 |
+
+Şartnamenin 60 MB sınırı (bekleme halinde iki süreç toplamı) bu yüzden ayrık yapıyla sağlanır: Tauri
+süreci penceresiz bile ~51 MB tuttuğu için (WebKitGTK ve GTK yüklenir) tepsi Tauri'siz yazıldı.
+
+**Tepsi kanalı:** `gtts-tray` ve `gtts-ui` sistem servisine Unix soketiyle bağlanır
+(`/run/gtts-agent/agent.sock`, `GTTS_SOCKET`; yol 108 karakteri geçmemeli). Satır başına bir JSON mesajı
+(`gtts-agent-core/src/ipc.rs`). Bağlanan kullanıcı işletim sisteminden (SO_PEERCRED) okunur ve yerel
+grafik oturumu olmalıdır. Sunucu çağrıları yalnızca izinli `/agent/...` yollarıyla, sistem servisi
+üzerinden yapılır; cihaz anahtarı ve token'lar kullanıcı süreçlerine hiç verilmez.
+
+**Boşta algılama:** Wayland'de `ext-idle-notify-v1` (COSMIC, KDE, wlroots; uyku engellemelerine uyar),
+GNOME'da Mutter IdleMonitor (15 sn'de bir; oturum yöneticisinin boşta engellemesine bakılır). Eşik
+`/agent/config`'ten gelir. Tepsi "boşta" bildirince ajan IDLE_START yazar ve HEARTBEAT'i durdurur.
+
 ## Linux ajanı
 
 Sistem servisi olarak çalışır (`agent/packaging/linux/gtts-agent.service`, yapılandırma
-`/etc/gtts-agent/agent.env`) ve sistem D-Bus'ından systemd-logind'i dinler:
+`/etc/gtts-agent/agent.env`); tepsi kullanıcı servisidir (`gtts-tray.service`). Sistem servisi sistem
+D-Bus'ından systemd-logind'i dinler:
 
 | Olay | Kaynak |
 | --- | --- |
@@ -209,6 +231,7 @@ Yapılan:
 - `GET /me/day/{tarih}`, `GET /me/week` ("Benim günüm"), `GET /presence/live` ("Canlı durum")
 - Ajan kimliği: cihaz akışıyla giriş, `/agent/register`, cihaz CA'sı, Caddy mTLS, token yenileme
 - Linux toplayıcısı (logind): LOGON/LOGOFF, LOCK/UNLOCK, SLEEP/WAKE; HEARTBEAT yalnızca kullanıcı başındayken; systemd servisi
+- Tepsi kanalı (Unix soketi), `gtts-tray` (StatusNotifierItem tepsi, toplantı düğmesi, Wayland/GNOME boşta algılama), `gtts-ui` pencere süreci iskeleti
 - `GET /agent/config`, kişisel cihaz toplama pencereleri (ajan ve sunucu), birim bazında boşta eşiği, ağ geçidi MAC adresi (Linux)
 - Çalışan girdileri: `POST /agent/classify` (mola penceresi), `PUT /agent/timer`, `GET/POST /agent/tasks`,
   `POST /agent/meeting` (başlat/bitir; bitirilmezse 2 saat sonra biter), katılımcı önerileri
@@ -222,7 +245,8 @@ Yapılan:
 Sıradaki:
 - Sertifika yenileme uç noktası (sertifikalar 1 yıllık) ve yönetim ekranından cihaz devre dışı bırakma
 - Özel anahtarın işletim sistemi anahtar deposuna taşınması (kuyruk şifrelemesiyle birlikte)
-- Platform toplayıcıları (Windows → macOS) ve Tauri kullanıcı süreci (tepsi, boşta algılama: GNOME Mutter IdleMonitor, KDE GetSessionIdleTime, COSMIC)
+- Pencereler (`gtts-ui`): mola penceresi, sabah planı, akşam raporu, saha bildirimi; tepsi menüsünde "Güne başla/Günü kapat"
+- Platform toplayıcıları ve tepsi (Windows → macOS): olaylar, boşta algılama, tepsi simgesi, named pipe kanalı; X11 boşta algılama
 - Linux paketleri (.deb, pacman); Windows ve macOS'ta ağ geçidi MAC adresi
 - Kişisel cihazda "Güne başla" / "Günü kapat" (tepsi menüsü gelince)
 - Kuyruk şifrelemesi (SQLCipher + işletim sistemi anahtar deposu)

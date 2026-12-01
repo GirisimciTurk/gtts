@@ -19,3 +19,6 @@ agent/target/
 
 # Cihaz CA anahtarı (deploy/secrets)
 deploy/secrets/
+
+# Tauri derlemesinin ürettiği şemalar
+agent/crates/gtts-ui/gen/

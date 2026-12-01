@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/gtts-agent-core", "crates/gtts-agent"]
+members = ["crates/gtts-agent-core", "crates/gtts-agent", "crates/gtts-tray", "crates/gtts-ui"]
 
 [workspace.package]
 version = "0.1.0"

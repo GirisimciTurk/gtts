@@ -19,6 +19,18 @@ mod linux;
 #[cfg(target_os = "linux")]
 mod netinfo_linux;
 
+/// Kullanıcının bu bilgisayarda yerel grafik oturumu var mı (tepsi kanalına bağlanma yetkisi).
+#[cfg(unix)]
+pub async fn uid_has_local_session(uid: u32) -> bool {
+    #[cfg(target_os = "linux")]
+    return linux::uid_has_local_session(uid).await;
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = uid;
+        false // TODO: macOS (SCDynamicStore konsol kullanıcısı)
+    }
+}
+
 /// Varsayılan ağ geçidinin MAC adresi (ofis doğrulaması); okunamazsa `None`.
 pub fn gateway_mac() -> Option<String> {
     #[cfg(target_os = "linux")]

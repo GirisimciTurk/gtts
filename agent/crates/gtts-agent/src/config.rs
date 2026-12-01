@@ -15,6 +15,9 @@ pub struct Config {
     /// Yalnızca geliştirme: sunucu sertifikasını imzalayan ek kök CA (PEM).
     pub server_ca_file: Option<PathBuf>,
     pub flush_interval: Duration,
+    /// Tepsi kanalının soket yolu; yoksa platform varsayılanı.
+    #[cfg_attr(not(unix), allow(dead_code))]
+    pub socket_path: Option<PathBuf>,
 }
 
 /// Sistem servisi olarak çalışan ajanın varsayılan durum klasörü.
@@ -49,6 +52,7 @@ impl Config {
             state_dir,
             server_ca_file: std::env::var_os("GTTS_SERVER_CA_FILE").map(PathBuf::from),
             flush_interval: Duration::from_secs(flush_secs),
+            socket_path: std::env::var_os("GTTS_SOCKET").map(PathBuf::from),
         })
     }
 

@@ -1,0 +1,25 @@
+[package]
+name = "gtts-tray"
+description = "GTTS ajanı — kullanıcı süreci: tepsi simgesi, boşta algılama, ajan servisi bağlantısı"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow = "1.0.105"
+chrono = "0.4.45"
+gtts-agent-core = { version = "0.1.0", path = "../gtts-agent-core" }
+serde_json = "1.0.154"
+tokio = { version = "1.54.1", features = ["rt", "macros", "time", "net", "io-util", "sync", "process"] }
+tracing = "0.1.44"
+tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
+uuid = { version = "1.29.3", features = ["v4"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+ksni = { version = "0.3", default-features = false, features = ["tokio"] }
+libc = "0.2"
+wayland-client = "0.31.15"
+wayland-protocols = { version = "0.32.13", features = ["client", "staging"] }
+# ksni zbus 5 kullanır; aynı sürüm paylaşılsın diye boşta algılamada da 5.
+zbus = { version = "5", default-features = false, features = ["tokio"] }

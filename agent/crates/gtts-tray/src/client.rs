@@ -1,0 +1,151 @@
+//! Sistem sürecine (ajan servisi) yerel soketle bağlanan istemci. Bağlantı koparsa yeniden bağlanır.
+//! Tepsi sunucuya doğrudan bağlanmaz; bütün sunucu çağrıları buradan, sistem süreci üzerinden gider.
+
+use std::{
+    collections::HashMap,
+    path::PathBuf,
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicU64, Ordering},
+    },
+    time::Duration,
+};
+
+use anyhow::{Context, anyhow};
+use gtts_agent_core::{
+    event::ClassifyInterval,
+    ipc::{Message, PROTOCOL_VERSION, Request, Status},
+};
+use tokio::{
+    io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
+    sync::{broadcast, mpsc, oneshot, watch},
+};
+
+const RECONNECT: Duration = Duration::from_secs(3);
+const API_TIMEOUT: Duration = Duration::from_secs(30);
+
+pub struct AgentClient {
+    outgoing: mpsc::UnboundedSender<Request>,
+    pending: Mutex<HashMap<u64, oneshot::Sender<(u16, serde_json::Value)>>>,
+    next_id: AtomicU64,
+    /// Sistem sürecinin son bildirdiği durum; bağlı değilken None.
+    pub status: watch::Receiver<Option<Status>>,
+    /// Mola penceresi açılacak aralıklar.
+    pub classify: broadcast::Sender<Vec<ClassifyInterval>>,
+    /// Bağlantı yenilenince tekrar gönderilecek son boşta bildirimi (sistem süreci yeniden başlamış olabilir).
+    last_idle: Mutex<Option<Request>>,
+}
+
+pub fn socket_path() -> PathBuf {
+    std::env::var_os("GTTS_SOCKET").map_or_else(|| PathBuf::from("/run/gtts-agent/agent.sock"), PathBuf::from)
+}
+
+impl AgentClient {
+    pub fn spawn(path: PathBuf) -> Arc<Self> {
+        let (outgoing, rx) = mpsc::unbounded_channel();
+        let (status_tx, status) = watch::channel(None);
+        let (classify, _) = broadcast::channel(8);
+        let client = Arc::new(Self {
+            outgoing,
+            pending: Mutex::new(HashMap::new()),
+            next_id: AtomicU64::new(1),
+            status,
+            classify,
+            last_idle: Mutex::new(None),
+        });
+        let c = client.clone();
+        tokio::spawn(async move { c.run(path, rx, status_tx).await });
+        client
+    }
+
+    /// Boşta/dönüş bildirimi (yanıt beklenmez).
+    pub fn notify_idle(&self, req: Request) {
+        *self.last_idle.lock().expect("kilit") = Some(req.clone());
+        let _ = self.outgoing.send(req);
+    }
+
+    /// Sunucu çağrısı (sistem süreci üzerinden). Dönüş: HTTP durumu ve JSON gövde.
+    pub async fn api(&self, method: &str, path: &str, body: Option<serde_json::Value>) -> anyhow::Result<(u16, serde_json::Value)> {
+        let id = self.next_id.fetch_add(1, Ordering::Relaxed);
+        let (tx, rx) = oneshot::channel();
+        self.pending.lock().expect("kilit").insert(id, tx);
+        self.outgoing
+            .send(Request::Api { id, method: method.to_owned(), path: path.to_owned(), govde: body })
+            .map_err(|_| anyhow!("ajan servisi kapalı"))?;
+        match tokio::time::timeout(API_TIMEOUT, rx).await {
+            Ok(Ok(r)) => Ok(r),
+            Ok(Err(_)) => Err(anyhow!("ajan servisiyle bağlantı koptu")),
+            Err(_) => {
+                self.pending.lock().expect("kilit").remove(&id);
+                Err(anyhow!("ajan servisi yanıt vermedi"))
+            }
+        }
+    }
+
+    async fn run(
+        self: Arc<Self>,
+        path: PathBuf,
+        mut outgoing: mpsc::UnboundedReceiver<Request>,
+        status: watch::Sender<Option<Status>>,
+    ) {
+        loop {
+            match self.session(&path, &mut outgoing, &status).await {
+                Ok(()) => tracing::info!("ajan servisi bağlantıyı kapattı"),
+                Err(e) => tracing::debug!(error = %e, "ajan servisine bağlanılamadı"),
+            }
+            let _ = status.send(None);
+            // Bekleyen çağrılar hata alır (göndericileri düşürmek alıcıyı uyandırır).
+            self.pending.lock().expect("kilit").clear();
+            tokio::time::sleep(RECONNECT).await;
+        }
+    }
+
+    async fn session(
+        &self,
+        path: &PathBuf,
+        outgoing: &mut mpsc::UnboundedReceiver<Request>,
+        status: &watch::Sender<Option<Status>>,
+    ) -> anyhow::Result<()> {
+        #[cfg(not(unix))]
+        anyhow::bail!("bu platformda ajan servisi kanalı henüz yok ({})", path.display());
+        #[cfg(unix)]
+        let stream = tokio::net::UnixStream::connect(path).await.with_context(|| format!("{} açılamadı", path.display()))?;
+        tracing::info!(soket = %path.display(), "ajan servisine bağlanıldı");
+        let (read, mut write) = stream.into_split();
+        let mut lines = BufReader::new(read).lines();
+
+        let mut first = vec![Request::Merhaba { surum: PROTOCOL_VERSION }];
+        if let Some(r @ Request::Bosta { .. }) = self.last_idle.lock().expect("kilit").clone() {
+            first.push(r);
+        }
+        for r in first {
+            write_line(&mut write, &r).await?;
+        }
+        loop {
+            tokio::select! {
+                Some(req) = outgoing.recv() => write_line(&mut write, &req).await?,
+                line = lines.next_line() => {
+                    let Some(line) = line? else { return Ok(()) };
+                    match serde_json::from_str::<Message>(&line) {
+                        Ok(Message::Durum(s)) => { let _ = status.send(Some(s)); }
+                        Ok(Message::ApiYanit { id, durum, govde }) => {
+                            if let Some(tx) = self.pending.lock().expect("kilit").remove(&id) {
+                                let _ = tx.send((durum, govde));
+                            }
+                        }
+                        Ok(Message::Siniflandir { araliklar }) => { let _ = self.classify.send(araliklar); }
+                        Ok(Message::Hata { mesaj }) => tracing::warn!(mesaj, "ajan servisi hata bildirdi"),
+                        Err(e) => tracing::warn!(error = %e, "ajan servisinden okunamayan mesaj"),
+                    }
+                }
+            }
+        }
+    }
+}
+
+async fn write_line(w: &mut (impl AsyncWriteExt + Unpin), req: &Request) -> anyhow::Result<()> {
+    let mut line = serde_json::to_vec(req)?;
+    line.push(b'\n');
+    w.write_all(&line).await?;
+    Ok(())
+}

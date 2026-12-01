@@ -54,6 +54,12 @@ jobs:
         working-directory: agent
     steps:
       - uses: actions/checkout@v7
+      - name: Linux bağımlılıkları (gtts-ui → Tauri/WebKitGTK)
+        if: runner.os == 'Linux'
+        working-directory: .
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy

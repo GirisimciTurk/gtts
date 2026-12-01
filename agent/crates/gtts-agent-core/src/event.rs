@@ -64,7 +64,7 @@ pub struct EventsRequest<'a> {
     pub events: &'a [AgentEvent],
 }
 
-#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ClassifyInterval {
     pub baslangic: DateTime<FixedOffset>,
     pub bitis: DateTime<FixedOffset>,

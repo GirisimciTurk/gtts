@@ -1,4 +1,7 @@
-use std::sync::{Arc, Mutex};
+use std::sync::{
+    Arc, Mutex,
+    atomic::{AtomicBool, Ordering},
+};
 
 use anyhow::Context;
 use chrono::Local;
@@ -15,7 +18,8 @@ use crate::{
     oauth::{TokenError, TokenManager},
     platform,
 };
-use gtts_agent_core::settings::AgentSettings;
+use gtts_agent_core::{ipc::Message, settings::AgentSettings};
+use tokio::sync::broadcast;
 
 #[derive(Debug, thiserror::Error)]
 pub enum SendError {
@@ -36,11 +40,44 @@ pub struct Sender {
     device_id: Uuid,
     tokens: Arc<TokenManager>,
     gate: Arc<Gate>,
+    /// Son gönderim başarılı oldu mu (tepsi durumunda gösterilir).
+    connected: AtomicBool,
+    /// Tepsilere bildirim (mola penceresi aralıkları).
+    notify: broadcast::Sender<Message>,
 }
 
 impl Sender {
-    pub fn new(http: reqwest::Client, server_url: &str, device_id: Uuid, tokens: Arc<TokenManager>, gate: Arc<Gate>) -> Self {
-        Self { http, server_url: server_url.to_owned(), device_id, tokens, gate }
+    pub fn new(
+        http: reqwest::Client,
+        server_url: &str,
+        device_id: Uuid,
+        tokens: Arc<TokenManager>,
+        gate: Arc<Gate>,
+        notify: broadcast::Sender<Message>,
+    ) -> Self {
+        Self { http, server_url: server_url.to_owned(), device_id, tokens, gate, connected: AtomicBool::new(false), notify }
+    }
+
+    pub fn is_connected(&self) -> bool {
+        self.connected.load(Ordering::Relaxed)
+    }
+
+    /// Tepsinin sunucu çağrısı (yol izni çağıran tarafta denetlenir). Yanıt gövdesi JSON değilse null döner.
+    pub async fn api(&self, method: &str, path: &str, body: Option<serde_json::Value>) -> Result<(u16, serde_json::Value), SendError> {
+        let url = format!("{}{path}", self.server_url);
+        let method = reqwest::Method::from_bytes(method.as_bytes()).map_err(|e| anyhow::anyhow!("geçersiz metot: {e}"))?;
+        let res = self
+            .send(|http| {
+                let req = http.request(method.clone(), &url);
+                match &body {
+                    Some(b) => req.json(b),
+                    None => req,
+                }
+            })
+            .await?;
+        let status = res.status().as_u16();
+        let text = res.text().await.unwrap_or_default();
+        Ok((status, serde_json::from_str(&text).unwrap_or(serde_json::Value::Null)))
     }
 
     /// İsteği token ile gönderir; token sunucuda reddedilirse (ör. CRM'de iptal) bir kez yenileyip tekrar dener.
@@ -91,7 +128,14 @@ impl Sender {
             };
 
             let url = format!("{}/agent/events", self.server_url);
-            let res = self.send(|http| http.post(&url).json(&body)).await?;
+            let res = match self.send(|http| http.post(&url).json(&body)).await {
+                Ok(r) => r,
+                Err(e) => {
+                    self.connected.store(false, Ordering::Relaxed);
+                    return Err(e);
+                }
+            };
+            self.connected.store(true, Ordering::Relaxed);
             let status = res.status();
             if status != StatusCode::ACCEPTED {
                 let text = res.text().await.unwrap_or_default();
@@ -108,9 +152,10 @@ impl Sender {
             if resp.saat_sapmasi {
                 tracing::warn!("cihaz saati sunucudan 2 dakikadan fazla sapmış");
             }
-            for aralik in &resp.siniflandir {
-                // TODO: kullanıcı sürecine ilet → mola sınıflandırma penceresi.
-                tracing::info!(baslangic = %aralik.baslangic, bitis = %aralik.bitis, "mola penceresi gerekli");
+            if !resp.siniflandir.is_empty() {
+                tracing::info!(aralik = resp.siniflandir.len(), "mola penceresi gerekli; tepsiye iletiliyor");
+                // Bağlı tepsi yoksa bildirim kaybolur; aralık akşam raporunda "açıklanmamış" olarak görünür.
+                let _ = self.notify.send(Message::Siniflandir { araliklar: resp.siniflandir.clone() });
             }
         }
     }

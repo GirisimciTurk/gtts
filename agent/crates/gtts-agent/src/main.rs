@@ -8,6 +8,8 @@ mod config;
 mod gate;
 mod http;
 mod identity;
+#[cfg(unix)]
+mod ipc_server;
 mod oauth;
 mod platform;
 mod register;
@@ -31,9 +33,9 @@ const USAGE: &str = "Kullanım:
   gtts-agent register --sahiplik S    CRM'e giriş yapar ve cihazı kaydeder (S: SIRKET | KISISEL)
 
 Ortam değişkenleri: GTTS_SERVER_URL, GTTS_CRM_ISSUER, GTTS_STATE_DIR, GTTS_SERVER_CA_FILE (geliştirme),
-GTTS_FLUSH_SECS, RUST_LOG";
+GTTS_SOCKET (tepsi kanalı; varsayılan /run/gtts-agent/agent.sock), GTTS_FLUSH_SECS, RUST_LOG";
 
-#[tokio::main]
+#[tokio::main(flavor = "multi_thread", worker_threads = 2)]
 async fn main() -> anyhow::Result<()> {
     tracing_subscriber::fmt().with_env_filter(tracing_subscriber::EnvFilter::from_default_env()).init();
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -58,12 +60,14 @@ async fn run(config: config::Config) -> anyhow::Result<()> {
     let token_manager = Arc::new(oauth::TokenManager::new(oidc, state.clone(), tokens));
     let ownership: Ownership = device.sahiplik.parse().map_err(anyhow::Error::msg)?;
     let gate = Arc::new(gate::Gate::new(ownership, state.clone()));
+    let (notify, _) = tokio::sync::broadcast::channel::<gtts_agent_core::ipc::Message>(64);
     let sender = Arc::new(sender::Sender::new(
         http::device_client(&config, &state.identity_pem()?)?,
         &config.server_url,
         device.device_id,
         token_manager,
         gate.clone(),
+        notify.clone(),
     ));
     if device.sertifika_bitis < chrono::Utc::now() + chrono::TimeDelta::days(30) {
         tracing::warn!(bitis = %device.sertifika_bitis, "cihaz sertifikasının süresi 30 günden az kaldı");
@@ -89,19 +93,54 @@ async fn run(config: config::Config) -> anyhow::Result<()> {
 
     let (tx, mut rx) = mpsc::channel::<AgentEvent>(256);
     let present = platform::spawn_collectors(tx.clone());
+    // Tepsinin bildirdiği boşta durumu: boştayken HEARTBEAT gönderilmez.
+    let idle = Arc::new(std::sync::atomic::AtomicBool::new(false));
 
-    // HEARTBEAT: kullanıcı başındayken 5 dakikada bir. Ekran kilitliyken ya da uykudayken
-    // gönderilmez; aksi halde sunucu o süreyi aktif sayardı. Durum 30 sn'de bir yoklanır, böylece
-    // ajan yeniden başladığında ilk HEARTBEAT 5 dakika beklemez. TODO: boşta algılama
-    // (kullanıcı süreci) gelince boştayken de gönderilmeyecek.
+    #[cfg(unix)]
+    {
+        let ipc = Arc::new(ipc_server::IpcState {
+            sender: sender.clone(),
+            gate: gate.clone(),
+            events: tx.clone(),
+            idle: idle.clone(),
+            notify: notify.clone(),
+            device_id: device.device_id,
+            sahiplik: device.sahiplik.clone(),
+        });
+        let path = config.socket_path.clone().unwrap_or_else(ipc_server::default_socket_path);
+        if let Err(e) = ipc_server::spawn(&path, ipc.clone()) {
+            tracing::warn!(error = format!("{e:#}"), "tepsi kanalı açılamadı; boşta algılama ve tepsi menüsü çalışmayacak");
+        }
+        // Durum değişikliklerini (toplama penceresi, sunucu bağlantısı) bağlı tepsilere bildir.
+        tokio::spawn(async move {
+            let mut last = None;
+            let mut tick = tokio::time::interval(std::time::Duration::from_secs(30));
+            loop {
+                tick.tick().await;
+                let status = ipc.status();
+                if last.as_ref() != Some(&status) {
+                    let _ = ipc.notify.send(gtts_agent_core::ipc::Message::Durum(status.clone()));
+                    last = Some(status);
+                }
+            }
+        });
+    }
+
+    // HEARTBEAT: kullanıcı başındayken 5 dakikada bir. Ekran kilitliyken, uykudayken ya da boştayken
+    // (tepsi bildirir) gönderilmez; aksi halde sunucu o süreyi aktif sayardı. Durum 30 sn'de bir
+    // yoklanır, böylece ajan yeniden başladığında ilk HEARTBEAT 5 dakika beklemez.
     let hb_tx = tx.clone();
     let hb_gate = gate.clone();
+    let hb_idle = idle.clone();
     tokio::spawn(async move {
         let mut tick = tokio::time::interval(std::time::Duration::from_secs(30));
         let mut last: Option<tokio::time::Instant> = None;
         loop {
             tick.tick().await;
-            if !present.load(std::sync::atomic::Ordering::Relaxed) || !hb_gate.is_open() {
+            if !present.load(std::sync::atomic::Ordering::Relaxed)
+                || hb_idle.load(std::sync::atomic::Ordering::Relaxed)
+                || !hb_gate.is_open()
+            {
                 last = None; // dönüşte (UNLOCK/WAKE) sayaç sıfırdan başlar
                 continue;
             }

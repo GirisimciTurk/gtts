@@ -202,6 +202,25 @@ async fn run(tx: &mpsc::Sender<AgentEvent>, present: &AtomicBool) -> zbus::Resul
     }
 }
 
+/// Kullanıcının bu bilgisayarda yerel bir grafik oturumu var mı (tepsi kanalı yetkisi).
+pub async fn uid_has_local_session(uid: u32) -> bool {
+    let check = async {
+        let conn = Connection::system().await?;
+        let manager = ManagerProxy::new(&conn).await?;
+        for (_, session_uid, _, _, path) in manager.list_sessions().await? {
+            if session_uid != uid {
+                continue;
+            }
+            let s = SessionProxy::builder(&conn).path(path).build().await?;
+            if is_graphical(&s.class().await?, &s.kind().await?, s.remote().await?) {
+                return Ok::<bool, zbus::Error>(true);
+            }
+        }
+        Ok(false)
+    };
+    check.await.unwrap_or(false)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

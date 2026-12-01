@@ -18,6 +18,9 @@ Restart=always
 RestartSec=5
 StateDirectory=gtts-agent
 StateDirectoryMode=0700
+# Tepsi kanalı: /run/gtts-agent/agent.sock (bağlanan kullanıcı logind oturumundan doğrulanır).
+RuntimeDirectory=gtts-agent
+RuntimeDirectoryMode=0755
 
 # Sertleştirme: ajan yalnızca durum klasörüne yazar, ağ ve sistem D-Bus'ı (logind) kullanır.
 NoNewPrivileges=yes
