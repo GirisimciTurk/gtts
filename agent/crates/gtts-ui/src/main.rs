@@ -57,6 +57,24 @@ async fn api(state: State<'_, UiState>, method: String, path: String, govde: Opt
     Ok(ApiResult { durum, govde })
 }
 
+/// Ek yükleme: gövde ham dosya baytları; `x-sorgu` bağlı kayıt (ör. `kayit_turu=SAHA&kayit_id=…`),
+/// `x-dosya-adi` URL kodlu dosya adı. Dosya ajan servisine parçalar halinde verilir, ajan yükler.
+#[tauri::command]
+async fn ek_yukle(state: State<'_, UiState>, request: tauri::ipc::Request<'_>) -> Result<ApiResult, String> {
+    let tauri::ipc::InvokeBody::Raw(data) = request.body() else {
+        return Err("dosya içeriği ham bayt olarak gönderilmeli".into());
+    };
+    let header = |k: &str| request.headers().get(k).and_then(|v| v.to_str().ok()).map(str::to_owned);
+    let sorgu = header("x-sorgu").ok_or("x-sorgu eksik")?;
+    let ad = header("x-dosya-adi").ok_or("x-dosya-adi eksik")?;
+    let ad = percent_encoding::percent_decode_str(&ad).decode_utf8().map_err(|e| e.to_string())?.into_owned();
+    let client = state.client.get_or_init(|| async { AgentClient::spawn(client::socket_path()) }).await;
+    let mut status = client.status.clone();
+    let _ = tokio::time::timeout(std::time::Duration::from_secs(5), status.wait_for(Option::is_some)).await;
+    let (durum, govde) = client.upload(&sorgu, &ad, data).await.map_err(|e| e.to_string())?;
+    Ok(ApiResult { durum, govde })
+}
+
 #[tauri::command]
 fn kapat(window: WebviewWindow) {
     let _ = window.close();
@@ -85,7 +103,7 @@ fn main() {
 
     tauri::Builder::default()
         .manage(UiState { data, client: OnceCell::new() })
-        .invoke_handler(tauri::generate_handler![pencere_verisi, api, kapat, ertele, sonuc])
+        .invoke_handler(tauri::generate_handler![ek_yukle, pencere_verisi, api, kapat, ertele, sonuc])
         .setup(move |app| {
             WebviewWindowBuilder::new(app, id, WebviewUrl::App(format!("{id}.html").into()))
                 .title(title)

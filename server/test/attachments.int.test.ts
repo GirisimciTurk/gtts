@@ -15,7 +15,7 @@ import { createDb } from "../src/db/client.js";
 import { migrate } from "../src/db/migrate.js";
 import { FsStore } from "../src/attachments/store.js";
 import { ClamdScanner } from "../src/attachments/scanner.js";
-import { createTestAuth, type TestAuth } from "./helpers/auth.js";
+import { createTestAuth, registerDevice, type TestAuth } from "./helpers/auth.js";
 
 const url = process.env.TEST_DATABASE_URL;
 
@@ -107,6 +107,7 @@ describe.skipIf(!url)("ekler", () => {
     auth = await createTestAuth();
     app = await buildApp(createDb(pool), { logger: false }, {
       userAuth: auth.userAuth,
+      agentAuth: auth.agentAuth,
       attachments: { store: new FsStore(dir), scanner: new ClamdScanner("127.0.0.1", clamd.port), specialKey: randomBytes(32) },
     });
   });
@@ -185,5 +186,33 @@ describe.skipIf(!url)("ekler", () => {
     expect((await readdir(join(dir, "ekler"), { recursive: true })).some((f) => String(f).includes(ek.id))).toBe(true);
     const { rows } = await pool.query(`SELECT islem FROM audit_log WHERE hedef = $1 ORDER BY id`, [`attachment:${ek.id}`]);
     expect(rows.map((r) => r.islem)).toEqual(["EK_YUKLE", "EK_GERI_CEK"]);
+  });
+
+  describe("ajan üzerinden", () => {
+    it("akşam raporuna tarihle ek; istemcinin çekim zamanı; kendi eklerini listeler ve geri çeker", async () => {
+      const cihaz = await registerDevice(app, auth, "ali");
+      const { payload, contentType } = multipart("ekran.png", PNG);
+      const cekim = "2026-11-01T09:00:00.000Z";
+      const res = await app.inject({
+        method: "POST",
+        url: `/api/v1/agent/attachments?kayit_turu=GUNLUK_RAPOR&tarih=bugun&cekim_zamani=${cekim}`,
+        headers: { ...cihaz.headers, "content-type": contentType },
+        payload,
+      });
+      expect(res.statusCode).toBe(201);
+      expect(res.json()).toMatchObject({ kaynak: "AJAN", kayit_turu: "GUNLUK_RAPOR", cekim_zamani: cekim, cekim_farki_uyarisi: true });
+      const { rows } = await pool.query(`SELECT a.device_id = $2 AS cihaz, p.employee_id FROM attachments a JOIN daily_plans p ON p.id = a.kayit_id WHERE a.id = $1`, [res.json().id, cihaz.deviceId]);
+      expect(rows[0]).toEqual({ cihaz: true, employee_id: id.ali });
+
+      const liste = await app.inject({ method: "GET", url: "/api/v1/agent/attachments?kayit_turu=GUNLUK_RAPOR&tarih=bugun", headers: cihaz.headers });
+      expect(liste.json().ekler.map((e: { id: string }) => e.id)).toEqual([res.json().id]);
+      // Başkasının görevine ajan üzerinden ek yüklenemez; ekip arkadaşının ekleri ajanda listelenmez.
+      const baska = await registerDevice(app, auth, "ayse");
+      const g = await app.inject({ method: "GET", url: `/api/v1/agent/attachments?kayit_turu=GOREV&kayit_id=${gorev}`, headers: baska.headers });
+      expect(g.json().ekler).toEqual([]);
+      const geri = await app.inject({ method: "POST", url: `/api/v1/agent/attachments/${res.json().id}/withdraw`, headers: cihaz.headers });
+      expect(geri.json().durum).toBe("GERI_CEKILDI");
+      expect((await app.inject({ method: "POST", url: `/api/v1/agent/attachments/${res.json().id}/withdraw`, headers: baska.headers })).statusCode).toBe(404);
+    });
   });
 });

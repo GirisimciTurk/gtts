@@ -89,6 +89,41 @@ impl AgentClient {
         }
     }
 
+    /// Eki ajan servisine parçalar halinde verir; ajan sunucuya yükler. Yanıt `api` ile aynı biçimdedir.
+    pub async fn upload(&self, sorgu: &str, dosya_adi: &str, data: &[u8]) -> anyhow::Result<(u16, serde_json::Value)> {
+        use base64::Engine;
+        use crate::ipc::{ATTACHMENT_CHUNK, ATTACHMENT_MAX};
+        if data.is_empty() || data.len() > ATTACHMENT_MAX {
+            return Err(anyhow!("dosya boş ya da 25 MB'tan büyük"));
+        }
+        let id = self.next_id.fetch_add(1, Ordering::Relaxed);
+        let (tx, rx) = oneshot::channel();
+        self.pending.lock().expect("kilit").insert(id, tx);
+        let parts: Vec<&[u8]> = data.chunks(ATTACHMENT_CHUNK).collect();
+        for (i, part) in parts.iter().enumerate() {
+            self.outgoing
+                .send(Request::Ek {
+                    id,
+                    sorgu: sorgu.to_owned(),
+                    dosya_adi: dosya_adi.to_owned(),
+                    parca: i as u32,
+                    son: i + 1 == parts.len(),
+                    veri: base64::engine::general_purpose::STANDARD.encode(part),
+                })
+                .map_err(|_| anyhow!("ajan servisi kapalı"))?;
+        }
+        // Büyük dosyanın sunucuya gitmesi zaman alır: süre dosya boyutuyla uzar.
+        let timeout = API_TIMEOUT + Duration::from_secs((data.len() / (256 * 1024)) as u64);
+        match tokio::time::timeout(timeout, rx).await {
+            Ok(Ok(r)) => Ok(r),
+            Ok(Err(_)) => Err(anyhow!("ajan servisiyle bağlantı koptu")),
+            Err(_) => {
+                self.pending.lock().expect("kilit").remove(&id);
+                Err(anyhow!("ajan servisi yanıt vermedi"))
+            }
+        }
+    }
+
     async fn run(
         self: Arc<Self>,
         path: PathBuf,

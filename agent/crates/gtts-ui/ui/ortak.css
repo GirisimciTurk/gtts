@@ -24,3 +24,4 @@ select, input[type=text] { font: inherit; padding: 4px 6px; }
 .yeni { display: flex; gap: 6px; margin-top: 6px; }
 .yeni input { flex: 1; }
 .bos { color: GrayText; font-style: italic; }
+.ekler { display: grid; gap: 4px; margin-top: 4px; }

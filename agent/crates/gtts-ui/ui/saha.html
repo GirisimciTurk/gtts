@@ -31,7 +31,7 @@
   <div class="hata" id="hata"></div>
   <div class="dugmeler"><button id="kapat">Kapat</button></div>
   <script type="module">
-    import { kapat, api, saatMetni, gunMetni, el, yerelAn, bugunYerel } from "./ortak.js";
+    import { kapat, api, saatMetni, gunMetni, el, yerelAn, bugunYerel, ekBolumu } from "./ortak.js";
 
     const $ = (id) => document.getElementById(id);
     const hata = $("hata");
@@ -77,7 +77,9 @@
         const r = await api("POST", "/agent/field-days", { islem: "GERCEKLESEN", id: f.id, baslangic: yerelAn(yerelTarih, bas.value), bitis: yerelAn(yerelTarih, bit.value) });
         if (r.durum === 200) yukle(); else hata.textContent = r.govde?.hata ?? "Kaydedilemedi.";
       } }, f.gerceklesen ? "Güncelle" : "Gerçekleşeni kaydet");
-      return el("div", {}, ust, el("div", { class: "satir" }, el("span", { class: "baslik" }, "Gerçekleşen"), bas, bit, kaydet));
+      // Ziyaret formu, iş fotoğrafı.
+      return el("div", {}, ust, el("div", { class: "satir" }, el("span", { class: "baslik" }, "Gerçekleşen"), bas, bit, kaydet),
+        ekBolumu(`kayit_turu=SAHA&kayit_id=${f.id}`));
     }
     yukle();
   </script>

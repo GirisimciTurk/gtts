@@ -42,12 +42,12 @@ const errors = {
 };
 const security = [{ crmKullanici: [] }];
 const RETAIN_MS = 365 * 24 * 3600 * 1000;
-const WITHDRAW_MS = 24 * 3600 * 1000;
+export const WITHDRAW_MS = 24 * 3600 * 1000;
 const EXIF_WARN_MS = 24 * 3600 * 1000;
 
 type RecordType = z.infer<typeof AttachmentUploadQuery>["kayit_turu"];
 
-interface Row {
+export interface Row {
   id: string;
   kayit_turu: RecordType;
   kayit_id: string;
@@ -66,10 +66,10 @@ interface Row {
   durum: Attachment["durum"];
 }
 
-const columns = sql`id, kayit_turu, kayit_id, employee_id, yukleyen, kaynak, dosya_adi, mime, boyut_bayt, sha256, depo_anahtari,
+export const columns = sql`id, kayit_turu, kayit_id, employee_id, yukleyen, kaynak, dosya_adi, mime, boyut_bayt, sha256, depo_anahtari,
   yukleme_zamani, cekim_zamani, kilit_bitis, ozel_nitelikli, durum`;
 
-function toAttachment(r: Row, userId: string, now = new Date()): Attachment {
+export function toAttachment(r: Row, userId: string, now = new Date()): Attachment {
   return {
     id: r.id,
     kayit_turu: r.kayit_turu,
@@ -131,7 +131,17 @@ async function exifTime(data: Buffer): Promise<Date | null> {
 export async function storeAttachment(
   db: Db,
   deps: AttachmentDeps,
-  o: { userId: string; tur: RecordType; kayitId: string; fileName: string; data: Buffer; kaynak: "CRM" | "AJAN" | "MOBIL"; deviceId?: string | null },
+  o: {
+    userId: string;
+    tur: RecordType;
+    kayitId: string;
+    fileName: string;
+    data: Buffer;
+    kaynak: "CRM" | "AJAN" | "MOBIL";
+    deviceId?: string | null;
+    /** İstemcinin yeniden kodlamadan önce okuduğu çekim zamanı (dosyada EXIF kalmadıysa kullanılır). */
+    cekimIstemci?: Date | null;
+  },
 ): Promise<Row> {
   const sahip = await attachTarget(db, o.userId, o.tur, o.kayitId);
   const kind = sniff(o.data, o.fileName);
@@ -152,7 +162,7 @@ export async function storeAttachment(
   const ym = `${now.getUTCFullYear()}/${String(now.getUTCMonth() + 1).padStart(2, "0")}`;
   const key = `${scan.temiz ? "ekler" : "karantina"}/${ym}/${id}${suffix}`;
   const kilit = new Date(now.getTime() + RETAIN_MS);
-  const cekim = isImage(kind) ? await exifTime(o.data) : null;
+  const cekim = isImage(kind) ? ((await exifTime(o.data)) ?? o.cekimIstemci ?? null) : null;
   await deps.store.put(key, body, kilit);
 
   const durum = scan.temiz ? "AKTIF" : "KARANTINA";

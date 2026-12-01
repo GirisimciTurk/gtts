@@ -75,7 +75,7 @@ async function planItems(db: Db, planId: string | undefined): Promise<ItemRow[]>
 }
 
 /** "bugun" takma adını çözer ve tarihin gelecekte olmadığını denetler (çalışanın iş gününe göre). */
-function resolveDate(emp: EmployeeRow, tarih: string, now: Date): string {
+export function resolveDate(emp: EmployeeRow, tarih: string, now: Date): string {
   const bugun = businessDayOf(now, emp.saatDilimi);
   if (tarih === "bugun") return bugun;
   if (tarih > bugun) throw new HttpError(400, "Gelecek bir gün için işlem yapılamaz");

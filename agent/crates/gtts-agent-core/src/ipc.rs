@@ -12,8 +12,13 @@ use uuid::Uuid;
 
 use crate::event::{ClassifyInterval, WindowKind};
 
-/// Kanal sözleşmesinin sürümü; uyumsuz değişiklikte artırılır.
-pub const PROTOCOL_VERSION: u32 = 1;
+/// Kanal sözleşmesinin sürümü; uyumsuz değişiklikte artırılır (2: ek yükleme).
+pub const PROTOCOL_VERSION: u32 = 2;
+
+/// Ek parçasının en fazla ham boyutu; base64 ile satır sınırının (256 KB) altında kalır.
+pub const ATTACHMENT_CHUNK: usize = 128 * 1024;
+/// Bir ekin en fazla boyutu (sunucu sınırıyla aynı).
+pub const ATTACHMENT_MAX: usize = 25 * 1024 * 1024;
 
 /// Tepsi → sistem süreci.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -27,6 +32,24 @@ pub enum Request {
     Dondu { zaman: DateTime<FixedOffset> },
     /// Sunucu çağrısı; yanıt aynı `id` ile `ApiYanit` olarak gelir.
     Api { id: u64, method: String, path: String, govde: Option<serde_json::Value> },
+    /// Ek yükleme parçası (veri base64, en fazla `ATTACHMENT_CHUNK` ham bayt). Parçalar 0'dan sırayla
+    /// gelir; `son` parçada sistem süreci dosyayı `/agent/attachments?{sorgu}` adresine yükler ve
+    /// sonucu aynı `id` ile `ApiYanit` olarak döner. Sistem süreci dosya yolu okumaz: içerik yalnızca
+    /// kullanıcının seçip pencerenin okuduğu baytlardır.
+    Ek { id: u64, sorgu: String, dosya_adi: String, parca: u32, son: bool, veri: String },
+}
+
+/// Ek yükleme sorgu dizgisi güvenli mi: yalnızca `anahtar=değer&…` ve tarih/kimlik karakterleri.
+pub fn attachment_query_allowed(q: &str) -> bool {
+    !q.is_empty()
+        && q.len() <= 300
+        && q.split('&').all(|kv| {
+            kv.split_once('=').is_some_and(|(k, v)| {
+                matches!(k, "kayit_turu" | "kayit_id" | "tarih" | "cekim_zamani")
+                    && !v.is_empty()
+                    && v.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | ':' | '.'))
+            })
+        })
 }
 
 /// Sistem süreci → tepsi.
@@ -67,6 +90,7 @@ pub const ALLOWED_API_PREFIXES: &[&str] = &[
     "/agent/day/",
     "/agent/field-days",
     "/agent/leave",
+    "/agent/attachments",
 ];
 
 /// Yol izinli mi: izinli bir önekle başlar, `..` ve sorgu dışı garip karakter içermez.
@@ -80,6 +104,16 @@ pub fn api_path_allowed(method: &str, path: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ek_sorgusu() {
+        assert!(attachment_query_allowed("kayit_turu=GUNLUK_RAPOR&tarih=bugun&cekim_zamani=2026-11-01T09:00:00.000Z"));
+        assert!(attachment_query_allowed("kayit_turu=SAHA&kayit_id=0b8e7c1e-3f5a-4a7e-9a0e-0d6f2a1b2c3d"));
+        assert!(!attachment_query_allowed(""));
+        assert!(!attachment_query_allowed("kayit_turu=SAHA&yol=../../etc"));
+        assert!(!attachment_query_allowed("kayit_turu=SAHA#x"));
+        assert!(!attachment_query_allowed("kayit_turu=SAHA&kayit_id=a/b"));
+    }
 
     #[test]
     fn mesajlar_etiketli_json() {

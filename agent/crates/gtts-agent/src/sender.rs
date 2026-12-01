@@ -106,6 +106,20 @@ impl Sender {
         Ok((status, serde_json::from_str(&text).unwrap_or(serde_json::Value::Null)))
     }
 
+    /// Eki çok parçalı gövdeyle yükler (`/agent/attachments?{query}`).
+    pub async fn upload(&self, query: &str, file_name: &str, data: Vec<u8>) -> Result<(u16, serde_json::Value), SendError> {
+        let url = format!("{}/agent/attachments?{query}", self.server_url);
+        let res = self
+            .send(|http| {
+                let part = reqwest::multipart::Part::bytes(data.clone()).file_name(file_name.to_owned());
+                http.post(&url).multipart(reqwest::multipart::Form::new().part("dosya", part))
+            })
+            .await?;
+        let status = res.status().as_u16();
+        let text = res.text().await.unwrap_or_default();
+        Ok((status, serde_json::from_str(&text).unwrap_or(serde_json::Value::Null)))
+    }
+
     /// İsteği token ile gönderir; token sunucuda reddedilirse (ör. CRM'de iptal) bir kez yenileyip tekrar dener.
     async fn send(&self, build: impl Fn(&reqwest::Client) -> reqwest::RequestBuilder) -> Result<reqwest::Response, SendError> {
         for attempt in 0..2 {

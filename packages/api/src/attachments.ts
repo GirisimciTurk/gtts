@@ -54,3 +54,20 @@ export const AttachmentVerifyResponse = z.object({
   /** Erişim geçmişi (görüntüleme ve indirme). */
   erisimler: z.array(z.object({ goruntuleyen: z.string().nullable(), kapsam: z.string(), zaman: z.iso.datetime({ offset: true }) })),
 });
+
+/**
+ * Ajan yüklemesi: dosya çok parçalı gövdede. Akşam raporu eki (GUNLUK_RAPOR) için kayıt kimliği yerine
+ * `tarih` verilebilir (gün kaydı yoksa açılır). Ajan fotoğrafı konum bilgisini silmek için yeniden
+ * kodlar; EXIF çekim zamanını önceden okuyup `cekim_zamani` ile gönderir.
+ */
+export const AgentAttachmentQuery = z
+  .object({
+    kayit_turu: z.enum(ATTACHMENT_RECORDS),
+    kayit_id: z.uuid().optional(),
+    tarih: z.union([z.iso.date(), z.literal("bugun")]).optional(),
+    cekim_zamani: z.iso.datetime({ offset: true }).optional(),
+  })
+  .refine((q) => q.kayit_id || (q.kayit_turu === "GUNLUK_RAPOR" && q.tarih), {
+    message: "kayit_id gerekli (akşam raporu için tarih de verilebilir)",
+    path: ["kayit_id"],
+  });

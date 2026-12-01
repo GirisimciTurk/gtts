@@ -10,7 +10,7 @@
   <p class="alt" id="tarih">…</p>
   <div id="icerik"></div>
   <script type="module">
-    import { pencereVerisi, kapat, api, saatMetni, tarihMetni, sure, el } from "./ortak.js";
+    import { pencereVerisi, kapat, api, saatMetni, tarihMetni, sure, el, ekBolumu } from "./ortak.js";
 
     // Şartname v2 → Akşam raporu: ön doldurulmuş; planlı görevlere durum (Bloke ise neden),
     // görevsiz ve açıklanmamış sürenin görevlere ya da kategorilere dağıtımı, yarın için not, onay.
@@ -111,6 +111,8 @@
         else { onayla.disabled = false; hata.textContent = r.govde?.hata ?? "Rapor kaydedilemedi."; }
       } }, "Onayla ve günü kapat");
 
+      // Günün çıktısı: tutanak, ekran görüntüsü (çalışanın kendi seçtiği dosya).
+      parcalar.push(bolum("Ekler", ekBolumu(`kayit_turu=GUNLUK_RAPOR&tarih=${rp.tarih}`)));
       parcalar.push(hata, el("div", { class: "dugmeler" }, el("button", { onclick: bitir }, "Daha sonra"), onayla));
       icerik.replaceChildren(...parcalar);
     }

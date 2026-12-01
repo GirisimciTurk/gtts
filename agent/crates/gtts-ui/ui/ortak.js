@@ -60,3 +60,125 @@ export const bugunYerel = () => {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 };
+
+// ───────────── Ekler ─────────────
+// Şartname: fotoğraflar yüklenmeden önce cihazda sıkıştırılır (uzun kenar en fazla 2560 piksel, JPEG
+// %80) ve GPS bilgisi silinir; çekim zamanı korunur. JPEG yeniden kodlanınca bütün üst veri (konum
+// dahil) düşer, çekim zamanı önceden okunup ayrıca gönderilir. Ekran görüntüsü yalnızca çalışanın
+// kendi seçtiği dosyadır; sistem otomatik ekran görüntüsü almaz.
+
+/** JPEG EXIF DateTimeOriginal (yerel saat) → ISO; yoksa null. */
+export function exifCekim(b) {
+  try {
+    if (b[0] !== 0xff || b[1] !== 0xd8) return null;
+    const dv = new DataView(b.buffer, b.byteOffset, b.byteLength);
+    let o = 2;
+    while (o + 4 < b.length) {
+      if (b[o] !== 0xff) return null;
+      const m = b[o + 1];
+      const len = dv.getUint16(o + 2);
+      if (m === 0xda) return null;
+      if (m === 0xe1 && String.fromCharCode(...b.subarray(o + 4, o + 8)) === "Exif") {
+        const t = o + 10;
+        const le = b[t] === 0x49;
+        const u16 = (p) => dv.getUint16(p, le);
+        const u32 = (p) => dv.getUint32(p, le);
+        const find = (ifd, tag) => {
+          const n = u16(t + ifd);
+          for (let i = 0; i < n; i++) if (u16(t + ifd + 2 + i * 12) === tag) return t + ifd + 2 + i * 12;
+          return null;
+        };
+        const exif = find(u32(t + 4), 0x8769);
+        if (exif === null) return null;
+        const e = find(u32(exif + 8), 0x9003);
+        if (e === null) return null;
+        const s = String.fromCharCode(...b.subarray(t + u32(e + 8), t + u32(e + 8) + 19));
+        const x = s.match(/^(\d{4}):(\d{2}):(\d{2}) (\d{2}):(\d{2}):(\d{2})$/);
+        return x ? new Date(+x[1], +x[2] - 1, +x[3], +x[4], +x[5], +x[6]).toISOString() : null;
+      }
+      o += 2 + len;
+    }
+  } catch {
+    /* bozuk EXIF: çekim zamanı yok */
+  }
+  return null;
+}
+
+/** JPEG'i en fazla 2560 piksele küçültüp %80 kaliteyle yeniden kodlar (üst veri ve konum düşer). */
+async function yenidenKodla(dosya) {
+  const img = await createImageBitmap(dosya, { imageOrientation: "from-image" });
+  const k = Math.min(1, 2560 / Math.max(img.width, img.height));
+  const c = document.createElement("canvas");
+  c.width = Math.round(img.width * k);
+  c.height = Math.round(img.height * k);
+  c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+  const blob = await new Promise((r) => c.toBlob(r, "image/jpeg", 0.8));
+  return new Uint8Array(await blob.arrayBuffer());
+}
+
+/** Dosyayı ajan üzerinden yükler; { durum, govde } döner. `sorgu`: "kayit_turu=…&kayit_id=…" ya da "…&tarih=…". */
+export async function ekYukle(dosya, sorgu) {
+  try {
+    let bytes = new Uint8Array(await dosya.arrayBuffer());
+    let ad = dosya.name;
+    let q = sorgu;
+    if (bytes[0] === 0xff && bytes[1] === 0xd8) {
+      const cekim = exifCekim(bytes);
+      if (cekim) q += `&cekim_zamani=${cekim}`;
+      bytes = await yenidenKodla(dosya);
+      if (!/\.jpe?g$/i.test(ad)) ad += ".jpg";
+    }
+    return await invoke("ek_yukle", bytes, { headers: { "x-sorgu": q, "x-dosya-adi": encodeURIComponent(ad) } });
+  } catch (e) {
+    return { durum: 0, govde: { hata: String(e) } };
+  }
+}
+
+const KB = 1024;
+const boyutMetni = (b) => (b < KB * KB ? `${Math.ceil(b / KB)} KB` : `${(b / KB / KB).toFixed(1)} MB`);
+
+/** Bir kaydın ekleri ve "Dosya ekle" düğmesi (liste, geri çekme). */
+export function ekBolumu(sorgu) {
+  const liste = el("div", { class: "liste" });
+  const hata = el("div", { class: "hata" });
+  const secici = el("input", { type: "file", accept: ".jpg,.jpeg,.png,.heic,.pdf,.docx,.xlsx", hidden: true });
+  const DURUM = { GERI_CEKILDI: "geri çekildi", KARANTINA: "karantinada" };
+
+  async function yukle() {
+    const r = await api("GET", `/agent/attachments?${sorgu}`);
+    if (r.durum !== 200) return;
+    liste.replaceChildren(
+      ...r.govde.ekler.map((e) =>
+        el("div", { class: "satir" },
+          el("span", { class: "baslik" }, e.dosya_adi),
+          el("span", { class: "sure" }, boyutMetni(e.boyut_bayt)),
+          e.cekim_farki_uyarisi ? el("span", { class: "etiket uyari", title: "Çekim ve yükleme arasında 24 saatten fazla var" }, "eski fotoğraf?") : null,
+          DURUM[e.durum] ? el("span", { class: "etiket" }, DURUM[e.durum]) : null,
+          e.geri_cekilebilir
+            ? el("button", { onclick: async () => {
+                const g = await api("POST", `/agent/attachments/${e.id}/withdraw`);
+                if (g.durum === 200) yukle(); else hata.textContent = g.govde?.hata ?? "Geri çekilemedi.";
+              } }, "Geri çek")
+            : null)),
+    );
+  }
+
+  secici.addEventListener("change", async () => {
+    const dosya = secici.files[0];
+    secici.value = "";
+    if (!dosya) return;
+    hata.textContent = `${dosya.name} yükleniyor…`;
+    const r = await ekYukle(dosya, sorgu);
+    hata.textContent = r.durum === 201 ? "" : (r.govde?.hata ?? "Dosya yüklenemedi.");
+    yukle();
+  });
+
+  yukle();
+  return el("div", { class: "ekler" },
+    liste,
+    el("div", { class: "satir" },
+      el("button", { type: "button", onclick: () => secici.click() }, "Dosya ekle"),
+      el("span", { class: "alt" }, "Fotoğrafta başka kişilerin görünmemesine dikkat et. Konum bilgisi silinir."),
+      secici),
+    hata);
+}

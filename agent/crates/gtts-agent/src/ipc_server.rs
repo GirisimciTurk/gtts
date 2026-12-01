@@ -17,7 +17,7 @@ use std::sync::{
 use anyhow::Context;
 use gtts_agent_core::{
     event::{AgentEvent, EventType},
-    ipc::{Message, PROTOCOL_VERSION, Request, Status, api_path_allowed},
+    ipc::{ATTACHMENT_CHUNK, ATTACHMENT_MAX, Message, PROTOCOL_VERSION, Request, Status, api_path_allowed, attachment_query_allowed},
 };
 use tokio::{
     io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt, BufReader},
@@ -28,6 +28,16 @@ use crate::{gate::Gate, sender::Sender};
 
 /// Bir mesajın en fazla boyutu (bayt); daha uzun satır bağlantıyı kapatır.
 const MAX_LINE: usize = 256 * 1024;
+/// Bir bağlantıda aynı anda birleştirilen en fazla ek (bellek sınırı: 2 × 25 MB).
+const MAX_UPLOADS: usize = 2;
+
+/// Parçaları gelmekte olan ek.
+struct Upload {
+    sorgu: String,
+    dosya_adi: String,
+    next: u32,
+    data: Vec<u8>,
+}
 
 pub struct IpcState {
     pub sender: Arc<Sender>,
@@ -150,6 +160,7 @@ async fn serve<S: AsyncRead + AsyncWrite + Send + 'static>(stream: S, state: Arc
     let mut lines = BufReader::new(read).lines();
     let mut notify = state.notify.subscribe();
     let (reply_tx, mut reply_rx) = mpsc::channel::<Message>(32);
+    let mut uploads = std::collections::HashMap::<u64, Upload>::new();
 
     send(&mut write, &Message::Durum(state.status())).await?;
     loop {
@@ -160,6 +171,12 @@ async fn serve<S: AsyncRead + AsyncWrite + Send + 'static>(stream: S, state: Arc
                     anyhow::bail!("mesaj çok uzun");
                 }
                 match serde_json::from_str::<Request>(&line) {
+                    Ok(Request::Ek { id, sorgu, dosya_adi, parca, son, veri }) => {
+                        if let Err(hata) = attachment_part(&mut uploads, &state, &reply_tx, id, sorgu, dosya_adi, parca, son, &veri) {
+                            uploads.remove(&id);
+                            let _ = reply_tx.send(Message::ApiYanit { id, durum: 400, govde: serde_json::json!({ "hata": hata }) }).await;
+                        }
+                    }
                     Ok(req) => handle(req, &state, &reply_tx).await,
                     Err(e) => send(&mut write, &Message::Hata { mesaj: format!("mesaj okunamadı: {e}") }).await?,
                 }
@@ -172,6 +189,59 @@ async fn serve<S: AsyncRead + AsyncWrite + Send + 'static>(stream: S, state: Arc
             },
         }
     }
+}
+
+/// Ek parçasını birleştirir; son parçada yüklemeyi başlatır. Hata metni tepsiye 400 olarak döner.
+#[allow(clippy::too_many_arguments)]
+fn attachment_part(
+    uploads: &mut std::collections::HashMap<u64, Upload>,
+    state: &Arc<IpcState>,
+    reply: &mpsc::Sender<Message>,
+    id: u64,
+    sorgu: String,
+    dosya_adi: String,
+    parca: u32,
+    son: bool,
+    veri: &str,
+) -> Result<(), &'static str> {
+    use base64::Engine;
+    let chunk = base64::engine::general_purpose::STANDARD.decode(veri).map_err(|_| "ek parçası okunamadı")?;
+    if chunk.len() > ATTACHMENT_CHUNK {
+        return Err("ek parçası çok büyük");
+    }
+    if parca == 0 {
+        if !attachment_query_allowed(&sorgu) {
+            return Err("geçersiz ek sorgusu");
+        }
+        if dosya_adi.is_empty() || dosya_adi.len() > 255 || dosya_adi.contains(['/', '\\', '\0', '"']) {
+            return Err("geçersiz dosya adı");
+        }
+        if uploads.len() >= MAX_UPLOADS {
+            return Err("aynı anda en fazla iki dosya yüklenebilir");
+        }
+        uploads.insert(id, Upload { sorgu, dosya_adi, next: 0, data: Vec::new() });
+    }
+    let up = uploads.get_mut(&id).ok_or("ek parçası sırası bozuk")?;
+    if up.next != parca {
+        return Err("ek parçası sırası bozuk");
+    }
+    if up.data.len() + chunk.len() > ATTACHMENT_MAX {
+        return Err("dosya 25 MB'tan büyük olamaz");
+    }
+    up.data.extend_from_slice(&chunk);
+    up.next += 1;
+    if son {
+        let up = uploads.remove(&id).expect("ek var");
+        let (state, reply) = (state.clone(), reply.clone());
+        tokio::spawn(async move {
+            let msg = match state.sender.upload(&up.sorgu, &up.dosya_adi, up.data).await {
+                Ok((durum, govde)) => Message::ApiYanit { id, durum, govde },
+                Err(e) => Message::ApiYanit { id, durum: 502, govde: serde_json::json!({ "hata": e.to_string() }) },
+            };
+            let _ = reply.send(msg).await;
+        });
+    }
+    Ok(())
 }
 
 async fn handle(req: Request, state: &Arc<IpcState>, reply: &mpsc::Sender<Message>) {
@@ -192,6 +262,7 @@ async fn handle(req: Request, state: &Arc<IpcState>, reply: &mpsc::Sender<Messag
             state.idle.store(false, Ordering::Relaxed);
             let _ = state.events.send(AgentEvent::at(EventType::IdleEnd, zaman)).await;
         }
+        Request::Ek { .. } => unreachable!("ek parçaları bağlantı döngüsünde işlenir"),
         Request::Api { id, method, path, govde } => {
             if !api_path_allowed(&method, &path) {
                 let _ = reply.send(Message::ApiYanit { id, durum: 403, govde: serde_json::json!({ "hata": "Bu yol tepsiden çağrılamaz" }) }).await;

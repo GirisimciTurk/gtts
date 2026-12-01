@@ -36,7 +36,7 @@
   <div class="hata" id="hata"></div>
   <div class="dugmeler"><button id="kapat">Kapat</button></div>
   <script type="module">
-    import { kapat, api, saatMetni, gunMetni, el, yerelAn, bugunYerel } from "./ortak.js";
+    import { kapat, api, saatMetni, gunMetni, el, yerelAn, bugunYerel, ekBolumu } from "./ortak.js";
 
     const $ = (id) => document.getElementById(id);
     const hata = $("hata");
@@ -74,7 +74,12 @@
       const aralik = ms % 86400000 === 0
         ? (ms === 86400000 ? gunMetni(i.baslangic) : `${gunMetni(i.baslangic)} – ${sonGun}`)
         : `${gunMetni(i.baslangic)} ${saatMetni(i.baslangic)} – ${saatMetni(i.bitis)}`;
-      return el("div", { class: "satir" },
+      // Mazeret belgesi ya da sağlık raporu (rapor özel nitelikli: yalnızca kendisi ve İK görür).
+      const rapor = turler.some((t) => t.ad === i.tur && t.ozel_nitelikli);
+      const ekler = i.durum === "BEKLIYOR" || i.durum === "ONAYLANDI"
+        ? ekBolumu(`kayit_turu=${rapor ? "RAPOR" : "IZIN"}&kayit_id=${i.id}`)
+        : null;
+      return el("div", {}, el("div", { class: "satir" },
         el("span", { class: "baslik" }, `${i.tur} · ${aralik}`),
         i.dusulen_gun ? el("span", { class: "sure" }, `${i.dusulen_gun} gün`) : null,
         el("span", { class: "etiket" }, DURUM[i.durum] ?? i.durum),
@@ -84,7 +89,7 @@
               const r = await api("POST", `/agent/leave/${i.id}/cancel`, {});
               if (r.durum === 200) goster(r.govde); else hata.textContent = r.govde?.hata ?? "İptal edilemedi.";
             } }, i.durum === "BEKLIYOR" ? "Geri çek" : "İptal et")
-          : null);
+          : null), ekler);
     }
 
     $("gonder").addEventListener("click", async () => {
