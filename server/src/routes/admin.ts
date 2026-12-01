@@ -20,14 +20,11 @@ import {
 import { queryRows, type Db } from "../db/client.js";
 import { requireUser, type UserAuthOptions } from "../auth/user-token.js";
 import { HttpError } from "../http-error.js";
+import { audit } from "../audit.js";
 
 const errors = { 400: ErrorResponse, 401: ErrorResponse, 403: ErrorResponse, 404: ErrorResponse, 503: ErrorResponse };
 const security = [{ crmKullanici: [] }];
 const iso = (d: Date | null) => d?.toISOString() ?? null;
-
-async function audit(db: Db, yapan: string, islem: string, hedef: string, ayrinti: unknown) {
-  await db.execute(sql`INSERT INTO audit_log (yapan, islem, hedef, ayrinti) VALUES (${yapan}, ${islem}, ${hedef}, ${JSON.stringify(ayrinti)}::jsonb)`);
-}
 
 export const adminRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPluginAsyncZod =>
   async (app) => {

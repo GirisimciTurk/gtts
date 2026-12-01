@@ -2,7 +2,8 @@
  * Günlük hesaplama işi. Zaman Servisi sürecinin içinde belirli aralıklarla çalışır; birden çok
  * sunucu örneği varsa PostgreSQL advisory lock ile yalnızca biri işler.
  *
- * 0. agent_events'in bu ay ve sonraki iki ayının bölümlerini açar (yoksa).
+ * 0. agent_events'in bu ay ve sonraki iki ayının bölümlerini açar (yoksa); süresi biten
+ *    vekaletleri denetim kaydına yazar.
  * 1. Kapanmış son 3 iş gününden özeti olmayanları kuyruğa ekler (olay gelmeyen günler dahil:
  *    izin, tatil ve devamsızlık günleri de özet satırı alır).
  * 2. Kuyruktaki kapanmış günleri yeniden hesaplar. Ajan olayları, düzeltmeler ve sınıflandırmalar
@@ -57,6 +58,7 @@ async function runLocked(db: Db, now: Date, log?: FastifyBaseLogger): Promise<Ru
   const closed = lastClosedDay(n, sql`e.saat_dilimi`);
 
   await accrueLeave(db, now);
+  await closeExpiredDelegations(db, now);
 
   const enqueued = await db.execute(sql`
     INSERT INTO recompute_queue (employee_id, is_gunu)
@@ -93,6 +95,20 @@ async function runLocked(db: Db, now: Date, log?: FastifyBaseLogger): Promise<Ru
     }
   }
   return { calisti: true, kuyruga_eklenen: enqueued.rowCount ?? 0, hesaplanan, hatali };
+}
+
+/** Süresi biten vekaletler: "kendiliğinden sona erer ve denetim kaydına yazılır" (yapan: vekalet veren). */
+async function closeExpiredDelegations(db: Db, now: Date): Promise<void> {
+  await db.execute(sql`
+    WITH biten AS (
+      UPDATE delegations SET sona_erme_kaydedildi = true
+      WHERE bitis <= ${now.toISOString()}::timestamptz AND iptal_zamani IS NULL AND NOT sona_erme_kaydedildi
+      RETURNING id, veren_id, vekil_id, crm_vekalet_id, bitis
+    )
+    INSERT INTO audit_log (yapan, islem, hedef, ayrinti)
+    SELECT veren_id, 'VEKALET_SONA_ERDI', 'delegation:' || id,
+           jsonb_build_object('vekil_id', vekil_id, 'crm_vekalet_id', crm_vekalet_id, 'bitis', bitis)
+    FROM biten`);
 }
 
 /**

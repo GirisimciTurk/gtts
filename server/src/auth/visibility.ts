@@ -19,7 +19,8 @@ export async function presenceVisibleEmployees(db: Db, user: AuthUser, tarih: st
     yetki AS (
       SELECT ${me}::uuid AS id
       UNION
-      SELECT veren_id FROM delegations WHERE vekil_id = ${me} AND baslangic <= now() AND bitis > now()
+      SELECT veren_id FROM delegations
+      WHERE vekil_id = ${me} AND baslangic <= now() AND bitis > now() AND iptal_zamani IS NULL
     ),
     yonetilen AS (
       SELECT u.id FROM org_units u WHERE u.yonetici_id IN (SELECT id FROM yetki)

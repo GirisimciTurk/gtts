@@ -43,9 +43,26 @@ export const SyncEmployee = z.object({
   ekip: z.object({ crm_birim_id: z.string().min(1).max(100), baslangic: z.iso.date() }).nullable(),
 });
 
+/**
+ * Yönetici vekaleti. Vekil, süre boyunca vekalet verenin birimlerini görür ve onaylarını alır.
+ * Aynı `crm_vekalet_id` ile yeniden gönderim günceller; `iptal: true` vekaleti o anda sona erdirir
+ * (kayıt silinmez). Süresi bitince kendiliğinden sona erer. Her değişiklik denetim kaydına yazılır.
+ */
+export const SyncDelegation = z.object({
+  crm_vekalet_id: z.string().min(1).max(100),
+  /** Vekalet veren yönetici (en az bir birimin yöneticisi olmalı). */
+  veren_crm_personel_id: z.string().min(1).max(100),
+  vekil_crm_personel_id: z.string().min(1).max(100),
+  baslangic: z.iso.datetime({ offset: true }),
+  bitis: z.iso.datetime({ offset: true }),
+  gerekce: z.string().max(500).nullable().default(null),
+  iptal: z.boolean().default(false),
+});
+
 export const SyncRequest = z.object({
   birimler: z.array(SyncUnit).max(1000).default([]),
   personel: z.array(SyncEmployee).max(5000).default([]),
+  vekaletler: z.array(SyncDelegation).max(1000).default([]),
 });
 export type SyncRequest = z.infer<typeof SyncRequest>;
 
@@ -54,6 +71,7 @@ const Counts = z.object({ eklenen: z.number().int(), guncellenen: z.number().int
 export const SyncResponse = z.object({
   birimler: Counts,
   personel: Counts,
+  vekaletler: Counts.extend({ iptal_edilen: z.number().int() }),
   /** Yazılamayan kayıtlar; diğerleri yazılmıştır. */
   hatalar: z.array(z.object({ kayit: z.string(), hata: z.string() })),
 });

@@ -7,6 +7,7 @@ import { buildApp } from "../src/app.js";
 import { createDb } from "../src/db/client.js";
 import { migrate } from "../src/db/migrate.js";
 import { createTestAuth, type TestAuth } from "./helpers/auth.js";
+import { runDailyCompute } from "../src/jobs/daily-compute.js";
 
 const url = process.env.TEST_DATABASE_URL;
 
@@ -75,7 +76,7 @@ describe.skipIf(!url)("POST /sync/employees", () => {
       ],
     });
     expect(res.statusCode).toBe(200);
-    expect(res.json()).toEqual({ birimler: { eklenen: 3, guncellenen: 0 }, personel: { eklenen: 4, guncellenen: 0 }, hatalar: [] });
+    expect(res.json()).toEqual({ birimler: { eklenen: 3, guncellenen: 0 }, personel: { eklenen: 4, guncellenen: 0 }, vekaletler: { eklenen: 0, guncellenen: 0, iptal_edilen: 0 }, hatalar: [] });
 
     const { rows: units } = await pool.query(`
       SELECT u.crm_birim_id, p.crm_birim_id AS ust, e.crm_personel_id AS yonetici
@@ -94,7 +95,7 @@ describe.skipIf(!url)("POST /sync/employees", () => {
 
   it("aynı gönderim tekrar edilince günceller, üyelik çoğaltmaz", async () => {
     const res = await sync({ birimler, personel: [kisi("P-ALI", "B-EKIP-A", { ad_soyad: "Ali Kaya" })] });
-    expect(res.json()).toEqual({ birimler: { eklenen: 0, guncellenen: 3 }, personel: { eklenen: 0, guncellenen: 1 }, hatalar: [] });
+    expect(res.json()).toEqual({ birimler: { eklenen: 0, guncellenen: 3 }, personel: { eklenen: 0, guncellenen: 1 }, vekaletler: { eklenen: 0, guncellenen: 0, iptal_edilen: 0 }, hatalar: [] });
     const { rows } = await pool.query(
       `SELECT count(*)::int AS n FROM unit_memberships m JOIN employees e ON e.id = m.employee_id WHERE e.crm_personel_id = 'P-ALI'`,
     );
@@ -177,5 +178,75 @@ describe.skipIf(!url)("POST /sync/employees", () => {
     const res = await app.inject({ method: "GET", url: "/api/v1/presence/live", headers: { authorization: `Bearer ${token}` } });
     const kisiler = res.json().kisiler.map((k: { crm_personel_id: string }) => k.crm_personel_id);
     expect(kisiler).toEqual(expect.arrayContaining(["P-ALI", "P-LIDER", "P-BOSTON", "P-MUDUR"]));
+  });
+
+  describe("vekaletler", () => {
+    const simdi = Date.now();
+    const vekalet = (extra: Record<string, unknown> = {}) => ({
+      crm_vekalet_id: "V-1",
+      veren_crm_personel_id: "P-LIDER",
+      vekil_crm_personel_id: "P-ALI",
+      baslangic: new Date(simdi - 3600_000).toISOString(),
+      bitis: new Date(simdi + 86_400_000).toISOString(),
+      gerekce: "Yıllık izin",
+      ...extra,
+    });
+    const canliGorulen = async (crm: string) => {
+      const res = await app.inject({ method: "GET", url: "/api/v1/presence/live", headers: { authorization: `Bearer ${await auth.userToken(crm)}` } });
+      return res.json().kisiler.map((k: { crm_personel_id: string }) => k.crm_personel_id).sort();
+    };
+    const denetim = async () =>
+      (await pool.query(`SELECT islem FROM audit_log WHERE islem LIKE 'VEKALET_%' ORDER BY id`)).rows.map((r) => r.islem);
+
+    it("vekil, vekalet süresince verenin birimlerini görür; değişiklik denetime yazılır", async () => {
+      // Önce: Ali yalnızca kendi ekibini görür (P-MUDUR Yazılım'da, ayrı birim).
+      expect(await canliGorulen("P-ALI")).not.toContain("P-MUDUR");
+      // P-MUDUR'dan vekalet: Yazılım departmanı (ve alt birimi Ekip A).
+      const res = await sync({ vekaletler: [vekalet({ veren_crm_personel_id: "P-MUDUR" })] });
+      expect(res.json().vekaletler).toEqual({ eklenen: 1, guncellenen: 0, iptal_edilen: 0 });
+      expect(await canliGorulen("P-ALI")).toContain("P-MUDUR");
+      // Aynı gönderim: değişiklik yok, denetime yazılmaz.
+      expect((await sync({ vekaletler: [vekalet({ veren_crm_personel_id: "P-MUDUR" })] })).json().vekaletler).toEqual({ eklenen: 0, guncellenen: 0, iptal_edilen: 0 });
+      expect(await denetim()).toEqual(["VEKALET_VER"]);
+      const { rows: [a] } = await pool.query(`SELECT a.yapan = e.id AS veren_yapti, a.ayrinti->>'kaynak' AS kaynak FROM audit_log a JOIN employees e ON e.crm_personel_id = 'P-MUDUR' WHERE a.islem = 'VEKALET_VER'`);
+      expect(a).toEqual({ veren_yapti: true, kaynak: "CRM" });
+    });
+
+    it("iptal edilen vekalet anında geçersizleşir, kayıt silinmez", async () => {
+      const res = await sync({ vekaletler: [vekalet({ veren_crm_personel_id: "P-MUDUR", iptal: true })] });
+      expect(res.json().vekaletler).toEqual({ eklenen: 0, guncellenen: 0, iptal_edilen: 1 });
+      expect(await canliGorulen("P-ALI")).not.toContain("P-MUDUR");
+      expect((await pool.query(`SELECT count(*)::int AS n FROM delegations WHERE crm_vekalet_id = 'V-1' AND iptal_zamani IS NOT NULL`)).rows[0].n).toBe(1);
+      // Yeniden açılamaz; ikinci iptal sessizce geçer.
+      const again = await sync({ vekaletler: [vekalet({ veren_crm_personel_id: "P-MUDUR" }), vekalet({ crm_vekalet_id: "V-YOK", iptal: true })] });
+      expect(again.json().hatalar).toEqual([{ kayit: "vekalet:V-1", hata: expect.stringContaining("yeniden açılamaz") }]);
+      expect(await denetim()).toEqual(["VEKALET_VER", "VEKALET_IPTAL"]);
+    });
+
+    it("geçersiz vekaletler reddedilir", async () => {
+      const res = await sync({
+        vekaletler: [
+          vekalet({ crm_vekalet_id: "V-KENDI", vekil_crm_personel_id: "P-LIDER" }),
+          vekalet({ crm_vekalet_id: "V-YONETICI-DEGIL", veren_crm_personel_id: "P-ALI", vekil_crm_personel_id: "P-LIDER" }),
+          vekalet({ crm_vekalet_id: "V-KISI-YOK", vekil_crm_personel_id: "P-YOK" }),
+          vekalet({ crm_vekalet_id: "V-TERS", bitis: new Date(Date.now() - 7200_000).toISOString() }),
+        ],
+      });
+      expect(res.statusCode).toBe(200);
+      expect(res.json().hatalar.map((h: { kayit: string }) => h.kayit)).toEqual(["vekalet:V-KENDI", "vekalet:V-YONETICI-DEGIL", "vekalet:V-KISI-YOK", "vekalet:V-TERS"]);
+      expect(res.json().vekaletler.eklenen).toBe(0);
+    });
+
+    it("süresi biten vekalet günlük işte bir kez denetim kaydına yazılır; uzatılırsa yeniden açılır", async () => {
+      const baslangic = new Date(Date.now() - 2 * 86_400_000).toISOString();
+      await sync({ vekaletler: [vekalet({ crm_vekalet_id: "V-2", baslangic, bitis: new Date(Date.now() - 86_400_000).toISOString() })] });
+      await runDailyCompute(createDb(pool));
+      await runDailyCompute(createDb(pool));
+      expect((await denetim()).filter((i) => i === "VEKALET_SONA_ERDI")).toHaveLength(1);
+      // Uzatma: vekalet yeniden geçerli, sona erme bayrağı sıfırlanır.
+      await sync({ vekaletler: [vekalet({ crm_vekalet_id: "V-2", baslangic })] });
+      expect((await pool.query(`SELECT sona_erme_kaydedildi FROM delegations WHERE crm_vekalet_id = 'V-2'`)).rows[0].sona_erme_kaydedildi).toBe(false);
+      expect(await canliGorulen("P-ALI")).toEqual(expect.arrayContaining(["P-ALI", "P-LIDER"]));
+    });
   });
 });

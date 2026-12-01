@@ -2,7 +2,8 @@
  * POST /api/v1/sync/employees — CRM'deki personel ve organizasyon değişikliklerinin aktarımı.
  * Şartname v2 → CRM'e eklenecekler (Organizasyon ekranı, personel kartı alanları, değişiklik webhook'u).
  *
- * Sıra: birimler (önce ad ve tür, sonra üst birimler) → personel ve ekip üyelikleri → birim yöneticileri.
+ * Sıra: birimler (önce ad ve tür, sonra üst birimler) → personel ve ekip üyelikleri → birim yöneticileri
+ * → vekaletler.
  * Böylece aynı gönderimde birbirine başvuran kayıtlar sıradan bağımsız yazılır. Her kayıt kendi
  * savepoint'inde yazılır; hatalı kayıt yalnızca kendisini düşürür ve `hatalar` listesinde döner.
  */
@@ -14,6 +15,7 @@ import type { Db } from "../db/client.js";
 import { requireService } from "../auth/service-token.js";
 import type { UserAuthOptions } from "../auth/user-token.js";
 import { localParts } from "../compute/tz.js";
+import { audit } from "../audit.js";
 
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 
@@ -53,10 +55,11 @@ export const syncRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPluginA
         },
       },
       async (req) => {
-        const { birimler, personel } = req.body;
+        const { birimler, personel, vekaletler } = req.body;
         const result: SyncResult = {
           birimler: { eklenen: 0, guncellenen: 0 },
           personel: { eklenen: 0, guncellenen: 0 },
+          vekaletler: { eklenen: 0, guncellenen: 0, iptal_edilen: 0 },
           hatalar: [],
         };
         const failed = new Set<string>();
@@ -176,10 +179,67 @@ export const syncRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPluginA
             }
             await sp.execute(sql`UPDATE org_units SET yonetici_id = ${managerId} WHERE crm_birim_id = ${u.crm_birim_id}`);
           });
+
+          // 5) Vekaletler (yöneticiler artık yazıldı). Her değişiklik denetim kaydına; yapan vekalet verendir.
+          await each(tx, vekaletler, (v) => `vekalet:${v.crm_vekalet_id}`, async (sp, v) => {
+            const kisi = async (crmId: string) => {
+              const k = await one<{ id: string }>(sp, sql`SELECT id FROM employees WHERE crm_personel_id = ${crmId}`);
+              if (!k) throw new SyncError(`personel bulunamadı: ${crmId}`);
+              return k.id;
+            };
+            const veren = await kisi(v.veren_crm_personel_id);
+            const vekil = await kisi(v.vekil_crm_personel_id);
+            const mevcut = await one<{ id: string; iptal: boolean }>(sp, sql`
+              SELECT id, iptal_zamani IS NOT NULL AS iptal FROM delegations WHERE crm_vekalet_id = ${v.crm_vekalet_id}`);
+            const ayrinti = {
+              kaynak: "CRM",
+              crm_vekalet_id: v.crm_vekalet_id,
+              veren: v.veren_crm_personel_id,
+              vekil: v.vekil_crm_personel_id,
+              baslangic: v.baslangic,
+              bitis: v.bitis,
+              gerekce: v.gerekce,
+            };
+
+            if (v.iptal) {
+              // Bilinmeyen ya da zaten iptal edilmiş vekalet: yapılacak bir şey yok.
+              if (!mevcut || mevcut.iptal) return;
+              await sp.execute(sql`UPDATE delegations SET iptal_zamani = now() WHERE id = ${mevcut.id}`);
+              await audit(sp, veren, "VEKALET_IPTAL", `delegation:${mevcut.id}`, ayrinti);
+              result.vekaletler.iptal_edilen++;
+              return;
+            }
+            if (veren === vekil) throw new SyncError("yönetici kendine vekalet veremez");
+            if (new Date(v.bitis) <= new Date(v.baslangic)) throw new SyncError("vekalet bitişi başlangıçtan sonra olmalı");
+            const yonetici = await one<{ var: boolean }>(sp, sql`SELECT EXISTS (SELECT 1 FROM org_units WHERE yonetici_id = ${veren}) AS var`);
+            if (!yonetici?.var) throw new SyncError(`vekalet veren bir birimin yöneticisi değil: ${v.veren_crm_personel_id}`);
+            if (mevcut?.iptal) throw new SyncError("iptal edilmiş vekalet yeniden açılamaz; yeni bir vekalet kimliğiyle gönderilmeli");
+
+            if (mevcut) {
+              const r = await sp.execute(sql`
+                UPDATE delegations SET veren_id = ${veren}, vekil_id = ${vekil}, baslangic = ${v.baslangic}::timestamptz,
+                  bitis = ${v.bitis}::timestamptz, gerekce = ${v.gerekce},
+                  sona_erme_kaydedildi = sona_erme_kaydedildi AND ${v.bitis}::timestamptz <= now()
+                WHERE id = ${mevcut.id}
+                  AND (veren_id, vekil_id, baslangic, bitis, gerekce) IS DISTINCT FROM
+                      (${veren}::uuid, ${vekil}::uuid, ${v.baslangic}::timestamptz, ${v.bitis}::timestamptz, ${v.gerekce}::text)`);
+              if (r.rowCount) {
+                await audit(sp, veren, "VEKALET_GUNCELLE", `delegation:${mevcut.id}`, ayrinti);
+                result.vekaletler.guncellenen++;
+              }
+              return;
+            }
+            const id = randomUUID();
+            await sp.execute(sql`
+              INSERT INTO delegations (id, crm_vekalet_id, veren_id, vekil_id, baslangic, bitis, gerekce)
+              VALUES (${id}, ${v.crm_vekalet_id}, ${veren}, ${vekil}, ${v.baslangic}::timestamptz, ${v.bitis}::timestamptz, ${v.gerekce})`);
+            await audit(sp, veren, "VEKALET_VER", `delegation:${id}`, ayrinti);
+            result.vekaletler.eklenen++;
+          });
         });
 
         req.log.info(
-          { birimler: result.birimler, personel: result.personel, hata: result.hatalar.length },
+          { birimler: result.birimler, personel: result.personel, vekaletler: result.vekaletler, hata: result.hatalar.length },
           "CRM senkronizasyonu",
         );
         return result;
