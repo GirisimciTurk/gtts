@@ -5,7 +5,9 @@
 //! anahtarına bağlı). Servis birimi `ImportCredential=gtts-*` ile başlarken systemd çözer ve
 //! `$CREDENTIALS_DIRECTORY` altında yalnızca bu servise açar; düz anahtar diske yazılmaz.
 //! Bu mümkün değilse (geliştirme, eski systemd) anahtar durum klasöründe 0600 izinli dosyada durur.
-//! TODO: Windows DPAPI (makine kapsamı), macOS System keychain.
+//! Windows: DPAPI (makine kapsamı) ile şifrelenip durum klasörüne `<dosya>.dpapi` olarak yazılır;
+//! klasör (ProgramData\GTTS) yalnızca SYSTEM ve yöneticilere açıktır (kurulum ayarlar).
+//! TODO: macOS System keychain.
 
 use std::path::{Path, PathBuf};
 
@@ -24,7 +26,21 @@ fn read_credential(name: &str) -> Option<Vec<u8>> {
 }
 
 /// Gizliyi işletim sisteminin deposuna yazar; başarılıysa true (düz dosya yazılmamalı).
-fn store_protected(name: &str, secret: &[u8]) -> bool {
+fn store_protected(state_dir: &Path, name: &str, file_name: &str, secret: &[u8]) -> bool {
+    #[cfg(windows)]
+    {
+        let _ = name;
+        dpapi::protect(secret).is_some_and(|blob| write_private(&state_dir.join(format!("{file_name}.dpapi")), &blob).is_ok())
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (state_dir, file_name);
+        store_protected_unix(name, secret)
+    }
+}
+
+#[cfg(not(windows))]
+fn store_protected_unix(name: &str, secret: &[u8]) -> bool {
     #[cfg(target_os = "linux")]
     {
         // SAFETY: geteuid her zaman başarılıdır.
@@ -59,10 +75,47 @@ fn store_protected(name: &str, secret: &[u8]) -> bool {
             Err(_) => false,
         }
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(any(target_os = "linux", windows)))]
     {
         let _ = (name, secret);
         false
+    }
+}
+
+/// Windows DPAPI (makine kapsamı): yalnızca bu bilgisayarda çözülebilir.
+#[cfg(windows)]
+mod dpapi {
+    use windows_sys::Win32::{
+        Foundation::LocalFree,
+        Security::Cryptography::{CRYPT_INTEGER_BLOB, CRYPTPROTECT_LOCAL_MACHINE, CRYPTPROTECT_UI_FORBIDDEN, CryptProtectData, CryptUnprotectData},
+    };
+
+    fn run(data: &[u8], protect: bool) -> Option<Vec<u8>> {
+        let input = CRYPT_INTEGER_BLOB { cbData: data.len() as u32, pbData: data.as_ptr().cast_mut() };
+        let mut out = CRYPT_INTEGER_BLOB { cbData: 0, pbData: std::ptr::null_mut() };
+        let flags = CRYPTPROTECT_LOCAL_MACHINE | CRYPTPROTECT_UI_FORBIDDEN;
+        // SAFETY: giriş tamponu çağrı süresince geçerli; çıkış LocalFree ile bırakılır.
+        unsafe {
+            let ok = if protect {
+                CryptProtectData(&input, std::ptr::null(), std::ptr::null(), std::ptr::null(), std::ptr::null(), flags, &mut out)
+            } else {
+                CryptUnprotectData(&input, std::ptr::null_mut(), std::ptr::null(), std::ptr::null(), std::ptr::null(), flags, &mut out)
+            };
+            if ok == 0 || out.pbData.is_null() {
+                return None;
+            }
+            let bytes = std::slice::from_raw_parts(out.pbData, out.cbData as usize).to_vec();
+            LocalFree(out.pbData.cast());
+            Some(bytes)
+        }
+    }
+
+    pub fn protect(data: &[u8]) -> Option<Vec<u8>> {
+        run(data, true)
+    }
+
+    pub fn unprotect(data: &[u8]) -> Option<Vec<u8>> {
+        run(data, false)
     }
 }
 
@@ -95,7 +148,7 @@ fn write_private(path: &Path, data: &[u8]) -> anyhow::Result<()> {
 /// Gizliyi saklar: önce işletim sistemi deposu, olmazsa durum klasöründe 0600 dosya.
 pub fn store_secret(state_dir: &Path, name: &str, file_name: &str, secret: &[u8]) -> anyhow::Result<()> {
     let file = state_dir.join(file_name);
-    if store_protected(name, secret) {
+    if store_protected(state_dir, name, file_name, secret) {
         let _ = std::fs::remove_file(&file);
         Ok(())
     } else {
@@ -103,8 +156,12 @@ pub fn store_secret(state_dir: &Path, name: &str, file_name: &str, secret: &[u8]
     }
 }
 
-/// Gizliyi okur: önce systemd kimlik bilgisi, sonra durum klasöründeki dosya.
+/// Gizliyi okur: önce işletim sistemi deposu (systemd kimlik bilgisi / DPAPI), sonra düz dosya.
 pub fn load_secret(state_dir: &Path, name: &str, file_name: &str) -> Option<Vec<u8>> {
+    #[cfg(windows)]
+    if let Some(secret) = std::fs::read(state_dir.join(format!("{file_name}.dpapi"))).ok().and_then(|b| dpapi::unprotect(&b)) {
+        return Some(secret);
+    }
     read_credential(name).or_else(|| std::fs::read(state_dir.join(file_name)).ok())
 }
 

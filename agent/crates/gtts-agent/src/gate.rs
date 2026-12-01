@@ -31,8 +31,7 @@ impl Gate {
         collecting(self.registered, self.settings.read().expect("ayar kilidi").as_ref(), Utc::now())
     }
 
-    /// Boşta eşiği (sn); ayar yoksa varsayılan 15 dakika. (Tepsi kanalı şimdilik yalnızca Unix'te.)
-    #[cfg_attr(not(unix), allow(dead_code))]
+    /// Boşta eşiği (sn); ayar yoksa varsayılan 15 dakika.
     pub fn idle_threshold_sn(&self) -> u32 {
         self.settings.read().expect("ayar kilidi").as_ref().map_or(15 * 60, |s| s.bosta_esigi_sn)
     }

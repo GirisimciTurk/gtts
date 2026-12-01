@@ -16,7 +16,6 @@ pub struct Config {
     pub server_ca_file: Option<PathBuf>,
     pub flush_interval: Duration,
     /// Tepsi kanalının soket yolu; yoksa platform varsayılanı.
-    #[cfg_attr(not(unix), allow(dead_code))]
     pub socket_path: Option<PathBuf>,
 }
 

@@ -84,13 +84,10 @@ impl Sender {
         }
         Ok(res.json().await.context("yenileme yanıtı okunamadı")?)
     }
-
-    #[cfg_attr(not(unix), allow(dead_code))]
     pub fn is_connected(&self) -> bool {
         self.connected.load(Ordering::Relaxed)
     }
 
-    #[cfg_attr(not(unix), allow(dead_code))]
     /// Tepsinin sunucu çağrısı (yol izni çağıran tarafta denetlenir). Yanıt gövdesi JSON değilse null döner.
     pub async fn api(&self, method: &str, path: &str, body: Option<serde_json::Value>) -> Result<(u16, serde_json::Value), SendError> {
         let url = format!("{}{path}", self.server_url);

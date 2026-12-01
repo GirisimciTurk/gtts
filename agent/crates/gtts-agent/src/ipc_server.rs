@@ -1,17 +1,17 @@
-//! Sistem sürecinin yerel soket sunucusu (Unix). Tepsi uygulaması (kullanıcı süreci) buraya bağlanır:
+//! Sistem sürecinin yerel kanal sunucusu (Unix soketi; Windows'ta named pipe). Tepsi uygulaması
+//! (kullanıcı süreci) buraya bağlanır:
 //! boşta algılama bildirimlerini gönderir, sunucu çağrılarını bu süreç üzerinden yapar ve mola
 //! penceresi bildirimlerini alır. Bkz. `gtts_agent_core::ipc`.
 //!
-//! Güvenlik: soket herkese açık izinlidir (0666) ama her bağlantının kullanıcısı işletim sisteminden
-//! (SO_PEERCRED) okunur; yalnızca bu bilgisayarda yerel grafik oturumu olan kullanıcılar kabul edilir.
+//! Güvenlik (Unix): soket herkese açık izinlidir (0666) ama her bağlantının kullanıcısı işletim
+//! sisteminden (SO_PEERCRED) okunur; yalnızca bu bilgisayarda yerel grafik oturumu olan kullanıcılar
+//! kabul edilir. Windows: pipe'a yalnızca SYSTEM, yöneticiler ve etkileşimli kullanıcılar erişebilir
+//! (güvenlik tanımlayıcısı) ve bağlanan sürecin etkileşimli bir oturumda (session 0 değil) olduğu denetlenir.
 //! Tepsi yalnızca izinli `/agent/...` yollarını çağırabilir; kayıt ve olay gönderimi yapamaz.
 
-use std::{
-    path::{Path, PathBuf},
-    sync::{
-        Arc,
-        atomic::{AtomicBool, Ordering},
-    },
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, Ordering},
 };
 
 use anyhow::Context;
@@ -20,12 +20,11 @@ use gtts_agent_core::{
     ipc::{Message, PROTOCOL_VERSION, Request, Status, api_path_allowed},
 };
 use tokio::{
-    io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
-    net::{UnixListener, UnixStream},
+    io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt, BufReader},
     sync::{broadcast, mpsc},
 };
 
-use crate::{gate::Gate, platform, sender::Sender};
+use crate::{gate::Gate, sender::Sender};
 
 /// Bir mesajın en fazla boyutu (bayt); daha uzun satır bağlantıyı kapatır.
 const MAX_LINE: usize = 256 * 1024;
@@ -55,18 +54,22 @@ impl IpcState {
     }
 }
 
-pub fn default_socket_path() -> PathBuf {
-    PathBuf::from("/run/gtts-agent/agent.sock")
+/// Kanalın varsayılan adresi: Unix soket yolu ya da Windows pipe adı.
+pub fn default_endpoint() -> String {
+    if cfg!(windows) { r"\\.\pipe\gtts-agent".to_owned() } else { "/run/gtts-agent/agent.sock".to_owned() }
 }
 
-/// Soketi açar ve bağlantıları kabul eden görevi başlatır.
-pub fn spawn(path: &Path, state: Arc<IpcState>) -> anyhow::Result<()> {
+/// Kanalı açar ve bağlantıları kabul eden görevi başlatır.
+#[cfg(unix)]
+pub fn spawn(endpoint: &str, state: Arc<IpcState>) -> anyhow::Result<()> {
+    use std::path::Path;
+    let path = Path::new(endpoint);
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).with_context(|| format!("{} oluşturulamadı", dir.display()))?;
     }
     // Önceki çalıştırmadan kalan soket dosyası.
     let _ = std::fs::remove_file(path);
-    let listener = UnixListener::bind(path).with_context(|| format!("soket açılamadı: {}", path.display()))?;
+    let listener = tokio::net::UnixListener::bind(path).with_context(|| format!("soket açılamadı: {}", path.display()))?;
     {
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o666))?;
@@ -79,6 +82,11 @@ pub fn spawn(path: &Path, state: Arc<IpcState>) -> anyhow::Result<()> {
                 Ok((stream, _)) => {
                     let state = state.clone();
                     tokio::spawn(async move {
+                        let Some(uid) = authorized_unix(&stream).await else {
+                            tracing::warn!("yerel oturumu olmayan bir kullanıcı tepsi kanalına bağlanmak istedi; reddedildi");
+                            return;
+                        };
+                        tracing::info!(uid, "tepsi bağlandı");
                         if let Err(e) = serve(stream, state).await {
                             tracing::debug!(error = %e, "tepsi bağlantısı kapandı");
                         }
@@ -91,19 +99,44 @@ pub fn spawn(path: &Path, state: Arc<IpcState>) -> anyhow::Result<()> {
     Ok(())
 }
 
-async fn authorized(stream: &UnixStream) -> Option<u32> {
+#[cfg(unix)]
+async fn authorized_unix(stream: &tokio::net::UnixStream) -> Option<u32> {
     let uid = stream.peer_cred().ok()?.uid();
+    // SAFETY: getuid her zaman başarılıdır ve bellek erişimi yapmaz.
+    let own = unsafe { libc::getuid() };
     // Ajanla aynı kullanıcı (geliştirme) ya da yerel grafik oturumu olan kullanıcı.
-    if uid == own_uid() || platform::uid_has_local_session(uid).await {
-        Some(uid)
-    } else {
-        None
-    }
+    (uid == own || crate::platform::uid_has_local_session(uid).await).then_some(uid)
 }
 
-fn own_uid() -> u32 {
-    // SAFETY: getuid her zaman başarılıdır ve bellek erişimi yapmaz.
-    unsafe { libc::getuid() }
+#[cfg(windows)]
+pub fn spawn(endpoint: &str, state: Arc<IpcState>) -> anyhow::Result<()> {
+    let name = endpoint.to_owned();
+    let mut server = crate::platform::pipe::create(&name, true).with_context(|| format!("pipe açılamadı: {name}"))?;
+    tracing::info!(pipe = %name, "tepsi kanalı dinleniyor");
+    tokio::spawn(async move {
+        loop {
+            if let Err(e) = server.connect().await {
+                tracing::warn!(error = %e, "tepsi bağlantısı kabul edilemedi");
+                continue;
+            }
+            let connected = server;
+            server = match crate::platform::pipe::create(&name, false) {
+                Ok(s) => s,
+                Err(e) => return tracing::error!(error = %e, "yeni pipe örneği açılamadı; tepsi kanalı durdu"),
+            };
+            let state = state.clone();
+            tokio::spawn(async move {
+                let Some(session) = crate::platform::pipe::client_session(&connected) else {
+                    return tracing::warn!("servis oturumundan tepsi kanalına bağlanma girişimi reddedildi");
+                };
+                tracing::info!(oturum = session, "tepsi bağlandı");
+                if let Err(e) = serve(connected, state).await {
+                    tracing::debug!(error = %e, "tepsi bağlantısı kapandı");
+                }
+            });
+        }
+    });
+    Ok(())
 }
 
 async fn send(w: &mut (impl AsyncWriteExt + Unpin), msg: &Message) -> std::io::Result<()> {
@@ -112,13 +145,8 @@ async fn send(w: &mut (impl AsyncWriteExt + Unpin), msg: &Message) -> std::io::R
     w.write_all(&line).await
 }
 
-async fn serve(stream: UnixStream, state: Arc<IpcState>) -> anyhow::Result<()> {
-    let Some(uid) = authorized(&stream).await else {
-        tracing::warn!("yerel oturumu olmayan bir kullanıcı tepsi kanalına bağlanmak istedi; reddedildi");
-        return Ok(());
-    };
-    tracing::info!(uid, "tepsi bağlandı");
-    let (read, mut write) = stream.into_split();
+async fn serve<S: AsyncRead + AsyncWrite + Send + 'static>(stream: S, state: Arc<IpcState>) -> anyhow::Result<()> {
+    let (read, mut write) = tokio::io::split(stream);
     let mut lines = BufReader::new(read).lines();
     let mut notify = state.notify.subscribe();
     let (reply_tx, mut reply_rx) = mpsc::channel::<Message>(32);

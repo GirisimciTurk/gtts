@@ -276,6 +276,7 @@ Yapılan:
 - Kişisel cihazda "Güne başla" / "Günü kapat"
 - Kuyruk şifrelemesi (satır düzeyi XChaCha20-Poly1305) ve Linux anahtar deposu (systemd-creds)
 - Sertifika yenileme (`POST /agent/renew`; ajan bitişe 30 gün kala kendisi yeniler, önceki sertifika bir sonraki yenilemeye kadar geçerli)
+- Windows sistem servisi: servis denetim iletilerinden oturum/kilit/uyku olayları (WTS), named pipe tepsi kanalı (SYSTEM/yönetici/etkileşimli kullanıcı, session 0 reddi), DPAPI anahtar deposu, ağ geçidi MAC (GetIpForwardTable2/GetIpNetTable2), `packaging/windows/install.ps1`. Windows hedefine çapraz derlenip CI'da test edilir; gerçek Windows makinesinde denenmedi
 - Pencereler: saha bildirimi (bildirim, durum, gerçekleşen saatler), toplantı katılımcısı seçimi, gelen toplantı önerileri (5 dk'da bir yoklanır)
 - Yönetim (sistem yöneticisi): `GET /admin/devices`, cihaz devre dışı/etkin, `GET/PUT /admin/offices/{kod}`; `audit_log`
 - `GET /me/leave-balance` (yıllık izin hak edişi İş Kanunu m.53'e göre günlük işte; TR çalışanları) ve `GET /me/access-log`
@@ -290,9 +291,10 @@ Yapılan:
 - Bütün hatalar ortak `{ hata, ayrinti? }` biçiminde döner
 
 Sıradaki:
-- Windows (DPAPI) ve macOS (System keychain) anahtar deposu; token dosyasının da depoya taşınması
-- Platform toplayıcıları ve tepsi (Windows → macOS): olaylar, boşta algılama, tepsi simgesi, named pipe kanalı; X11 boşta algılama
-- Windows ve macOS'ta ağ geçidi MAC adresi; paketlerin imzalanması ve apt/pacman deposu (4. aşama)
+- macOS (System keychain) anahtar deposu; token dosyasının da depoya taşınması
+- Windows tepsisi ve boşta algılama (GetLastInputInfo), oturum başına tepsi başlatma; Windows paketi (MSI) ve CI'da Windows paketi
+- macOS ajanı (LaunchDaemon/Agent, olaylar, boşta algılama, tepsi, keychain); X11 boşta algılama
+- macOS'ta ağ geçidi MAC adresi; paketlerin imzalanması ve apt/pacman deposu (4. aşama)
 - Ekip arkadaşı için süresiz görünümler (plan kartları) ve İK için yalnızca mesai kolonları (görünüm)
 - Vekalet atamasının CRM'den aktarımı (CRM ekranı ve uç nokta)
 - Yönetici tarafı: saha ve düzeltme onayı (`/field-days/{id}/decision`, `/corrections`), ekip kartları (`/plans`), "plan yok" bildirimi

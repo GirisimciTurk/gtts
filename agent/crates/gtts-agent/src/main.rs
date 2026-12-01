@@ -8,13 +8,14 @@ mod config;
 mod gate;
 mod http;
 mod identity;
-#[cfg(unix)]
 mod ipc_server;
 mod keystore;
 mod oauth;
 mod platform;
 mod register;
 mod sender;
+#[cfg(windows)]
+mod service;
 
 use std::sync::{Arc, Mutex};
 
@@ -36,10 +37,38 @@ const USAGE: &str = "Kullanım:
 Ortam değişkenleri: GTTS_SERVER_URL, GTTS_CRM_ISSUER, GTTS_STATE_DIR, GTTS_SERVER_CA_FILE (geliştirme),
 GTTS_SOCKET (tepsi kanalı; varsayılan /run/gtts-agent/agent.sock), GTTS_FLUSH_SECS, RUST_LOG";
 
-#[tokio::main(flavor = "multi_thread", worker_threads = 2)]
-async fn main() -> anyhow::Result<()> {
-    tracing_subscriber::fmt().with_env_filter(tracing_subscriber::EnvFilter::from_default_env()).init();
+fn main() -> anyhow::Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
+
+    // Windows servis yöneticisi `gtts-agent service` ile başlatır; günlük dosyaya yazılır.
+    #[cfg(windows)]
+    if args.first().map(String::as_str) == Some("service") {
+        let log = config::Config::from_env().ok().map(|c| c.state_dir.join("agent.log"));
+        init_logging(log.as_deref());
+        return service::run();
+    }
+
+    init_logging(None);
+    tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build()?.block_on(cli(args))
+}
+
+fn init_logging(file: Option<&std::path::Path>) {
+    let filter = tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into());
+    match file.and_then(|p| std::fs::OpenOptions::new().create(true).append(true).open(p).ok()) {
+        Some(f) => tracing_subscriber::fmt().with_env_filter(filter).with_ansi(false).with_writer(Mutex::new(f)).init(),
+        None => tracing_subscriber::fmt().with_env_filter(filter).init(),
+    }
+}
+
+/// Servis durdurma isteği (Windows servis denetim işleyicisi bildirir).
+static STOP: std::sync::OnceLock<Arc<tokio::sync::Notify>> = std::sync::OnceLock::new();
+
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn set_stop_signal(notify: Arc<tokio::sync::Notify>) {
+    let _ = STOP.set(notify);
+}
+
+async fn cli(args: Vec<String>) -> anyhow::Result<()> {
     let config = config::Config::from_env().context("yapılandırma okunamadı")?;
 
     match args.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
@@ -53,7 +82,7 @@ async fn main() -> anyhow::Result<()> {
     }
 }
 
-async fn run(config: config::Config) -> anyhow::Result<()> {
+pub async fn run(config: config::Config) -> anyhow::Result<()> {
     let state = Arc::new(identity::StateDir::new(&config.state_dir));
     let device = state.load_device()?;
     let tokens = state.load_tokens()?.context("tokens.json yok; `gtts-agent register` ile yeniden giriş yapın")?;
@@ -108,7 +137,6 @@ async fn run(config: config::Config) -> anyhow::Result<()> {
     // Tepsinin bildirdiği boşta durumu: boştayken HEARTBEAT gönderilmez.
     let idle = Arc::new(std::sync::atomic::AtomicBool::new(false));
 
-    #[cfg(unix)]
     {
         let ipc = Arc::new(ipc_server::IpcState {
             sender: sender.clone(),
@@ -119,8 +147,8 @@ async fn run(config: config::Config) -> anyhow::Result<()> {
             device_id: device.device_id,
             sahiplik: device.sahiplik.clone(),
         });
-        let path = config.socket_path.clone().unwrap_or_else(ipc_server::default_socket_path);
-        if let Err(e) = ipc_server::spawn(&path, ipc.clone()) {
+        let endpoint = config.socket_path.as_ref().map_or_else(ipc_server::default_endpoint, |p| p.to_string_lossy().into_owned());
+        if let Err(e) = ipc_server::spawn(&endpoint, ipc.clone()) {
             tracing::warn!(error = format!("{e:#}"), "tepsi kanalı açılamadı; boşta algılama ve tepsi menüsü çalışmayacak");
         }
         // Durum değişikliklerini (toplama penceresi, sunucu bağlantısı) bağlı tepsilere bildir.
@@ -247,5 +275,11 @@ async fn shutdown_signal() {
         }
     }
     #[cfg(not(unix))]
-    let _ = tokio::signal::ctrl_c().await;
+    {
+        let stop = STOP.get().cloned();
+        tokio::select! {
+            _ = tokio::signal::ctrl_c() => {}
+            _ = async { match stop { Some(s) => s.notified().await, None => std::future::pending().await } } => {}
+        }
+    }
 }

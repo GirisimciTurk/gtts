@@ -1,8 +1,6 @@
 //! Sistem sürecine (ajan servisi) yerel soketle bağlanan istemci. Bağlantı koparsa yeniden bağlanır.
 //! Tepsi sunucuya doğrudan bağlanmaz; bütün sunucu çağrıları buradan, sistem süreci üzerinden gider.
 
-// Windows kanalı (named pipe) henüz yok; o yolda Unix kodu derlenmez.
-#![cfg_attr(not(unix), allow(unused_imports, dead_code))]
 
 use std::{
     collections::HashMap,
@@ -41,8 +39,10 @@ pub struct AgentClient {
     last_idle: Mutex<Option<Request>>,
 }
 
+/// Kanal adresi: `GTTS_SOCKET`, yoksa Linux'ta `/run/gtts-agent/agent.sock`, Windows'ta `\\.\pipe\gtts-agent`.
 pub fn socket_path() -> PathBuf {
-    std::env::var_os("GTTS_SOCKET").map_or_else(|| PathBuf::from("/run/gtts-agent/agent.sock"), PathBuf::from)
+    let default = if cfg!(windows) { r"\\.\pipe\gtts-agent" } else { "/run/gtts-agent/agent.sock" };
+    std::env::var_os("GTTS_SOCKET").map_or_else(|| PathBuf::from(default), PathBuf::from)
 }
 
 impl AgentClient {
@@ -107,17 +107,6 @@ impl AgentClient {
         }
     }
 
-    /// TODO: Windows'ta named pipe.
-    #[cfg(not(unix))]
-    async fn session(
-        &self,
-        path: &Path,
-        _outgoing: &mut mpsc::UnboundedReceiver<Request>,
-        _status: &watch::Sender<Option<Status>>,
-    ) -> anyhow::Result<()> {
-        Err(anyhow!("bu platformda ajan servisi kanalı henüz yok ({})", path.display()))
-    }
-
     #[cfg(unix)]
     async fn session(
         &self,
@@ -128,7 +117,37 @@ impl AgentClient {
         use anyhow::Context;
         let stream = tokio::net::UnixStream::connect(path).await.with_context(|| format!("{} açılamadı", path.display()))?;
         tracing::info!(soket = %path.display(), "ajan servisine bağlanıldı");
-        let (read, mut write) = stream.into_split();
+        self.pump(stream, outgoing, status).await
+    }
+
+    #[cfg(windows)]
+    async fn session(
+        &self,
+        path: &Path,
+        outgoing: &mut mpsc::UnboundedReceiver<Request>,
+        status: &watch::Sender<Option<Status>>,
+    ) -> anyhow::Result<()> {
+        use tokio::net::windows::named_pipe::ClientOptions;
+        /// Bütün pipe örnekleri meşgul.
+        const ERROR_PIPE_BUSY: i32 = 231;
+        let stream = loop {
+            match ClientOptions::new().open(path.as_os_str()) {
+                Ok(c) => break c,
+                Err(e) if e.raw_os_error() == Some(ERROR_PIPE_BUSY) => tokio::time::sleep(Duration::from_millis(200)).await,
+                Err(e) => return Err(anyhow!("{} açılamadı: {e}", path.display())),
+            }
+        };
+        tracing::info!(pipe = %path.display(), "ajan servisine bağlanıldı");
+        self.pump(stream, outgoing, status).await
+    }
+
+    async fn pump<S: tokio::io::AsyncRead + tokio::io::AsyncWrite>(
+        &self,
+        stream: S,
+        outgoing: &mut mpsc::UnboundedReceiver<Request>,
+        status: &watch::Sender<Option<Status>>,
+    ) -> anyhow::Result<()> {
+        let (read, mut write) = tokio::io::split(stream);
         let mut lines = BufReader::new(read).lines();
 
         let mut first = vec![Request::Merhaba { surum: PROTOCOL_VERSION }];
@@ -161,7 +180,6 @@ impl AgentClient {
     }
 }
 
-#[cfg(unix)]
 async fn write_line(w: &mut (impl AsyncWriteExt + Unpin), req: &Request) -> anyhow::Result<()> {
     let mut line = serde_json::to_vec(req)?;
     line.push(b'\n');

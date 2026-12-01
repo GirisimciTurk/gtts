@@ -18,6 +18,12 @@ use tokio::sync::mpsc::Sender;
 mod linux;
 #[cfg(target_os = "linux")]
 mod netinfo_linux;
+#[cfg(windows)]
+mod netinfo_windows;
+#[cfg(windows)]
+pub mod pipe;
+#[cfg(windows)]
+pub mod windows;
 
 /// Kullanıcının bu bilgisayarda yerel grafik oturumu var mı (tepsi kanalına bağlanma yetkisi).
 #[cfg(unix)]
@@ -35,8 +41,10 @@ pub async fn uid_has_local_session(uid: u32) -> bool {
 pub fn gateway_mac() -> Option<String> {
     #[cfg(target_os = "linux")]
     return netinfo_linux::gateway_mac();
-    #[cfg(not(target_os = "linux"))]
-    None // TODO: Windows GetIpNetTable2, macOS `route get default` + ARP
+    #[cfg(windows)]
+    return netinfo_windows::gateway_mac();
+    #[cfg(not(any(target_os = "linux", windows)))]
+    None // TODO: macOS `route get default` + ARP
 }
 
 /// Toplayıcıları başlatır. Dönen bayrak, kullanıcının bilgisayar başında olabileceğini
@@ -50,7 +58,14 @@ pub fn spawn_collectors(tx: Sender<AgentEvent>) -> Arc<AtomicBool> {
         present
     }
 
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(windows)]
+    {
+        let present = Arc::new(AtomicBool::new(false));
+        windows::spawn(tx, present.clone());
+        present
+    }
+
+    #[cfg(not(any(target_os = "linux", windows)))]
     {
         let _ = tx;
         tracing::warn!("bu platform için olay toplayıcı henüz yazılmadı; yalnızca HEARTBEAT gönderilecek");
