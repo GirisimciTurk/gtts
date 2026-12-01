@@ -95,9 +95,14 @@ Zaman Servisinin portu dışarı açılmaz; `X-Client-Cert` başlığına yalnı
 - **Satır düzeyi güvenlik (RLS):** CRM kullanıcısı adına yapılan sorgular `withViewer` ile tek bir
   salt okunur işlemde `gtts_kullanici` rolüne geçer ve izleyeni `gtts.kullanici`/`gtts.ik` ayarlarıyla
   bildirir. Politikalar (0009): süre verisi (time_entries, classifications, allocations, timer_events,
-  daily_plans) kendisi ve yönetici zinciri; daily_summaries ayrıca İK; ham olaylar, toplantılar, izin ve
-  saha canlı durum görünürlüğüyle (ekip, yönetici zinciri, ofis müdürü, İK). Ajan, senkronizasyon ve
-  işler `gtts_app` rolüyle çalışır. Yeni bir CRM ekranı uç noktası mutlaka `withViewer` içinde okumalıdır.
+  daily_plans, daily_summaries) kendisi ve yönetici zinciri; ham olaylar ve toplantılar canlı durum
+  görünürlüğüyle (ekip, yönetici zinciri, ofis müdürü, İK). Kolon düzeyi (0013): tablolar en dar kapsamla
+  açılır, daha geniş kitle kırpılmış görünümlerden okur — `mesai_ozetleri` (İK: yalnızca mesai kolonları),
+  `plan_kartlari` (ekip arkadaşı: plan/rapor ve görevler, süresiz), `izin_gorunumu` (ekip ve ofis müdürü
+  yalnızca "izinli"; yönetici türü görür ama raporlu gün türsüz; İK türüyle), `saha_gorunumu` (ekip ve
+  ofis müdürü yalnızca "sahada"; yönetici ve İK notuyla). tasks ve daily_plan_items da RLS altındadır.
+  Ajan, senkronizasyon ve işler `gtts_app` rolüyle çalışır. Yeni bir CRM ekranı uç noktası mutlaka
+  `withViewer` içinde okumalıdır.
 - Ham SQL okumaları `queryRows` ile yapılır: `db.execute` zaman damgalarını metin döndürür.
 
 ## Günlük hesaplama
@@ -272,6 +277,7 @@ Yapılan:
 - Tepsi kanalı (Unix soketi), `gtts-tray` (StatusNotifierItem tepsi, toplantı düğmesi, Wayland/GNOME boşta algılama)
 - `gtts-ui` pencereleri: mola, sabah planı (görev seçimi, yeni görev, ertele, zamanlayıcı), akşam raporu (durumlar, dağıtım, onay); sunucunun pencere ipuçları
 - RLS (kullanıcı bağlamı, kapsam fonksiyonları, politikalar) ve aylık bölüm işi
+- Kolon düzeyi görünürlük: İK için mesai görünümü, ekip arkadaşı için süresiz plan kartları, izin türü ve saha notu maskeleme
 - Linux paketleri (.deb, pacman), kurulum sonrası servisler; ajan `/etc/gtts-agent/agent.env`'i okur
 - Kişisel cihazda "Güne başla" / "Günü kapat"
 - Kuyruk şifrelemesi (satır düzeyi XChaCha20-Poly1305) ve Linux anahtar deposu (systemd-creds)
@@ -295,7 +301,6 @@ Sıradaki:
 - Windows paketi (MSI, WiX) ve CI'da Windows paketi; gerçek Windows makinesinde uçtan uca deneme
 - macOS ajanı (LaunchDaemon/Agent, olaylar, boşta algılama, tepsi, keychain); X11 boşta algılama
 - macOS'ta ağ geçidi MAC adresi; paketlerin imzalanması ve apt/pacman deposu (4. aşama)
-- Ekip arkadaşı için süresiz görünümler (plan kartları) ve İK için yalnızca mesai kolonları (görünüm)
 - Vekalet atamasının CRM'den aktarımı (CRM ekranı ve uç nokta)
 - Yönetici tarafı: saha ve düzeltme onayı (`/field-days/{id}/decision`, `/corrections`), ekip kartları (`/plans`), "plan yok" bildirimi
 - İzin talep ve onay akışı (bakiyeden düşüm, tatillerin hariç tutulması), İK bakiye düzeltmesi

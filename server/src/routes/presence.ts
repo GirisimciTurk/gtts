@@ -68,7 +68,10 @@ export const presenceRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPlu
     );
   };
 
-/** Görünür kişilerin canlı durumu; `db` izleyen bağlamındadır (RLS ham olayları da sınırlar). */
+/**
+ * Görünür kişilerin canlı durumu; `db` izleyen bağlamındadır (RLS ham olayları da sınırlar).
+ * İzin ve saha, türü ve notu gizleyen görünümlerden okunur (izin_gorunumu, saha_gorunumu).
+ */
 async function live(db: Db, user: AuthUser, ofis: number | null) {
   const now = new Date();
   const ids = await presenceVisibleEmployees(db, user, businessDayOf(now, user.saatDilimi));
@@ -88,13 +91,12 @@ async function live(db: Db, user: AuthUser, ofis: number | null) {
       WHERE employee_id = ANY(${pids}::uuid[])
         AND cihaz_zamani >= ${new Date(now.getTime() - LOOKBACK_MS).toISOString()} AND cihaz_zamani <= ${n}`),
     queryRows<{ employee_id: string }>(db, sql`
-      SELECT DISTINCT r.employee_id FROM leave_requests r JOIN leave_types t ON t.id = r.leave_type_id
-      WHERE r.employee_id = ANY(${pids}::uuid[]) AND r.baslangic <= ${n} AND r.bitis > ${n}
-        AND (r.durum = 'ONAYLANDI' OR (r.durum = 'BEKLIYOR' AND t.ozel_nitelikli))`),
+      SELECT DISTINCT employee_id FROM izin_gorunumu
+      WHERE employee_id = ANY(${pids}::uuid[]) AND baslangic <= ${n} AND bitis > ${n} AND etkin`),
     queryRows<{ employee_id: string }>(db, sql`
-      SELECT DISTINCT employee_id FROM field_days
-      WHERE employee_id = ANY(${pids}::uuid[]) AND durum = 'ONAYLANDI'
-        AND coalesce(gerceklesen, planlanan) @> ${n}::timestamptz`),
+      SELECT DISTINCT employee_id FROM saha_gorunumu
+      WHERE employee_id = ANY(${pids}::uuid[]) AND (durum IS NULL OR durum = 'ONAYLANDI')
+        AND aralik @> ${n}::timestamptz`),
     queryRows<{ employee_id: string }>(db, sql`
       SELECT DISTINCT employee_id FROM calendar_events
       WHERE employee_id = ANY(${pids}::uuid[]) AND baslangic <= ${n} AND ${meetingEnd} > ${n}`),
