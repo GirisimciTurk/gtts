@@ -2,6 +2,7 @@
  * Günlük hesaplama işi. Zaman Servisi sürecinin içinde belirli aralıklarla çalışır; birden çok
  * sunucu örneği varsa PostgreSQL advisory lock ile yalnızca biri işler.
  *
+ * 0. agent_events'in bu ay ve sonraki iki ayının bölümlerini açar (yoksa).
  * 1. Kapanmış son 3 iş gününden özeti olmayanları kuyruğa ekler (olay gelmeyen günler dahil:
  *    izin, tatil ve devamsızlık günleri de özet satırı alır).
  * 2. Kuyruktaki kapanmış günleri yeniden hesaplar. Ajan olayları, düzeltmeler ve sınıflandırmalar
@@ -44,8 +45,14 @@ export async function runDailyCompute(db: Db, now = new Date(), log?: FastifyBas
   }
 }
 
+/** agent_events için bu ay ve sonraki iki ayın bölümleri (fonksiyon tablo sahibi yetkisiyle çalışır). */
+export const PARTITION_MONTHS_AHEAD = 2;
+
 async function runLocked(db: Db, now: Date, log?: FastifyBaseLogger): Promise<RunResult> {
   const n = now.toISOString();
+  await db.execute(sql`
+    SELECT gtts_ensure_month_partition((date_trunc('month', ${n}::timestamptz) + make_interval(months => m))::date)
+    FROM generate_series(0, ${PARTITION_MONTHS_AHEAD}::int) AS m`);
   const closed = lastClosedDay(n, sql`e.saat_dilimi`);
 
   const enqueued = await db.execute(sql`

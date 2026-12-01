@@ -13,10 +13,10 @@ import {
   type DaySummary,
   type TimelineEntry,
 } from "@gtts/api";
-import { queryRows, type Db } from "../db/client.js";
+import { queryRows, withViewer, type Db } from "../db/client.js";
 import { requireUser, type UserAuthOptions } from "../auth/user-token.js";
 import type { DayTotals, TimeEntry } from "../compute/day.js";
-import { computeEmployeeDay, loadEmployee, recomputeDay, type EmployeeRow } from "../compute/recompute.js";
+import { computeEmployeeDay, loadEmployee, type EmployeeRow } from "../compute/recompute.js";
 import { addDays, businessDayOf, isoWeekday } from "../compute/tz.js";
 
 interface SummaryRow {
@@ -116,8 +116,8 @@ async function officeName(db: Db, officeId: number | null): Promise<string | nul
 }
 
 /**
- * Bir günün özeti: gün kapandıysa kayıtlı özet (yoksa şimdi hesaplanıp kaydedilir),
- * kapanmadıysa o ana kadar canlı hesaplama.
+ * Bir günün özeti: kayıtlı özet varsa o (kesin), yoksa canlı hesaplama. Kaydetmeyi hesaplama işi yapar;
+ * bu uçlar kullanıcı bağlamında (RLS) yalnızca okur.
  */
 async function daySummary(
   db: Db,
@@ -127,9 +127,6 @@ async function daySummary(
   stored: SummaryRow | undefined,
   withTimeline: boolean,
 ): Promise<{ ozet: DaySummary; zaman_cizelgesi: TimelineEntry[] }> {
-  if (!stored && (await recomputeDay(db, emp.id, tarih, now))) {
-    stored = (await storedSummaries(db, emp.id, tarih, tarih)).get(tarih);
-  }
   if (stored) {
     let zaman_cizelgesi: TimelineEntry[] = [];
     if (withTimeline) {
@@ -170,9 +167,11 @@ export const meRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPluginAsy
         if (req.params.tarih > businessDayOf(now, user.saatDilimi)) {
           return reply.code(400).send({ hata: "Gelecek bir gün sorgulanamaz" });
         }
-        const emp = (await loadEmployee(db, user.employeeId))!;
-        const stored = (await storedSummaries(db, emp.id, req.params.tarih, req.params.tarih)).get(req.params.tarih);
-        return daySummary(db, emp, req.params.tarih, now, stored, true);
+        return withViewer(db, { employeeId: user.employeeId, ik: user.roller.has("IK") }, async (vdb) => {
+          const emp = (await loadEmployee(vdb, user.employeeId))!;
+          const stored = (await storedSummaries(vdb, emp.id, req.params.tarih, req.params.tarih)).get(req.params.tarih);
+          return daySummary(vdb, emp, req.params.tarih, now, stored, true);
+        });
       },
     );
 
@@ -196,13 +195,15 @@ export const meRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPluginAsy
 
         const pazartesi = addDays(tarih, 1 - isoWeekday(tarih));
         const pazar = addDays(pazartesi, 6);
-        const emp = (await loadEmployee(db, user.employeeId))!;
-        const stored = await storedSummaries(db, emp.id, pazartesi, pazar);
-
-        const gunler: DaySummary[] = [];
-        for (let d = pazartesi; d <= pazar && d <= bugun; d = addDays(d, 1)) {
-          gunler.push((await daySummary(db, emp, d, now, stored.get(d), false)).ozet);
-        }
+        const gunler = await withViewer(db, { employeeId: user.employeeId, ik: user.roller.has("IK") }, async (vdb) => {
+          const emp = (await loadEmployee(vdb, user.employeeId))!;
+          const stored = await storedSummaries(vdb, emp.id, pazartesi, pazar);
+          const out: DaySummary[] = [];
+          for (let d = pazartesi; d <= pazar && d <= bugun; d = addDays(d, 1)) {
+            out.push((await daySummary(vdb, emp, d, now, stored.get(d), false)).ozet);
+          }
+          return out;
+        });
         const sum = (k: keyof MyWeekResponse["toplam"]) => gunler.reduce((s, g) => s + g[k], 0);
         return {
           hafta_baslangic: pazartesi,

@@ -90,8 +90,14 @@ Zaman Servisinin portu dışarı açılmaz; `X-Client-Cert` başlığına yalnı
   ve SQL ile uyumlu tutulur. Bölümleme, EXCLUDE kısıtları, roller ve RLS yalnızca SQL'dedir.
 - Uygulama `gtts_app`, imha işi `gtts_imha` rolüyle bağlanır. Ham olay ve girdi tablolarında
   uygulamanın UPDATE/DELETE yetkisi yoktur.
-- `agent_events` aylık bölümlenir. Zamanlanmış iş her ay tablo sahibi olarak
-  `SELECT gtts_ensure_month_partition(<gelecek ay>)` çağırmalıdır (henüz yazılmadı).
+- `agent_events` aylık bölümlenir. Günlük hesaplama işi her turda bu ay ve sonraki iki ayın bölümünü
+  açar (`gtts_ensure_month_partition`, tablo sahibi yetkisiyle çalışan SECURITY DEFINER fonksiyon).
+- **Satır düzeyi güvenlik (RLS):** CRM kullanıcısı adına yapılan sorgular `withViewer` ile tek bir
+  salt okunur işlemde `gtts_kullanici` rolüne geçer ve izleyeni `gtts.kullanici`/`gtts.ik` ayarlarıyla
+  bildirir. Politikalar (0009): süre verisi (time_entries, classifications, allocations, timer_events,
+  daily_plans) kendisi ve yönetici zinciri; daily_summaries ayrıca İK; ham olaylar, toplantılar, izin ve
+  saha canlı durum görünürlüğüyle (ekip, yönetici zinciri, ofis müdürü, İK). Ajan, senkronizasyon ve
+  işler `gtts_app` rolüyle çalışır. Yeni bir CRM ekranı uç noktası mutlaka `withViewer` içinde okumalıdır.
 - Ham SQL okumaları `queryRows` ile yapılır: `db.execute` zaman damgalarını metin döndürür.
 
 ## Günlük hesaplama
@@ -239,6 +245,7 @@ Yapılan:
 - Linux toplayıcısı (logind): LOGON/LOGOFF, LOCK/UNLOCK, SLEEP/WAKE; HEARTBEAT yalnızca kullanıcı başındayken; systemd servisi
 - Tepsi kanalı (Unix soketi), `gtts-tray` (StatusNotifierItem tepsi, toplantı düğmesi, Wayland/GNOME boşta algılama)
 - `gtts-ui` pencereleri: mola, sabah planı (görev seçimi, yeni görev, ertele, zamanlayıcı), akşam raporu (durumlar, dağıtım, onay); sunucunun pencere ipuçları
+- RLS (kullanıcı bağlamı, kapsam fonksiyonları, politikalar) ve aylık bölüm işi
 - `GET /agent/config`, kişisel cihaz toplama pencereleri (ajan ve sunucu), birim bazında boşta eşiği, ağ geçidi MAC adresi (Linux)
 - Çalışan girdileri: `POST /agent/classify` (mola penceresi), `PUT /agent/timer`, `GET/POST /agent/tasks`,
   `POST /agent/meeting` (başlat/bitir; bitirilmezse 2 saat sonra biter), katılımcı önerileri
@@ -257,7 +264,7 @@ Sıradaki:
 - Linux paketleri (.deb, pacman); Windows ve macOS'ta ağ geçidi MAC adresi
 - Kişisel cihazda "Güne başla" / "Günü kapat" (tepsi menüsü gelince)
 - Kuyruk şifrelemesi (SQLCipher + işletim sistemi anahtar deposu)
-- RLS politikaları ve aylık bölüm oluşturma işi
+- Ekip arkadaşı için süresiz görünümler (plan kartları) ve İK için yalnızca mesai kolonları (görünüm)
 - Vekalet ve ofis müdürü atamasının CRM'den aktarımı; ofis yönetimi (ağ parmak izi, öğle arası) uç noktaları
 - Yönetici tarafı: saha ve düzeltme onayı (`/field-days/{id}/decision`, `/corrections`), ekip kartları (`/plans`), "plan yok" bildirimi
 - "Benim günüm" kalanları: izin bakiyesi, verisini kimin görüntülediği (access_log)

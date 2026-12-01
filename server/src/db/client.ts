@@ -27,3 +27,35 @@ export async function queryRows<T>(db: Db, query: SQL): Promise<T[]> {
   const res = await db.$client.query(text, params);
   return res.rows as T[];
 }
+
+export interface ViewerContext {
+  employeeId: string;
+  ik: boolean;
+}
+
+/**
+ * CRM kullanıcısı adına sorgu: tek bir işlem içinde `gtts_kullanici` rolüne geçer ve izleyeni
+ * bildirir; satır düzeyi güvenlik (migrations/0009_rls.sql) yalnızca izleyenin görebileceği
+ * satırları döndürür. Verilen `db` bu işleme bağlıdır; hesaplama kodu değişmeden kullanılabilir.
+ * Bu bağlamda yalnızca okuma yapılır.
+ */
+export async function withViewer<T>(db: Db, viewer: ViewerContext, fn: (scoped: Db) => Promise<T>): Promise<T> {
+  const client = await db.$client.connect();
+  try {
+    await client.query("BEGIN READ ONLY");
+    await client.query("SET LOCAL ROLE gtts_kullanici");
+    await client.query("SELECT set_config('gtts.kullanici', $1, true), set_config('gtts.ik', $2, true)", [
+      viewer.employeeId,
+      viewer.ik ? "true" : "false",
+    ]);
+    const scoped = drizzle(client, { schema }) as unknown as Db;
+    const result = await fn(scoped);
+    await client.query("COMMIT");
+    return result;
+  } catch (err) {
+    await client.query("ROLLBACK").catch(() => {});
+    throw err;
+  } finally {
+    client.release();
+  }
+}
