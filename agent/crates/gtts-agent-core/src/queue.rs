@@ -282,7 +282,7 @@ mod tests {
         assert!(!hay.contains("IDLE_START"));
         assert!(!hay.contains(&ev.cihaz_zamani.to_rfc3339()));
         assert_eq!(Queue::open(&path, &k).unwrap().peek(1).unwrap()[0].event, ev);
-        std::fs::remove_dir_all(dir).unwrap();
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
@@ -293,7 +293,8 @@ mod tests {
         assert!(q.peek(10).unwrap().is_empty());
         assert_eq!(q.take_discarded(), 1);
         assert!(q.is_empty().unwrap());
-        std::fs::remove_dir_all(dir).unwrap();
+        drop(q); // Windows açık dosyayı silmez
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
@@ -318,7 +319,7 @@ mod tests {
         drop(q);
         let hay = String::from_utf8_lossy(&std::fs::read(&path).unwrap()).into_owned();
         assert!(!hay.contains("WAKE"));
-        std::fs::remove_dir_all(dir).unwrap();
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
