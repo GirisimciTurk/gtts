@@ -131,3 +131,29 @@ export const PresenceResponse = z.object({
   kisiler: z.array(PresenceItem),
 });
 export type PresenceResponse = z.infer<typeof PresenceResponse>;
+
+/** GET /me/leave-balance — yıllık izin bakiyesi ve hareketleri (yeniden eskiye). */
+export const LeaveBalanceResponse = z.object({
+  /** Kalan gün: hak ediş + düzeltme − kullanım. */
+  bakiye_gun: z.number(),
+  hareketler: z.array(
+    z.object({
+      hareket: z.enum(["HAK_EDIS", "KULLANIM", "DUZELTME"]),
+      gun: z.number(),
+      zaman: Timestamp,
+      gerekce: z.string().nullable(),
+    }),
+  ),
+});
+
+/** GET /me/access-log — verimi kim, ne zaman, hangi kapsamda ve hangi gerekçeyle görüntüledi (son 90 gün). */
+export const AccessLogResponse = z.object({
+  kayitlar: z.array(
+    z.object({
+      zaman: Timestamp,
+      goruntuleyen: z.object({ employee_id: z.uuid(), ad_soyad: z.string().nullable() }),
+      kapsam: z.string(),
+      gerekce: z.string().nullable(),
+    }),
+  ),
+});

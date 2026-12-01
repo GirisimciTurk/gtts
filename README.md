@@ -266,6 +266,7 @@ Yapılan:
 - RLS (kullanıcı bağlamı, kapsam fonksiyonları, politikalar) ve aylık bölüm işi
 - Linux paketleri (.deb, pacman), kurulum sonrası servisler; ajan `/etc/gtts-agent/agent.env`'i okur
 - Kişisel cihazda "Güne başla" / "Günü kapat"
+- `GET /me/leave-balance` (yıllık izin hak edişi İş Kanunu m.53'e göre günlük işte; TR çalışanları) ve `GET /me/access-log`
 - `GET /agent/config`, kişisel cihaz toplama pencereleri (ajan ve sunucu), birim bazında boşta eşiği, ağ geçidi MAC adresi (Linux)
 - Çalışan girdileri: `POST /agent/classify` (mola penceresi), `PUT /agent/timer`, `GET/POST /agent/tasks`,
   `POST /agent/meeting` (başlat/bitir; bitirilmezse 2 saat sonra biter), katılımcı önerileri
@@ -286,4 +287,4 @@ Sıradaki:
 - Ekip arkadaşı için süresiz görünümler (plan kartları) ve İK için yalnızca mesai kolonları (görünüm)
 - Vekalet ve ofis müdürü atamasının CRM'den aktarımı; ofis yönetimi (ağ parmak izi, öğle arası) uç noktaları
 - Yönetici tarafı: saha ve düzeltme onayı (`/field-days/{id}/decision`, `/corrections`), ekip kartları (`/plans`), "plan yok" bildirimi
-- "Benim günüm" kalanları: izin bakiyesi, verisini kimin görüntülediği (access_log)
+- İzin talep ve onay akışı (bakiyeden düşüm, tatillerin hariç tutulması), İK bakiye düzeltmesi

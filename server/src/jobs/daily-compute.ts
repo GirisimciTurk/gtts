@@ -12,6 +12,7 @@ import { sql } from "drizzle-orm";
 import type { FastifyBaseLogger } from "fastify";
 import { queryRows, type Db } from "../db/client.js";
 import { CLOSE_GRACE_MS, recomputeDay } from "../compute/recompute.js";
+import { accruals } from "../compute/leave.js";
 
 /** Advisory lock anahtarı ("GTTS" + iş no). */
 const LOCK_KEY = 0x47545453_01;
@@ -55,6 +56,8 @@ async function runLocked(db: Db, now: Date, log?: FastifyBaseLogger): Promise<Ru
     FROM generate_series(0, ${PARTITION_MONTHS_AHEAD}::int) AS m`);
   const closed = lastClosedDay(n, sql`e.saat_dilimi`);
 
+  await accrueLeave(db, now);
+
   const enqueued = await db.execute(sql`
     INSERT INTO recompute_queue (employee_id, is_gunu)
     SELECT e.id, d::date
@@ -90,6 +93,30 @@ async function runLocked(db: Db, now: Date, log?: FastifyBaseLogger): Promise<Ru
     }
   }
   return { calisti: true, kuyruga_eklenen: enqueued.rowCount ?? 0, hesaplanan, hatali };
+}
+
+/**
+ * Yıllık izin hak edişleri: Türkiye'deki aktif çalışanların dolmuş her kıdem yılı için bir HAK_EDIS
+ * satırı (yoksa) yazılır. İlk çalıştırmada işe girişten bugüne bütün yıllar oluşur.
+ */
+async function accrueLeave(db: Db, now: Date): Promise<void> {
+  const people = await queryRows<{ id: string; ise_giris: string; dogum_tarihi: string | null; ayrilis: string | null; saat_dilimi: string }>(
+    db,
+    sql`SELECT id, ise_giris::text, dogum_tarihi::text, ayrilis::text, saat_dilimi FROM employees
+        WHERE ulke = 'TR' AND ise_giris IS NOT NULL`,
+  );
+  for (const p of people) {
+    for (const a of accruals(p.ise_giris, p.dogum_tarihi, localDate(now, p.saat_dilimi), p.ayrilis)) {
+      await db.execute(sql`
+        INSERT INTO leave_balances (employee_id, hareket, gun, hak_edis_yili, gerekce, zaman)
+        VALUES (${p.id}, 'HAK_EDIS', ${a.gun}, ${a.yil}, ${`${a.yil}. kıdem yılı (İş Kanunu m.53)`}, ${a.tarih}::date)
+        ON CONFLICT (employee_id, hak_edis_yili) WHERE hareket = 'HAK_EDIS' DO NOTHING`);
+    }
+  }
+}
+
+function localDate(now: Date, tz: string): string {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: tz }).format(now);
 }
 
 /** İşi belirli aralıklarla çalıştırır; döndürülen fonksiyon zamanlayıcıyı durdurur. */

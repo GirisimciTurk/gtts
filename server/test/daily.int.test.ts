@@ -219,6 +219,31 @@ describe.skipIf(!url)("günlük hesaplama, Benim günüm, Canlı durum", () => {
     expect(body.toplam.mola_sn).toBeGreaterThanOrEqual(3000);
   });
 
+  it("Benim günüm: izin hak edişleri işe girişten bugüne oluşur, bakiye hareketlerden hesaplanır", async () => {
+    await pool.query(`UPDATE employees SET ise_giris = '2019-03-15', dogum_tarihi = '1990-01-01' WHERE id = $1`, [id.e1]);
+    await runDailyCompute(db, new Date(at("12:00", "2026-12-02")));
+    await runDailyCompute(db, new Date(at("12:10", "2026-12-02"))); // ikinci tur yeni satır açmaz
+    await pool.query(`INSERT INTO leave_balances (employee_id, hareket, gun, gerekce) VALUES ($1, 'KULLANIM', 3, 'Yıllık izin')`, [id.e1]);
+
+    const body = (await get("/me/leave-balance", "CRM-1")).json();
+    // 2020–2024: 5 × 14, 2025–2026: 2 × 20 (6. kıdem yılından itibaren) − 3 kullanım.
+    expect(body.bakiye_gun).toBe(5 * 14 + 2 * 20 - 3);
+    expect(body.hareketler.filter((h: { hareket: string }) => h.hareket === "HAK_EDIS")).toHaveLength(7);
+    expect((await get("/me/leave-balance", "CRM-2")).json()).toEqual({ bakiye_gun: 0, hareketler: [] });
+  });
+
+  it("Benim günüm: verimi kim görüntüledi yalnızca kişinin kendisine görünür", async () => {
+    await pool.query(
+      `INSERT INTO access_log (goruntuleyen, hedef_employee, kapsam, gerekce) VALUES ($1, $2, 'ZAMAN_CIZELGESI', 'Düzeltme talebi incelemesi')`,
+      [id.mudur, id.e1],
+    );
+    const kayitlar = (await get("/me/access-log", "CRM-1")).json().kayitlar;
+    expect(kayitlar).toEqual([
+      expect.objectContaining({ kapsam: "ZAMAN_CIZELGESI", gerekce: "Düzeltme talebi incelemesi", goruntuleyen: { employee_id: id.mudur, ad_soyad: null } }),
+    ]);
+    expect((await get("/me/access-log", "CRM-2")).json().kayitlar).toEqual([]);
+  });
+
   it("token yoksa, kitlesi yanlışsa ya da çalışan bilinmiyorsa reddeder", async () => {
     expect((await app.inject({ method: "GET", url: `/api/v1/me/day/${GUN}` })).statusCode).toBe(401);
     const wrongAud = await auth.userToken("CRM-1", {}, { aud: "baska" });

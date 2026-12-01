@@ -5,7 +5,9 @@
 import { sql } from "drizzle-orm";
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
 import {
+  AccessLogResponse,
   ErrorResponse,
+  LeaveBalanceResponse,
   MyDayParams,
   MyDayResponse,
   MyWeekQuery,
@@ -219,6 +221,62 @@ export const meRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPluginAsy
             tatil_calismasi_sn: sum("tatil_calismasi_sn"),
           },
         };
+      },
+    );
+
+    app.get(
+      "/me/leave-balance",
+      {
+        schema: {
+          tags: ["benim günüm"],
+          summary: "Yıllık izin bakiyem ve hareketleri",
+          security: [{ crmKullanici: [] }],
+          response: { 200: LeaveBalanceResponse, 401: ErrorResponse, 403: ErrorResponse, 503: ErrorResponse },
+        },
+      },
+      async (req) => {
+        const user = req.authUser!;
+        return withViewer(db, { employeeId: user.employeeId, ik: user.roller.has("IK") }, async (vdb) => {
+          const rows = await queryRows<{ hareket: "HAK_EDIS" | "KULLANIM" | "DUZELTME"; gun: string; zaman: Date; gerekce: string | null }>(
+            vdb,
+            sql`SELECT hareket, gun, zaman, gerekce FROM leave_balances WHERE employee_id = ${user.employeeId} ORDER BY zaman DESC, id DESC`,
+          );
+          const hareketler = rows.map((r) => ({ hareket: r.hareket, gun: Number(r.gun), zaman: r.zaman.toISOString(), gerekce: r.gerekce }));
+          const bakiye = hareketler.reduce((s, h) => s + (h.hareket === "KULLANIM" ? -h.gun : h.gun), 0);
+          return { bakiye_gun: Math.round(bakiye * 10) / 10, hareketler };
+        });
+      },
+    );
+
+    app.get(
+      "/me/access-log",
+      {
+        schema: {
+          tags: ["benim günüm"],
+          summary: "Verimi kim görüntüledi (son 90 gün)",
+          security: [{ crmKullanici: [] }],
+          response: { 200: AccessLogResponse, 401: ErrorResponse, 403: ErrorResponse, 503: ErrorResponse },
+        },
+      },
+      async (req) => {
+        const user = req.authUser!;
+        return withViewer(db, { employeeId: user.employeeId, ik: user.roller.has("IK") }, async (vdb) => {
+          const rows = await queryRows<{ zaman: Date; goruntuleyen: string; ad_soyad: string | null; kapsam: string; gerekce: string | null }>(
+            vdb,
+            sql`SELECT a.zaman, a.goruntuleyen, e.ad_soyad, a.kapsam, a.gerekce
+                FROM access_log a LEFT JOIN employees e ON e.id = a.goruntuleyen
+                WHERE a.hedef_employee = ${user.employeeId} AND a.zaman > now() - interval '90 days'
+                ORDER BY a.zaman DESC LIMIT 500`,
+          );
+          return {
+            kayitlar: rows.map((r) => ({
+              zaman: r.zaman.toISOString(),
+              goruntuleyen: { employee_id: r.goruntuleyen, ad_soyad: r.ad_soyad },
+              kapsam: r.kapsam,
+              gerekce: r.gerekce,
+            })),
+          };
+        });
       },
     );
   };

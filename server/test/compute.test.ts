@@ -4,6 +4,7 @@ import type { RawEvent } from "../src/compute/activity.js";
 import { dayCalendar, type EmployeeCalendar } from "../src/compute/calendar.js";
 import { applyOverrides, personalWindow } from "../src/compute/collection.js";
 import { computeDay, type DayInput } from "../src/compute/day.js";
+import { accruals, entitlementDays } from "../src/compute/leave.js";
 import { addDays, businessDayOf, businessDayWindow, localRange, zonedToUtc } from "../src/compute/tz.js";
 
 const TZ = "Europe/Istanbul";
@@ -354,5 +355,27 @@ describe("Güne başla / Günü kapat", () => {
       { tur: "KAPAT", zaman: at("17:00") },
     ]);
     expect(w).toEqual([iv("08:00", "17:00"), { baslangic: at("22:00"), bitis: day.bitis }]);
+  });
+});
+
+describe("yıllık izin hak edişi (İş Kanunu m.53)", () => {
+  it("kıdeme göre 14 / 20 / 26 gün", () => {
+    expect([1, 5, 6, 14, 15, 30].map((y) => entitlementDays(y, 35))).toEqual([14, 14, 20, 20, 26, 26]);
+  });
+
+  it("18 yaş ve altı ile 50 yaş ve üstü en az 20 gün", () => {
+    expect(entitlementDays(1, 18)).toBe(20);
+    expect(entitlementDays(2, 50)).toBe(20);
+    expect(entitlementDays(20, 55)).toBe(26);
+    expect(entitlementDays(1, 19)).toBe(14);
+  });
+
+  it("işe girişten bugüne her yıl dönümü bir hak ediş; ayrılıştan sonrası yok", () => {
+    const a = accruals("2019-03-15", "1975-03-20", "2026-12-01");
+    expect(a.map((x) => x.tarih)).toEqual(["2020-03-15", "2021-03-15", "2022-03-15", "2023-03-15", "2024-03-15", "2025-03-15", "2026-03-15"]);
+    // 6. kıdem yılından (2025) itibaren 20 gün.
+    expect(a.map((x) => x.gun)).toEqual([14, 14, 14, 14, 14, 20, 20]);
+    expect(accruals("2019-03-15", null, "2026-12-01", "2021-06-01")).toHaveLength(2);
+    expect(accruals("2024-02-29", null, "2026-12-01").map((x) => x.tarih)).toEqual(["2025-02-28", "2026-02-28"]);
   });
 });
