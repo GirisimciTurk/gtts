@@ -47,8 +47,7 @@ describe.skipIf(!url)("onay yönlendirmesi ve saha kararı", () => {
       [id.ali, birim.a], [id.ayse, birim.a], [id.lider, birim.a], [id.can, birim.b], [id.vekil, birim.b], [id.mudur, birim.dept], [id.gm, birim.sirket],
     ];
     for (const [e, u] of uyelik) await pool.query(`INSERT INTO unit_memberships (employee_id, unit_id, baslangic) VALUES ($1, $2, '2026-01-01')`, [e, u]);
-    await pool.query(`INSERT INTO leave_types (id, ad, birim, bakiyeden_duser) VALUES (1, 'Yıllık izin', 'GUN', true)`);
-    await pool.query(
+        await pool.query(
       `INSERT INTO field_days (id, employee_id, planlanan, crm_musteri_id, not_metni, durum) VALUES ($1, $2, '[2026-11-25T06:00Z,2026-11-25T15:00Z)', 'M-1', 'Kurulum', 'BEKLIYOR')`,
       [saha, id.ali],
     );

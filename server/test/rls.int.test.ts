@@ -57,10 +57,9 @@ describe.skipIf(!url)("satır düzeyi güvenlik", () => {
         [randomUUID(), e, randomUUID()],
       );
     }
-    // Ayşe: raporlu (özel nitelikli, onay bekliyor), sahada ve planında bir görev var.
-    await pool.query(`INSERT INTO leave_types (id, ad, birim, bakiyeden_duser, ozel_nitelikli) VALUES (1, 'Yıllık izin', 'GUN', true, false), (2, 'Sağlık raporu', 'GUN', false, true)`);
-    await pool.query(
-      `INSERT INTO leave_requests (id, employee_id, leave_type_id, baslangic, bitis, durum, talep_eden) VALUES ($1, $2, 2, '2026-11-25T05:00Z', '2026-11-26T05:00Z', 'BEKLIYOR', $2), ($3, $4, 1, '2026-11-25T05:00Z', '2026-11-26T05:00Z', 'ONAYLANDI', $4)`,
+    // Ayşe: raporlu (özel nitelikli, onay bekliyor), sahada ve planında bir görev var. İzin türleri göçün varsayılanları (1 yıllık, 6 rapor).
+        await pool.query(
+      `INSERT INTO leave_requests (id, employee_id, leave_type_id, baslangic, bitis, durum, talep_eden) VALUES ($1, $2, 6, '2026-11-25T05:00Z', '2026-11-26T05:00Z', 'BEKLIYOR', $2), ($3, $4, 1, '2026-11-25T05:00Z', '2026-11-26T05:00Z', 'ONAYLANDI', $4)`,
       [randomUUID(), id.ayse, randomUUID(), id.can],
     );
     await pool.query(
@@ -131,7 +130,7 @@ describe.skipIf(!url)("satır düzeyi güvenlik", () => {
     expect(await izin(id.ik, true)).toEqual([{ employee_id: id.ayse, tur: "Sağlık raporu", durum: "BEKLIYOR", etkin: true }]);
     expect(await izin(id.can)).toEqual([]);
     // Yönetici olağan izin türünü görür; ekip arkadaşı ve yönetici tabloyu doğrudan okuyamaz.
-    expect((await gorunum<{ tur: string }>(id.mudur, sql`SELECT tur FROM izin_gorunumu WHERE employee_id = ${id.can}`))[0]?.tur).toBe("Yıllık izin");
+    expect((await gorunum<{ tur: string }>(id.mudur, sql`SELECT tur FROM izin_gorunumu WHERE employee_id = ${id.can}`))[0]?.tur).toBe("Yıllık ücretli izin");
     expect(await gorunum(id.ali, sql`SELECT * FROM leave_requests WHERE employee_id = ${id.ayse}`)).toEqual([]);
     expect(await gorunum(id.mudur, sql`SELECT * FROM leave_requests`)).toEqual([]);
   });

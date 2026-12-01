@@ -278,6 +278,7 @@ Yapılan:
 - `gtts-ui` pencereleri: mola, sabah planı (görev seçimi, yeni görev, ertele, zamanlayıcı), akşam raporu (durumlar, dağıtım, onay); sunucunun pencere ipuçları
 - RLS (kullanıcı bağlamı, kapsam fonksiyonları, politikalar) ve aylık bölüm işi
 - Düzeltme talepleri (`GET/POST /corrections`, `POST /corrections/{id}/decision`): SINIFLANDIRMA, GOREV, SAHA ("müşterideydim" → onaylı saha günü), MESAI (geliş/çıkış; hesaplama onaylı son düzeltmeyi esas alır); eski değer sunucuda doldurulur, onaylanan düzeltme ayrı kayıt olarak eklenir, RLS: çalışan ve yönetici zinciri
+- İzin talep ve onay akışı (`/leave-types`, `/leave-requests`, karar, iptal) ve bakiye (`/leave-balances/{id}`, İK düzeltmesi): düşülen gün hafta tatili ve resmi tatil hariç; rapor İK'ya; başlamış izni yalnızca İK iptal eder; iptal edilen onaylı iznin günleri bakiyeye döner; varsayılan izin türleri göçle gelir
 - Günlük istisnalar (`GET /exceptions`): geç gelme / erken çıkma (10 dk tolerans, yalnızca beklenen saatler), tahmini çıkış, 60 dk'yı aşan açıklanmamış süre, plan yok, farklı ağ, ajan durdurma, günlük 11 saat, yıllık fazla çalışma (220/270 saat, TR); İK yalnızca geç gelme, erken çıkma ve yasal sınırlar
 - CRM'den saha bildirimi (`POST /field-days`): ajanla aynı kurallar (ortak `src/field-days.ts`); açılış denetim kaydına (`SAHA_TALEP`)
 - Onay yönlendirmesi (doğrudan yönetici; kendi biriminin yöneticisiyse üst birim; etkin vekalette vekil; yönetici izinli ve vekilsizse üst kademe) ve saha onayı: `GET /field-days` (liste ya da `bekleyen=true` kuyruk), `POST /field-days/{id}/decision` (ret gerekçeli, denetim kaydı, gün yeniden hesaplanır)
@@ -307,6 +308,5 @@ Sıradaki:
 - Windows paketi (MSI, WiX) ve CI'da Windows paketi; gerçek Windows makinesinde uçtan uca deneme
 - macOS ajanı (LaunchDaemon/Agent, olaylar, boşta algılama, tepsi, keychain); X11 boşta algılama
 - macOS'ta ağ geçidi MAC adresi; paketlerin imzalanması ve apt/pacman deposu (4. aşama)
-- Vekalet atamasının CRM'den aktarımı (CRM ekranı ve uç nokta)
 - Benim günüm ekranından düzeltme talebi için zaman çizelgesi bağlamı; istisnaların yöneticiye anlık bildirimi (şimdilik ekranda listelenir)
-- İzin talep ve onay akışı (bakiyeden düşüm, tatillerin hariç tutulması), İK bakiye düzeltmesi
+- Tepsi menüsünden izin talebi ve rapor belgesi yükleme (ekler); İK için izin türü ve tatil takvimi yönetimi (`/holidays`)

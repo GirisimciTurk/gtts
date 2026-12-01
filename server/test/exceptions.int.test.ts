@@ -66,9 +66,8 @@ describe.skipIf(!url)("GET /exceptions", () => {
     await aktif(id.ayse, "08:55", "13:00");
     await olay(id.ayse, "LOCK", "13:00");
     await pool.query(`INSERT INTO daily_plans (id, employee_id, is_gunu, plan_zamani) VALUES ($1, $2, $3, $4)`, [randomUUID(), id.ayse, GUN, at("09:00")]);
-    await pool.query(`INSERT INTO leave_types (id, ad, birim, bakiyeden_duser) VALUES (1, 'Saatlik izin', 'SAAT', false)`);
-    await pool.query(
-      `INSERT INTO leave_requests (id, employee_id, leave_type_id, baslangic, bitis, durum, talep_eden) VALUES ($1, $2, 1, $3, $4, 'ONAYLANDI', $2)`,
+        await pool.query(
+      `INSERT INTO leave_requests (id, employee_id, leave_type_id, baslangic, bitis, durum, talep_eden) VALUES ($1, $2, 3, $3, $4, 'ONAYLANDI', $2)`,
       [randomUUID(), id.ayse, at("13:00"), at("18:00")],
     );
 
