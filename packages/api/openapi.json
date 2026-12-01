@@ -290,6 +290,171 @@
         }
       }
     },
+    "/agent/renew": {
+      "post": {
+        "summary": "Cihaz sertifikasını yeniler (mevcut sertifikayla; yeni anahtar çiftinin CSR'si)",
+        "tags": [
+          "ajan"
+        ],
+        "description": "Bağlantıdaki sertifika bir sonraki yenilemeye kadar geçerli kalır (yanıt ajana ulaşmazsa ajan dışarıda kalmaz).",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "csr": {
+                    "type": "string",
+                    "minLength": 100,
+                    "maxLength": 8000
+                  }
+                },
+                "required": [
+                  "csr"
+                ]
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "cihazSertifikasi": [],
+            "ajanToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "device_id": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "sertifika": {
+                      "type": "string"
+                    },
+                    "ca_sertifikasi": {
+                      "type": "string"
+                    },
+                    "gecerlilik_bitis": {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                    },
+                    "ofis_id": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "device_id",
+                    "sertifika",
+                    "ca_sertifikasi",
+                    "gecerlilik_bitis",
+                    "ofis_id"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "hata": {
+                      "type": "string"
+                    },
+                    "ayrinti": {}
+                  },
+                  "required": [
+                    "hata"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "hata": {
+                      "type": "string"
+                    },
+                    "ayrinti": {}
+                  },
+                  "required": [
+                    "hata"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "hata": {
+                      "type": "string"
+                    },
+                    "ayrinti": {}
+                  },
+                  "required": [
+                    "hata"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "hata": {
+                      "type": "string"
+                    },
+                    "ayrinti": {}
+                  },
+                  "required": [
+                    "hata"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/agent/events": {
       "post": {
         "summary": "Olay toplu gönderimi (en fazla 500 olay)",
@@ -6280,6 +6445,1036 @@
             }
           },
           "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "hata": {
+                      "type": "string"
+                    },
+                    "ayrinti": {}
+                  },
+                  "required": [
+                    "hata"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "hata": {
+                      "type": "string"
+                    },
+                    "ayrinti": {}
+                  },
+                  "required": [
+                    "hata"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/devices": {
+      "get": {
+        "summary": "Kayıtlı cihazlar",
+        "tags": [
+          "yönetim"
+        ],
+        "security": [
+          {
+            "crmKullanici": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "cihazlar": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          },
+                          "sahip": {
+                            "type": "object",
+                            "properties": {
+                              "crm_personel_id": {
+                                "type": "string"
+                              },
+                              "ad_soyad": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "crm_personel_id",
+                              "ad_soyad"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "platform": {
+                            "type": "string",
+                            "enum": [
+                              "windows",
+                              "macos",
+                              "linux"
+                            ]
+                          },
+                          "sahiplik": {
+                            "type": "string",
+                            "enum": [
+                              "SIRKET",
+                              "KISISEL"
+                            ]
+                          },
+                          "cihaz_adi": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "ofis_kodu": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "kayit_zamani": {
+                            "type": "string",
+                            "format": "date-time",
+                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                          },
+                          "sertifika_bitis": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "format": "date-time",
+                                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "aktif": {
+                            "type": "boolean"
+                          },
+                          "devre_disi_zamani": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "format": "date-time",
+                                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "devre_disi_gerekce": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "sahip",
+                          "platform",
+                          "sahiplik",
+                          "cihaz_adi",
+                          "ofis_kodu",
+                          "kayit_zamani",
+                          "sertifika_bitis",
+                          "aktif",
+                          "devre_disi_zamani",
+                          "devre_disi_gerekce"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "cihazlar"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "hata": {
+                      "type": "string"
+                    },
+                    "ayrinti": {}
+                  },
+                  "required": [
+                    "hata"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "hata": {
+                      "type": "string"
+                    },
+                    "ayrinti": {}
+                  },
+                  "required": [
+                    "hata"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "hata": {
+                      "type": "string"
+                    },
+                    "ayrinti": {}
+                  },
+                  "required": [
+                    "hata"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "hata": {
+                      "type": "string"
+                    },
+                    "ayrinti": {}
+                  },
+                  "required": [
+                    "hata"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "hata": {
+                      "type": "string"
+                    },
+                    "ayrinti": {}
+                  },
+                  "required": [
+                    "hata"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/devices/{id}/disable": {
+      "post": {
+        "summary": "Cihazı devre dışı bırakır; sertifikası anında geçersiz olur",
+        "tags": [
+          "yönetim"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "gerekce": {
+                    "type": "string",
+                    "minLength": 3,
+                    "maxLength": 300
+                  }
+                },
+                "required": [
+                  "gerekce"
+                ]
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "crmKullanici": []
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Default Response"
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "hata": {
+                      "type": "string"
+                    },
+                    "ayrinti": {}
+                  },
+                  "required": [
+                    "hata"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "hata": {
+                      "type": "string"
+                    },
+                    "ayrinti": {}
+                  },
+                  "required": [
+                    "hata"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "hata": {
+                      "type": "string"
+                    },
+                    "ayrinti": {}
+                  },
+                  "required": [
+                    "hata"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "hata": {
+                      "type": "string"
+                    },
+                    "ayrinti": {}
+                  },
+                  "required": [
+                    "hata"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "hata": {
+                      "type": "string"
+                    },
+                    "ayrinti": {}
+                  },
+                  "required": [
+                    "hata"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/devices/{id}/enable": {
+      "post": {
+        "summary": "Devre dışı cihazı yeniden etkinleştirir",
+        "tags": [
+          "yönetim"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "crmKullanici": []
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Default Response"
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "hata": {
+                      "type": "string"
+                    },
+                    "ayrinti": {}
+                  },
+                  "required": [
+                    "hata"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "hata": {
+                      "type": "string"
+                    },
+                    "ayrinti": {}
+                  },
+                  "required": [
+                    "hata"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "hata": {
+                      "type": "string"
+                    },
+                    "ayrinti": {}
+                  },
+                  "required": [
+                    "hata"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "hata": {
+                      "type": "string"
+                    },
+                    "ayrinti": {}
+                  },
+                  "required": [
+                    "hata"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "hata": {
+                      "type": "string"
+                    },
+                    "ayrinti": {}
+                  },
+                  "required": [
+                    "hata"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/offices": {
+      "get": {
+        "summary": "Ofisler",
+        "tags": [
+          "yönetim"
+        ],
+        "security": [
+          {
+            "crmKullanici": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ofisler": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "kod": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 50
+                          },
+                          "ad": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 200
+                          },
+                          "tur": {
+                            "type": "string",
+                            "enum": [
+                              "OFIS",
+                              "YURT_DISI"
+                            ]
+                          },
+                          "ag_gecidi_maclari": {
+                            "maxItems": 20,
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "pattern": "^([0-9a-f]{2}:){5}[0-9a-f]{2}$"
+                            }
+                          },
+                          "ogle_baslangic": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "ogle_bitis": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "saat_dilimi": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 100
+                          },
+                          "mudur_crm_personel_id": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 100
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "kod",
+                          "ad",
+                          "tur",
+                          "ag_gecidi_maclari",
+                          "ogle_baslangic",
+                          "ogle_bitis",
+                          "saat_dilimi",
+                          "mudur_crm_personel_id"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "ofisler"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "hata": {
+                      "type": "string"
+                    },
+                    "ayrinti": {}
+                  },
+                  "required": [
+                    "hata"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "hata": {
+                      "type": "string"
+                    },
+                    "ayrinti": {}
+                  },
+                  "required": [
+                    "hata"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "hata": {
+                      "type": "string"
+                    },
+                    "ayrinti": {}
+                  },
+                  "required": [
+                    "hata"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "hata": {
+                      "type": "string"
+                    },
+                    "ayrinti": {}
+                  },
+                  "required": [
+                    "hata"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "hata": {
+                      "type": "string"
+                    },
+                    "ayrinti": {}
+                  },
+                  "required": [
+                    "hata"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/offices/{kod}": {
+      "put": {
+        "summary": "Ofis ekler ya da günceller (kod ile; personel kartındaki ofis bu kodla eşlenir)",
+        "tags": [
+          "yönetim"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "ad": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "tur": {
+                    "type": "string",
+                    "enum": [
+                      "OFIS",
+                      "YURT_DISI"
+                    ]
+                  },
+                  "ag_gecidi_maclari": {
+                    "maxItems": 20,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "pattern": "^([0-9a-f]{2}:){5}[0-9a-f]{2}$"
+                    }
+                  },
+                  "ogle_baslangic": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "ogle_bitis": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "saat_dilimi": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100
+                  },
+                  "mudur_crm_personel_id": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 100
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "ad",
+                  "tur",
+                  "ag_gecidi_maclari",
+                  "ogle_baslangic",
+                  "ogle_bitis",
+                  "saat_dilimi",
+                  "mudur_crm_personel_id"
+                ]
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 50
+            },
+            "in": "path",
+            "name": "kod",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "crmKullanici": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "kod": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 50
+                    },
+                    "ad": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200
+                    },
+                    "tur": {
+                      "type": "string",
+                      "enum": [
+                        "OFIS",
+                        "YURT_DISI"
+                      ]
+                    },
+                    "ag_gecidi_maclari": {
+                      "maxItems": 20,
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "pattern": "^([0-9a-f]{2}:){5}[0-9a-f]{2}$"
+                      }
+                    },
+                    "ogle_baslangic": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "ogle_bitis": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "saat_dilimi": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 100
+                    },
+                    "mudur_crm_personel_id": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 100
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "kod",
+                    "ad",
+                    "tur",
+                    "ag_gecidi_maclari",
+                    "ogle_baslangic",
+                    "ogle_bitis",
+                    "saat_dilimi",
+                    "mudur_crm_personel_id"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "hata": {
+                      "type": "string"
+                    },
+                    "ayrinti": {}
+                  },
+                  "required": [
+                    "hata"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "hata": {
+                      "type": "string"
+                    },
+                    "ayrinti": {}
+                  },
+                  "required": [
+                    "hata"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "hata": {
+                      "type": "string"
+                    },
+                    "ayrinti": {}
+                  },
+                  "required": [
+                    "hata"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "404": {
             "description": "Default Response",
             "content": {
               "application/json": {

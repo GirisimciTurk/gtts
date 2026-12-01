@@ -109,6 +109,13 @@ impl StateDir {
         write_atomic(&self.path("device.json"), &serde_json::to_vec_pretty(info)?, false)
     }
 
+    /// Yenilenen sertifikayı ve yeni anahtarı yazar (önce anahtar, sonra sertifika, en son bitiş tarihi).
+    pub fn save_renewal(&self, info: &DeviceInfo, key_pem: &str, cert_pem: &str) -> anyhow::Result<()> {
+        crate::keystore::store_secret(&self.root, crate::keystore::CRED_DEVICE, "device-key.pem", key_pem.as_bytes())?;
+        write_atomic(&self.path("device-cert.pem"), cert_pem.as_bytes(), false)?;
+        write_atomic(&self.path("device.json"), &serde_json::to_vec_pretty(info)?, false)
+    }
+
     pub fn load_device(&self) -> anyhow::Result<DeviceInfo> {
         match self.read_json("device.json")? {
             Some(d) => Ok(d),

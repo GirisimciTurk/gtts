@@ -35,7 +35,8 @@ pub enum SendError {
 /// Kuyruktaki olayları Zaman Servisine toplu gönderir. Bağlantı cihaz sertifikasıyla (mTLS)
 /// kurulur ve her istek CRM erişim token'ını taşır.
 pub struct Sender {
-    http: reqwest::Client,
+    /// Sertifika yenilenince yeni kimlikle değiştirilir.
+    http: std::sync::RwLock<reqwest::Client>,
     server_url: String,
     device_id: Uuid,
     tokens: Arc<TokenManager>,
@@ -55,7 +56,33 @@ impl Sender {
         gate: Arc<Gate>,
         notify: broadcast::Sender<Message>,
     ) -> Self {
-        Self { http, server_url: server_url.to_owned(), device_id, tokens, gate, connected: AtomicBool::new(false), notify }
+        Self {
+            http: std::sync::RwLock::new(http),
+            server_url: server_url.to_owned(),
+            device_id,
+            tokens,
+            gate,
+            connected: AtomicBool::new(false),
+            notify,
+        }
+    }
+
+    /// Yenilenen sertifikayla kurulan istemciyi kullanmaya başlar.
+    pub fn replace_client(&self, http: reqwest::Client) {
+        *self.http.write().expect("istemci kilidi") = http;
+    }
+
+    /// Sertifika yenileme: yeni anahtar çiftinin CSR'si mevcut sertifikayla gönderilir.
+    pub async fn renew(&self, csr: &str) -> Result<gtts_agent_core::register::RegisterResponse, SendError> {
+        let url = format!("{}/agent/renew", self.server_url);
+        let body = serde_json::json!({ "csr": csr });
+        let res = self.send(|http| http.post(&url).json(&body)).await?;
+        let status = res.status();
+        if status != StatusCode::OK {
+            let text = res.text().await.unwrap_or_default();
+            return Err(anyhow::anyhow!("sertifika yenilenemedi ({status}): {text}").into());
+        }
+        Ok(res.json().await.context("yenileme yanıtı okunamadı")?)
     }
 
     #[cfg_attr(not(unix), allow(dead_code))]
@@ -86,7 +113,8 @@ impl Sender {
     async fn send(&self, build: impl Fn(&reqwest::Client) -> reqwest::RequestBuilder) -> Result<reqwest::Response, SendError> {
         for attempt in 0..2 {
             let token = self.tokens.access_token().await?;
-            let res = build(&self.http).bearer_auth(token).send().await.context("sunucuya ulaşılamadı")?;
+            let http = self.http.read().expect("istemci kilidi").clone();
+            let res = build(&http).bearer_auth(token).send().await.context("sunucuya ulaşılamadı")?;
             if res.status() == StatusCode::UNAUTHORIZED && attempt == 0 {
                 self.tokens.invalidate().await;
                 continue;

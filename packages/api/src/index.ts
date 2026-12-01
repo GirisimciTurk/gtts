@@ -3,3 +3,4 @@ export * from "./common.js";
 export * from "./crm.js";
 export * from "./sync.js";
 export * from "./day.js";
+export * from "./admin.js";

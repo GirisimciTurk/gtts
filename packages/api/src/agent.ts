@@ -235,3 +235,6 @@ export const AgentTaskCreate = z.object({
   crm_musteri_id: z.string().max(100).optional(),
   is_turu: z.enum(TASK_KINDS).optional(),
 });
+
+/** POST /agent/renew — sertifika yenileme (mevcut sertifikayla, yeni anahtar çiftinin CSR'si). */
+export const AgentRenewRequest = z.object({ csr: z.string().min(100).max(8000) });

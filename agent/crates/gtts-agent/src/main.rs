@@ -70,8 +70,18 @@ async fn run(config: config::Config) -> anyhow::Result<()> {
         gate.clone(),
         notify.clone(),
     ));
-    if device.sertifika_bitis < chrono::Utc::now() + chrono::TimeDelta::days(30) {
-        tracing::warn!(bitis = %device.sertifika_bitis, "cihaz sertifikasının süresi 30 günden az kaldı");
+    // Sertifika yenileme: bitişe 30 günden az kaldıysa açılışta ve günde bir.
+    {
+        let (sender, state, config) = (sender.clone(), state.clone(), config.clone());
+        tokio::spawn(async move {
+            let mut tick = tokio::time::interval(std::time::Duration::from_secs(24 * 60 * 60));
+            loop {
+                tick.tick().await;
+                if let Err(e) = renew_if_due(&sender, &state, &config).await {
+                    tracing::warn!(error = %e, "cihaz sertifikası yenilenemedi; yarın tekrar denenecek");
+                }
+            }
+        });
     }
 
     let queue_path = config.queue_path();
@@ -207,6 +217,22 @@ async fn run(config: config::Config) -> anyhow::Result<()> {
             }
         }
     }
+}
+
+/// Sertifikanın bitişine `RENEW_BEFORE`'dan az kaldıysa yeniler ve istemciyi yeni kimlikle değiştirir.
+async fn renew_if_due(sender: &sender::Sender, state: &identity::StateDir, config: &config::Config) -> anyhow::Result<()> {
+    const RENEW_BEFORE: chrono::TimeDelta = chrono::TimeDelta::days(30);
+    let mut device = state.load_device()?;
+    if device.sertifika_bitis > chrono::Utc::now() + RENEW_BEFORE {
+        return Ok(());
+    }
+    let (key, csr) = register::key_and_csr()?;
+    let reg = sender.renew(&csr).await?;
+    device.sertifika_bitis = reg.gecerlilik_bitis.to_utc();
+    state.save_renewal(&device, &key.serialize_pem(), &reg.sertifika)?;
+    sender.replace_client(http::device_client(config, &state.identity_pem()?)?);
+    tracing::info!(bitis = %device.sertifika_bitis, "cihaz sertifikası yenilendi");
+    Ok(())
 }
 
 /// Ctrl+C ya da (Unix'te) SIGTERM: systemd ve launchd servisi SIGTERM ile durdurur.

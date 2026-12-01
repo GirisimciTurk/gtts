@@ -17,6 +17,7 @@ import { agentConfigRoutes } from "./routes/agent-config.js";
 import { agentInputRoutes } from "./routes/agent-inputs.js";
 import { syncRoutes } from "./routes/sync.js";
 import { agentDayRoutes } from "./routes/agent-day.js";
+import { adminRoutes } from "./routes/admin.js";
 import type { UserAuthOptions } from "./auth/user-token.js";
 import type { AgentAuthOptions } from "./auth/agent-auth.js";
 
@@ -93,6 +94,7 @@ export async function buildApp(db: Db, opts: FastifyServerOptions = {}, deps: Ap
       await v1.register(meRoutes(db, deps.userAuth ?? null));
       await v1.register(presenceRoutes(db, deps.userAuth ?? null));
       await v1.register(syncRoutes(db, deps.userAuth ?? null));
+      await v1.register(adminRoutes(db, deps.userAuth ?? null));
     },
     { prefix: "/api/v1" },
   );

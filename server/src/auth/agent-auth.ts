@@ -32,6 +32,8 @@ export interface AuthDevice {
   employeeId: string;
   officeId: number | null;
   sahiplik: "SIRKET" | "KISISEL";
+  /** Bağlantıdaki sertifikanın parmak izi. */
+  fingerprint?: string;
 }
 
 export interface AgentUser {
@@ -88,15 +90,17 @@ export function requireDevice(db: Db, opts: AgentAuthOptions | null) {
     const cert = await verifyDeviceCertificate(opts.ca, new Uint8Array(der));
     if (!cert) return reply.code(401).send({ hata: "Cihaz sertifikası geçersiz" });
 
-    const [device] = await queryRows<AuthDevice & { aktif: boolean; parmakizi: string; crm: string; calisanAktif: boolean }>(
+    const [device] = await queryRows<AuthDevice & { aktif: boolean; parmakizi: string; onceki: string | null; crm: string; calisanAktif: boolean }>(
       db,
       sql`SELECT d.id, d.employee_id AS "employeeId", d.office_id AS "officeId", d.sahiplik, d.aktif,
-                 d.sertifika_parmakizi AS parmakizi, e.crm_personel_id AS crm, e.aktif AS "calisanAktif"
+                 d.sertifika_parmakizi AS parmakizi, d.onceki_parmakizi AS onceki,
+                 e.crm_personel_id AS crm, e.aktif AS "calisanAktif"
           FROM devices d JOIN employees e ON e.id = d.employee_id
           WHERE d.id = ${cert.deviceId}`,
     );
-    // Parmak izi uyuşmuyorsa sertifika yenilenmiş ya da cihaz yeniden kaydedilmiştir.
-    if (!device || device.parmakizi !== cert.fingerprint) {
+    // Parmak izi uyuşmuyorsa cihaz yeniden kaydedilmiştir. Bir önceki sertifika, yenileme yanıtı ajana
+    // ulaşmamış olabileceği için bir sonraki yenilemeye kadar kabul edilir.
+    if (!device || (device.parmakizi !== cert.fingerprint && device.onceki !== cert.fingerprint)) {
       return reply.code(401).send({ hata: "Cihaz kayıtlı değil" });
     }
     if (!device.aktif || !device.calisanAktif) return reply.code(403).send({ hata: "Cihaz devre dışı" });
@@ -105,6 +109,6 @@ export function requireDevice(db: Db, opts: AgentAuthOptions | null) {
     if (!sub) return reply.code(401).send({ hata: "Geçerli bir ajan token'ı gerekli" });
     if (sub !== device.crm) return reply.code(403).send({ hata: "Token cihazın sahibine ait değil" });
 
-    req.authDevice = { id: device.id, employeeId: device.employeeId, officeId: device.officeId, sahiplik: device.sahiplik };
+    req.authDevice = { id: device.id, employeeId: device.employeeId, officeId: device.officeId, sahiplik: device.sahiplik, fingerprint: cert.fingerprint };
   };
 }
