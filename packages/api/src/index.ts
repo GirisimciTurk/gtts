@@ -6,3 +6,4 @@ export * from "./day.js";
 export * from "./admin.js";
 export * from "./plans.js";
 export * from "./approvals.js";
+export * from "./exceptions.js";

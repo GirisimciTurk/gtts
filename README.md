@@ -278,6 +278,7 @@ Yapılan:
 - `gtts-ui` pencereleri: mola, sabah planı (görev seçimi, yeni görev, ertele, zamanlayıcı), akşam raporu (durumlar, dağıtım, onay); sunucunun pencere ipuçları
 - RLS (kullanıcı bağlamı, kapsam fonksiyonları, politikalar) ve aylık bölüm işi
 - Düzeltme talepleri (`GET/POST /corrections`, `POST /corrections/{id}/decision`): SINIFLANDIRMA, GOREV, SAHA ("müşterideydim" → onaylı saha günü), MESAI (geliş/çıkış; hesaplama onaylı son düzeltmeyi esas alır); eski değer sunucuda doldurulur, onaylanan düzeltme ayrı kayıt olarak eklenir, RLS: çalışan ve yönetici zinciri
+- Günlük istisnalar (`GET /exceptions`): geç gelme / erken çıkma (10 dk tolerans, yalnızca beklenen saatler), tahmini çıkış, 60 dk'yı aşan açıklanmamış süre, plan yok, farklı ağ, ajan durdurma, günlük 11 saat, yıllık fazla çalışma (220/270 saat, TR); İK yalnızca geç gelme, erken çıkma ve yasal sınırlar
 - CRM'den saha bildirimi (`POST /field-days`): ajanla aynı kurallar (ortak `src/field-days.ts`); açılış denetim kaydına (`SAHA_TALEP`)
 - Onay yönlendirmesi (doğrudan yönetici; kendi biriminin yöneticisiyse üst birim; etkin vekalette vekil; yönetici izinli ve vekilsizse üst kademe) ve saha onayı: `GET /field-days` (liste ya da `bekleyen=true` kuyruk), `POST /field-days/{id}/decision` (ret gerekçeli, denetim kaydı, gün yeniden hesaplanır)
 - Ekip kartları (`GET /plans`): plan, gerçekleşen, bloke olanlar, notlar; ekip arkadaşı süresiz (`plan_kartlari`), yönetici zinciri sürelerle (RLS); plan durumu GIRILDI / BEKLENIYOR / PLAN_YOK (yerel 11:00) / BEKLENMIYOR
@@ -307,5 +308,5 @@ Sıradaki:
 - macOS ajanı (LaunchDaemon/Agent, olaylar, boşta algılama, tepsi, keychain); X11 boşta algılama
 - macOS'ta ağ geçidi MAC adresi; paketlerin imzalanması ve apt/pacman deposu (4. aşama)
 - Vekalet atamasının CRM'den aktarımı (CRM ekranı ve uç nokta)
-- Günlük istisnalar ("plan yok" bildirimi dahil); Benim günüm ekranından düzeltme talebi için zaman çizelgesi bağlamı
+- Benim günüm ekranından düzeltme talebi için zaman çizelgesi bağlamı; istisnaların yöneticiye anlık bildirimi (şimdilik ekranda listelenir)
 - İzin talep ve onay akışı (bakiyeden düşüm, tatillerin hariç tutulması), İK bakiye düzeltmesi
