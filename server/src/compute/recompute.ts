@@ -9,7 +9,7 @@ import { queryRows, type Db } from "../db/client.js";
 import type { RawEvent } from "./activity.js";
 import { dayCalendar, type DayCalendar, type HolidayInput, type LeaveInput } from "./calendar.js";
 import { computeDay, type DayResult } from "./day.js";
-import { personalWindow } from "./collection.js";
+import { applyOverrides, personalWindow } from "./collection.js";
 import { meetingEnd } from "./meetings.js";
 import { addDays, businessDayWindow, localRange, type Interval } from "./tz.js";
 
@@ -227,13 +227,18 @@ export async function recomputeDay(db: Db, employeeId: string, isGunu: string, n
   return true;
 }
 
-/** Kişisel cihazın [from, to] iş günleri arasındaki toplama pencereleri (sıralı). */
+/** Kişisel cihazın [from, to] iş günleri arasındaki toplama pencereleri (sıralı); "Güne başla" ve "Günü kapat" dahil. */
 export async function personalWindows(db: Db, emp: EmployeeRow, from: string, to: string): Promise<Interval[]> {
+  const overrides = await rows<{ is_gunu: string; tur: "BASLAT" | "KAPAT"; zaman: Date }>(
+    db,
+    sql`SELECT is_gunu::text, tur, zaman FROM collection_overrides
+        WHERE employee_id = ${emp.id} AND is_gunu BETWEEN ${from}::date AND ${to}::date`,
+  );
   const out: Interval[] = [];
   for (let d = from; d <= to; d = addDays(d, 1)) {
-    const { calendar } = await loadDayCalendar(db, emp, d, businessDayWindow(d, emp.saatDilimi));
-    const w = personalWindow(d, emp, calendar);
-    if (w) out.push(w);
+    const day = businessDayWindow(d, emp.saatDilimi);
+    const { calendar } = await loadDayCalendar(db, emp, d, day);
+    out.push(...applyOverrides(personalWindow(d, emp, calendar), day, overrides.filter((o) => o.is_gunu === d)));
   }
   return out;
 }

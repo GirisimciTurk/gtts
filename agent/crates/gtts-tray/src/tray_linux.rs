@@ -69,9 +69,25 @@ impl ksni::Tray for GttsTray {
 
     fn menu(&self) -> Vec<MenuItem<Self>> {
         let connected = self.status.is_some();
-        vec![
+        // Kişisel cihazda kayıt yapılmıyorken (mesai dışı, günü kapattıktan sonra) "Güne başla".
+        let can_start = self.status.as_ref().is_some_and(|s| s.sahiplik == "KISISEL" && !s.toplaniyor);
+        let mut items: Vec<MenuItem<Self>> = vec![
             StandardItem { label: status_text(self.status.as_ref()).into(), enabled: false, ..Default::default() }.into(),
             MenuItem::Separator,
+        ];
+        if can_start {
+            items.push(
+                StandardItem {
+                    label: "Güne başla".into(),
+                    activate: Box::new(|t: &mut Self| {
+                        let _ = t.cmd.send(TrayCommand::StartDay);
+                    }),
+                    ..Default::default()
+                }
+                .into(),
+            );
+        }
+        items.extend([
             StandardItem {
                 label: if self.meeting_open { "Toplantı bitti" } else { "Toplantıya giriyorum" }.into(),
                 enabled: connected,
@@ -108,7 +124,8 @@ impl ksni::Tray for GttsTray {
                 ..Default::default()
             }
             .into(),
-        ]
+        ]);
+        items
     }
 }
 

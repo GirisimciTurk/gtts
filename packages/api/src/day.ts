@@ -93,6 +93,9 @@ export type CloseRequest = z.infer<typeof CloseRequest>;
 
 export const CloseResponse = z.object({ tarih: z.iso.date(), rapor_zamani: Timestamp });
 
+/** POST /agent/day/{tarih}/start — "Güne başla": kişisel cihazda toplama bu andan gün sonuna açılır. */
+export const StartResponse = z.object({ tarih: z.iso.date(), zaman: Timestamp });
+
 // ───────────── Saha bildirimi ─────────────
 
 export const FIELD_DAY_STATES = ["BEKLIYOR", "ONAYLANDI", "REDDEDILDI", "IPTAL"] as const;

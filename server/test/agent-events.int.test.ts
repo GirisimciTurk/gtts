@@ -223,6 +223,22 @@ describe.skipIf(!url)("ajan uç noktaları", () => {
       const cfg = (await app.inject({ method: "GET", url: "/api/v1/agent/config", headers: kisisel.headers })).json();
       expect(cfg.toplama_pencereleri).not.toContainEqual({ baslangic: local("08:00"), bitis: local("20:00") });
     });
+
+    it("Güne başla toplamayı açar (tatilde bile), Günü kapat yeniden kapatır", async () => {
+      const simdi = () => new Date().toISOString();
+      const start = await app.inject({ method: "POST", url: "/api/v1/agent/day/bugun/start", headers: kisisel.headers });
+      expect(start.statusCode).toBe(200);
+      expect((await send([simdi()])).json()).toMatchObject({ kabul: 1, yok_sayilan: 0 });
+
+      const close = await app.inject({
+        method: "POST",
+        url: `/api/v1/agent/day/bugun/close`,
+        headers: kisisel.headers,
+        payload: { durumlar: [] },
+      });
+      expect(close.statusCode).toBe(200);
+      expect((await send([simdi()])).json()).toMatchObject({ kabul: 0, yok_sayilan: 1 });
+    });
   });
 
   describe("POST /agent/events", () => {

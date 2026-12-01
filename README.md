@@ -238,6 +238,9 @@ pencerelerini hesaplar: çalışma günlerinde mesai başlangıcından 1 saat ö
 resmi tatil, tam gün izin, raporlu gün ve hafta tatilinde pencere yok; mesai girilmemişse 09:00–18:00.
 Ajan pencere dışında olay yazmaz, HEARTBEAT göndermez, MAC okumaz; ayar hiç alınamadıysa ya da 3 günden
 eskiyse kişisel cihaz hiç toplamaz. Sunucu da pencere dışından gelen olayları kaydetmez (`yok_sayilan`).
+Tepsideki **Güne başla** (`POST /agent/day/bugun/start`) toplamayı o andan gün sonuna açar; kişisel
+cihazdan akşam raporunu onaylamak (**Günü kapat**) o andan sonrasını kapatır (`collection_overrides`).
+Ajan bu iki çağrıdan sonra ayarları hemen yeniler.
 
 **Ofis doğrulaması:** varsayılan ağ geçidinin MAC adresi `/proc/net/route` + `/proc/net/arp`'tan okunur
 ve her gönderimde iletilir; sunucu ofisin kayıtlı adresleriyle karşılaştırır (`ag_eslesti`).
@@ -262,6 +265,7 @@ Yapılan:
 - `gtts-ui` pencereleri: mola, sabah planı (görev seçimi, yeni görev, ertele, zamanlayıcı), akşam raporu (durumlar, dağıtım, onay); sunucunun pencere ipuçları
 - RLS (kullanıcı bağlamı, kapsam fonksiyonları, politikalar) ve aylık bölüm işi
 - Linux paketleri (.deb, pacman), kurulum sonrası servisler; ajan `/etc/gtts-agent/agent.env`'i okur
+- Kişisel cihazda "Güne başla" / "Günü kapat"
 - `GET /agent/config`, kişisel cihaz toplama pencereleri (ajan ve sunucu), birim bazında boşta eşiği, ağ geçidi MAC adresi (Linux)
 - Çalışan girdileri: `POST /agent/classify` (mola penceresi), `PUT /agent/timer`, `GET/POST /agent/tasks`,
   `POST /agent/meeting` (başlat/bitir; bitirilmezse 2 saat sonra biter), katılımcı önerileri
@@ -275,10 +279,9 @@ Yapılan:
 Sıradaki:
 - Sertifika yenileme uç noktası (sertifikalar 1 yıllık) ve yönetim ekranından cihaz devre dışı bırakma
 - Özel anahtarın işletim sistemi anahtar deposuna taşınması (kuyruk şifrelemesiyle birlikte)
-- Pencereler: saha bildirimi, toplantı katılımcısı seçimi ve öneriler; kişisel cihazda "Güne başla/Günü kapat"
+- Pencereler: saha bildirimi, toplantı katılımcısı seçimi ve öneriler
 - Platform toplayıcıları ve tepsi (Windows → macOS): olaylar, boşta algılama, tepsi simgesi, named pipe kanalı; X11 boşta algılama
 - Windows ve macOS'ta ağ geçidi MAC adresi; paketlerin imzalanması ve apt/pacman deposu (4. aşama)
-- Kişisel cihazda "Güne başla" / "Günü kapat" (tepsi menüsü gelince)
 - Kuyruk şifrelemesi (SQLCipher + işletim sistemi anahtar deposu)
 - Ekip arkadaşı için süresiz görünümler (plan kartları) ve İK için yalnızca mesai kolonları (görünüm)
 - Vekalet ve ofis müdürü atamasının CRM'den aktarımı; ofis yönetimi (ağ parmak izi, öğle arası) uç noktaları

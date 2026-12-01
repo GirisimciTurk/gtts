@@ -2,7 +2,7 @@ import type { AgentEventType } from "@gtts/api";
 import { describe, expect, it } from "vitest";
 import type { RawEvent } from "../src/compute/activity.js";
 import { dayCalendar, type EmployeeCalendar } from "../src/compute/calendar.js";
-import { personalWindow } from "../src/compute/collection.js";
+import { applyOverrides, personalWindow } from "../src/compute/collection.js";
 import { computeDay, type DayInput } from "../src/compute/day.js";
 import { addDays, businessDayOf, businessDayWindow, localRange, zonedToUtc } from "../src/compute/tz.js";
 
@@ -336,5 +336,23 @@ describe("kişisel cihaz toplama penceresi", () => {
     const cumartesi = "2026-12-05";
     const c = dayCalendar(cumartesi, businessDayWindow(cumartesi, TZ), emp, [], [], []);
     expect(personalWindow(cumartesi, emp, c)).toBeNull();
+  });
+});
+
+describe("Güne başla / Günü kapat", () => {
+  const day = businessDayWindow(GUN, TZ);
+  const base = iv("08:00", "20:00");
+
+  it("Günü kapat sonrası toplanmaz, Güne başla mesai dışında da açar", () => {
+    expect(applyOverrides(base, day, [{ tur: "KAPAT", zaman: at("17:30") }])).toEqual([iv("08:00", "17:30")]);
+    expect(applyOverrides(null, day, [{ tur: "BASLAT", zaman: at("21:00") }])).toEqual([{ baslangic: at("21:00"), bitis: day.bitis }]);
+  });
+
+  it("aynı gün kapatıp yeniden başlatmak sırayla uygulanır", () => {
+    const w = applyOverrides(base, day, [
+      { tur: "BASLAT", zaman: at("22:00") },
+      { tur: "KAPAT", zaman: at("17:00") },
+    ]);
+    expect(w).toEqual([iv("08:00", "17:00"), { baslangic: at("22:00"), bitis: day.bitis }]);
   });
 });

@@ -30,6 +30,8 @@ pub enum TrayCommand {
     Plan,
     /// Akşam raporu / günü kapat (bugün).
     Report,
+    /// Kişisel cihazda "Güne başla".
+    StartDay,
 }
 
 /// Pencere süreci "ertele" ile kapanırsa bu kodla çıkar (sabah planı: 30 dk sonra bir kez daha).
@@ -211,6 +213,11 @@ async fn main() {
             TrayCommand::OpenWindow(name) => open_window(name, None),
             TrayCommand::Plan => open_plan("bugun".into()),
             TrayCommand::Report => open_window("rapor", Some(serde_json::json!({ "tarih": "bugun" }))),
+            TrayCommand::StartDay => match client.api("POST", "/agent/day/bugun/start", None).await {
+                Ok((200, _)) => tracing::info!("güne başlandı"),
+                Ok((durum, govde)) => tracing::warn!(durum, %govde, "güne başlanamadı"),
+                Err(e) => tracing::warn!(error = %e, "güne başlanamadı"),
+            },
         }
     }
 }

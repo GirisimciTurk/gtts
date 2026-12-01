@@ -176,6 +176,17 @@ async fn handle(req: Request, state: &Arc<IpcState>, reply: &mpsc::Sender<Messag
                     Ok((durum, govde)) => Message::ApiYanit { id, durum, govde },
                     Err(e) => Message::ApiYanit { id, durum: 502, govde: serde_json::json!({ "hata": e.to_string() }) },
                 };
+                // "Güne başla" ve günü kapatma kişisel cihazın toplama pencerelerini değiştirir:
+                // ayarlar hemen yenilenir ve yeni durum bütün tepsilere bildirilir.
+                if matches!(&msg, Message::ApiYanit { durum: 200, .. })
+                    && path.starts_with("/agent/day/")
+                    && (path.ends_with("/start") || path.ends_with("/close"))
+                {
+                    if let Err(e) = state.sender.refresh_settings().await {
+                        tracing::warn!(error = %e, "ayarlar yenilenemedi");
+                    }
+                    let _ = state.notify.send(Message::Durum(state.status()));
+                }
                 let _ = reply.send(msg).await;
             });
         }

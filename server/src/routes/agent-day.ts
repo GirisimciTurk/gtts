@@ -19,6 +19,7 @@ import {
   PlanRequest,
   PlanResponse,
   ReportResponse,
+  StartResponse,
   type PlanResponse as Plan,
   type ReportResponse as Report,
 } from "@gtts/api";
@@ -365,10 +366,42 @@ export const agentDayRoutes = (db: Db, auth: AgentAuthOptions | null): FastifyPl
               UPDATE daily_plans SET onaylandi = true, rapor_zamani = now(), yarin_notu = ${body.yarin_notu ?? null}
               WHERE id = ${row.id} RETURNING rapor_zamani`)
           ).rows[0] as { rapor_zamani: string };
+          // Kişisel cihazda "Günü kapat": bugün bu andan sonra olay toplanmaz.
+          if (device.sahiplik === "KISISEL" && tarih === businessDayOf(now, emp.saatDilimi)) {
+            await tx.execute(sql`
+              INSERT INTO collection_overrides (employee_id, is_gunu, tur, device_id) VALUES (${emp.id}, ${tarih}::date, 'KAPAT', ${device.id})`);
+          }
           await enqueueDays(tx, emp.id, [window.baslangic]);
           return new Date(updated.rapor_zamani);
         });
         return { tarih, rapor_zamani: raporZamani.toISOString() };
+      },
+    );
+
+    app.post(
+      "/agent/day/:tarih/start",
+      {
+        schema: {
+          tags: ["ajan"],
+          summary: "Güne başla: kişisel cihazda olay toplama bu andan gün sonuna açılır",
+          description: "Mesai dışında ya da \"Günü kapat\"tan sonra çalışan kişisel cihaz için. Şirket cihazında etkisi yoktur.",
+          security,
+          params: DayParams,
+          response: { 200: StartResponse, ...errors },
+        },
+      },
+      async (req) => {
+        const device = req.authDevice!;
+        const emp = await employee(device.employeeId);
+        const now = new Date();
+        const tarih = resolveDate(emp, req.params.tarih, now);
+        if (tarih !== businessDayOf(now, emp.saatDilimi)) throw new HttpError(400, "Güne yalnızca bugün başlanabilir");
+        const [row] = await queryRows<{ zaman: Date }>(
+          db,
+          sql`INSERT INTO collection_overrides (employee_id, is_gunu, tur, device_id)
+              VALUES (${emp.id}, ${tarih}::date, 'BASLAT', ${device.id}) RETURNING zaman`,
+        );
+        return { tarih, zaman: row!.zaman.toISOString() };
       },
     );
 
