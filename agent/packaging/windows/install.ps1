@@ -29,6 +29,9 @@ if (-not (Get-Service $service -ErrorAction SilentlyContinue)) {
     sc.exe failure $service reset= 86400 actions= restart/5000/restart/5000/restart/30000 | Out-Null
 }
 
+# Tepsi: her kullanıcının oturumu açılınca başlar (boşta algılama, menü, pencereler).
+New-ItemProperty -Force -Path "HKLM:\Software\Microsoft\Windows\CurrentVersion\Run" -Name "GttsTray" -Value "`"$bin\gtts-tray.exe`"" | Out-Null
+
 Write-Host "Kuruldu. Cihazı kaydetmek için (yönetici olarak):"
 Write-Host "  & `"$bin\gtts-agent.exe`" register --sahiplik SIRKET"
 Write-Host "Sonra: Start-Service $service"

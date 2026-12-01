@@ -16,36 +16,37 @@ pub struct GttsTray {
     pub cmd: mpsc::UnboundedSender<TrayCommand>,
 }
 
-pub fn status_text(status: Option<&Status>) -> &'static str {
-    match status {
-        None => "GTTS: ajan servisi çalışmıyor",
-        Some(s) if !s.toplaniyor => "GTTS: şu an kayıt yapılmıyor",
-        Some(s) if !s.sunucuya_bagli => "GTTS: çevrimdışı, kayıtlar bekliyor",
-        Some(_) => "GTTS: kayıt yapılıyor",
+use crate::ui_common::status_text;
+
+/// Tepsi tutamağı (platformdan bağımsız arayüz; bkz. `tray_windows::Tray`).
+#[derive(Clone)]
+pub struct Tray(ksni::Handle<GttsTray>);
+
+impl Tray {
+    pub async fn set_status(&self, status: Option<Status>) {
+        self.0.update(|t: &mut GttsTray| t.status = status).await;
+    }
+
+    pub async fn set_meeting(&self, open: bool) {
+        self.0.update(|t: &mut GttsTray| t.meeting_open = open).await;
     }
 }
 
-/// Saat simgesi (ARGB32, ağ bayt sırası). Kayıt yapılmıyorsa gri (şartname: toplama durumu her zaman görünür).
-fn clock_icon(size: i32, active: bool) -> Icon {
-    let (r, g, b) = if active { (37u8, 99u8, 235u8) } else { (148, 163, 184) };
-    let c = (size as f32 - 1.0) / 2.0;
-    let radius = size as f32 / 2.0 - 1.0;
-    let hand = (size / 12).max(1) as f32 / 2.0;
-    let mut data = Vec::with_capacity((size * size * 4) as usize);
-    for y in 0..size {
-        for x in 0..size {
-            let (dx, dy) = (x as f32 - c, y as f32 - c);
-            let inside = dx * dx + dy * dy <= radius * radius;
-            // Akrep yukarı, yelkovan sağa.
-            let on_hand = (dx.abs() <= hand && dy <= 0.0 && -dy <= radius * 0.55) || (dy.abs() <= hand && dx >= 0.0 && dx <= radius * 0.45);
-            let px = match (inside, on_hand) {
-                (true, true) => [255, 255, 255, 255],
-                (true, false) => [255, r, g, b],
-                _ => [0, 0, 0, 0],
-            };
-            data.extend_from_slice(&px);
+pub async fn spawn(cmd: mpsc::UnboundedSender<TrayCommand>) -> Option<Tray> {
+    use ksni::TrayMethods;
+    match (GttsTray { status: None, meeting_open: false, cmd }).spawn().await {
+        Ok(handle) => Some(Tray(handle)),
+        Err(e) => {
+            tracing::warn!(error = %e, "tepsi simgesi gösterilemedi (StatusNotifierItem yok); boşta algılama çalışmaya devam ediyor");
+            None
         }
     }
+}
+
+/// ksni ARGB32 (ağ bayt sırası) ister; ortak RGBA simgeden çevrilir.
+fn clock_icon(size: i32, active: bool) -> Icon {
+    let rgba = crate::ui_common::clock_rgba(size as u32, active);
+    let data = rgba.as_chunks::<4>().0.iter().flat_map(|&[r, g, b, a]| [a, r, g, b]).collect();
     Icon { width: size, height: size, data }
 }
 
@@ -70,7 +71,7 @@ impl ksni::Tray for GttsTray {
     fn menu(&self) -> Vec<MenuItem<Self>> {
         let connected = self.status.is_some();
         // Kişisel cihazda kayıt yapılmıyorken (mesai dışı, günü kapattıktan sonra) "Güne başla".
-        let can_start = self.status.as_ref().is_some_and(|s| s.sahiplik == "KISISEL" && !s.toplaniyor);
+        let can_start = crate::ui_common::can_start_day(self.status.as_ref());
         let mut items: Vec<MenuItem<Self>> = vec![
             StandardItem { label: status_text(self.status.as_ref()).into(), enabled: false, ..Default::default() }.into(),
             MenuItem::Separator,
@@ -135,22 +136,5 @@ impl ksni::Tray for GttsTray {
             .into(),
         ]);
         items
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn simge_boyutu_ve_renk() {
-        let icon = clock_icon(32, true);
-        assert_eq!(icon.data.len(), 32 * 32 * 4);
-        // Köşe saydam, merkezin solu mavi.
-        assert_eq!(&icon.data[0..4], &[0, 0, 0, 0]);
-        let i = ((16 * 32 + 6) * 4) as usize;
-        assert_eq!(&icon.data[i..i + 4], &[255, 37, 99, 235]);
-        let gri = clock_icon(32, false);
-        assert_eq!(&gri.data[i..i + 4], &[255, 148, 163, 184]);
     }
 }

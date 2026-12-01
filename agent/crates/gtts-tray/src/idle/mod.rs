@@ -5,7 +5,8 @@
 //!
 //! Linux sırası: Wayland `ext-idle-notify-v1` (COSMIC, KDE, wlroots; uyku engellemelerine uyar) →
 //! GNOME Mutter IdleMonitor (D-Bus, 15 sn'de bir; GNOME oturum yöneticisinin engellemesine bakılır).
-//! TODO: X11 (XScreenSaver), Windows (GetLastInputInfo), macOS (CGEventSource).
+//! Windows: GetLastInputInfo yoklaması, ekran açık kalma isteğine (ES_DISPLAY_REQUIRED) uyar.
+//! TODO: X11 (XScreenSaver), macOS (CGEventSource).
 
 use chrono::{DateTime, FixedOffset};
 use tokio::sync::{mpsc, watch};
@@ -14,6 +15,8 @@ use tokio::sync::{mpsc, watch};
 mod gnome;
 #[cfg(target_os = "linux")]
 mod wayland;
+#[cfg(windows)]
+mod windows;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum IdleChange {
@@ -38,7 +41,9 @@ pub fn spawn(threshold_sn: watch::Receiver<u32>, tx: mpsc::UnboundedSender<IdleC
         }
         tokio::spawn(gnome::run(threshold_sn, tx));
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(windows)]
+    tokio::spawn(windows::run(threshold_sn, tx));
+    #[cfg(not(any(target_os = "linux", windows)))]
     {
         let _ = (threshold_sn, tx);
         tracing::warn!("bu platformda boşta algılama henüz yok");
@@ -46,14 +51,14 @@ pub fn spawn(threshold_sn: watch::Receiver<u32>, tx: mpsc::UnboundedSender<IdleC
 }
 
 /// Yoklama yapan arka uçlar için durum makinesi: boşta süresi ve eşikten geçişleri çıkarır
-/// (şimdilik yalnızca Linux/GNOME kullanır).
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+/// (GNOME ve Windows).
+#[cfg_attr(not(any(target_os = "linux", windows)), allow(dead_code))]
 #[derive(Debug, Default)]
 pub struct PollState {
     idle: bool,
 }
 
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+#[cfg_attr(not(any(target_os = "linux", windows)), allow(dead_code))]
 impl PollState {
     /// `idle_ms`: son girdiden bu yana geçen süre; `inhibited`: bir uygulama boşta sayılmayı engelliyor.
     pub fn update(&mut self, idle_ms: u64, threshold_ms: u64, inhibited: bool, now: DateTime<FixedOffset>) -> Option<IdleChange> {

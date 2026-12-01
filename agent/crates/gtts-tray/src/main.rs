@@ -5,9 +5,36 @@
 //! belleği düşük kalır (iki süreç toplamı 60 MB sınırı). Pencereler (`gtts-ui`) gerektiğinde ayrı
 //! süreç olarak başlatılır ve kapanınca biter.
 
+// Windows'ta konsol penceresi açılmasın (oturum açılışında başlatılır).
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
 mod idle;
 #[cfg(target_os = "linux")]
 mod tray_linux;
+#[cfg(target_os = "linux")]
+use tray_linux as tray;
+#[cfg(windows)]
+mod tray_windows;
+#[cfg(windows)]
+use tray_windows as tray;
+mod ui_common;
+
+/// Tepsi simgesi henüz olmayan platformlar (macOS).
+#[cfg(not(any(target_os = "linux", windows)))]
+mod tray {
+    #[derive(Clone)]
+    pub struct Tray;
+
+    impl Tray {
+        pub async fn set_status(&self, _: Option<gtts_agent_core::ipc::Status>) {}
+        pub async fn set_meeting(&self, _: bool) {}
+    }
+
+    pub async fn spawn(_: tokio::sync::mpsc::UnboundedSender<crate::TrayCommand>) -> Option<Tray> {
+        tracing::warn!("bu platformda tepsi simgesi henüz yok");
+        None
+    }
+}
 
 use std::sync::Arc;
 
@@ -134,28 +161,11 @@ async fn main() {
     let client = AgentClient::spawn(client::socket_path());
     let (cmd_tx, mut cmd_rx) = mpsc::unbounded_channel::<TrayCommand>();
 
-    #[cfg(target_os = "linux")]
-    let tray = {
-        use ksni::TrayMethods;
-        let t = tray_linux::GttsTray { status: None, meeting_open: false, cmd: cmd_tx.clone() };
-        match t.spawn().await {
-            Ok(handle) => Some(handle),
-            Err(e) => {
-                tracing::warn!(error = %e, "tepsi simgesi gösterilemedi (StatusNotifierItem yok); boşta algılama çalışmaya devam ediyor");
-                None
-            }
-        }
-    };
-    #[cfg(not(target_os = "linux"))]
-    {
-        let _ = &cmd_tx;
-        tracing::warn!("bu platformda tepsi simgesi henüz yok");
-    }
+    let tray = tray::spawn(cmd_tx.clone()).await;
 
     // Durum → tepsi; boşta eşiği → algılayıcı.
     let (threshold_tx, threshold_rx) = watch::channel(DEFAULT_IDLE_THRESHOLD_SN);
     let mut status = client.status.clone();
-    #[cfg(target_os = "linux")]
     let status_tray = tray.clone();
     tokio::spawn(async move {
         loop {
@@ -163,9 +173,8 @@ async fn main() {
             if let Some(s) = &current {
                 threshold_tx.send_if_modified(|t| std::mem::replace(t, s.bosta_esigi_sn) != s.bosta_esigi_sn);
             }
-            #[cfg(target_os = "linux")]
-            if let Some(h) = &status_tray {
-                h.update(|t: &mut tray_linux::GttsTray| t.status = current.clone()).await;
+            if let Some(t) = &status_tray {
+                t.set_status(current.clone()).await;
             }
             if status.changed().await.is_err() {
                 return;
@@ -240,14 +249,12 @@ async fn main() {
             TrayCommand::ToggleMeeting => {
                 let Ok(mut guard) = meeting.clone().try_lock_owned() else { continue };
                 let client = client.clone();
-                #[cfg(target_os = "linux")]
                 let tray = tray.clone();
                 tokio::spawn(async move {
                     if let Some(next) = toggle_meeting(&client, *guard).await {
                         *guard = next;
-                        #[cfg(target_os = "linux")]
-                        if let Some(h) = &tray {
-                            h.update(|t: &mut tray_linux::GttsTray| t.meeting_open = next.is_some()).await;
+                        if let Some(t) = &tray {
+                            t.set_meeting(next.is_some()).await;
                         }
                     }
                 });
