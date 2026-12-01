@@ -304,5 +304,5 @@ Sıradaki:
 - macOS ajanı (LaunchDaemon/Agent, olaylar, boşta algılama, tepsi, keychain); X11 boşta algılama
 - macOS'ta ağ geçidi MAC adresi; paketlerin imzalanması ve apt/pacman deposu (4. aşama)
 - Vekalet atamasının CRM'den aktarımı (CRM ekranı ve uç nokta)
-- Yönetici tarafı: saha ve düzeltme onayı (`/field-days/{id}/decision`, `/corrections`), ekip kartları (`/plans`), "plan yok" bildirimi
+- Yönetici tarafı: saha ve düzeltme onayı (`/field-days/{id}/decision`, `/corrections`; doğrudan yönetici / vekil / üst kademe yönlendirmesi), günlük istisnalar ("plan yok" bildirimi dahil)
 - İzin talep ve onay akışı (bakiyeden düşüm, tatillerin hariç tutulması), İK bakiye düzeltmesi
