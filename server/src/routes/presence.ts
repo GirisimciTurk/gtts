@@ -10,6 +10,7 @@ import { requireUser, type UserAuthOptions } from "../auth/user-token.js";
 import { presenceVisibleEmployees } from "../auth/visibility.js";
 import { allRuns, workDay, type ActiveRun, type RawEvent } from "../compute/activity.js";
 import { businessDayOf, businessDayWindow } from "../compute/tz.js";
+import { meetingEnd } from "../compute/meetings.js";
 
 /** Kilit ya da boşta kalma bundan uzun sürerse kişi "Uzakta" değil "Çevrimdışı" görünür. */
 export const AWAY_MAX_MS = 2 * 60 * 60 * 1000;
@@ -90,7 +91,7 @@ export const presenceRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPlu
               AND coalesce(gerceklesen, planlanan) @> ${n}::timestamptz`),
           queryRows<{ employee_id: string }>(db, sql`
             SELECT DISTINCT employee_id FROM calendar_events
-            WHERE employee_id = ANY(${pids}::uuid[]) AND baslangic <= ${n} AND bitis > ${n}`),
+            WHERE employee_id = ANY(${pids}::uuid[]) AND baslangic <= ${n} AND ${meetingEnd} > ${n}`),
         ]);
 
         const set = (r: { employee_id: string }[]) => new Set(r.map((x) => x.employee_id));

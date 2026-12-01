@@ -76,5 +76,5 @@ export const calendarEvents = pgTable("calendar_events", {
   hariciId: text("harici_id").notNull(),
   kaynak: text("kaynak", { enum: ["ajan", "ekyp"] }).notNull(),
   baslangic: tz("baslangic").notNull(),
-  bitis: tz("bitis").notNull(),
+  bitis: tz("bitis"),
 });

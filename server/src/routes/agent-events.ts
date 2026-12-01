@@ -1,11 +1,14 @@
 import { and, desc, eq, gt, inArray, lt, sql } from "drizzle-orm";
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
 import { AgentEventsRequest, AgentEventsResponse, ErrorResponse } from "@gtts/api";
-import type { Db } from "../db/client.js";
-import { agentEventIds, agentEvents, calendarEvents, offices } from "../db/schema.js";
+import { queryRows, type Db } from "../db/client.js";
+import { agentEventIds, agentEvents, offices } from "../db/schema.js";
+import { meetingEnd } from "../compute/meetings.js";
+import { enqueueDays } from "../compute/queue.js";
 import { requireDevice, type AgentAuthOptions } from "../auth/agent-auth.js";
 import { contains } from "../compute/intervals.js";
-import { loadEmployee, personalWindows } from "../compute/recompute.js";
+import { computeEmployeeDay, loadEmployee, lunchWindow, personalWindows } from "../compute/recompute.js";
+import { LUNCH_MIN_MS } from "../compute/day.js";
 import { addDays, businessDayOf } from "../compute/tz.js";
 import {
   classifiableIntervals,
@@ -13,6 +16,7 @@ import {
   isDelayed,
   matchesOfficeNetwork,
   overlapsAny,
+  type Interval,
   type TimedEvent,
 } from "../agent/ingest-logic.js";
 
@@ -98,13 +102,7 @@ export const agentEventsRoutes = (db: Db, auth: AgentAuthOptions | null): Fastif
               }),
             );
             // Olayların düştüğü iş günleri yeniden hesaplanacak (gün kapanınca ya da geç gelen olayda).
-            const zamanlar = rows.map((e) => new Date(e.cihaz_zamani).toISOString());
-            await tx.execute(sql`
-              INSERT INTO recompute_queue (employee_id, is_gunu)
-              SELECT DISTINCT e.id, ((t AT TIME ZONE e.saat_dilimi) - interval '5 hours')::date
-              FROM employees e, unnest(${sql.param(zamanlar)}::timestamptz[]) AS t
-              WHERE e.id = ${device.employeeId}
-              ON CONFLICT (employee_id, is_gunu) DO UPDATE SET eklenme = clock_timestamp()`);
+            await enqueueDays(tx, device.employeeId, rows.map((e) => new Date(e.cihaz_zamani)));
           }
           return rows;
         });
@@ -170,15 +168,29 @@ async function intervalsToClassify(
 
   const from = intervals[0]!.baslangic;
   const to = intervals[intervals.length - 1]!.bitis;
-  const meetings = await db
-    .select({ baslangic: calendarEvents.baslangic, bitis: calendarEvents.bitis })
-    .from(calendarEvents)
-    .where(
-      and(
-        eq(calendarEvents.employeeId, employeeId),
-        lt(calendarEvents.baslangic, to),
-        gt(calendarEvents.bitis, from),
-      ),
-    );
-  return intervals.filter((i) => !overlapsAny(i, meetings));
+  const meetings = await queryRows<{ baslangic: Date; bitis: Date }>(
+    db,
+    sql`SELECT baslangic, ${meetingEnd} AS bitis FROM calendar_events
+        WHERE employee_id = ${employeeId} AND baslangic < ${to.toISOString()} AND ${meetingEnd} > ${from.toISOString()}`,
+  );
+  const candidates = intervals.filter((i) => !overlapsAny(i, meetings));
+  if (candidates.length === 0) return [];
+
+  // Öğle arası kuralı: penceredeki ilk ve 30 dk'dan uzun boşluk sorulmadan MOLA sayılır.
+  // Ajan dönüşten hemen sonra gönderdiği için dönüşteki aktiflik henüz kısadır; bu yüzden kural
+  // aday aralığa doğrudan uygulanır: öğle penceresinde başlıyor, 30 dk'dan uzun ve günün o ana
+  // kadarki hesabında daha önce öğle boşluğu yok. Günlük özet aynı boşluğu MOLA sayar.
+  const emp = await loadEmployee(db, employeeId);
+  if (!emp) return candidates;
+  const result: Interval[] = [];
+  for (const c of candidates) {
+    const day = businessDayOf(c.baslangic, emp.saatDilimi);
+    const lunch = lunchWindow(emp, day);
+    if (lunch && contains(lunch, c.baslangic) && c.bitis.getTime() - c.baslangic.getTime() > LUNCH_MIN_MS) {
+      const before = await computeEmployeeDay(db, emp, day, c.baslangic);
+      if (!before.result.lunchGap) continue;
+    }
+    result.push(c);
+  }
+  return result;
 }

@@ -125,3 +125,107 @@ export const AgentConfigResponse = z.object({
   gecerlilik_bitis: Timestamp,
 });
 export type AgentConfigResponse = z.infer<typeof AgentConfigResponse>;
+
+// ───────────── Çalışan girdileri (tepsi menüsü ve pencereler) ─────────────
+
+/** Ajanın kaydettiği her girdi istemcinin ürettiği bir kimlik taşır; tekrar gönderimde çift kayıt olmaz. */
+export const InputAck = z.object({
+  /** false: bu kimlikle daha önce kaydedilmişti. */
+  kaydedildi: z.boolean(),
+});
+
+/** Mola penceresindeki seçenekler (şartname v2 → Mola sınıflandırma penceresi). */
+export const CLASSIFY_CHOICES = ["MOLA", "TOPLANTI", "TELEFON", "BILGISAYAR_DISI", "DIGER"] as const;
+
+/** POST /agent/classify — bir boşta kalma ya da kilit aralığını sınıflandırır. */
+export const ClassifyRequest = z.object({
+  event_uuid: z.uuid(),
+  baslangic: Timestamp,
+  bitis: Timestamp,
+  secim: z.enum(CLASSIFY_CHOICES),
+  /** "Diğer" için isteğe bağlı not. */
+  not_metni: z.string().max(500).optional(),
+});
+
+/** PUT /agent/timer — "Şu an üzerinde çalıştığım görev"; task_id null ise zamanlayıcı durur. */
+export const TimerRequest = z.object({
+  event_uuid: z.uuid(),
+  task_id: z.uuid().nullable(),
+  cihaz_zamani: Timestamp,
+});
+
+/** POST /agent/meeting — "Toplantıya giriyorum" / "Toplantı bitti". */
+export const MeetingRequest = z.discriminatedUnion("islem", [
+  z.object({
+    islem: z.literal("BASLAT"),
+    /** İstemcinin ürettiği toplantı kimliği; BITIR aynı kimlikle gönderilir. */
+    toplanti_id: z.uuid(),
+    zaman: Timestamp,
+    /** Önerilecek katılımcılar (employee_id); onaylarlarsa onların kaydına da işlenir. */
+    katilimcilar: z.array(z.uuid()).max(30).default([]),
+    proje_id: z.uuid().optional(),
+    crm_musteri_id: z.string().max(100).optional(),
+  }),
+  z.object({
+    islem: z.literal("BITIR"),
+    toplanti_id: z.uuid(),
+    zaman: Timestamp,
+  }),
+]);
+
+export const MeetingResponse = z.object({
+  toplanti_id: z.uuid(),
+  baslangic: Timestamp,
+  /** null: toplantı açık (bitirilmezse 2 saat sonra bitmiş sayılır). */
+  bitis: Timestamp.nullable(),
+  /** Bu istekle öneri gönderilen katılımcı sayısı. */
+  oneri_gonderilen: z.number().int().nonnegative(),
+});
+
+/** GET /agent/meeting/suggestions — başkasının bu çalışanı katılımcı olarak eklediği toplantılar. */
+export const MeetingSuggestion = z.object({
+  oneri_id: z.uuid(),
+  toplanti_id: z.uuid(),
+  baslangic: Timestamp,
+  bitis: Timestamp.nullable(),
+  duzenleyen: z.object({ employee_id: z.uuid(), ad_soyad: z.string().nullable() }),
+});
+export const MeetingSuggestionsResponse = z.object({ oneriler: z.array(MeetingSuggestion) });
+
+export const MeetingSuggestionDecision = z.object({ karar: z.enum(["KABUL", "RED"]) });
+export const SuggestionParams = z.object({ id: z.uuid() });
+
+/** GET /agent/people — toplantı katılımcısı seçmek için şirketteki aktif çalışanlar. */
+export const PeopleResponse = z.object({
+  kisiler: z.array(z.object({ employee_id: z.uuid(), ad_soyad: z.string().nullable(), eposta: z.string().nullable() })),
+});
+
+export const TASK_KINDS = ["GELISTIRME", "DESTEK", "SATIS", "YONETIM", "EGITIM"] as const;
+
+export const AgentTask = z.object({
+  id: z.uuid(),
+  baslik: z.string(),
+  proje_id: z.uuid().nullable(),
+  crm_musteri_id: z.string().nullable(),
+  is_turu: z.enum(TASK_KINDS).nullable(),
+  /** Görevi başkası (yönetici zinciri) atadıysa true: "X tarafından atandı". */
+  atandi: z.boolean(),
+  atayan: z.object({ employee_id: z.uuid(), ad_soyad: z.string().nullable() }).nullable(),
+  olusturma_zamani: Timestamp,
+});
+
+export type AgentTask = z.infer<typeof AgentTask>;
+
+/** GET /agent/tasks — kişiye atanmış açık görevler; yöneticinin atadıkları en üstte. */
+export const AgentTasksResponse = z.object({ gorevler: z.array(AgentTask) });
+
+/** POST /agent/tasks — çalışan kendine görev açar; yalnızca başlık yeterlidir. */
+export const AgentTaskCreate = z.object({
+  /** İstemcinin ürettiği görev kimliği (tekrar gönderimde çift görev açılmaz). */
+  id: z.uuid(),
+  baslik: z.string().trim().min(1).max(200),
+  /** Çalışanın ekibinin proje listesinden. */
+  proje_id: z.uuid().optional(),
+  crm_musteri_id: z.string().max(100).optional(),
+  is_turu: z.enum(TASK_KINDS).optional(),
+});

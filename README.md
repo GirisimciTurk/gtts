@@ -191,6 +191,10 @@ Yapılan:
 - Ajan kimliği: cihaz akışıyla giriş, `/agent/register`, cihaz CA'sı, Caddy mTLS, token yenileme
 - Linux toplayıcısı (logind): LOGON/LOGOFF, LOCK/UNLOCK, SLEEP/WAKE; HEARTBEAT yalnızca kullanıcı başındayken; systemd servisi
 - `GET /agent/config`, kişisel cihaz toplama pencereleri (ajan ve sunucu), birim bazında boşta eşiği, ağ geçidi MAC adresi (Linux)
+- Çalışan girdileri: `POST /agent/classify` (mola penceresi), `PUT /agent/timer`, `GET/POST /agent/tasks`,
+  `POST /agent/meeting` (başlat/bitir; bitirilmezse 2 saat sonra biter), katılımcı önerileri
+  (`GET /agent/meeting/suggestions`, `POST /agent/meeting/suggestions/{id}`), `GET /agent/people`;
+  `/agent/events` yanıtında öğle arası kuralı
 
 Sıradaki:
 - Sertifika yenileme uç noktası (sertifikalar 1 yıllık) ve yönetim ekranından cihaz devre dışı bırakma
@@ -200,5 +204,6 @@ Sıradaki:
 - Kişisel cihazda "Güne başla" / "Günü kapat" (tepsi menüsü gelince)
 - Kuyruk şifrelemesi (SQLCipher + işletim sistemi anahtar deposu)
 - RLS politikaları ve aylık bölüm oluşturma işi
-- `/agent/events` yanıtında öğle arası kuralı (şimdilik yalnızca toplantı çakışması eleniyor)
+- `/sync/employees`: CRM'den personel, ad/e-posta ve hiyerarşi senkronizasyonu
+- Plan ve rapor uçları (`/agent/day/{tarih}/plan|report|close`), saha bildirimi (`/agent/field-days`)
 - "Benim günüm" kalanları: izin bakiyesi, verisini kimin görüntülediği (access_log)

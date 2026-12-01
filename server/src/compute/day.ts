@@ -85,6 +85,8 @@ export interface DayTotals {
 export interface DayResult {
   entries: TimeEntry[];
   totals: DayTotals;
+  /** Öğle arası kuralıyla MOLA sayılan boşluk (açık sınıflandırma yoksa); ajan bunun için pencere açmaz. */
+  lunchGap: Interval | null;
 }
 
 const PRIORITY: readonly TimeCategory[] = ["TOPLANTI", "MOLA", "SAHA", "DIGER", "GOREV", "GOREVSIZ", "ACIKLANMAMIS"];
@@ -100,7 +102,7 @@ export function computeDay(input: DayInput): DayResult {
   // Geliş ve çıkış: ajan kaydı ve onaylı saha aralığının ilki ve sonu.
   const starts = [wd?.gelis, field[0]?.baslangic].filter((d): d is Date => !!d);
   const ends = [wd?.cikis, field[field.length - 1]?.bitis].filter((d): d is Date => !!d);
-  if (starts.length === 0) return { entries: [], totals: emptyTotals(calendar) };
+  if (starts.length === 0) return { entries: [], totals: emptyTotals(calendar), lunchGap: null };
   const gelis = new Date(Math.min(...starts.map((d) => d.getTime())));
   const cikis = new Date(Math.max(...ends.map((d) => d.getTime())));
   const day: Interval = { baslangic: gelis, bitis: cikis };
@@ -166,6 +168,7 @@ export function computeDay(input: DayInput): DayResult {
 
   return {
     entries,
+    lunchGap,
     totals: {
       gelis,
       cikis,

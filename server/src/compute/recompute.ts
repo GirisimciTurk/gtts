@@ -10,6 +10,7 @@ import type { RawEvent } from "./activity.js";
 import { dayCalendar, type DayCalendar, type HolidayInput, type LeaveInput } from "./calendar.js";
 import { computeDay, type DayResult } from "./day.js";
 import { personalWindow } from "./collection.js";
+import { meetingEnd } from "./meetings.js";
 import { addDays, businessDayWindow, localRange, type Interval } from "./tz.js";
 
 /** Gün kapandıktan sonra geç gelen olaylar için bekleme payı. */
@@ -48,6 +49,13 @@ export async function loadEmployee(db: Db, employeeId: string): Promise<Employee
         WHERE e.id = ${employeeId}`,
   );
   return row ?? null;
+}
+
+/** Çalışanın ofisinin o günkü öğle arası penceresi (ofisin saat dilimiyle). */
+export function lunchWindow(emp: EmployeeRow, isGunu: string): Interval | null {
+  return emp.ogleBaslangic && emp.ogleBitis
+    ? localRange(isGunu, emp.ogleBaslangic, emp.ogleBitis, emp.ofisSaatDilimi ?? emp.saatDilimi)
+    : null;
 }
 
 /** Bir günün beklenen çalışma takvimi: tatiller, onaylı izin/rapor ve saha aralıkları. */
@@ -131,8 +139,10 @@ export async function computeEmployeeDay(
     ),
     rows<{ id: string; baslangic: Date; bitis: Date }>(
       db,
-      sql`SELECT id, baslangic, bitis FROM calendar_events
-          WHERE employee_id = ${emp.id} AND baslangic < ${we} AND bitis > ${ws}`,
+      // Çakışan toplantılarda önce başlayan esas alınır (hesaplama ilk eşleşeni seçer).
+      sql`SELECT id, baslangic, ${meetingEnd} AS bitis FROM calendar_events
+          WHERE employee_id = ${emp.id} AND baslangic < ${we} AND ${meetingEnd} > ${ws}
+          ORDER BY baslangic, id`,
     ),
     rows<{ baslangic: Date; bitis: Date; taskId: string; zaman: Date }>(
       db,
@@ -142,10 +152,7 @@ export async function computeEmployeeDay(
     loadDayCalendar(db, emp, isGunu, window),
   ]);
 
-  const lunch =
-    emp.ogleBaslangic && emp.ogleBitis
-      ? localRange(isGunu, emp.ogleBaslangic, emp.ogleBitis, emp.ofisSaatDilimi ?? emp.saatDilimi)
-      : null;
+  const lunch = lunchWindow(emp, isGunu);
 
   const result = computeDay({
     window,
