@@ -13,6 +13,7 @@ import { healthRoutes, SERVICE_VERSION } from "./routes/health.js";
 import { meRoutes } from "./routes/me.js";
 import { presenceRoutes } from "./routes/presence.js";
 import { planRoutes } from "./routes/plans.js";
+import { approvalRoutes } from "./routes/approvals.js";
 import { agentRegisterRoutes } from "./routes/agent-register.js";
 import { agentConfigRoutes } from "./routes/agent-config.js";
 import { agentInputRoutes } from "./routes/agent-inputs.js";
@@ -95,6 +96,7 @@ export async function buildApp(db: Db, opts: FastifyServerOptions = {}, deps: Ap
       await v1.register(meRoutes(db, deps.userAuth ?? null));
       await v1.register(presenceRoutes(db, deps.userAuth ?? null));
       await v1.register(planRoutes(db, deps.userAuth ?? null));
+      await v1.register(approvalRoutes(db, deps.userAuth ?? null));
       await v1.register(syncRoutes(db, deps.userAuth ?? null));
       await v1.register(adminRoutes(db, deps.userAuth ?? null));
     },
