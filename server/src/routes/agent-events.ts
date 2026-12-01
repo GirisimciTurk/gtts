@@ -9,6 +9,7 @@ import { requireDevice, type AgentAuthOptions } from "../auth/agent-auth.js";
 import { contains } from "../compute/intervals.js";
 import { computeEmployeeDay, loadEmployee, lunchWindow, personalWindows } from "../compute/recompute.js";
 import { LUNCH_MIN_MS } from "../compute/day.js";
+import { windowPrompts } from "../agent/prompts.js";
 import { addDays, businessDayOf } from "../compute/tz.js";
 import {
   classifiableIntervals,
@@ -72,7 +73,7 @@ export const agentEventsRoutes = (db: Db, auth: AgentAuthOptions | null): Fastif
           if (yokSayilan > 0) req.log.warn({ device_id: authDevice.id, yok_sayilan: yokSayilan }, "kişisel cihazdan pencere dışı olay");
         }
         if (unique.length === 0) {
-          return reply.code(202).send({ kabul: 0, tekrar: body.events.length - yokSayilan, saat_sapmasi: saatSapmasi, siniflandir: [], yok_sayilan: yokSayilan });
+          return reply.code(202).send({ kabul: 0, tekrar: body.events.length - yokSayilan, saat_sapmasi: saatSapmasi, siniflandir: [], yok_sayilan: yokSayilan, pencereler: [] });
         }
 
         const accepted = await db.transaction(async (tx) => {
@@ -108,6 +109,7 @@ export const agentEventsRoutes = (db: Db, auth: AgentAuthOptions | null): Fastif
         });
 
         const siniflandir = await intervalsToClassify(db, body.device_id, device.employeeId, accepted);
+        const pencereler = accepted.length > 0 ? await windowPrompts(db, device.employeeId, body.device_id, accepted) : [];
 
         return reply.code(202).send({
           kabul: accepted.length,
@@ -118,6 +120,7 @@ export const agentEventsRoutes = (db: Db, auth: AgentAuthOptions | null): Fastif
             bitis: i.bitis.toISOString(),
           })),
           yok_sayilan: yokSayilan,
+          pencereler,
         });
       },
     );

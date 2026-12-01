@@ -12,8 +12,8 @@ use std::{
 };
 
 use anyhow::{Context, anyhow};
-use gtts_agent_core::{
-    event::ClassifyInterval,
+use crate::{
+    event::{ClassifyInterval, WindowKind},
     ipc::{Message, PROTOCOL_VERSION, Request, Status},
 };
 use tokio::{
@@ -32,6 +32,8 @@ pub struct AgentClient {
     pub status: watch::Receiver<Option<Status>>,
     /// Mola penceresi açılacak aralıklar.
     pub classify: broadcast::Sender<Vec<ClassifyInterval>>,
+    /// Sabah planı / akşam raporu pencereleri.
+    pub windows: broadcast::Sender<(WindowKind, String)>,
     /// Bağlantı yenilenince tekrar gönderilecek son boşta bildirimi (sistem süreci yeniden başlamış olabilir).
     last_idle: Mutex<Option<Request>>,
 }
@@ -45,12 +47,14 @@ impl AgentClient {
         let (outgoing, rx) = mpsc::unbounded_channel();
         let (status_tx, status) = watch::channel(None);
         let (classify, _) = broadcast::channel(8);
+        let (windows, _) = broadcast::channel(8);
         let client = Arc::new(Self {
             outgoing,
             pending: Mutex::new(HashMap::new()),
             next_id: AtomicU64::new(1),
             status,
             classify,
+            windows,
             last_idle: Mutex::new(None),
         });
         let c = client.clone();
@@ -134,6 +138,7 @@ impl AgentClient {
                             }
                         }
                         Ok(Message::Siniflandir { araliklar }) => { let _ = self.classify.send(araliklar); }
+                        Ok(Message::Pencere { pencere, tarih }) => { let _ = self.windows.send((pencere, tarih)); }
                         Ok(Message::Hata { mesaj }) => tracing::warn!(mesaj, "ajan servisi hata bildirdi"),
                         Err(e) => tracing::warn!(error = %e, "ajan servisinden okunamayan mesaj"),
                     }

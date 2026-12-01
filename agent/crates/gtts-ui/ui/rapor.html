@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<title>Akşam raporu</title>
+<link rel="stylesheet" href="ortak.css">
+</head>
+<body>
+  <h1>Günün raporu</h1>
+  <p class="alt" id="tarih">…</p>
+  <div id="icerik"></div>
+  <script type="module">
+    import { pencereVerisi, kapat, api, saatMetni, tarihMetni, sure, el } from "./ortak.js";
+
+    // Şartname v2 → Akşam raporu: ön doldurulmuş; planlı görevlere durum (Bloke ise neden),
+    // görevsiz ve açıklanmamış sürenin görevlere ya da kategorilere dağıtımı, yarın için not, onay.
+    const veri = (await pencereVerisi()) ?? {};
+    const q = new URLSearchParams(location.search);
+    const tarih = q.get("tarih") ?? veri.tarih ?? "bugun";
+    const icerik = document.getElementById("icerik");
+    const hata = el("div", { class: "hata" });
+    const bitir = () => (q.get("donus") === "plan" ? (location.href = `plan.html?tarih=${q.get("plan") ?? "bugun"}`) : kapat());
+
+    const KATEGORILER = [["MOLA", "Mola"], ["TOPLANTI", "Toplantı"], ["TELEFON", "Telefon görüşmesi"], ["BILGISAYAR_DISI", "Bilgisayar dışı iş"], ["DIGER", "Diğer"]];
+    const aralik = (a) => `${saatMetni(a.baslangic)} – ${saatMetni(a.bitis)}`;
+    const saniye = (a) => (new Date(a.bitis) - new Date(a.baslangic)) / 1000;
+
+    async function yukle() {
+      const [r, g] = await Promise.all([api("GET", `/agent/day/${tarih}/report`), api("GET", "/agent/tasks")]);
+      if (r.durum !== 200) {
+        icerik.replaceChildren(el("p", { class: "hata" }, r.govde?.hata ?? "Rapor yüklenemedi; ajan servisi çalışıyor mu?"),
+          el("div", { class: "dugmeler" }, el("button", { onclick: bitir }, "Kapat")));
+        return;
+      }
+      ciz(r.govde, g.durum === 200 ? g.govde.gorevler : []);
+    }
+
+    function ciz(rp, acikGorevler) {
+      document.getElementById("tarih").textContent = tarihMetni(rp.tarih);
+      if (rp.gun_kapali) {
+        icerik.replaceChildren(el("p", {}, "Bu günün raporu onaylandı. Değişiklik için düzeltme talebi açılır."),
+          el("div", { class: "dugmeler" }, el("button", { onclick: bitir }, "Kapat")));
+        return;
+      }
+      // Süre dağıtılabilecek görevler: planlılar, plan dışı çalışılanlar ve açık görevler.
+      const gorevler = new Map();
+      for (const t of [...rp.planli, ...rp.plan_disi]) gorevler.set(t.task_id, t.baslik);
+      for (const t of acikGorevler) gorevler.set(t.id, t.baslik);
+      const gorevSecenekleri = () => [...gorevler].map(([id, b]) => el("option", { value: `gorev:${id}` }, b));
+
+      const durumlar = rp.planli.map((t) => {
+        const sec = el("select", {},
+          el("option", { value: "" }, "Durum seç…"),
+          el("option", { value: "TAMAMLANDI" }, "Tamamlandı"),
+          el("option", { value: "DEVAM" }, "Devam ediyor"),
+          el("option", { value: "BLOKE" }, "Bloke"));
+        if (t.durum) sec.value = t.durum;
+        const neden = el("input", { type: "text", maxlength: "300", placeholder: "Neden bloke?", hidden: t.durum !== "BLOKE" });
+        neden.value = t.bloke_nedeni ?? "";
+        sec.addEventListener("change", () => { neden.hidden = sec.value !== "BLOKE"; });
+        return { t, sec, neden, satir: el("div", { class: "satir" }, el("span", { class: "baslik" }, t.baslik), el("span", { class: "sure" }, sure(t.sure_sn)), sec, neden) };
+      });
+
+      const dagitim = (araliklar, bosEtiket, kategorili) => araliklar.map((a) => {
+        const sec = el("select", {}, el("option", { value: "" }, bosEtiket),
+          kategorili ? el("optgroup", { label: "Kategori" }, KATEGORILER.map(([v, ad]) => el("option", { value: `kat:${v}` }, ad))) : null,
+          el("optgroup", { label: "Göreve yaz" }, gorevSecenekleri()));
+        return { a, sec, satir: el("div", { class: "satir" }, el("span", { class: "baslik" }, aralik(a)), el("span", { class: "sure" }, sure(saniye(a))), sec) };
+      });
+      const gorevsiz = dagitim(rp.gorevsiz, "Görevsiz kalsın", false);
+      const aciklanmamis = dagitim(rp.aciklanmamis, "Açıklanmamış kalsın", true);
+      const saha = dagitim(rp.saha, "Saha (görevsiz)", false);
+
+      const yarin = el("textarea", { maxlength: "500", placeholder: "Yarın için not (isteğe bağlı)" });
+      yarin.value = rp.yarin_notu ?? "";
+
+      const bolum = (baslik, ...cocuklar) => el("section", {}, el("h2", {}, baslik), ...cocuklar);
+      const parcalar = [];
+      parcalar.push(bolum("Planlanan görevler",
+        durumlar.length ? el("div", { class: "liste" }, durumlar.map((d) => d.satir)) : el("p", { class: "bos" }, "Bu gün için plan girilmemiş.")));
+      if (rp.plan_disi.length) {
+        parcalar.push(bolum("Plan dışı çalışılan görevler", el("div", { class: "liste" },
+          rp.plan_disi.map((t) => el("div", { class: "satir" }, el("span", { class: "baslik" }, t.baslik), el("span", { class: "sure" }, sure(t.sure_sn)))))));
+      }
+      parcalar.push(bolum(`Toplantılar · ${sure(rp.toplanti_sn)}`,
+        rp.toplantilar.length ? el("div", { class: "liste" }, rp.toplantilar.map((t) => el("div", { class: "satir" }, el("span", { class: "baslik" }, aralik(t)), el("span", { class: "sure" }, sure(t.sure_sn)))))
+          : el("p", { class: "bos" }, "Toplantı yok.")));
+      if (gorevsiz.length) parcalar.push(bolum(`Görevsiz aktif süre · ${sure(rp.gorevsiz_sn)}`, el("div", { class: "liste" }, gorevsiz.map((d) => d.satir))));
+      if (aciklanmamis.length) parcalar.push(bolum(`Açıklanmamış süre · ${sure(rp.aciklanmamis_sn)}`, el("div", { class: "liste" }, aciklanmamis.map((d) => d.satir))));
+      if (saha.length) parcalar.push(bolum("Saha", el("div", { class: "liste" }, saha.map((d) => d.satir))));
+      parcalar.push(bolum("Yarın için", yarin));
+
+      const onayla = el("button", { class: "ana", onclick: async () => {
+        hata.textContent = "";
+        if (durumlar.some((d) => !d.sec.value)) { hata.textContent = "Her planlı görev için bir durum seç."; return; }
+        if (durumlar.some((d) => d.sec.value === "BLOKE" && !d.neden.value.trim())) { hata.textContent = "Bloke görevler için kısa bir neden yaz."; return; }
+        const govde = {
+          durumlar: durumlar.map((d) => ({ task_id: d.t.task_id, durum: d.sec.value, ...(d.sec.value === "BLOKE" ? { bloke_nedeni: d.neden.value.trim() } : {}) })),
+          dagitimlar: [],
+          siniflandirmalar: [],
+        };
+        for (const d of [...gorevsiz, ...aciklanmamis, ...saha]) {
+          const [tur, deger] = d.sec.value.split(":");
+          if (tur === "gorev") govde.dagitimlar.push({ baslangic: d.a.baslangic, bitis: d.a.bitis, task_id: deger });
+          if (tur === "kat") govde.siniflandirmalar.push({ baslangic: d.a.baslangic, bitis: d.a.bitis, secim: deger });
+        }
+        if (yarin.value.trim()) govde.yarin_notu = yarin.value.trim();
+        onayla.disabled = true;
+        const r = await api("POST", `/agent/day/${rp.tarih}/close`, govde);
+        if (r.durum === 200) bitir();
+        else { onayla.disabled = false; hata.textContent = r.govde?.hata ?? "Rapor kaydedilemedi."; }
+      } }, "Onayla ve günü kapat");
+
+      parcalar.push(hata, el("div", { class: "dugmeler" }, el("button", { onclick: bitir }, "Daha sonra"), onayla));
+      icerik.replaceChildren(...parcalar);
+    }
+
+    yukle();
+  </script>
+</body>
+</html>

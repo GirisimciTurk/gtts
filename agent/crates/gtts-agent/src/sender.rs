@@ -152,6 +152,10 @@ impl Sender {
             if resp.saat_sapmasi {
                 tracing::warn!("cihaz saati sunucudan 2 dakikadan fazla sapmış");
             }
+            for p in &resp.pencereler {
+                tracing::info!(pencere = ?p.tur, tarih = %p.tarih, "pencere açılmalı; tepsiye iletiliyor");
+                let _ = self.notify.send(Message::Pencere { pencere: p.tur, tarih: p.tarih.clone() });
+            }
             if !resp.siniflandir.is_empty() {
                 tracing::info!(aralik = resp.siniflandir.len(), "mola penceresi gerekli; tepsiye iletiliyor");
                 // Bağlı tepsi yoksa bildirim kaybolur; aralık akşam raporunda "açıklanmamış" olarak görünür.

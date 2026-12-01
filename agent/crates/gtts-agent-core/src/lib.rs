@@ -3,6 +3,8 @@
 //!
 //! Ajan kural içermez; yalnızca olay türünü ve zamanını toplar ve gönderir.
 
+#[cfg(feature = "client")]
+pub mod client;
 pub mod event;
 pub mod ipc;
 pub mod presence;

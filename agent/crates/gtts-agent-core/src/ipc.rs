@@ -10,7 +10,7 @@ use chrono::{DateTime, FixedOffset};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::event::ClassifyInterval;
+use crate::event::{ClassifyInterval, WindowKind};
 
 /// Kanal sözleşmesinin sürümü; uyumsuz değişiklikte artırılır.
 pub const PROTOCOL_VERSION: u32 = 1;
@@ -38,6 +38,8 @@ pub enum Message {
     ApiYanit { id: u64, durum: u16, govde: serde_json::Value },
     /// Mola penceresi açılması gereken aralıklar (sunucunun `siniflandir` yanıtı).
     Siniflandir { araliklar: Vec<ClassifyInterval> },
+    /// Sabah planı ya da akşam raporu penceresi açılmalı (kararı sunucu verir).
+    Pencere { pencere: WindowKind, tarih: String },
     /// İstek reddedildi (ör. izin verilmeyen yol, eski sürüm).
     Hata { mesaj: String },
 }

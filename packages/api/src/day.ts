@@ -9,7 +9,8 @@ import { AgentTask } from "./agent.js";
 const Timestamp = z.iso.datetime({ offset: true });
 const Range = z.object({ baslangic: Timestamp, bitis: Timestamp });
 
-export const DayParams = z.object({ tarih: z.iso.date() });
+/** İş günü; "bugun" çalışanın bugünkü iş günüdür (tepsi menüsü tarih bilmeden çağırır). */
+export const DayParams = z.object({ tarih: z.union([z.iso.date(), z.literal("bugun")]) });
 
 export const PLAN_ITEM_STATES = ["TAMAMLANDI", "DEVAM", "BLOKE"] as const;
 

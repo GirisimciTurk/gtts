@@ -187,6 +187,12 @@ süreci penceresiz bile ~51 MB tuttuğu için (WebKitGTK ve GTK yüklenir) tepsi
 grafik oturumu olmalıdır. Sunucu çağrıları yalnızca izinli `/agent/...` yollarıyla, sistem servisi
 üzerinden yapılır; cihaz anahtarı ve token'lar kullanıcı süreçlerine hiç verilmez.
 
+**Pencereler (`gtts-ui`):** mola penceresi (ajan servisinin `siniflandir` bildirimiyle), sabah planı ve
+akşam raporu. Plan ve raporun ne zaman açılacağına sunucu karar verir: `/agent/events` yanıtındaki
+`pencereler` (PLAN: günün ilk LOGON/UNLOCK/WAKE'i ve plan yok; RAPOR: mesai sonrası 15 dk'dan uzun
+kilitten dönüş ve rapor onaylanmamış; tatil/izin günlerinde gelmez). Tepsi menüsünden de açılır
+(`/agent/day/bugun/...`). "Ertele" ile kapanan plan penceresi (çıkış kodu 10) 30 dk sonra bir kez daha açılır.
+
 **Boşta algılama:** Wayland'de `ext-idle-notify-v1` (COSMIC, KDE, wlroots; uyku engellemelerine uyar),
 GNOME'da Mutter IdleMonitor (15 sn'de bir; oturum yöneticisinin boşta engellemesine bakılır). Eşik
 `/agent/config`'ten gelir. Tepsi "boşta" bildirince ajan IDLE_START yazar ve HEARTBEAT'i durdurur.
@@ -231,7 +237,8 @@ Yapılan:
 - `GET /me/day/{tarih}`, `GET /me/week` ("Benim günüm"), `GET /presence/live` ("Canlı durum")
 - Ajan kimliği: cihaz akışıyla giriş, `/agent/register`, cihaz CA'sı, Caddy mTLS, token yenileme
 - Linux toplayıcısı (logind): LOGON/LOGOFF, LOCK/UNLOCK, SLEEP/WAKE; HEARTBEAT yalnızca kullanıcı başındayken; systemd servisi
-- Tepsi kanalı (Unix soketi), `gtts-tray` (StatusNotifierItem tepsi, toplantı düğmesi, Wayland/GNOME boşta algılama), `gtts-ui` pencere süreci iskeleti
+- Tepsi kanalı (Unix soketi), `gtts-tray` (StatusNotifierItem tepsi, toplantı düğmesi, Wayland/GNOME boşta algılama)
+- `gtts-ui` pencereleri: mola, sabah planı (görev seçimi, yeni görev, ertele, zamanlayıcı), akşam raporu (durumlar, dağıtım, onay); sunucunun pencere ipuçları
 - `GET /agent/config`, kişisel cihaz toplama pencereleri (ajan ve sunucu), birim bazında boşta eşiği, ağ geçidi MAC adresi (Linux)
 - Çalışan girdileri: `POST /agent/classify` (mola penceresi), `PUT /agent/timer`, `GET/POST /agent/tasks`,
   `POST /agent/meeting` (başlat/bitir; bitirilmezse 2 saat sonra biter), katılımcı önerileri
@@ -245,7 +252,7 @@ Yapılan:
 Sıradaki:
 - Sertifika yenileme uç noktası (sertifikalar 1 yıllık) ve yönetim ekranından cihaz devre dışı bırakma
 - Özel anahtarın işletim sistemi anahtar deposuna taşınması (kuyruk şifrelemesiyle birlikte)
-- Pencereler (`gtts-ui`): mola penceresi, sabah planı, akşam raporu, saha bildirimi; tepsi menüsünde "Güne başla/Günü kapat"
+- Pencereler: saha bildirimi, toplantı katılımcısı seçimi ve öneriler; kişisel cihazda "Güne başla/Günü kapat"
 - Platform toplayıcıları ve tepsi (Windows → macOS): olaylar, boşta algılama, tepsi simgesi, named pipe kanalı; X11 boşta algılama
 - Linux paketleri (.deb, pacman); Windows ve macOS'ta ağ geçidi MAC adresi
 - Kişisel cihazda "Güne başla" / "Günü kapat" (tepsi menüsü gelince)

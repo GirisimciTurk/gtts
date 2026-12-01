@@ -1,31 +1,85 @@
 //! GTTS ajanı — pencere süreci. Tepsi uygulaması bir pencere gerektiğinde bu süreci başlatır
-//! (`gtts-ui <pencere>`); pencere kapanınca süreç biter. Böylece web motoru (WebKitGTK/WebView2)
-//! yalnızca pencere açıkken bellekte durur; bekleme halinde iki süreç toplamı 60 MB sınırının altında
-//! kalır (şartname v2 → Aşamalar → 1. aşama kabul kriterleri).
+//! (`gtts-ui <pencere> [json-veri]`); pencere kapanınca süreç biter. Böylece web motoru
+//! (WebKitGTK/WebView2) yalnızca pencere açıkken bellekte durur; bekleme halinde iki süreç toplamı
+//! 60 MB sınırının altında kalır (şartname v2 → Aşamalar → 1. aşama kabul kriterleri).
+//!
+//! Pencereler sunucuya doğrudan bağlanmaz: `api` komutu ajan servisi (sistem süreci) üzerinden,
+//! izinli yollarla çağırır.
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use tauri::{WebviewUrl, WebviewWindowBuilder};
+use std::sync::Arc;
+
+use gtts_agent_core::client::{self, AgentClient};
+use serde_json::Value;
+use tauri::{State, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use tokio::sync::OnceCell;
 
 /// Açılabilecek pencereler: (ad, başlık, genişlik, yükseklik).
-const WINDOWS: &[(&str, &str, f64, f64)] = &[("hakkinda", "GTTS hakkında", 420.0, 220.0)];
+const WINDOWS: &[(&str, &str, f64, f64)] = &[
+    ("hakkinda", "GTTS hakkında", 420.0, 220.0),
+    ("mola", "GTTS — Bilgisayardan uzaktaydınız", 420.0, 430.0),
+    ("plan", "GTTS — Sabah planı", 500.0, 640.0),
+    ("rapor", "GTTS — Akşam raporu", 580.0, 700.0),
+];
+
+/// "Ertele" ile kapanışın çıkış kodu; tepsi sabah planını 30 dk sonra yeniden açar.
+const EXIT_POSTPONE: i32 = 10;
+
+struct UiState {
+    /// Pencereye özel veri (tepsinin komut satırında verdiği JSON).
+    data: Value,
+    client: OnceCell<Arc<AgentClient>>,
+}
+
+#[derive(serde::Serialize)]
+struct ApiResult {
+    durum: u16,
+    govde: Value,
+}
+
+#[tauri::command]
+fn pencere_verisi(state: State<'_, UiState>) -> Value {
+    state.data.clone()
+}
+
+#[tauri::command]
+async fn api(state: State<'_, UiState>, method: String, path: String, govde: Option<Value>) -> Result<ApiResult, String> {
+    let client = state.client.get_or_init(|| async { AgentClient::spawn(client::socket_path()) }).await;
+    // Bağlantı yeni kurulduysa ilk durum mesajını bekle (en fazla 5 sn).
+    let mut status = client.status.clone();
+    let _ = tokio::time::timeout(std::time::Duration::from_secs(5), status.wait_for(Option::is_some)).await;
+    let (durum, govde) = client.api(&method, &path, govde).await.map_err(|e| e.to_string())?;
+    Ok(ApiResult { durum, govde })
+}
+
+#[tauri::command]
+fn kapat(window: WebviewWindow) {
+    let _ = window.close();
+}
+
+#[tauri::command]
+fn ertele(app: tauri::AppHandle) {
+    app.exit(EXIT_POSTPONE);
+}
 
 fn main() {
-    tracing_subscriber::fmt()
-        .with_env_filter(tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()))
-        .init();
-    let name = std::env::args().nth(1).unwrap_or_else(|| "hakkinda".into());
+    let mut args = std::env::args().skip(1);
+    let name = args.next().unwrap_or_else(|| "hakkinda".into());
+    let data = args.next().map_or(Value::Null, |a| serde_json::from_str(&a).unwrap_or(Value::Null));
     let Some(&(id, title, width, height)) = WINDOWS.iter().find(|w| w.0 == name) else {
         eprintln!("bilinmeyen pencere: {name}");
         std::process::exit(2);
     };
 
     tauri::Builder::default()
+        .manage(UiState { data, client: OnceCell::new() })
+        .invoke_handler(tauri::generate_handler![pencere_verisi, api, kapat, ertele])
         .setup(move |app| {
-            WebviewWindowBuilder::new(app, id, WebviewUrl::App(format!("index.html#{id}").into()))
+            WebviewWindowBuilder::new(app, id, WebviewUrl::App(format!("{id}.html").into()))
                 .title(title)
                 .inner_size(width, height)
-                .resizable(false)
+                .resizable(id == "plan" || id == "rapor")
                 .always_on_top(true)
                 .center()
                 .build()?;

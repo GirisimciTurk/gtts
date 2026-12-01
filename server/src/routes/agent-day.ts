@@ -74,9 +74,12 @@ async function planItems(db: Db, planId: string | undefined): Promise<ItemRow[]>
   return queryRows<ItemRow>(db, sql`SELECT task_id, planli, durum, bloke_nedeni FROM daily_plan_items WHERE plan_id = ${planId}`);
 }
 
-/** Tarih geçerli mi: gelecekte değil (çalışanın iş gününe göre). */
-function checkDate(emp: EmployeeRow, tarih: string, now: Date) {
-  if (tarih > businessDayOf(now, emp.saatDilimi)) throw new HttpError(400, "Gelecek bir gün için işlem yapılamaz");
+/** "bugun" takma adını çözer ve tarihin gelecekte olmadığını denetler (çalışanın iş gününe göre). */
+function resolveDate(emp: EmployeeRow, tarih: string, now: Date): string {
+  const bugun = businessDayOf(now, emp.saatDilimi);
+  if (tarih === "bugun") return bugun;
+  if (tarih > bugun) throw new HttpError(400, "Gelecek bir gün için işlem yapılamaz");
+  return tarih;
 }
 
 async function buildPlan(db: Db, emp: EmployeeRow, tarih: string, now: Date): Promise<Plan> {
@@ -211,8 +214,7 @@ export const agentDayRoutes = (db: Db, auth: AgentAuthOptions | null): FastifyPl
       async (req) => {
         const emp = await employee(req.authDevice!.employeeId);
         const now = new Date();
-        checkDate(emp, req.params.tarih, now);
-        return buildPlan(db, emp, req.params.tarih, now);
+        return buildPlan(db, emp, resolveDate(emp, req.params.tarih, now), now);
       },
     );
 
@@ -231,7 +233,7 @@ export const agentDayRoutes = (db: Db, auth: AgentAuthOptions | null): FastifyPl
       async (req) => {
         const emp = await employee(req.authDevice!.employeeId);
         const now = new Date();
-        const { tarih } = req.params;
+        const tarih = resolveDate(emp, req.params.tarih, now);
         if (tarih !== businessDayOf(now, emp.saatDilimi)) throw new HttpError(400, "Plan yalnızca bugün için girilir");
         const gorevler = [...new Set(req.body.gorevler)];
         const own = await queryRows<{ id: string }>(
@@ -275,8 +277,7 @@ export const agentDayRoutes = (db: Db, auth: AgentAuthOptions | null): FastifyPl
       async (req) => {
         const emp = await employee(req.authDevice!.employeeId);
         const now = new Date();
-        checkDate(emp, req.params.tarih, now);
-        return buildReport(db, emp, req.params.tarih, now);
+        return buildReport(db, emp, resolveDate(emp, req.params.tarih, now), now);
       },
     );
 
@@ -297,8 +298,7 @@ export const agentDayRoutes = (db: Db, auth: AgentAuthOptions | null): FastifyPl
         const device = req.authDevice!;
         const emp = await employee(device.employeeId);
         const now = new Date();
-        const { tarih } = req.params;
-        checkDate(emp, tarih, now);
+        const tarih = resolveDate(emp, req.params.tarih, now);
         const body = req.body;
         const window = businessDayWindow(tarih, emp.saatDilimi);
 

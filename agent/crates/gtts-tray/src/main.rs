@@ -5,7 +5,6 @@
 //! belleği düşük kalır (iki süreç toplamı 60 MB sınırı). Pencereler (`gtts-ui`) gerektiğinde ayrı
 //! süreç olarak başlatılır ve kapanınca biter.
 
-mod client;
 mod idle;
 #[cfg(target_os = "linux")]
 mod tray_linux;
@@ -13,10 +12,12 @@ mod tray_linux;
 use std::sync::Arc;
 
 use chrono::Local;
-use gtts_agent_core::ipc::Request;
+use gtts_agent_core::{event::WindowKind, ipc::Request};
 use tokio::sync::{mpsc, watch};
 
-use crate::{client::AgentClient, idle::IdleChange};
+use gtts_agent_core::client::{self, AgentClient};
+
+use crate::idle::IdleChange;
 
 const DEFAULT_IDLE_THRESHOLD_SN: u32 = 15 * 60;
 
@@ -25,20 +26,66 @@ const DEFAULT_IDLE_THRESHOLD_SN: u32 = 15 * 60;
 pub enum TrayCommand {
     ToggleMeeting,
     OpenWindow(&'static str),
+    /// Sabah planı (bugün).
+    Plan,
+    /// Akşam raporu / günü kapat (bugün).
+    Report,
 }
 
-/// Pencere sürecini başlatır (`gtts-ui`, tepsiyle aynı klasörde). Pencere kapanınca süreç biter.
-fn open_window(name: &str) {
-    let exe = std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.join(if cfg!(windows) { "gtts-ui.exe" } else { "gtts-ui" })));
-    let Some(exe) = exe else { return };
-    match tokio::process::Command::new(&exe).arg(name).kill_on_drop(false).spawn() {
-        Ok(mut child) => {
-            tokio::spawn(async move {
-                let _ = child.wait().await;
-            });
+/// Pencere süreci "ertele" ile kapanırsa bu kodla çıkar (sabah planı: 30 dk sonra bir kez daha).
+pub const EXIT_POSTPONE: i32 = 10;
+pub const POSTPONE: std::time::Duration = std::time::Duration::from_secs(30 * 60);
+
+/// Açık pencereler: aynı pencere iki kez açılmaz.
+static OPEN: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+/// Pencere sürecini başlatır (`gtts-ui`, tepsiyle aynı klasörde) ve kapanınca çıkış kodunu döner.
+/// Pencere zaten açıksa None.
+async fn run_window(name: &str, data: Option<serde_json::Value>) -> Option<i32> {
+    {
+        let mut open = OPEN.lock().expect("kilit");
+        if open.iter().any(|n| n == name) {
+            return None;
         }
-        Err(e) => tracing::warn!(error = %e, exe = %exe.display(), "pencere açılamadı"),
+        open.push(name.to_owned());
     }
+    let exe = std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.join(if cfg!(windows) { "gtts-ui.exe" } else { "gtts-ui" })));
+    let code = match exe {
+        Some(exe) => {
+            let mut cmd = tokio::process::Command::new(&exe);
+            cmd.arg(name);
+            if let Some(d) = data {
+                cmd.arg(d.to_string());
+            }
+            match cmd.status().await {
+                Ok(status) => status.code(),
+                Err(e) => {
+                    tracing::warn!(error = %e, exe = %exe.display(), "pencere açılamadı");
+                    None
+                }
+            }
+        }
+        None => None,
+    };
+    OPEN.lock().expect("kilit").retain(|n| n != name);
+    code
+}
+
+fn open_window(name: &'static str, data: Option<serde_json::Value>) {
+    tokio::spawn(async move {
+        run_window(name, data).await;
+    });
+}
+
+/// Sabah planı: "Ertele" seçilirse 30 dk sonra bir kez daha açılır.
+fn open_plan(tarih: String) {
+    tokio::spawn(async move {
+        let code = run_window("plan", Some(serde_json::json!({ "tarih": tarih, "ertelenebilir": true }))).await;
+        if code == Some(EXIT_POSTPONE) {
+            tokio::time::sleep(POSTPONE).await;
+            run_window("plan", Some(serde_json::json!({ "tarih": tarih, "ertelenebilir": false }))).await;
+        }
+    });
 }
 
 /// Toplantıyı başlatır ya da bitirir; başarılıysa yeni açık toplantı kimliğini döner.
@@ -126,11 +173,24 @@ async fn main() {
         }
     });
 
-    // Mola penceresi bildirimleri (pencere sonraki adımda; şimdilik günlüğe).
+    // Mola penceresi: ajan servisi uzun boşta kalma ya da kilitten dönüşte bildirir.
     let mut classify = client.classify.subscribe();
     tokio::spawn(async move {
         while let Ok(araliklar) = classify.recv().await {
-            tracing::info!(aralik = araliklar.len(), "mola penceresi açılmalı");
+            tracing::info!(aralik = araliklar.len(), "mola penceresi açılıyor");
+            open_window("mola", serde_json::to_value(&araliklar).ok());
+        }
+    });
+
+    // Sabah planı ve akşam raporu: kararı sunucu verir (ilk açılış, mesai sonrası uzun kilit).
+    let mut windows = client.windows.subscribe();
+    tokio::spawn(async move {
+        while let Ok((kind, tarih)) = windows.recv().await {
+            tracing::info!(?kind, tarih, "pencere açılıyor");
+            match kind {
+                WindowKind::Plan => open_plan(tarih),
+                WindowKind::Rapor => open_window("rapor", Some(serde_json::json!({ "tarih": tarih }))),
+            }
         }
     });
 
@@ -148,7 +208,9 @@ async fn main() {
                     }
                 }
             }
-            TrayCommand::OpenWindow(name) => open_window(name),
+            TrayCommand::OpenWindow(name) => open_window(name, None),
+            TrayCommand::Plan => open_plan("bugun".into()),
+            TrayCommand::Report => open_window("rapor", Some(serde_json::json!({ "tarih": "bugun" }))),
         }
     }
 }

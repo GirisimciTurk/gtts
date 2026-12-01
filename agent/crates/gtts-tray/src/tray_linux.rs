@@ -81,6 +81,24 @@ impl ksni::Tray for GttsTray {
                 ..Default::default()
             }
             .into(),
+            StandardItem {
+                label: "Sabah planı…".into(),
+                enabled: connected,
+                activate: Box::new(|t: &mut Self| {
+                    let _ = t.cmd.send(TrayCommand::Plan);
+                }),
+                ..Default::default()
+            }
+            .into(),
+            StandardItem {
+                label: "Akşam raporu / Günü kapat…".into(),
+                enabled: connected,
+                activate: Box::new(|t: &mut Self| {
+                    let _ = t.cmd.send(TrayCommand::Report);
+                }),
+                ..Default::default()
+            }
+            .into(),
             MenuItem::Separator,
             StandardItem {
                 label: "GTTS hakkında".into(),

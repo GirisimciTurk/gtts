@@ -70,12 +70,30 @@ pub struct ClassifyInterval {
     pub bitis: DateTime<FixedOffset>,
 }
 
+/// Sunucunun açılmasını istediği pencere (sabah planı ya da akşam raporu).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum WindowKind {
+    Plan,
+    Rapor,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct WindowPrompt {
+    pub tur: WindowKind,
+    /// İş günü (YYYY-AA-GG).
+    pub tarih: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 pub struct EventsResponse {
     pub kabul: u32,
     pub tekrar: u32,
     pub saat_sapmasi: bool,
     pub siniflandir: Vec<ClassifyInterval>,
+    /// Eski sunucularda yok.
+    #[serde(default)]
+    pub pencereler: Vec<WindowPrompt>,
 }
 
 #[cfg(test)]
@@ -109,5 +127,11 @@ mod tests {
         let r: EventsResponse = serde_json::from_str(body).unwrap();
         assert_eq!(r.kabul, 3);
         assert_eq!(r.siniflandir.len(), 1);
+        assert!(r.pencereler.is_empty());
+        let r: EventsResponse = serde_json::from_str(
+            r#"{"kabul":1,"tekrar":0,"saat_sapmasi":false,"siniflandir":[],"pencereler":[{"tur":"PLAN","tarih":"2026-12-01"}]}"#,
+        )
+        .unwrap();
+        assert_eq!(r.pencereler, vec![WindowPrompt { tur: WindowKind::Plan, tarih: "2026-12-01".into() }]);
     }
 }

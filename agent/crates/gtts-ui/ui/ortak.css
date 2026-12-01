@@ -1,0 +1,26 @@
+:root { color-scheme: light dark; font-family: system-ui, sans-serif; font-size: 14px; }
+body { margin: 0; padding: 20px; line-height: 1.45; }
+h1 { font-size: 17px; margin: 0 0 4px; }
+.alt { color: GrayText; margin: 0 0 16px; }
+.secenekler { display: grid; gap: 6px; margin-bottom: 12px; }
+.secenekler label { display: flex; gap: 8px; align-items: center; padding: 8px 10px; border: 1px solid color-mix(in srgb, CanvasText 18%, transparent); border-radius: 6px; cursor: pointer; }
+.secenekler label:has(input:checked) { border-color: #2563eb; background: color-mix(in srgb, #2563eb 10%, Canvas); }
+textarea { width: 100%; box-sizing: border-box; min-height: 56px; font: inherit; padding: 6px; }
+.dugmeler { display: flex; gap: 8px; justify-content: flex-end; margin-top: 14px; }
+button { font: inherit; padding: 7px 14px; border-radius: 6px; border: 1px solid color-mix(in srgb, CanvasText 25%, transparent); background: Canvas; color: CanvasText; cursor: pointer; }
+button.ana { background: #2563eb; border-color: #2563eb; color: white; }
+button:disabled { opacity: .6; cursor: default; }
+.hata { color: #b91c1c; margin-top: 8px; min-height: 1.2em; }
+section { margin-bottom: 16px; }
+h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: GrayText; margin: 0 0 6px; }
+.liste { display: grid; gap: 4px; }
+.satir { display: flex; gap: 8px; align-items: center; padding: 6px 8px; border: 1px solid color-mix(in srgb, CanvasText 12%, transparent); border-radius: 6px; }
+.satir .baslik { flex: 1; }
+.etiket { font-size: 11px; padding: 1px 6px; border-radius: 10px; background: color-mix(in srgb, #2563eb 14%, Canvas); color: #1d4ed8; white-space: nowrap; }
+.etiket.uyari { background: color-mix(in srgb, #d97706 16%, Canvas); color: #92400e; }
+.bilgi { padding: 8px 10px; border-radius: 6px; background: color-mix(in srgb, #d97706 12%, Canvas); margin-bottom: 12px; display: flex; gap: 8px; align-items: center; justify-content: space-between; }
+.sure { color: GrayText; white-space: nowrap; font-variant-numeric: tabular-nums; }
+select, input[type=text] { font: inherit; padding: 4px 6px; }
+.yeni { display: flex; gap: 6px; margin-top: 6px; }
+.yeni input { flex: 1; }
+.bos { color: GrayText; font-style: italic; }

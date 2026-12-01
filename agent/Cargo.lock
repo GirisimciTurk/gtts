@@ -1513,11 +1513,14 @@ dependencies = [
 name = "gtts-agent-core"
 version = "0.1.0"
 dependencies = [
+ "anyhow",
  "chrono",
  "rusqlite",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
+ "tokio",
+ "tracing",
  "uuid",
 ]
 
@@ -1544,10 +1547,12 @@ dependencies = [
 name = "gtts-ui"
 version = "0.1.0"
 dependencies = [
+ "gtts-agent-core",
+ "serde",
+ "serde_json",
  "tauri",
  "tauri-build",
- "tracing",
- "tracing-subscriber",
+ "tokio",
 ]
 
 [[package]]

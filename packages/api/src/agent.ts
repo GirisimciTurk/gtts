@@ -63,6 +63,12 @@ export const AgentEventsResponse = z.object({
   siniflandir: z.array(ClassifyInterval),
   /** Kişisel cihazda toplama penceresi dışında kalıp kaydedilmeyen olay sayısı. */
   yok_sayilan: z.number().int().nonnegative(),
+  /**
+   * Ajanın açması gereken pencereler. PLAN: günün ilk açılışı, plan girilmemiş. RAPOR: mesai
+   * bitişinden sonra 15 dk'dan uzun kilitten dönüş, rapor onaylanmamış. Tatil, izin ve hafta
+   * tatilinde gelmez. Kararı sunucu verir; ajan kural içermez.
+   */
+  pencereler: z.array(z.object({ tur: z.enum(["PLAN", "RAPOR"]), tarih: z.iso.date() })),
 });
 export type AgentEventsResponse = z.infer<typeof AgentEventsResponse>;
 
