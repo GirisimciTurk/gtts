@@ -8,6 +8,7 @@ import { buildApp } from "../src/app.js";
 import { createDb, type Db } from "../src/db/client.js";
 import { migrate } from "../src/db/migrate.js";
 import { resolveApprover } from "../src/approvals/approver.js";
+import { recomputeDay } from "../src/compute/recompute.js";
 import { createTestAuth, type TestAuth } from "./helpers/auth.js";
 
 const url = process.env.TEST_DATABASE_URL;
@@ -123,6 +124,74 @@ describe.skipIf(!url)("onay yönlendirmesi ve saha kararı", () => {
       // Onaylandıktan sonra ekip arkadaşı yalnızca "sahada" bilgisini görür.
       const ayse = (await call("ayse", "GET", `/field-days?from=${GUN}&to=${GUN}`)).json().saha_gunleri;
       expect(ayse).toEqual([expect.objectContaining({ id: saha, durum: null, crm_musteri_id: null, not_metni: null, karar_verebilir: false })]);
+    });
+  });
+
+  describe("düzeltme talepleri", () => {
+    const DUN = "2026-11-24"; // Salı; 09:00 yerel = 06:00Z
+    const talep = (kim: string, body: object) => call(kim, "POST", "/corrections", body);
+    const karar = (kim: string, cid: string, body: object) => call(kim, "POST", `/corrections/${cid}/decision`, body);
+    const aralik = (a: string, b: string) => ({ baslangic: `${DUN}T${a}:00Z`, bitis: `${DUN}T${b}:00Z` });
+
+    it("geçersiz talepler reddedilir", async () => {
+      const gelecek = await talep("ali", { tarih: "2099-01-05", degisiklik: { tur: "MESAI", gelis: "2099-01-05T06:00:00Z" }, gerekce: "x" });
+      expect(gelecek.statusCode).toBe(400);
+      const disarida = await talep("ali", { tarih: DUN, degisiklik: { tur: "SINIFLANDIRMA", aralik: { baslangic: "2026-11-23T06:00:00Z", bitis: "2026-11-23T07:00:00Z" }, kategori: "MOLA" }, gerekce: "x" });
+      expect(disarida.statusCode).toBe(400);
+      const baskasininGorevi = randomUUID();
+      await pool.query(`INSERT INTO tasks (id, atanan_id, olusturan_id, baslik) VALUES ($1, $2, $2, 'Başkasının')`, [baskasininGorevi, id.ayse]);
+      expect((await talep("ali", { tarih: DUN, degisiklik: { tur: "GOREV", aralik: aralik("07:00", "08:00"), task_id: baskasininGorevi }, gerekce: "x" })).statusCode).toBe(400);
+      expect((await talep("ali", { tarih: DUN, degisiklik: { tur: "MESAI" }, gerekce: "x" })).statusCode).toBe(400);
+      expect((await talep("ali", { tarih: DUN, degisiklik: { tur: "MESAI", gelis: `${DUN}T06:00:00Z` }, gerekce: "" })).statusCode).toBe(400);
+    });
+
+    it("geliş/çıkış düzeltmesi onaylanınca gün yeniden hesaplanır", async () => {
+      const res = await talep("ali", { tarih: DUN, degisiklik: { tur: "MESAI", gelis: `${DUN}T06:00:00Z`, cikis: `${DUN}T14:00:00Z` }, gerekce: "Bilgisayarsız çalıştım" });
+      expect(res.statusCode).toBe(201);
+      const c = res.json();
+      expect(c).toMatchObject({ tarih: DUN, tur: "MESAI", durum: "BEKLIYOR", eski_deger: { gelis: null, cikis: null }, karar_verebilir: false });
+      // Kuyruk: doğrudan yönetici görür, ekip arkadaşı görmez.
+      expect((await call("lider", "GET", "/corrections?bekleyen=true")).json().duzeltmeler.map((x: { id: string }) => x.id)).toEqual([c.id]);
+      expect((await call("ayse", "GET", `/corrections?from=${DUN}&to=${DUN}`)).json().duzeltmeler).toEqual([]);
+      expect((await call("ali", "GET", `/corrections?from=${DUN}&to=${DUN}`)).json().duzeltmeler).toHaveLength(1);
+      expect((await karar("ali", c.id, { karar: "ONAYLA" })).statusCode).toBe(403);
+
+      expect((await karar("lider", c.id, { karar: "ONAYLA" })).statusCode).toBe(200);
+      expect((await karar("lider", c.id, { karar: "ONAYLA" })).statusCode).toBe(409);
+      expect(await recomputeDay(db, id.ali, DUN)).toBe(true);
+      const { rows: [s] } = await pool.query(`SELECT gelis, cikis, mesai_sn FROM daily_summaries WHERE employee_id = $1 AND is_gunu = $2`, [id.ali, DUN]);
+      expect(s).toEqual({ gelis: new Date(`${DUN}T06:00:00Z`), cikis: new Date(`${DUN}T14:00:00Z`), mesai_sn: 8 * 3600 });
+      const { rows: a } = await pool.query(`SELECT islem FROM audit_log WHERE hedef = $1 ORDER BY id`, [`correction:${c.id}`]);
+      expect(a.map((r) => r.islem)).toEqual(["DUZELTME_TALEP", "DUZELTME_ONAY"]);
+    });
+
+    it("sınıflandırma ve görev düzeltmeleri ayrı kayıt olarak eklenir; eski değer zaman çizelgesinden dolar", async () => {
+      const t = randomUUID();
+      await pool.query(`INSERT INTO tasks (id, atanan_id, olusturan_id, baslik) VALUES ($1, $2, $3, 'Rapor')`, [t, id.ali, id.lider]);
+      const sinif = (await talep("ali", { tarih: DUN, degisiklik: { tur: "SINIFLANDIRMA", aralik: aralik("09:00", "09:30"), kategori: "MOLA" }, gerekce: "Öğle" })).json();
+      expect(sinif.eski_deger.zaman_cizelgesi).toEqual([expect.objectContaining({ kategori: "ACIKLANMAMIS" })]);
+      const gorev = (await talep("ali", { tarih: DUN, degisiklik: { tur: "GOREV", aralik: aralik("07:00", "08:00"), task_id: t }, gerekce: "Raporu yazdım" })).json();
+      expect((await karar("lider", sinif.id, { karar: "ONAYLA" })).statusCode).toBe(200);
+      expect((await karar("mudur", gorev.id, { karar: "ONAYLA" })).statusCode).toBe(200); // yönetici zinciri de karar verebilir
+      await recomputeDay(db, id.ali, DUN);
+      const { rows: [s] } = await pool.query(`SELECT mola_sn FROM daily_summaries WHERE employee_id = $1 AND is_gunu = $2`, [id.ali, DUN]);
+      expect(s.mola_sn).toBe(30 * 60);
+      const { rows: te } = await pool.query(`SELECT kategori, task_id FROM time_entries WHERE employee_id = $1 AND is_gunu = $2 AND task_id IS NOT NULL`, [id.ali, DUN]);
+      expect(te).toEqual([{ kategori: "GOREV", task_id: t }]);
+    });
+
+    it("saha düzeltmesi onaylı saha günü açar; çakışan talep 409; ret gerekçeli", async () => {
+      const saha2 = (await talep("ali", { tarih: DUN, degisiklik: { tur: "SAHA", aralik: aralik("10:00", "12:00"), crm_musteri_id: "M-9" }, gerekce: "Müşterideydim" })).json();
+      expect((await karar("lider", saha2.id, { karar: "ONAYLA" })).statusCode).toBe(200);
+      const { rows: f } = await pool.query(`SELECT durum, sonradan, crm_musteri_id FROM field_days WHERE employee_id = $1 AND crm_musteri_id = 'M-9'`, [id.ali]);
+      expect(f).toEqual([{ durum: "ONAYLANDI", sonradan: true, crm_musteri_id: "M-9" }]);
+      expect((await talep("ali", { tarih: DUN, degisiklik: { tur: "SAHA", aralik: aralik("11:00", "12:30") }, gerekce: "x" })).statusCode).toBe(409);
+      const ret = (await talep("ali", { tarih: DUN, degisiklik: { tur: "SINIFLANDIRMA", aralik: aralik("13:00", "13:30"), kategori: "DIGER" }, gerekce: "x" })).json();
+      expect((await karar("lider", ret.id, { karar: "REDDET" })).statusCode).toBe(400);
+      const r = await karar("lider", ret.id, { karar: "REDDET", gerekce: "Kayıtla uyuşmuyor" });
+      expect(r.json().durum).toBe("REDDEDILDI");
+      const { rows: [k] } = await pool.query(`SELECT karar_gerekcesi FROM corrections WHERE id = $1`, [ret.id]);
+      expect(k.karar_gerekcesi).toBe("Kayıtla uyuşmuyor");
     });
   });
 });

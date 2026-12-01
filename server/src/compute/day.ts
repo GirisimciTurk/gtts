@@ -52,6 +52,8 @@ export interface DayInput {
   /** Çalışanın ofisinin öğle arası penceresi. */
   lunch: Interval | null;
   calendar: DayCalendar;
+  /** Onaylı geliş/çıkış düzeltmesi (en son onaylanan); null alan hesaplanan değeri korur. */
+  mesaiDuzeltme?: { gelis: Date | null; cikis: Date | null } | null;
 }
 
 export interface TimeEntry extends Interval {
@@ -99,14 +101,23 @@ export function computeDay(input: DayInput): DayResult {
   const wd = workDay(runs, window);
   const field = union(clip(input.fieldDays, window));
 
-  // Geliş ve çıkış: ajan kaydı ve onaylı saha aralığının ilki ve sonu.
+  // Geliş ve çıkış: ajan kaydı ve onaylı saha aralığının ilki ve sonu; onaylı düzeltme bunların yerine geçer.
+  const fix = input.mesaiDuzeltme ?? null;
   const starts = [wd?.gelis, field[0]?.baslangic].filter((d): d is Date => !!d);
   const ends = [wd?.cikis, field[field.length - 1]?.bitis].filter((d): d is Date => !!d);
-  if (starts.length === 0) return { entries: [], totals: emptyTotals(calendar), lunchGap: null };
-  const gelis = new Date(Math.min(...starts.map((d) => d.getTime())));
-  const cikis = new Date(Math.max(...ends.map((d) => d.getTime())));
+  const hesapGelis = starts.length ? new Date(Math.min(...starts.map((d) => d.getTime()))) : null;
+  const hesapCikis = ends.length ? new Date(Math.max(...ends.map((d) => d.getTime()))) : null;
+  let gelis = fix?.gelis ?? hesapGelis;
+  let cikis = fix?.cikis ?? hesapCikis;
+  if (gelis && cikis && gelis >= cikis) {
+    // Düzeltme hesaplanan değerle çelişiyor (ör. yalnızca çıkış düzeltildi ama gelişten önce): yok sayılır.
+    gelis = hesapGelis;
+    cikis = hesapCikis;
+  }
+  if (!gelis || !cikis) return { entries: [], totals: emptyTotals(calendar), lunchGap: null };
+  const cikisDuzeltildi = !!fix?.cikis && cikis.getTime() === fix.cikis.getTime();
   const day: Interval = { baslangic: gelis, bitis: cikis };
-  const sahaBitirdi = field.length > 0 && cikis.getTime() === field[field.length - 1]!.bitis.getTime();
+  const sahaBitirdi = cikisDuzeltildi || (field.length > 0 && cikis.getTime() === field[field.length - 1]!.bitis.getTime());
 
   const aktif = wd?.aktif ?? [];
   // Geliş ile çıkış arasında bilgisayar başında olunmayan süre (15 dk'dan uzun boşluklar).

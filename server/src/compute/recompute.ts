@@ -117,7 +117,7 @@ export async function computeEmployeeDay(
   const ws = window.baslangic.toISOString();
   const we = window.bitis.toISOString();
 
-  const [events, timer, classifications, meetings, allocations, { calendar, fieldIntervals }] = await Promise.all([
+  const [events, timer, classifications, meetings, allocations, { calendar, fieldIntervals }, mesaiFix] = await Promise.all([
     rows<{ deviceId: string; tip: AgentEventType; zaman: Date; officeId: number | null }>(
       db,
       sql`SELECT device_id AS "deviceId", tip, cihaz_zamani AS zaman, office_id AS "officeId"
@@ -150,9 +150,16 @@ export async function computeEmployeeDay(
           WHERE employee_id = ${emp.id} AND is_gunu = ${isGunu}`,
     ),
     loadDayCalendar(db, emp, isGunu, window),
+    rows<{ gelis: string | null; cikis: string | null }>(
+      db,
+      sql`SELECT yeni_deger->>'gelis' AS gelis, yeni_deger->>'cikis' AS cikis FROM corrections
+          WHERE employee_id = ${emp.id} AND is_gunu = ${isGunu} AND tur = 'MESAI' AND durum = 'ONAYLANDI'
+          ORDER BY karar_zamani DESC LIMIT 1`,
+    ),
   ]);
 
   const lunch = lunchWindow(emp, isGunu);
+  const fix = mesaiFix[0];
 
   const result = computeDay({
     window,
@@ -173,6 +180,7 @@ export async function computeEmployeeDay(
     })),
     lunch,
     calendar,
+    mesaiDuzeltme: fix ? { gelis: fix.gelis ? new Date(fix.gelis) : null, cikis: fix.cikis ? new Date(fix.cikis) : null } : null,
   });
   return { result, window, closed };
 }

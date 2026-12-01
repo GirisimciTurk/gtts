@@ -51,3 +51,52 @@ export const DecisionResponse = z.object({
   onaylayan: z.uuid(),
   karar_zamani: Timestamp,
 });
+
+// ───────────── Düzeltme talepleri ─────────────
+
+/** Değişiklik türleri; onaylanınca ayrı kayıt olarak eklenir (ham veri değişmez). */
+export const CorrectionChange = z.discriminatedUnion("tur", [
+  /** Aralığı toplantı, mola ya da diğer olarak sınıflandırır. */
+  z.object({ tur: z.literal("SINIFLANDIRMA"), aralik: Interval, kategori: z.enum(["TOPLANTI", "MOLA", "DIGER"]) }),
+  /** Aralığı (bana atanmış) bir göreve yazar. */
+  z.object({ tur: z.literal("GOREV"), aralik: Interval, task_id: z.uuid() }),
+  /** "Müşterideydim": onaylanınca bildirimsiz saha günü olarak işlenir. */
+  z.object({
+    tur: z.literal("SAHA"),
+    aralik: Interval,
+    crm_musteri_id: z.string().max(100).nullable().default(null),
+    not_metni: z.string().max(500).nullable().default(null),
+  }),
+  /** Geliş ve/veya çıkış saati (en az biri). */
+  z
+    .object({ tur: z.literal("MESAI"), gelis: Timestamp.nullable().default(null), cikis: Timestamp.nullable().default(null) })
+    .refine((m) => m.gelis !== null || m.cikis !== null, { message: "Geliş ya da çıkış verilmeli" }),
+]);
+export type CorrectionChange = z.infer<typeof CorrectionChange>;
+
+export const CorrectionCreate = z.object({
+  /** Düzeltilen iş günü (05:00–05:00, çalışanın saat dilimi). */
+  tarih: z.iso.date(),
+  degisiklik: CorrectionChange,
+  gerekce: z.string().trim().min(1).max(1000),
+});
+
+export const CorrectionsQuery = FieldDaysQuery;
+
+export const Correction = z.object({
+  id: z.uuid(),
+  calisan: Person,
+  tarih: z.iso.date(),
+  tur: z.enum(["SINIFLANDIRMA", "GOREV", "SAHA", "MESAI"]),
+  /** Talep anındaki kayıt (sunucu doldurur): aralıktaki zaman çizelgesi ya da geliş/çıkış. */
+  eski_deger: z.unknown(),
+  yeni_deger: CorrectionChange,
+  gerekce: z.string(),
+  durum: z.enum(["BEKLIYOR", "ONAYLANDI", "REDDEDILDI"]),
+  talep_zamani: Timestamp,
+  karar_zamani: Timestamp.nullable(),
+  karar_gerekcesi: z.string().nullable(),
+  karar_verebilir: z.boolean(),
+});
+
+export const CorrectionsResponse = z.object({ duzeltmeler: z.array(Correction) });

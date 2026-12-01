@@ -113,6 +113,23 @@ describe("günlük hesaplama", () => {
     expect(entries.find((e) => e.kategori === "TOPLANTI")?.calendarEventId).toBe("m1");
   });
 
+  it("onaylı geliş/çıkış düzeltmesi hesaplananın yerine geçer; çelişen düzeltme yok sayılır", () => {
+    const { totals, entries } = computeDay(input({ events: normalDay, mesaiDuzeltme: { gelis: at("08:00"), cikis: null } }));
+    expect(totals.gelis).toEqual(at("08:00"));
+    expect(totals.cikis).toEqual(at("18:00"));
+    expect(entries[0]).toMatchObject({ baslangic: at("08:00"), kategori: "ACIKLANMAMIS" });
+    expect(totals.mesaiSn).toBe(10 * H);
+    // Çıkış düzeltmesi tahmini çıkışı kaldırır.
+    const cikis = computeDay(input({ events: normalDay, mesaiDuzeltme: { gelis: null, cikis: at("19:00") } })).totals;
+    expect(cikis.cikis).toEqual(at("19:00"));
+    expect(cikis.tahminiCikis).toBe(false);
+    // Ajan kaydı olmayan gün yalnızca iki uç da verilirse açılır.
+    expect(computeDay(input({ events: [], mesaiDuzeltme: { gelis: at("09:00"), cikis: at("17:00") } })).totals.mesaiSn).toBe(8 * H);
+    expect(computeDay(input({ events: [], mesaiDuzeltme: { gelis: at("09:00"), cikis: null } })).totals.gelis).toBeNull();
+    const ters = computeDay(input({ events: normalDay, mesaiDuzeltme: { gelis: null, cikis: at("08:00") } })).totals;
+    expect(ters.cikis).toEqual(at("18:00"));
+  });
+
   it("gece kendiliğinden uyanan bilgisayarı geliş ya da çıkış saymaz", () => {
     const { totals } = computeDay(
       input({
