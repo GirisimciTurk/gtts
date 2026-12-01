@@ -129,6 +129,25 @@ Zaman Servisi imzayı `CRM_JWKS_URL` adresindeki anahtarlarla doğrular.
 Yöneticilik ve ofis müdürlüğü token'dan alınmaz; hiyerarşiden (`org_units.yonetici_id`,
 `offices.mudur_id`) ve vekaletlerden (`delegations`) hesaplanır.
 
+## CRM senkronizasyonu
+
+CRM, personel kartı ve organizasyon değiştiğinde `POST /api/v1/sync/employees` çağırır (ilk kurulumda
+tam liste, sonra yalnızca değişenler). Kimlik: CRM servis hesabının OAuth2 client credentials token'ı
+(`azp` = `CRM_SYNC_CLIENT_ID`, varsayılan `crm-sync`; en fazla 1 saat). Bu token kişi verisi okuyamaz;
+CRM ekranı uçları onu reddeder.
+
+- **Birimler** `crm_birim_id`, **personel** `crm_personel_id` ile eşlenir; Zaman Servisi kendi kimliğini üretir.
+- **Ofis** personel kartında `ofis_kodu` ile gelir ve `offices.kod` ile eşlenir; ofisler (ağ parmak izi,
+  öğle arası) Zaman Servisinde yönetilir.
+- **Ekip değişikliği:** `ekip.baslangic` önceki ekibin başlangıcından sonra olmalı; önceki üyelik o tarihte
+  kapanır (görünürlük tarihlidir). `ekip: null` açık üyeliği bugün kapatır.
+- Sıra: birimler → üst birimler (döngü reddedilir) → personel ve üyelikler → birim yöneticileri; aynı
+  gönderimde birbirine başvuran kayıtlar sıradan bağımsız yazılır. Hatalı kayıt yalnızca kendisini düşürür
+  ve `hatalar` listesinde döner.
+- Mesai saatleri ya da saat dilimi değişince geçmiş günlerin özetleri yeniden hesaplanmaz.
+
+Sahte CRM'de servis token'ı: `curl localhost:9000/oauth/token -d grant_type=client_credentials -d client_id=crm-sync -d client_secret=gelistirme`
+
 ## Ajan kimliği
 
 1. **Giriş (OAuth2 cihaz akışı, RFC 8628):** `gtts-agent register --sahiplik SIRKET|KISISEL` CRM'in
@@ -195,6 +214,7 @@ Yapılan:
   `POST /agent/meeting` (başlat/bitir; bitirilmezse 2 saat sonra biter), katılımcı önerileri
   (`GET /agent/meeting/suggestions`, `POST /agent/meeting/suggestions/{id}`), `GET /agent/people`;
   `/agent/events` yanıtında öğle arası kuralı
+- `POST /sync/employees`: CRM servis hesabıyla personel kartı, birimler, ekip üyelikleri ve birim yöneticileri
 
 Sıradaki:
 - Sertifika yenileme uç noktası (sertifikalar 1 yıllık) ve yönetim ekranından cihaz devre dışı bırakma
@@ -204,6 +224,6 @@ Sıradaki:
 - Kişisel cihazda "Güne başla" / "Günü kapat" (tepsi menüsü gelince)
 - Kuyruk şifrelemesi (SQLCipher + işletim sistemi anahtar deposu)
 - RLS politikaları ve aylık bölüm oluşturma işi
-- `/sync/employees`: CRM'den personel, ad/e-posta ve hiyerarşi senkronizasyonu
+- Vekalet ve ofis müdürü atamasının CRM'den aktarımı; ofis yönetimi (ağ parmak izi, öğle arası) uç noktaları
 - Plan ve rapor uçları (`/agent/day/{tarih}/plan|report|close`), saha bildirimi (`/agent/field-days`)
 - "Benim günüm" kalanları: izin bakiyesi, verisini kimin görüntülediği (access_log)

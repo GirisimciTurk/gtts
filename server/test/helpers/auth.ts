@@ -22,6 +22,8 @@ export interface TestAuth {
   userToken(sub: string, claims?: Record<string, unknown>, opts?: { aud?: string; ttl?: string }): Promise<string>;
   /** Ajanın cihaz akışı token'ı (azp = gtts-ajan, 1 saat). */
   agentToken(sub: string, claims?: Record<string, unknown>): Promise<string>;
+  /** CRM servis hesabı token'ı (client credentials, azp = crm-sync). */
+  serviceToken(claims?: Record<string, unknown>): Promise<string>;
 }
 
 export async function createTestAuth(): Promise<TestAuth> {
@@ -46,6 +48,7 @@ export async function createTestAuth(): Promise<TestAuth> {
     agentAuth: { ca, clientCertHeader: CERT_HEADER, token: userAuth },
     userToken: (sub, claims = {}, opts = {}) => sign(keys.privateKey, sub, claims, opts.aud ?? AUDIENCE, opts.ttl ?? "5m"),
     agentToken: (sub, claims = {}) => sign(keys.privateKey, sub, { azp: "gtts-ajan", ...claims }, AUDIENCE, "1h"),
+    serviceToken: (claims = {}) => sign(keys.privateKey, "crm-sync", { azp: "crm-sync", ...claims }, AUDIENCE, "30m"),
   };
 }
 

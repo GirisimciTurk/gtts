@@ -32,7 +32,12 @@ export class TokenError extends Error {}
 export interface VerifiedToken {
   sub: string;
   roller: UserRole[];
+  /** Token'ı alan OAuth2 istemcisi (ajan: gtts-ajan, CRM servis hesabı: CRM_SYNC_CLIENT_ID). */
+  azp: string | null;
 }
+
+/** CRM servis hesabının istemci kimliği varsayılanı (client credentials). */
+export const DEFAULT_SYNC_CLIENT_ID = "crm-sync";
 
 /** CRM imzalı bir JWT'yi doğrular; geçersizse TokenError fırlatır. */
 export async function verifyCrmToken(
@@ -53,6 +58,7 @@ export async function verifyCrmToken(
     return {
       sub: payload.sub!,
       roller: raw.filter((r): r is UserRole => (USER_ROLES as readonly unknown[]).includes(r)),
+      azp: typeof payload.azp === "string" ? payload.azp : null,
     };
   } catch (err) {
     throw err instanceof TokenError ? err : new TokenError("Geçersiz ya da süresi dolmuş token", { cause: err });
@@ -67,6 +73,8 @@ export interface UserAuthOptions {
   getKey: JWTVerifyGetKey;
   issuer: string;
   audience: string;
+  /** CRM servis hesabının istemci kimliği; varsayılan "crm-sync". */
+  syncClientId?: string;
 }
 
 export interface AuthUser {
@@ -98,7 +106,10 @@ export function requireUser(db: Db, opts: UserAuthOptions | null) {
     let sub: string;
     let roller: UserRole[];
     try {
-      ({ sub, roller } = await verifyCrmToken(opts, token));
+      let azp: string | null;
+      ({ sub, roller, azp } = await verifyCrmToken(opts, token));
+      // Servis hesabı token'ı kişi verisi okuyamaz (şartname: yalnızca kullanıcı bağlamı olmayan çağrılar).
+      if (azp === (opts.syncClientId ?? DEFAULT_SYNC_CLIENT_ID)) throw new TokenError("servis hesabı");
     } catch {
       return reply.code(401).send({ hata: "Geçersiz ya da süresi dolmuş token" });
     }

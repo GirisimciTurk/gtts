@@ -7,7 +7,7 @@
  *   GET  /jwks                               imza anahtarları
  *   POST /oauth/device_authorization         RFC 8628 cihaz akışı başlatma
  *   GET  /device, POST /device               kullanıcının kodu girip onayladığı sayfa
- *   POST /oauth/token                        device_code ve refresh_token grant'leri
+ *   POST /oauth/token                        device_code, refresh_token ve client_credentials (crm-sync) grant'leri
  *   POST /dev/token                          {"sub","roller"} → CRM ekranı token'ı (curl ile denemek için)
  *
  * mTLS vekili (https://localhost:8443 → http://localhost:8080):
@@ -40,6 +40,9 @@ const ISSUER = `http://localhost:${CRM_PORT}`;
 const AUDIENCE = "gtts-zaman-servisi";
 const AGENT_CLIENT = "gtts-ajan";
 const PASSWORD = process.env.DEV_CRM_PASSWORD ?? "gtts";
+/** CRM servis hesabı (client credentials): /sync/employees için. */
+const SYNC_CLIENT = "crm-sync";
+const SYNC_SECRET = process.env.DEV_CRM_SYNC_SECRET ?? "gelistirme";
 const USERS = new Map(
   (process.env.DEV_CRM_USERS ?? "ali@sirket.test=CRM-1,ayse@sirket.test=CRM-2")
     .split(",")
@@ -185,7 +188,7 @@ async function main() {
           jwks_uri: `${ISSUER}/jwks`,
           device_authorization_endpoint: `${ISSUER}/oauth/device_authorization`,
           token_endpoint: `${ISSUER}/oauth/token`,
-          grant_types_supported: ["urn:ietf:params:oauth:grant-type:device_code", "refresh_token"],
+          grant_types_supported: ["urn:ietf:params:oauth:grant-type:device_code", "refresh_token", "client_credentials"],
         });
       }
       if (req.method === "GET" && url.pathname === "/jwks") return json(res, 200, { keys: [signer.publicJwk] });
@@ -247,6 +250,16 @@ async function main() {
           if (!sub) return json(res, 400, { error: "invalid_grant" });
           refreshTokens.delete(old); // döndürmeli refresh token
           return json(res, 200, await tokenResponse(sub));
+        }
+        if (grantType === "client_credentials") {
+          if (form.get("client_id") !== SYNC_CLIENT || form.get("client_secret") !== SYNC_SECRET) {
+            return json(res, 401, { error: "invalid_client" });
+          }
+          return json(res, 200, {
+            access_token: await issue(SYNC_CLIENT, { azp: SYNC_CLIENT }, "1h"),
+            token_type: "Bearer",
+            expires_in: 3600,
+          });
         }
         return json(res, 400, { error: "unsupported_grant_type" });
       }

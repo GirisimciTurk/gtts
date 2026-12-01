@@ -11,6 +11,8 @@ const Env = z.object({
   CRM_ISSUER: z.string().min(1).optional(),
   /** CRM token'larındaki `aud` değeri. */
   CRM_AUDIENCE: z.string().min(1).default("gtts-zaman-servisi"),
+  /** CRM servis hesabının OAuth2 istemci kimliği (token'daki `azp`). */
+  CRM_SYNC_CLIENT_ID: z.string().min(1).default("crm-sync"),
   /** Günlük hesaplama işi bu süreçte çalışsın mı (birden çok örnekte advisory lock ile tek çalışır). */
   JOBS_ENABLED: z
     .enum(["true", "false"])

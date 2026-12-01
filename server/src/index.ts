@@ -11,7 +11,12 @@ const pool = createPool(config.DATABASE_URL);
 const db = createDb(pool);
 const userAuth =
   config.CRM_JWKS_URL && config.CRM_ISSUER
-    ? { getKey: remoteJwks(config.CRM_JWKS_URL), issuer: config.CRM_ISSUER, audience: config.CRM_AUDIENCE }
+    ? {
+        getKey: remoteJwks(config.CRM_JWKS_URL),
+        issuer: config.CRM_ISSUER,
+        audience: config.CRM_AUDIENCE,
+        syncClientId: config.CRM_SYNC_CLIENT_ID,
+      }
     : null;
 const agentAuth =
   userAuth && config.DEVICE_CA_CERT_FILE && config.DEVICE_CA_KEY_FILE && config.CLIENT_CERT_HEADER
