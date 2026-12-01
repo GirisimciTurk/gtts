@@ -24,3 +24,7 @@ uuid = { version = "1.29.3", features = ["serde", "v4"] }
 tempfile = "3.27.0"
 tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros"] }
 wiremock = "0.6.5"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+futures-util = { version = "0.3.34", default-features = false }
+zbus = { version = "6.6.0", default-features = false, features = ["tokio", "proxy"] }

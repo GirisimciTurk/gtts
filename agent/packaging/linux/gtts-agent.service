@@ -1,0 +1,39 @@
+# GTTS ajanı — sistem süreci (şartname v2 → Masaüstü ajanı → Süreç yapısı)
+# Kurulum: /usr/lib/systemd/system/gtts-agent.service, yapılandırma: /etc/gtts-agent/agent.env
+# Kayıt (bir kez, root olarak): sudo -E gtts-agent register --sahiplik SIRKET
+
+[Unit]
+Description=GTTS çalışma süresi ajanı
+Documentation=https://github.com/GirisimciTurk/gtts
+After=network-online.target systemd-logind.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+EnvironmentFile=/etc/gtts-agent/agent.env
+Environment=GTTS_STATE_DIR=/var/lib/gtts-agent RUST_LOG=info
+ExecStart=/usr/bin/gtts-agent
+# Durdurulursa (SIGTERM) AGENT_STOP yazar; çökerse yeniden başlar.
+Restart=always
+RestartSec=5
+StateDirectory=gtts-agent
+StateDirectoryMode=0700
+
+# Sertleştirme: ajan yalnızca durum klasörüne yazar, ağ ve sistem D-Bus'ı (logind) kullanır.
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictNamespaces=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+MemoryMax=64M
+
+[Install]
+WantedBy=multi-user.target

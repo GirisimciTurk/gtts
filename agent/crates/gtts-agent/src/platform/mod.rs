@@ -9,19 +9,29 @@
 //! Boşta algılama (IDLE_START / IDLE_END) kullanıcı oturumunda çalışması gerektiği için
 //! kullanıcı sürecinde (Tauri) yapılacak.
 
+use std::sync::{Arc, atomic::AtomicBool};
+
 use gtts_agent_core::event::AgentEvent;
 use tokio::sync::mpsc::Sender;
 
 #[cfg(target_os = "linux")]
 mod linux;
 
-pub fn spawn_collectors(tx: Sender<AgentEvent>) {
+/// Toplayıcıları başlatır. Dönen bayrak, kullanıcının bilgisayar başında olabileceğini
+/// (ön planda, kilidi açık bir oturum var ve uykuda değil) gösterir; HEARTBEAT yalnızca
+/// bu bayrak açıkken gönderilir.
+pub fn spawn_collectors(tx: Sender<AgentEvent>) -> Arc<AtomicBool> {
     #[cfg(target_os = "linux")]
-    linux::spawn(tx);
+    {
+        let present = Arc::new(AtomicBool::new(false));
+        linux::spawn(tx, present.clone());
+        present
+    }
 
     #[cfg(not(target_os = "linux"))]
     {
         let _ = tx;
         tracing::warn!("bu platform için olay toplayıcı henüz yazılmadı; yalnızca HEARTBEAT gönderilecek");
+        Arc::new(AtomicBool::new(true))
     }
 }

@@ -4,6 +4,7 @@
 //! Ajan kural içermez; yalnızca olay türünü ve zamanını toplar ve gönderir.
 
 pub mod event;
+pub mod presence;
 pub mod queue;
 pub mod register;
 

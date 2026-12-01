@@ -70,18 +70,29 @@ async fn run(config: config::Config) -> anyhow::Result<()> {
     tracing::info!(sunucu = %config.server_url, cihaz = %device.device_id, sahiplik = %device.sahiplik, "ajan başladı");
 
     let (tx, mut rx) = mpsc::channel::<AgentEvent>(256);
-    platform::spawn_collectors(tx.clone());
+    let present = platform::spawn_collectors(tx.clone());
 
-    // HEARTBEAT: aktifken 5 dakikada bir. TODO: yalnızca kullanıcı aktifken gönder
-    // (boşta algılama kullanıcı sürecinden gelince).
+    // HEARTBEAT: kullanıcı başındayken 5 dakikada bir. Ekran kilitliyken ya da uykudayken
+    // gönderilmez; aksi halde sunucu o süreyi aktif sayardı. Durum 30 sn'de bir yoklanır, böylece
+    // ajan yeniden başladığında ilk HEARTBEAT 5 dakika beklemez. TODO: boşta algılama
+    // (kullanıcı süreci) gelince boştayken de gönderilmeyecek.
     let hb_tx = tx.clone();
     tokio::spawn(async move {
-        let mut tick = tokio::time::interval(HEARTBEAT_INTERVAL);
+        let mut tick = tokio::time::interval(std::time::Duration::from_secs(30));
+        let mut last: Option<tokio::time::Instant> = None;
         loop {
             tick.tick().await;
+            if !present.load(std::sync::atomic::Ordering::Relaxed) {
+                last = None; // dönüşte (UNLOCK/WAKE) sayaç sıfırdan başlar
+                continue;
+            }
+            if last.is_some_and(|t| t.elapsed() < HEARTBEAT_INTERVAL) {
+                continue;
+            }
             if hb_tx.send(AgentEvent::now(EventType::Heartbeat)).await.is_err() {
                 break;
             }
+            last = Some(tokio::time::Instant::now());
         }
     });
 
@@ -116,7 +127,7 @@ async fn run(config: config::Config) -> anyhow::Result<()> {
                     Err(e) => tracing::error!(error = %e, "kuyruk temizlenemedi"),
                 }
             }
-            _ = tokio::signal::ctrl_c() => {
+            _ = shutdown_signal() => {
                 tracing::info!("durduruluyor");
                 let _ = queue.lock().expect("kuyruk kilidi").push(&AgentEvent::now(EventType::AgentStop));
                 let _ = sender.flush(&queue).await;
@@ -124,4 +135,19 @@ async fn run(config: config::Config) -> anyhow::Result<()> {
             }
         }
     }
+}
+
+/// Ctrl+C ya da (Unix'te) SIGTERM: systemd ve launchd servisi SIGTERM ile durdurur.
+async fn shutdown_signal() {
+    #[cfg(unix)]
+    {
+        let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+            .expect("SIGTERM dinlenemedi");
+        tokio::select! {
+            _ = tokio::signal::ctrl_c() => {}
+            _ = term.recv() => {}
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = tokio::signal::ctrl_c().await;
 }

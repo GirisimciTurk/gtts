@@ -151,6 +151,23 @@ erişim token'ında `azp: "gtts-ajan"`, en fazla 1 saat ömür, aynı JWKS. Örn
 Durum klasörü (`GTTS_STATE_DIR`; Linux'ta varsayılan `/var/lib/gtts-agent`): `device.json`,
 `device-key.pem` (0600), `device-cert.pem`, `tokens.json` (0600), `queue.db`.
 
+## Linux ajanı
+
+Sistem servisi olarak çalışır (`agent/packaging/linux/gtts-agent.service`, yapılandırma
+`/etc/gtts-agent/agent.env`) ve sistem D-Bus'ından systemd-logind'i dinler:
+
+| Olay | Kaynak |
+| --- | --- |
+| LOGON / LOGOFF | `SessionNew` / `SessionRemoved`; yalnızca yerel grafik oturumlar (SSH, konsol, giriş ekranı sayılmaz) |
+| LOCK / UNLOCK | Oturumun `LockedHint` özelliği (GNOME, KDE ve COSMIC ekran kilitleyicileri ayarlar) |
+| SLEEP / WAKE | `PrepareForSleep`; uykudan önce olay yazılsın diye logind'den "delay" kilidi alınır |
+| HEARTBEAT | Yalnızca ön planda, kilidi açık bir oturum varken ve uykuda değilken, 5 dakikada bir |
+| AGENT_STOP | SIGTERM / Ctrl+C |
+
+Olay eşlemesi platformdan bağımsızdır (`gtts-agent-core/src/presence.rs`); Windows ve macOS
+toplayıcıları aynı izleyiciyi besleyecek. Ajan başladığında zaten açık olan oturum için LOGON
+üretilmez; sunucu ilk HEARTBEAT'i aktifliğin başı sayar.
+
 ## Durum (1. aşama)
 
 Yapılan:
@@ -162,11 +179,13 @@ Yapılan:
 - CRM kullanıcı token'ı doğrulaması (JWKS)
 - `GET /me/day/{tarih}`, `GET /me/week` ("Benim günüm"), `GET /presence/live` ("Canlı durum")
 - Ajan kimliği: cihaz akışıyla giriş, `/agent/register`, cihaz CA'sı, Caddy mTLS, token yenileme
+- Linux toplayıcısı (logind): LOGON/LOGOFF, LOCK/UNLOCK, SLEEP/WAKE; HEARTBEAT yalnızca kullanıcı başındayken; systemd servisi
 
 Sıradaki:
 - Sertifika yenileme uç noktası (sertifikalar 1 yıllık) ve yönetim ekranından cihaz devre dışı bırakma
 - Özel anahtarın işletim sistemi anahtar deposuna taşınması (kuyruk şifrelemesiyle birlikte)
-- Platform toplayıcıları (Linux logind → Windows → macOS) ve Tauri kullanıcı süreci (tepsi, boşta algılama)
+- Platform toplayıcıları (Windows → macOS) ve Tauri kullanıcı süreci (tepsi, boşta algılama: GNOME Mutter IdleMonitor, KDE GetSessionIdleTime, COSMIC)
+- Linux paketleri (.deb, pacman) ve kişisel cihaz modu (yalnızca mesai saatinde toplama; `/agent/config` gerekir)
 - Kuyruk şifrelemesi (SQLCipher + işletim sistemi anahtar deposu)
 - RLS politikaları ve aylık bölüm oluşturma işi
 - `/agent/events` yanıtında öğle arası kuralı (şimdilik yalnızca toplantı çakışması eleniyor)
