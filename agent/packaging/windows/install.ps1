@@ -1,4 +1,4 @@
-# GTTS ajanı — Windows kurulumu (pilot; MSI ve kod imzalama 4. aşamada).
+# GTTS ajanı — MSI'sız geliştirme kurulumu (dağıtım için gtts-agent.msi; bkz. build-msi.ps1).
 # Yönetici PowerShell'de, ikililerle aynı klasörde çalıştırın:
 #   powershell -ExecutionPolicy Bypass -File install.ps1 -ServerUrl https://gtts.example.com/api/v1 -CrmIssuer https://crm.example.com
 param(

@@ -1,0 +1,88 @@
+# MSI uçtan uca denemesi (yönetici; CI'da windows-latest). Bilgisayara gerçekten kurar ve kaldırır:
+# yalnızca deneme makinesinde çalıştırın.
+#   powershell -File test-msi.ps1 -Msi gtts-agent.msi -UpgradeMsi gtts-agent-2.msi
+# İkinci paket aynı kaynaktan ayrı bir derlemedir (farklı ürün kodu): yükseltmeyi dener.
+param(
+    [Parameter(Mandatory)] [string] $Msi,
+    [Parameter(Mandatory)] [string] $UpgradeMsi
+)
+$ErrorActionPreference = "Stop"
+$Msi = (Resolve-Path $Msi).Path
+$UpgradeMsi = (Resolve-Path $UpgradeMsi).Path
+$bin = Join-Path $env:ProgramFiles "GTTS"
+$state = Join-Path $env:ProgramData "GTTS"
+$svc = "GttsAgent"
+$tmp = if ($env:RUNNER_TEMP) { $env:RUNNER_TEMP } else { [IO.Path]::GetTempPath() }
+$logDir = Join-Path $tmp "gtts-msi"
+New-Item -ItemType Directory -Force $logDir | Out-Null
+$script:n = 0
+
+function Check([bool] $ok, [string] $what) {
+    if (-not $ok) { throw "BAŞARISIZ: $what" }
+    Write-Host "  ok  $what"
+}
+
+function Msiexec([string[]] $arguments, [string] $name) {
+    $script:n++
+    $log = Join-Path $logDir "$($script:n)-$name.log"
+    $p = Start-Process msiexec.exe -ArgumentList ($arguments + @("/qn", "/norestart", "/l*v", "`"$log`"")) -Wait -PassThru
+    Write-Host "msiexec $name → $($p.ExitCode) ($log)"
+    return $p.ExitCode
+}
+
+function RegValue([string] $path, [string] $name) {
+    (Get-ItemProperty -Path $path -Name $name -ErrorAction SilentlyContinue).$name
+}
+
+function WaitFor([scriptblock] $cond, [int] $seconds = 60) {
+    for ($i = 0; $i -lt $seconds; $i++) { if (& $cond) { return $true }; Start-Sleep 1 }
+    return $false
+}
+
+$server = "https://gtts.example.com/api/v1"
+$crm = "https://crm.example.com"
+
+Write-Host "1. Ayarsız ya da https olmayan adresle kurulmaz"
+Check ((Msiexec @("/i", "`"$Msi`"") "ayarsiz") -eq 1603) "ayarsız kurulum reddedildi (1603)"
+Check ((Msiexec @("/i", "`"$Msi`"", "SERVER_URL=ftp://x", "CRM_ISSUER=$crm") "https-degil") -eq 1603) "https olmayan adres reddedildi"
+Check (-not (Get-Service $svc -ErrorAction SilentlyContinue)) "servis kurulmadı"
+
+Write-Host "2. Kurulum"
+Check ((Msiexec @("/i", "`"$Msi`"", "SERVER_URL=$server", "CRM_ISSUER=$crm") "kurulum") -eq 0) "kurulum başarılı"
+foreach ($f in "gtts-agent.exe", "gtts-tray.exe", "gtts-ui.exe") { Check (Test-Path (Join-Path $bin $f)) "$f kuruldu" }
+$s = Get-Service $svc
+Check ($s.StartType -eq "Automatic") "servis otomatik başlar"
+Check ((RegValue "HKLM:\SYSTEM\CurrentControlSet\Services\$svc" "DelayedAutostart") -eq 1) "gecikmeli otomatik başlatma"
+Check ((RegValue "HKLM:\SYSTEM\CurrentControlSet\Services\$svc" "ImagePath") -like "*gtts-agent.exe*service") "servis 'service' argümanıyla çalışır"
+Check ((RegValue "HKLM:\SYSTEM\CurrentControlSet\Services\$svc" "ObjectName") -eq "LocalSystem") "servis LocalSystem hesabıyla"
+Check ((sc.exe qfailure $svc | Out-String) -match "RESTART") "çökünce yeniden başlar"
+Check (WaitFor { (Get-Service $svc).Status -eq "Running" }) "servis çalışıyor (cihaz kaydı bekleniyor)"
+Check ((RegValue "HKLM:\SOFTWARE\GTTS" "ServerUrl") -eq $server) "sunucu adresi kayıt defterinde"
+Check ((RegValue "HKLM:\SOFTWARE\GTTS" "CrmIssuer") -eq $crm) "CRM adresi kayıt defterinde"
+Check ((RegValue "HKLM:\Software\Microsoft\Windows\CurrentVersion\Run" "GttsTray") -eq "`"$bin\gtts-tray.exe`"") "tepsi her oturumda başlar"
+Check (WaitFor { (Test-Path "$state\agent.log") -and ((Get-Content "$state\agent.log" -Raw -Encoding utf8) -match "register --sahiplik") }) "ajan ayarları kayıt defterinden okudu ve kayıt bekliyor"
+
+$acl = Get-Acl $state
+Check ($acl.AreAccessRulesProtected) "durum klasörü üst klasörden izin devralmaz"
+$sids = $acl.Access | ForEach-Object { $_.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value } | Sort-Object -Unique
+Check ((($sids -join ",") -eq "S-1-5-18,S-1-5-32-544")) "durum klasörüne yalnızca SYSTEM ve Yöneticiler erişir ($($sids -join ','))"
+
+Write-Host "3. Yükseltme: ayar verilmezse kayıtlı değerler korunur, verilirse güncellenir"
+Check ((Msiexec @("/i", "`"$UpgradeMsi`"") "yukseltme") -eq 0) "yükseltme başarılı"
+Check ((RegValue "HKLM:\SOFTWARE\GTTS" "ServerUrl") -eq $server) "sunucu adresi korundu"
+Check (WaitFor { (Get-Service $svc).Status -eq "Running" }) "servis yükseltmeden sonra çalışıyor"
+Check (Test-Path "$state\agent.log") "durum klasörü yükseltmede kaldı"
+$server2 = "https://gtts2.example.com/api/v1"
+Check ((Msiexec @("/i", "`"$Msi`"", "SERVER_URL=$server2") "adres-degisimi") -eq 0) "yeni adresle yükseltme başarılı"
+Check ((RegValue "HKLM:\SOFTWARE\GTTS" "ServerUrl") -eq $server2) "sunucu adresi güncellendi"
+Check ((RegValue "HKLM:\SOFTWARE\GTTS" "CrmIssuer") -eq $crm) "CRM adresi korundu"
+
+Write-Host "4. Kaldırma"
+Check ((Msiexec @("/x", "`"$Msi`"") "kaldirma") -eq 0) "kaldırma başarılı"
+Check (-not (Get-Service $svc -ErrorAction SilentlyContinue)) "servis silindi"
+Check (-not (Test-Path (Join-Path $bin "gtts-agent.exe"))) "ikililer silindi"
+Check (-not (Test-Path "HKLM:\SOFTWARE\GTTS")) "ayarlar silindi"
+Check ($null -eq (RegValue "HKLM:\Software\Microsoft\Windows\CurrentVersion\Run" "GttsTray")) "tepsi başlangıçtan çıkarıldı"
+Check (Test-Path "$state\agent.log") "durum klasörü (kimlik, kuyruk) kaldı"
+
+Write-Host "MSI denemesi tamam."

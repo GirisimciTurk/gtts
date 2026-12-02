@@ -14,6 +14,8 @@ use windows_service::{
 use crate::platform::windows::{ServiceSignal, set_signal_source};
 
 pub const SERVICE_NAME: &str = "GttsAgent";
+/// Kayıt bekleyen servisin kimlik dosyalarına bakma aralığı.
+const REGISTRATION_POLL: Duration = Duration::from_secs(10);
 
 define_windows_service!(ffi_service_main, service_main);
 
@@ -45,6 +47,7 @@ fn run_service() -> anyhow::Result<()> {
     set_signal_source(sig_rx);
     let stop = Arc::new(tokio::sync::Notify::new());
     crate::set_stop_signal(stop.clone());
+    let stop_wait = stop.clone();
 
     let handler = move |control: ServiceControl| -> ServiceControlHandlerResult {
         match control {
@@ -71,6 +74,23 @@ fn run_service() -> anyhow::Result<()> {
     let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build()?;
     let result = runtime.block_on(async {
         let config = crate::config::Config::from_env()?;
+        // MSI servisi kurulumda başlatır; cihaz henüz kaydedilmemişse servis çalışır durumda bekler ve
+        // `gtts-agent register` bitince kendiliğinden devam eder (yeniden başlatma döngüsüne girmez).
+        let state = crate::identity::StateDir::new(&config.state_dir);
+        let mut logged = false;
+        while !(state.load_device().is_ok() && matches!(state.load_tokens(), Ok(Some(_)))) {
+            if !logged {
+                tracing::info!("cihaz kaydedilmemiş; `gtts-agent register --sahiplik ...` bekleniyor");
+                logged = true;
+            }
+            tokio::select! {
+                () = stop_wait.notified() => return Ok(()),
+                () = tokio::time::sleep(REGISTRATION_POLL) => {}
+            }
+        }
+        if logged {
+            tracing::info!("cihaz kaydı bulundu; ajan başlıyor");
+        }
         crate::run(config).await
     });
     handle.set_service_status(status(ServiceState::Stopped, ServiceControlAccept::empty(), u32::from(result.is_err())))?;

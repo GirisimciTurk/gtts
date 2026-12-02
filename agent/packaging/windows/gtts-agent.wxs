@@ -1,0 +1,88 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  GTTS ajanı — Windows Installer paketi (WiX 5). Derleme: build-msi.ps1. Deneme: test-msi.ps1.
+
+  Kurulum (yönetici; grup ilkesi / Intune ile sessiz):
+    msiexec /i gtts-agent.msi /qn SERVER_URL=https://gtts.example.com/api/v1 CRM_ISSUER=https://crm.example.com
+  Ayarlar HKLM\SOFTWARE\GTTS altına yazılır; yükseltmede verilmezse kayıtlı değerler korunur.
+  Servis kurulumda başlar ve cihaz kaydedilene kadar bekler:
+    "C:\Program Files\GTTS\gtts-agent.exe" register --sahiplik SIRKET
+  Kaldırınca C:\ProgramData\GTTS (cihaz kimliği, anahtarlar, gönderilmemiş olaylar) kalır.
+-->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs" xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util">
+  <Package Name="GTTS Ajanı" Manufacturer="GirişimciTürk" Version="$(Version)" UpgradeCode="B5EC10B9-8E43-47BD-A433-C8C21FFA34D9"
+           Language="1055" Codepage="1254" Scope="perMachine">
+    <SummaryInformation Description="GTTS çalışma süresi ajanı" Manufacturer="GirişimciTürk" />
+    <!-- Pilotta aynı sürüm numarasıyla birden çok derleme çıkar: aynı sürüm de yükseltme sayılır. -->
+    <MajorUpgrade AllowSameVersionUpgrades="yes" DowngradeErrorMessage="Bu bilgisayarda daha yeni bir GTTS ajanı kurulu." />
+    <MediaTemplate EmbedCab="yes" />
+    <Property Id="ARPNOMODIFY" Value="1" />
+
+    <!-- Ayarlar: komut satırında verilmezse önceki kurulumun değerleri kullanılır. -->
+    <Property Id="SERVER_URL" Secure="yes" />
+    <Property Id="CRM_ISSUER" Secure="yes" />
+    <Property Id="KAYITLI_SERVER_URL">
+      <RegistrySearch Id="KayitliServerUrl" Root="HKLM" Key="SOFTWARE\GTTS" Name="ServerUrl" Type="raw" Bitness="always64" />
+    </Property>
+    <Property Id="KAYITLI_CRM_ISSUER">
+      <RegistrySearch Id="KayitliCrmIssuer" Root="HKLM" Key="SOFTWARE\GTTS" Name="CrmIssuer" Type="raw" Bitness="always64" />
+    </Property>
+    <SetProperty Id="SERVER_URL" Value="[KAYITLI_SERVER_URL]" Before="LaunchConditions" Sequence="both"
+                 Condition="NOT SERVER_URL AND KAYITLI_SERVER_URL" />
+    <SetProperty Id="CRM_ISSUER" Value="[KAYITLI_CRM_ISSUER]" Before="LaunchConditions" Sequence="both"
+                 Condition="NOT CRM_ISSUER AND KAYITLI_CRM_ISSUER" />
+    <Launch Condition="Installed OR REMOVE OR (SERVER_URL AND CRM_ISSUER)"
+            Message="SERVER_URL ve CRM_ISSUER verilmeli: msiexec /i gtts-agent.msi SERVER_URL=https://… CRM_ISSUER=https://…" />
+    <Launch Condition="Installed OR REMOVE OR ((SERVER_URL &lt;&lt; &quot;https://&quot; OR SERVER_URL &lt;&lt; &quot;http://localhost&quot;) AND (CRM_ISSUER &lt;&lt; &quot;https://&quot; OR CRM_ISSUER &lt;&lt; &quot;http://localhost&quot;))"
+            Message="SERVER_URL ve CRM_ISSUER https:// ile başlamalı." />
+
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="GTTS" />
+    </StandardDirectory>
+    <StandardDirectory Id="CommonAppDataFolder">
+      <Directory Id="STATEFOLDER" Name="GTTS" />
+    </StandardDirectory>
+
+    <Feature Id="Ajan" Title="GTTS ajanı" Level="1" AllowAbsent="no">
+      <!-- Sistem servisi (LocalSystem): oturum, kilit ve güç olayları. Çökerse yeniden başlar. -->
+      <Component Id="AgentExe" Directory="INSTALLFOLDER">
+        <File Id="AgentExe" Source="$(BinDir)\gtts-agent.exe" KeyPath="yes" />
+        <ServiceInstall Id="AgentService" Name="GttsAgent" DisplayName="GTTS çalışma süresi ajanı"
+                        Description="Oturum, kilit ve uyku olaylarını kaydeder; içerik toplamaz."
+                        Type="ownProcess" Start="auto" ErrorControl="normal" Account="LocalSystem" Arguments="service" Vital="yes">
+          <ServiceConfig DelayedAutoStart="yes" OnInstall="yes" OnReinstall="yes" />
+          <util:ServiceConfig FirstFailureActionType="restart" SecondFailureActionType="restart" ThirdFailureActionType="restart"
+                              RestartServiceDelayInSeconds="5" ResetPeriodInDays="1" />
+        </ServiceInstall>
+        <ServiceControl Id="AgentServiceControl" Name="GttsAgent" Start="install" Stop="both" Remove="uninstall" Wait="yes" />
+      </Component>
+
+      <!-- Tepsi: her kullanıcı oturumunda başlar (boşta algılama, menü). -->
+      <Component Id="TrayExe" Directory="INSTALLFOLDER">
+        <File Id="TrayExe" Source="$(BinDir)\gtts-tray.exe" KeyPath="yes" />
+        <RegistryValue Root="HKLM" Key="Software\Microsoft\Windows\CurrentVersion\Run" Name="GttsTray" Type="string"
+                       Value="&quot;[#TrayExe]&quot;" />
+      </Component>
+
+      <!-- Pencereler (mola, plan, rapor; WebView2). -->
+      <Component Id="UiExe" Directory="INSTALLFOLDER">
+        <File Id="UiExe" Source="$(BinDir)\gtts-ui.exe" KeyPath="yes" />
+      </Component>
+
+      <!-- Ayarlar: ajan ortam ve agent.env'de yoksa buradan okur. -->
+      <Component Id="Ayarlar" Directory="INSTALLFOLDER">
+        <RegistryKey Root="HKLM" Key="SOFTWARE\GTTS">
+          <RegistryValue Name="ServerUrl" Type="string" Value="[SERVER_URL]" KeyPath="yes" />
+          <RegistryValue Name="CrmIssuer" Type="string" Value="[CRM_ISSUER]" />
+        </RegistryKey>
+      </Component>
+
+      <!-- Durum klasörü: yalnızca SYSTEM ve Yöneticiler (anahtarlar DPAPI ile, token'lar, kuyruk). Kaldırınca kalır. -->
+      <Component Id="DurumKlasoru" Directory="STATEFOLDER" Permanent="yes" Guid="E42FDC2F-36F4-42EA-B80A-B99455E7689B">
+        <CreateFolder>
+          <PermissionEx Sddl="O:SYG:SYD:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)" />
+        </CreateFolder>
+      </Component>
+    </Feature>
+  </Package>
+</Wix>

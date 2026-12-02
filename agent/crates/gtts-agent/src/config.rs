@@ -71,9 +71,58 @@ fn parse_env_file(text: &str) -> Vec<(String, String)> {
         .collect()
 }
 
+/// Windows: MSI kurulumunun yazdığı ayarlar (`HKLM\SOFTWARE\GTTS`, grup ilkesiyle de dağıtılabilir).
+/// Öncelik: ortam > agent.env > kayıt defteri.
+#[cfg(windows)]
+fn load_registry() {
+    for (name, key) in [("ServerUrl", "GTTS_SERVER_URL"), ("CrmIssuer", "GTTS_CRM_ISSUER")] {
+        if std::env::var_os(key).is_some() {
+            continue;
+        }
+        if let Some(value) = registry::read_hklm_string("SOFTWARE\\GTTS", name).filter(|v| !v.trim().is_empty()) {
+            // SAFETY: yapılandırma, iş parçacıkları başlamadan önce okunur.
+            unsafe { std::env::set_var(key, value.trim()) };
+        }
+    }
+}
+
+#[cfg(windows)]
+mod registry {
+    use windows_sys::Win32::System::Registry::{HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ, RegGetValueW};
+
+    fn wide(s: &str) -> Vec<u16> {
+        s.encode_utf16().chain(std::iter::once(0)).collect()
+    }
+
+    /// HKLM altındaki bir REG_SZ değeri; yoksa None.
+    pub fn read_hklm_string(subkey: &str, name: &str) -> Option<String> {
+        let (subkey, name) = (wide(subkey), wide(name));
+        let mut len: u32 = 0;
+        // SAFETY: işaretçiler bu çağrı boyunca yaşayan yerel tamponlara bakar.
+        let rc = unsafe {
+            RegGetValueW(HKEY_LOCAL_MACHINE, subkey.as_ptr(), name.as_ptr(), RRF_RT_REG_SZ, std::ptr::null_mut(), std::ptr::null_mut(), &mut len)
+        };
+        if rc != 0 || len < 2 {
+            return None;
+        }
+        let mut buf = vec![0u16; (len as usize).div_ceil(2)];
+        // SAFETY: `buf` en az `len` bayttır.
+        let rc = unsafe {
+            RegGetValueW(HKEY_LOCAL_MACHINE, subkey.as_ptr(), name.as_ptr(), RRF_RT_REG_SZ, std::ptr::null_mut(), buf.as_mut_ptr().cast(), &mut len)
+        };
+        if rc != 0 {
+            return None;
+        }
+        let end = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+        Some(String::from_utf16_lossy(&buf[..end]))
+    }
+}
+
 impl Config {
     pub fn from_env() -> anyhow::Result<Self> {
         load_config_file();
+        #[cfg(windows)]
+        load_registry();
         let server_url = std::env::var("GTTS_SERVER_URL").context("GTTS_SERVER_URL tanımlı değil")?;
         let crm_issuer = std::env::var("GTTS_CRM_ISSUER").context("GTTS_CRM_ISSUER tanımlı değil")?;
         let state_dir = std::env::var_os("GTTS_STATE_DIR").map(PathBuf::from).unwrap_or_else(default_state_dir);

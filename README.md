@@ -281,6 +281,36 @@ Kurulum: paketi kurun, `/etc/gtts-agent/agent.env` içine `GTTS_SERVER_URL` ve `
 oturumunda (`systemctl --global enable gtts-tray`) açılır. Ajan ayarları ortamda yoksa
 `/etc/gtts-agent/agent.env`'den okur (`GTTS_CONFIG_FILE` ile değiştirilir).
 
+## Windows paketi
+
+```powershell
+# agent klasöründe (Windows; WiX 5: dotnet tool install --global wix --version 5.0.2,
+#   wix extension add -g WixToolset.Util.wixext/5.0.2)
+cargo build --release -p gtts-agent -p gtts-tray -p gtts-ui
+packaging\windows\build-msi.ps1            # → target\gtts-agent.msi
+```
+
+CI her `main` gönderiminde MSI'ı derler, çalıştırıcıda kurar, yükseltir ve kaldırır
+(`packaging/windows/test-msi.ps1`; Actions → `gtts-agent-msi`). Pilotta paket imzasızdır.
+
+Kurulum (yönetici; grup ilkesi ya da Intune ile sessiz kurulabilir):
+
+```powershell
+msiexec /i gtts-agent.msi /qn SERVER_URL=https://gtts.example.com/api/v1 CRM_ISSUER=https://crm.example.com
+& "C:\Program Files\GTTS\gtts-agent.exe" register --sahiplik SIRKET   # çalışan girişi
+```
+
+- Adresler `HKLM\SOFTWARE\GTTS` (`ServerUrl`, `CrmIssuer`) altına yazılır; ajan bunları ortam ve
+  `C:\ProgramData\GTTS\agent.env`'de yoksa okur. Yükseltmede verilmezse kayıtlı değerler korunur;
+  adres verilmeden ya da https olmayan adresle ilk kurulum reddedilir.
+- `GttsAgent` servisi (LocalSystem, gecikmeli otomatik, çökünce yeniden başlar) kurulumda başlar ve cihaz
+  kaydedilene kadar bekler; kayıttan sonra kendiliğinden çalışmaya başlar.
+- Tepsi her kullanıcı oturumunda başlar (HKLM Run). Pencereler WebView2 çalışma zamanını kullanır
+  (Windows 10/11'de hazır gelir).
+- `C:\ProgramData\GTTS` yalnızca SYSTEM ve Yöneticilere açıktır; kaldırınca kalır (cihaz kimliği,
+  anahtarlar, gönderilmemiş olaylar). Cihazı tamamen silmek için klasör elle silinir.
+- `packaging/windows/install.ps1` MSI'sız geliştirme kurulumudur.
+
 ## Linux ajanı
 
 Sistem servisi olarak çalışır (`agent/packaging/linux/gtts-agent.service`, yapılandırma
@@ -344,7 +374,7 @@ Yapılan:
 - Kişisel cihazda "Güne başla" / "Günü kapat"
 - Kuyruk şifrelemesi (satır düzeyi XChaCha20-Poly1305) ve Linux anahtar deposu (systemd-creds)
 - Sertifika yenileme (`POST /agent/renew`; ajan bitişe 30 gün kala kendisi yeniler, önceki sertifika bir sonraki yenilemeye kadar geçerli)
-- Windows sistem servisi: servis denetim iletilerinden oturum/kilit/uyku olayları (WTS), named pipe tepsi kanalı (SYSTEM/yönetici/etkileşimli kullanıcı, session 0 reddi), DPAPI anahtar deposu, ağ geçidi MAC (GetIpForwardTable2/GetIpNetTable2), `packaging/windows/install.ps1`; tepsi (tray-icon, kendi Win32 mesaj döngüsü, menü Linux'la aynı) ve boşta algılama (GetLastInputInfo, ES_DISPLAY_REQUIRED varken boşta sayılmaz), her oturumda HKLM Run ile başlar. Windows hedefine çapraz derlenip CI'da test edilir; gerçek Windows makinesinde denenmedi
+- Windows sistem servisi: servis denetim iletilerinden oturum/kilit/uyku olayları (WTS), named pipe tepsi kanalı (SYSTEM/yönetici/etkileşimli kullanıcı, session 0 reddi), DPAPI anahtar deposu, ağ geçidi MAC (GetIpForwardTable2/GetIpNetTable2), MSI paketi (WiX 5; CI'da kurulum, yükseltme ve kaldırma denenir; ayarlar HKLM\SOFTWARE\GTTS'ten, servis kayıt yapılana kadar bekler); tepsi (tray-icon, kendi Win32 mesaj döngüsü, menü Linux'la aynı) ve boşta algılama (GetLastInputInfo, ES_DISPLAY_REQUIRED varken boşta sayılmaz), her oturumda HKLM Run ile başlar. Windows hedefine çapraz derlenip CI'da test edilir; gerçek Windows makinesinde denenmedi
 - Pencereler: saha bildirimi (bildirim, durum, gerçekleşen saatler), toplantı katılımcısı seçimi, gelen toplantı önerileri (5 dk'da bir yoklanır)
 - Yönetim (sistem yöneticisi): `GET /admin/devices`, cihaz devre dışı/etkin, `GET/PUT /admin/offices/{kod}`; `audit_log`
 - `GET /me/leave-balance` (yıllık izin hak edişi İş Kanunu m.53'e göre günlük işte; TR çalışanları) ve `GET /me/access-log`
@@ -359,9 +389,13 @@ Yapılan:
 - Bütün hatalar ortak `{ hata, ayrinti? }` biçiminde döner
 
 Sıradaki:
-- macOS (System keychain) anahtar deposu; token dosyasının da depoya taşınması
-- Windows paketi (MSI, WiX) ve CI'da Windows paketi; gerçek Windows makinesinde uçtan uca deneme
-- macOS ajanı (LaunchDaemon/Agent, olaylar, boşta algılama, tepsi, keychain); X11 boşta algılama
-- macOS'ta ağ geçidi MAC adresi; paketlerin imzalanması ve apt/pacman deposu (4. aşama)
+- Gerçek Windows makinesinde uçtan uca deneme (oturum, kilit, uyku olayları, tepsi, pencereler); MSI ve ikililerin kod imzalaması (4. aşama)
 - İstisnaların yöneticiye ve tatil takvimi hatırlatmasının İK'ya anlık bildirimi (şimdilik ekranda listelenir)
 - Ek deposu ve ClamAV'ın pilot sunucuda kurulumla denenmesi (kova, hesaplar, imha aracı)
+- Linux'ta X11 oturumlarında boşta algılama (şimdilik Wayland ve GNOME)
+- Paketlerin imzalanması ve apt/pacman deposu (4. aşama)
+
+Sonraya bırakılan (macOS; Mac olmadan denenemiyor):
+- macOS (System keychain) anahtar deposu; token dosyasının da depoya taşınması
+- macOS ajanı (LaunchDaemon/Agent, olaylar, boşta algılama, tepsi, keychain)
+- macOS'ta ağ geçidi MAC adresi
