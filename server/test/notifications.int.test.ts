@@ -174,6 +174,37 @@ describe.skipIf(!url)("anlık bildirimler", () => {
     expect((await get(`?sonra=${sonraki.imlec}`)).json().bildirimler).toEqual([]);
   });
 
+  it("bildirim çanı: son 30 gün, okunmuşlar dahil; ajandan okundu işaretlenir", async () => {
+    const inbox = () => app.inject({ method: "GET", url: "/api/v1/agent/notifications/inbox", headers: liderCihaz.headers });
+    const oku = (b: object) => app.inject({ method: "POST", url: "/api/v1/agent/notifications/read", headers: liderCihaz.headers, payload: b });
+    const ilk = (await inbox()).json();
+    const hepsi = (await pool.query(`SELECT id, okundu IS NULL AS okunmamis FROM notifications WHERE alici_id = $1 ORDER BY sira DESC`, [id.lider])).rows;
+    expect(ilk.bildirimler.map((b: { id: string }) => b.id)).toEqual(hepsi.map((r) => r.id));
+    expect(ilk.okunmamis_sayisi).toBe(hepsi.filter((r) => r.okunmamis).length);
+    expect(ilk.okunmamis_sayisi).toBeGreaterThan(1);
+    expect(ilk.bildirimler[0]).toEqual({
+      id: expect.any(String), tur: expect.any(String), baslik: expect.any(String), govde: expect.any(String),
+      olusturma: expect.any(String), okundu: null,
+    });
+    // 30 günden eski bildirim listede ve sayıda yer almaz.
+    const eski = hepsi.at(-1)!.id;
+    await pool.query(`UPDATE notifications SET olusturma = now() - interval '31 days' WHERE id = $1`, [eski]);
+    const sonra = (await inbox()).json();
+    expect(sonra.bildirimler.map((b: { id: string }) => b.id)).not.toContain(eski);
+
+    // Tek bildirim okundu: sayı düşer, listede okundu zamanıyla kalır, tepside bir daha gösterilmez.
+    const ust = ilk.bildirimler[0].id;
+    expect((await oku({ idler: [ust] })).json()).toEqual({ isaretlenen: 1, okunmamis_sayisi: sonra.okunmamis_sayisi - 1 });
+    expect((await inbox()).json().bildirimler[0]).toMatchObject({ id: ust, okundu: expect.any(String) });
+    // Başkasının bildirimi ajandan işaretlenemez.
+    const baskasi = (await pool.query(`SELECT id FROM notifications WHERE alici_id <> $1 AND okundu IS NULL LIMIT 1`, [id.lider])).rows[0];
+    if (baskasi) expect((await oku({ idler: [baskasi.id] })).json().isaretlenen).toBe(0);
+    expect((await oku({ hepsi: true })).json().okunmamis_sayisi).toBe(0);
+    expect((await oku({})).statusCode).toBe(400);
+    await pool.query(`UPDATE notifications SET okundu = NULL WHERE alici_id = $1`, [id.lider]);
+    await pool.query(`UPDATE notifications SET olusturma = now() WHERE id = $1`, [eski]);
+  });
+
   it("günlük özet e-postası 17:30'dan sonra bir kez, okunmamışlarla gider", async () => {
     await pool.query(`UPDATE employees SET eposta = crm_personel_id || '@sirket.test' WHERE id IN ($1, $2)`, [id.lider, id.ali]);
     // Bildirimler gerçek saatle oluştu; özet sahte günün son 24 saatine bakar.

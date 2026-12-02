@@ -74,3 +74,25 @@ export const AgentNotificationsResponse = z.object({
   /** Sonraki çağrıda `sonra` olarak gönderilecek imleç. */
   imlec: z.number().int().nonnegative(),
 });
+
+/**
+ * GET /agent/notifications/inbox — ajan penceresindeki bildirim çanı: son 30 günün bildirimleri,
+ * yeniden eskiye, okunmuşlar dahil; okunmamış sayısı rozette gösterilir.
+ */
+export const AgentInboxQuery = z.object({
+  limit: z.coerce.number().int().min(1).max(100).default(50),
+});
+
+export const AgentInboxItem = z.object({
+  id: z.uuid(),
+  tur: NotificationType,
+  baslik: z.string(),
+  govde: z.string(),
+  olusturma: z.iso.datetime({ offset: true }),
+  okundu: z.iso.datetime({ offset: true }).nullable(),
+});
+
+export const AgentInboxResponse = z.object({
+  bildirimler: z.array(AgentInboxItem),
+  okunmamis_sayisi: z.number().int().nonnegative(),
+});

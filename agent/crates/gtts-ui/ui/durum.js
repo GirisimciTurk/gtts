@@ -15,7 +15,11 @@ if (veri.toplanti) $("toplanti-dugme").textContent = t("Toplantı bitti");
 
 // Kısayollar tepsiye "ne açılsın" diye döner; pencereyi tepsi açar, bu pencere kapanır.
 for (const b of document.querySelectorAll("[data-ac]")) b.addEventListener("click", () => sonuc({ ac: b.dataset.ac }));
-addEventListener("keydown", (e) => e.key === "Escape" && invoke("kapat"));
+addEventListener("keydown", (e) => {
+  if (e.key !== "Escape") return;
+  if (!$("can-paneli").hidden) canAc(false);
+  else invoke("kapat");
+});
 
 const GUN = {
   RAPORLU: "Raporlu", TATIL: "Resmi tatil", IZIN: "İzinli", YARIM_GUN_TATIL: "Yarım gün tatil",
@@ -95,15 +99,86 @@ async function yenileBugun() {
       : [el("div", { class: "bos" }, t("Bugün planlı toplantı yok."))]),
   );
 
-  // Son okunmamış bildirimler (en fazla 2).
-  const b = await api("GET", "/agent/notifications?sonra=0");
-  const liste = b.durum === 200 ? b.govde.bildirimler.slice(-2).reverse() : [];
-  $("bildirimler").hidden = liste.length === 0;
-  $("bildirim-listesi").replaceChildren(
-    ...liste.map((n) => el("div", { class: "bildirim", title: n.govde ? `${n.baslik}\n${n.govde}` : n.baslik }, el("div", {}, n.baslik), n.govde ? el("p", {}, n.govde) : null)),
-  );
   $("guncelleme").textContent = t("Son güncelleme {s}", { s: saatMetni(new Date().toISOString()) });
 }
+
+// ───────────── Bildirim çanı ─────────────
+// Son 30 günün bildirimleri; okunmamışlar mavi noktalı. Tıklanan bildirim okundu sayılır (tepside de bir
+// daha gösterilmez). Rozet okunmamış sayısıdır; pencere açıkken 30 sn'de bir yenilenir.
+
+const can = $("can");
+const canPaneli = $("can-paneli");
+let canVerisi = null;
+
+function zamanMetni(iso) {
+  const d = new Date(iso);
+  const dk = Math.round((Date.now() - d) / 60000);
+  if (dk < 1) return t("az önce");
+  if (dk < 60) return t("{n} dk önce", { n: dk });
+  return yerelGun(iso) === bugun ? saatMetni(iso) : `${kisaTarihMetni(iso)} ${saatMetni(iso)}`;
+}
+
+function rozetGuncelle(n) {
+  $("can-sayisi").hidden = !n;
+  $("can-sayisi").textContent = n > 99 ? "99+" : String(n);
+  can.classList.toggle("var", n > 0);
+  can.title = n ? t("{n} okunmamış bildirim", { n }) : t("Bildirimler");
+  $("can-hepsi").hidden = !n;
+}
+
+function canCiz() {
+  const liste = $("can-liste");
+  if (!canVerisi) return;
+  if (!canVerisi.bildirimler.length) {
+    liste.replaceChildren(el("p", { class: "bos" }, t("Son 30 günde hiç bildirim gelmedi.")));
+    return;
+  }
+  liste.replaceChildren(...canVerisi.bildirimler.map((n) => {
+    const oge = el("div", { class: `can-oge${n.okundu ? "" : " okunmadi"}`, title: n.okundu ? "" : t("Okundu saymak için tıkla") },
+      el("span", { class: "isaret" }),
+      el("strong", {}, n.baslik),
+      el("time", { datetime: n.olusturma, title: `${tarihMetni(yerelGun(n.olusturma))} ${saatMetni(n.olusturma)}` }, zamanMetni(n.olusturma)),
+      n.govde ? el("p", {}, n.govde) : null);
+    if (!n.okundu) oge.addEventListener("click", () => okunduSay({ idler: [n.id] }));
+    return oge;
+  }));
+}
+
+async function canYukle() {
+  const r = await api("GET", "/agent/notifications/inbox");
+  if (r.durum !== 200) {
+    if (!canPaneli.hidden) $("can-liste").replaceChildren(el("p", { class: "hata" }, hata(r, "Bildirimler yüklenemedi.")));
+    return;
+  }
+  canVerisi = r.govde;
+  rozetGuncelle(canVerisi.okunmamis_sayisi);
+  canCiz();
+}
+
+async function okunduSay(govde) {
+  const r = await api("POST", "/agent/notifications/read", govde);
+  if (r.durum !== 200) return;
+  const simdi = new Date().toISOString();
+  for (const n of canVerisi?.bildirimler ?? []) if (!n.okundu && (govde.hepsi || govde.idler.includes(n.id))) n.okundu = simdi;
+  rozetGuncelle(r.govde.okunmamis_sayisi);
+  canCiz();
+}
+
+function canAc(ac) {
+  canPaneli.hidden = !ac;
+  can.setAttribute("aria-expanded", String(ac));
+  if (ac) {
+    canCiz();
+    canYukle();
+  }
+}
+can.addEventListener("click", (e) => {
+  e.stopPropagation();
+  canAc(canPaneli.hidden);
+});
+$("can-hepsi").addEventListener("click", () => okunduSay({ hepsi: true }));
+canPaneli.addEventListener("click", (e) => e.stopPropagation());
+document.addEventListener("click", () => !canPaneli.hidden && canAc(false));
 
 // ───────────── Geçmiş ─────────────
 
@@ -588,4 +663,9 @@ if (sessionStorage.getItem("gtts.kaydedildi")) {
   $("a-tamam").textContent = t("Ayarlar kaydedildi. Bütün cihazlarınızda geçerlidir.");
 }
 if (etkin !== "bugun") yenileBugun();
-setInterval(() => (etkin === "bugun" ? yenileBugun() : etkin === "toplantilar" ? toplantilariAl() : null), 30_000);
+canYukle();
+setInterval(() => {
+  canYukle();
+  if (etkin === "bugun") yenileBugun();
+  else if (etkin === "toplantilar") toplantilariAl();
+}, 30_000);

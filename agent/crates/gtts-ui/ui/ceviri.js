@@ -33,7 +33,6 @@ export const EN = {
   "Akşam raporu": "Evening report",
   "Saha bildirimi": "Field report",
   "İzin talebi": "Leave request",
-  "Son bildirimler": "Recent notifications",
   "net çalışma · beklenen {s}": "net work · expected {s}",
   "net çalışma": "net work",
   "henüz yok": "not yet",
@@ -337,4 +336,14 @@ export const EN = {
   "{ad} yükleniyor…": "Uploading {ad}…",
   "Dosya yüklenemedi.": "Could not upload the file.",
   "Fotoğrafta başka kişilerin görünmemesine dikkat et. Konum bilgisi silinir.": "Make sure no other people appear in the photo. Location data is removed.",
+
+  // Bildirim çanı
+  "Bildirimler": "Notifications",
+  "Tümünü okundu say": "Mark all as read",
+  "Son 30 günde hiç bildirim gelmedi.": "No notifications in the last 30 days.",
+  "Bildirimler yüklenemedi.": "Could not load notifications.",
+  "Okundu saymak için tıkla": "Click to mark as read",
+  "{n} okunmamış bildirim": "{n} unread notifications",
+  "az önce": "just now",
+  "{n} dk önce": "{n} min ago",
 };
