@@ -34,6 +34,10 @@ mod tray {
         tracing::warn!("bu platformda tepsi simgesi henüz yok");
         None
     }
+
+    pub async fn notify(_: Option<&Tray>, baslik: &str, _: &str) {
+        tracing::info!(baslik, "bildirim (bu platformda masaüstü bildirimi henüz yok)");
+    }
 }
 
 use std::sync::Arc;
@@ -48,6 +52,8 @@ use crate::idle::IdleChange;
 
 const DEFAULT_IDLE_THRESHOLD_SN: u32 = 15 * 60;
 const SUGGESTION_POLL: std::time::Duration = std::time::Duration::from_secs(5 * 60);
+/// Yeni bildirimler (yöneticiye istisnalar, İK'ya hatırlatmalar) dakikada bir çekilir.
+const NOTIFICATION_POLL: std::time::Duration = std::time::Duration::from_secs(60);
 
 /// Tepsi menüsünden gelen komutlar.
 #[derive(Debug, Clone, Copy)]
@@ -235,6 +241,32 @@ async fn main() {
             if ids.iter().any(|id| !seen.contains(id)) {
                 seen.extend(ids);
                 open_window("oneri", None);
+            }
+        }
+    });
+
+    // Bildirimler: sunucu imleçle yalnızca yenileri verir; ilk çağrı yalnızca imleci alır (açılışta eski
+    // bildirimler gösterilmez). Kişisel cihazda toplama penceresi dışında gösterilmez.
+    let notify_client = client.clone();
+    let notify_tray = tray.clone();
+    tokio::spawn(async move {
+        let mut imlec: Option<u64> = None;
+        let mut tick = tokio::time::interval(NOTIFICATION_POLL);
+        loop {
+            tick.tick().await;
+            let goster = notify_client.status.borrow().as_ref().is_some_and(|s| s.sahiplik != "KISISEL" || s.toplaniyor);
+            if !goster {
+                continue;
+            }
+            let path = imlec.map_or_else(|| "/agent/notifications".to_owned(), |i| format!("/agent/notifications?sonra={i}"));
+            let Ok((200, body)) = notify_client.api("GET", &path, None).await else { continue };
+            for b in body["bildirimler"].as_array().into_iter().flatten() {
+                let (baslik, govde) = (b["baslik"].as_str().unwrap_or_default(), b["govde"].as_str().unwrap_or_default());
+                tracing::info!(baslik, "bildirim");
+                tray::notify(notify_tray.as_ref(), baslik, govde).await;
+            }
+            if let Some(i) = body["imlec"].as_u64() {
+                imlec = Some(i);
             }
         }
     });

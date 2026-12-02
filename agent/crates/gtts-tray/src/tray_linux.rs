@@ -32,6 +32,27 @@ impl Tray {
     }
 }
 
+/// Masaüstü bildirimi (org.freedesktop.Notifications; tepsi simgesi olmasa da çalışır).
+pub async fn notify(_tray: Option<&Tray>, baslik: &str, govde: &str) {
+    let result = async {
+        let conn = zbus::Connection::session().await?;
+        let hints: std::collections::HashMap<&str, zbus::zvariant::Value<'_>> = std::collections::HashMap::new();
+        conn.call_method(
+            Some("org.freedesktop.Notifications"),
+            "/org/freedesktop/Notifications",
+            Some("org.freedesktop.Notifications"),
+            "Notify",
+            &("GTTS", 0u32, "dialog-information", baslik, govde, Vec::<&str>::new(), hints, -1i32),
+        )
+        .await?;
+        Ok::<_, zbus::Error>(())
+    }
+    .await;
+    if let Err(e) = result {
+        tracing::warn!(error = %e, "masaüstü bildirimi gösterilemedi");
+    }
+}
+
 pub async fn spawn(cmd: mpsc::UnboundedSender<TrayCommand>) -> Option<Tray> {
     use ksni::TrayMethods;
     match (GttsTray { status: None, meeting_open: false, cmd }).spawn().await {

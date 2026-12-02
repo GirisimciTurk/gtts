@@ -1,5 +1,7 @@
 //! Windows tepsi simgesi (bildirim alanı). Simge ve menü kendi iş parçacığında, o iş parçacığının
 //! Win32 mesaj döngüsüyle yaşar; güncellemeler kanal + WM_APP iletisiyle aktarılır. Web motoru yok.
+//! Masaüstü bildirimi: gizli bir pencereye bağlı geçici bir bildirim alanı simgesinin balonu
+//! (Windows 10/11 bunu bildirim olarak gösterir); simge 15 sn sonra kaldırılır.
 
 use std::sync::mpsc as std_mpsc;
 
@@ -10,8 +12,15 @@ use tray_icon::{
     menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem},
 };
 use windows_sys::Win32::{
+    Foundation::HWND,
     System::Threading::GetCurrentThreadId,
-    UI::WindowsAndMessaging::{DispatchMessageW, GetMessageW, MSG, PM_NOREMOVE, PeekMessageW, PostThreadMessageW, TranslateMessage, WM_APP},
+    UI::{
+        Shell::{NIF_ICON, NIF_INFO, NIIF_INFO, NIM_ADD, NIM_DELETE, NIM_MODIFY, NOTIFYICONDATAW, Shell_NotifyIconW},
+        WindowsAndMessaging::{
+            CreateWindowExW, DispatchMessageW, GetMessageW, IDI_INFORMATION, KillTimer, LoadIconW, MSG, PM_NOREMOVE, PeekMessageW,
+            PostThreadMessageW, SetTimer, TranslateMessage, WM_APP, WM_TIMER,
+        },
+    },
 };
 
 use crate::{
@@ -22,6 +31,88 @@ use crate::{
 enum Update {
     Status(Option<Status>),
     Meeting(bool),
+    Notify(String, String),
+}
+
+/// Balon simgesinin ekranda kalma süresi.
+const BALLOON_MS: u32 = 15_000;
+const BALLOON_ID: u32 = 0x6754;
+
+/// UTF-16 alanına sığdırır (sonda NUL).
+fn fill(dst: &mut [u16], s: &str) {
+    let n = dst.len() - 1;
+    for (d, c) in dst.iter_mut().zip(s.encode_utf16().take(n).chain(std::iter::repeat(0))) {
+        *d = c;
+    }
+    dst[n] = 0;
+}
+
+/// Bildirim balonları için gizli pencere ve geçici simge.
+struct Balloon {
+    hwnd: HWND,
+    shown: bool,
+    timer: usize,
+}
+
+impl Balloon {
+    fn new() -> Self {
+        let class: Vec<u16> = "STATIC\0".encode_utf16().collect();
+        // SAFETY: önceden tanımlı "STATIC" sınıfıyla, hiç gösterilmeyen bir pencere.
+        let hwnd = unsafe {
+            CreateWindowExW(0, class.as_ptr(), std::ptr::null(), 0, 0, 0, 0, 0, std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null())
+        };
+        Self { hwnd, shown: false, timer: 0 }
+    }
+
+    fn show(&mut self, baslik: &str, govde: &str) {
+        if self.hwnd.is_null() {
+            tracing::warn!(baslik, "bildirim penceresi yok; balon gösterilemedi");
+            return;
+        }
+        // SAFETY: NOTIFYICONDATAW düz bir C yapısıdır; sıfırla başlatılıp gereken alanlar doldurulur.
+        let mut nid: NOTIFYICONDATAW = unsafe { std::mem::zeroed() };
+        nid.cbSize = size_of::<NOTIFYICONDATAW>() as u32;
+        nid.hWnd = self.hwnd;
+        nid.uID = BALLOON_ID;
+        nid.uFlags = NIF_ICON | NIF_INFO;
+        // SAFETY: sistem simgesi; serbest bırakılmaz.
+        nid.hIcon = unsafe { LoadIconW(std::ptr::null_mut(), IDI_INFORMATION) };
+        nid.dwInfoFlags = NIIF_INFO;
+        fill(&mut nid.szInfoTitle, baslik);
+        fill(&mut nid.szInfo, if govde.is_empty() { " " } else { govde });
+        // SAFETY: `nid` bu çağrı boyunca geçerli.
+        let ok = unsafe { Shell_NotifyIconW(if self.shown { NIM_MODIFY } else { NIM_ADD }, &nid) } != 0;
+        if !ok {
+            tracing::warn!(baslik, "bildirim balonu gösterilemedi");
+            return;
+        }
+        self.shown = true;
+        // SAFETY: iş parçacığı zamanlayıcısı; WM_TIMER bu iş parçacığının döngüsüne gelir.
+        unsafe {
+            if self.timer != 0 {
+                KillTimer(std::ptr::null_mut(), self.timer);
+            }
+            self.timer = SetTimer(std::ptr::null_mut(), 0, BALLOON_MS, None);
+        }
+    }
+
+    fn hide(&mut self) {
+        // SAFETY: yukarıdakiyle aynı simge kimliği.
+        unsafe {
+            if self.timer != 0 {
+                KillTimer(std::ptr::null_mut(), self.timer);
+                self.timer = 0;
+            }
+            if self.shown {
+                let mut nid: NOTIFYICONDATAW = std::mem::zeroed();
+                nid.cbSize = size_of::<NOTIFYICONDATAW>() as u32;
+                nid.hWnd = self.hwnd;
+                nid.uID = BALLOON_ID;
+                Shell_NotifyIconW(NIM_DELETE, &nid);
+                self.shown = false;
+            }
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -44,6 +135,14 @@ impl Tray {
 
     pub async fn set_meeting(&self, open: bool) {
         self.post(Update::Meeting(open));
+    }
+}
+
+/// Masaüstü bildirimi (tepsi iş parçacığındaki balon).
+pub async fn notify(tray: Option<&Tray>, baslik: &str, govde: &str) {
+    match tray {
+        Some(t) => t.post(Update::Notify(baslik.to_owned(), govde.to_owned())),
+        None => tracing::warn!(baslik, "tepsi yok; bildirim gösterilemedi"),
     }
 }
 
@@ -116,14 +215,20 @@ pub async fn spawn(cmd: mpsc::UnboundedSender<TrayCommand>) -> Option<Tray> {
                     return;
                 }
             };
+            let mut balloon = Balloon::new();
             let _ = ready_tx.send(Some(unsafe { GetCurrentThreadId() }));
             // SAFETY: standart Win32 mesaj döngüsü; tepsi penceresinin iletileri buradan dağıtılır.
             while unsafe { GetMessageW(&mut msg, std::ptr::null_mut(), 0, 0) } > 0 {
+                if msg.message == WM_TIMER && msg.hwnd.is_null() && msg.wParam == balloon.timer {
+                    balloon.hide();
+                    continue;
+                }
                 if msg.message == WM_APP && msg.hwnd.is_null() {
                     for u in rx.try_iter() {
                         match u {
                             Update::Status(s) => status = s,
                             Update::Meeting(m) => meeting_open = m,
+                            Update::Notify(baslik, govde) => balloon.show(&baslik, &govde),
                         }
                     }
                     let _ = tray.set_icon(icon(status.as_ref().is_some_and(|s| s.toplaniyor)));
