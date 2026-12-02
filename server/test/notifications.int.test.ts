@@ -12,6 +12,7 @@ import { buildApp } from "../src/app.js";
 import { createDb, type Db } from "../src/db/client.js";
 import { migrate } from "../src/db/migrate.js";
 import { generateNotifications } from "../src/jobs/notifications.js";
+import { sendDigests, type MailMessage } from "../src/jobs/email-digest.js";
 import { createTestAuth, registerDevice, type RegisteredDevice, type TestAuth } from "./helpers/auth.js";
 
 const url = process.env.TEST_DATABASE_URL;
@@ -171,6 +172,47 @@ describe.skipIf(!url)("anlık bildirimler", () => {
     expect(sonraki.bildirimler).toEqual([{ id: yeni[1].id, tur: "ISTISNA", baslik: "Geç gelme: Ayse", govde: "Beklenen 09:00; henüz gelmedi" }]);
     expect(sonraki.imlec).toBeGreaterThan(imlec);
     expect((await get(`?sonra=${sonraki.imlec}`)).json().bildirimler).toEqual([]);
+  });
+
+  it("günlük özet e-postası 17:30'dan sonra bir kez, okunmamışlarla gider", async () => {
+    await pool.query(`UPDATE employees SET eposta = crm_personel_id || '@sirket.test' WHERE id IN ($1, $2)`, [id.lider, id.ali]);
+    // Bildirimler gerçek saatle oluştu; özet sahte günün son 24 saatine bakar.
+    await pool.query(`UPDATE notifications SET olusturma = '2026-12-03T10:00:00+03:00'`);
+    const giden: MailMessage[] = [];
+    const mailer = { send: async (m: MailMessage) => void giden.push(m) };
+    const aksam = (hhmm: string) => new Date(`2026-12-03T${hhmm}:00+03:00`);
+
+    expect(await sendDigests(db, aksam("17:00"), mailer)).toEqual({ gonderilen: 0, hatali: 0 });
+    const okunmamis = (await pool.query(`SELECT baslik FROM notifications WHERE alici_id = $1 AND okundu IS NULL ORDER BY sira`, [id.lider])).rows;
+    expect(okunmamis.length).toBeGreaterThan(0);
+
+    // ali'nin bildirimi yok: e-posta gitmez, gün yine de işaretlenir.
+    expect(await sendDigests(db, aksam("17:31"), mailer)).toEqual({ gonderilen: 1, hatali: 0 });
+    expect(giden).toHaveLength(1);
+    expect(giden[0]!.to).toBe("lider@sirket.test");
+    expect(giden[0]!.subject).toBe(`GTTS: ${okunmamis.length} okunmamış bildirim (3 Aralık 2026)`);
+    for (const r of okunmamis) expect(giden[0]!.text).toContain(r.baslik);
+    expect(giden[0]!.html).toContain("<li>");
+
+    // Aynı gün ikinci özet yok; ertesi gün yalnızca yeni (e-postayla gitmemiş) bildirimler.
+    expect((await sendDigests(db, aksam("18:00"), mailer)).gonderilen).toBe(0);
+    expect((await sendDigests(db, new Date("2026-12-04T17:35:00+03:00"), mailer)).gonderilen).toBe(0);
+    const { rows } = await pool.query(`SELECT son_ozet_tarihi::text AS t FROM employees WHERE id = $1`, [id.ali]);
+    expect(rows[0].t).toBe("2026-12-04");
+  });
+
+  it("gönderim hatasında gün işaretlenmez, sonraki turda yeniden denenir", async () => {
+    await pool.query(
+      `INSERT INTO notifications (alici_id, tur, anahtar, baslik, govde, olusturma)
+       VALUES ($1, 'ISTISNA', 'deneme', 'Deneme', '', '2026-12-05T10:00:00+03:00')`,
+      [id.ali],
+    );
+    const bozuk = { send: async () => Promise.reject(new Error("SMTP kapalı")) };
+    const zaman = new Date("2026-12-05T17:40:00+03:00");
+    expect(await sendDigests(db, zaman, bozuk)).toEqual({ gonderilen: 0, hatali: 1 });
+    const giden: MailMessage[] = [];
+    expect(await sendDigests(db, zaman, { send: async (m) => void giden.push(m) })).toEqual({ gonderilen: 1, hatali: 0 });
+    expect(giden[0]!.to).toBe("ali@sirket.test");
   });
 
   it("İK rolü artık görülmeyen kişiye İK bildirimi gitmez", async () => {

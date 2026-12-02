@@ -59,6 +59,13 @@ services:
       CLAMAV_HOST: clamav
       CLAMAV_PORT: "3310"
       SPECIAL_KEY_FILE: /run/gtts/ozel-ek-anahtari
+      # Bildirim özet e-postası (SMTP_HOST boşsa gönderilmez).
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_TLS: ${SMTP_TLS:-starttls}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD_FILE: ${SMTP_HOST:+/run/gtts/smtp-password}
+      SMTP_FROM: ${SMTP_FROM:-}
     volumes:
       - ./secrets:/run/gtts:ro
     # Port dışarıya açılmaz: X-Client-Cert başlığına yalnızca Caddy üzerinden gelen isteklerde güvenilir.

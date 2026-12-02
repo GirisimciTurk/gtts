@@ -42,6 +42,15 @@ const Env = z.object({
   CLAMAV_PORT: z.coerce.number().int().positive().default(3310),
   /** Sağlık raporu ekleri için ayrı anahtar: 32 bayt, base64 (dosyada). Yoksa rapor eki yüklenemez. */
   SPECIAL_KEY_FILE: z.string().min(1).optional(),
+  /** Bildirimlerin günlük özet e-postası: şirketin SMTP sunucusu. Verilmezse e-posta gönderilmez. */
+  SMTP_HOST: z.string().min(1).optional(),
+  SMTP_PORT: z.coerce.number().int().positive().default(587),
+  /** starttls (587), tls (465) ya da yok (yalnızca geliştirme). */
+  SMTP_TLS: z.enum(["starttls", "tls", "yok"]).default("starttls"),
+  SMTP_USER: z.string().min(1).optional(),
+  SMTP_PASSWORD_FILE: z.string().min(1).optional(),
+  /** Gönderen, ör. "GTTS <gtts@sirket.com>". */
+  SMTP_FROM: z.string().min(1).optional(),
 })
   .refine((e) => !e.CRM_JWKS_URL || e.CRM_ISSUER, {
     message: "CRM_JWKS_URL verildiyse CRM_ISSUER da verilmeli",
@@ -52,6 +61,7 @@ const Env = z.object({
     message: "ATTACHMENT_STORE=s3 için S3_ENDPOINT, S3_BUCKET, S3_ACCESS_KEY_FILE ve S3_SECRET_KEY_FILE gerekli",
     path: ["S3_ENDPOINT"],
   })
+  .refine((e) => !e.SMTP_HOST || e.SMTP_FROM, { message: "SMTP_HOST verildiyse SMTP_FROM da verilmeli", path: ["SMTP_FROM"] })
   .refine((e) => !e.DEVICE_CA_CERT_FILE === !e.DEVICE_CA_KEY_FILE, {
     message: "DEVICE_CA_CERT_FILE ve DEVICE_CA_KEY_FILE birlikte verilmeli",
     path: ["DEVICE_CA_KEY_FILE"],
@@ -60,7 +70,9 @@ const Env = z.object({
 export type Config = z.infer<typeof Env>;
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
-  const parsed = Env.safeParse(env);
+  // Boş değer verilmemiş sayılır: compose dosyası `${CRM_JWKS_URL:-}` gibi ayarlanmamış değişkenleri boş geçirir.
+  const set = Object.fromEntries(Object.entries(env).filter(([, v]) => v !== undefined && v !== ""));
+  const parsed = Env.safeParse(set);
   if (!parsed.success) {
     const fields = parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ");
     throw new Error(`Geçersiz ortam değişkenleri: ${fields}`);

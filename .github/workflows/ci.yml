@@ -47,10 +47,11 @@ jobs:
           pnpm --filter @gtts/server openapi
           git diff --exit-code packages/api/openapi.json
 
-  # Ek deposu (RustFS: nesne kilidi, uygulama ve imha hesaplarının politikaları) ve gerçek ClamAV.
+  # Ek deposu (RustFS: nesne kilidi, uygulama ve imha hesaplarının politikaları), gerçek ClamAV ve
+  # özet e-postası için SMTP (Mailpit).
   # Sürümler deploy/docker-compose.yml ile aynıdır.
   ekler:
-    name: Ek deposu ve ClamAV
+    name: Ek deposu, ClamAV ve SMTP
     runs-on: ubuntu-latest
     services:
       rustfs:
@@ -64,6 +65,9 @@ jobs:
       clamav:
         image: clamav/clamav:1.5-debian13-slim
         ports: ["53310:3310"]
+      mailpit:
+        image: axllent/mailpit:v1.29
+        ports: ["51025:1025", "58025:8025"]
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
@@ -82,9 +86,12 @@ jobs:
           [ "$(printf 'zPING\0' | timeout 3 nc 127.0.0.1 53310 | tr -d '\0')" = PONG ]
       - name: Ek deposu hesapları
         run: server/test/helpers/s3-policies.sh http://127.0.0.1:59000 gtts gtts-test-secret
-      - run: pnpm vitest run test/s3-store.int.test.ts test/s3-policies.int.test.ts test/clamav.int.test.ts
+      - run: pnpm vitest run test/s3-store.int.test.ts test/s3-policies.int.test.ts test/clamav.int.test.ts test/smtp.int.test.ts
         working-directory: server
         env:
+          TEST_SMTP_HOST: 127.0.0.1
+          TEST_SMTP_PORT: "51025"
+          TEST_SMTP_API: http://127.0.0.1:58025
           TEST_S3_ENDPOINT: http://127.0.0.1:59000
           TEST_S3_POLICIES: "1"
           TEST_CLAMAV_HOST: 127.0.0.1

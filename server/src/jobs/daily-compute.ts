@@ -9,7 +9,8 @@
  *    izin, tatil ve devamsızlık günleri de özet satırı alır).
  * 2. Kuyruktaki kapanmış günleri yeniden hesaplar. Ajan olayları, düzeltmeler ve sınıflandırmalar
  *    ilgili günü kuyruğa yazar; gün henüz kapanmadıysa satır kuyrukta bekler.
- * 3. Bugünün istisnaları ve tatil takvimi hatırlatması için bildirimleri üretir (jobs/notifications).
+ * 3. Bugünün istisnaları ve tatil takvimi hatırlatması için bildirimleri üretir (jobs/notifications);
+ *    SMTP tanımlıysa günlük özet e-postalarını gönderir (jobs/email-digest).
  */
 import { sql } from "drizzle-orm";
 import type { FastifyBaseLogger } from "fastify";
@@ -20,6 +21,7 @@ import { ensureUpcomingCalendars } from "../compute/holidays.js";
 import type { ObjectStore } from "../attachments/store.js";
 import { extendAttachmentLocks } from "./attachment-retention.js";
 import { generateNotifications } from "./notifications.js";
+import { sendDigests, type Mailer } from "./email-digest.js";
 
 /** Advisory lock anahtarı ("GTTS" + iş no). */
 const LOCK_KEY = 0x47545453_01;
@@ -37,16 +39,24 @@ export interface RunResult {
   hatali: number;
   /** Yeni bildirim sayısı. */
   bildirim: number;
+  /** Gönderilen özet e-postası sayısı. */
+  eposta: number;
 }
 
-export async function runDailyCompute(db: Db, now = new Date(), log?: FastifyBaseLogger, store?: ObjectStore | null): Promise<RunResult> {
+export async function runDailyCompute(
+  db: Db,
+  now = new Date(),
+  log?: FastifyBaseLogger,
+  store?: ObjectStore | null,
+  mailer?: Mailer | null,
+): Promise<RunResult> {
   const pool = db.$client;
   const lockClient = await pool.connect();
   try {
     const { rows } = await lockClient.query<{ ok: boolean }>("SELECT pg_try_advisory_lock($1) AS ok", [LOCK_KEY]);
-    if (!rows[0]?.ok) return { calisti: false, kuyruga_eklenen: 0, hesaplanan: 0, hatali: 0, bildirim: 0 };
+    if (!rows[0]?.ok) return { calisti: false, kuyruga_eklenen: 0, hesaplanan: 0, hatali: 0, bildirim: 0, eposta: 0 };
     try {
-      return await runLocked(db, now, log, store ?? null);
+      return await runLocked(db, now, log, store ?? null, mailer ?? null);
     } finally {
       await lockClient.query("SELECT pg_advisory_unlock($1)", [LOCK_KEY]);
     }
@@ -58,7 +68,13 @@ export async function runDailyCompute(db: Db, now = new Date(), log?: FastifyBas
 /** agent_events için bu ay ve sonraki iki ayın bölümleri (fonksiyon tablo sahibi yetkisiyle çalışır). */
 export const PARTITION_MONTHS_AHEAD = 2;
 
-async function runLocked(db: Db, now: Date, log: FastifyBaseLogger | undefined, store: ObjectStore | null): Promise<RunResult> {
+async function runLocked(
+  db: Db,
+  now: Date,
+  log: FastifyBaseLogger | undefined,
+  store: ObjectStore | null,
+  mailer: Mailer | null,
+): Promise<RunResult> {
   const n = now.toISOString();
   await db.execute(sql`
     SELECT gtts_ensure_month_partition((date_trunc('month', ${n}::timestamptz) + make_interval(months => m))::date)
@@ -110,7 +126,10 @@ async function runLocked(db: Db, now: Date, log: FastifyBaseLogger | undefined, 
   const bildirim = await generateNotifications(db, now, (err, employee_id) =>
     log?.error({ err, employee_id }, "bildirimler üretilemedi"),
   );
-  return { calisti: true, kuyruga_eklenen: enqueued.rowCount ?? 0, hesaplanan, hatali, bildirim: bildirim.olusan };
+  const eposta = mailer
+    ? await sendDigests(db, now, mailer, (err, employee_id) => log?.error({ err, employee_id }, "özet e-postası gönderilemedi"))
+    : { gonderilen: 0 };
+  return { calisti: true, kuyruga_eklenen: enqueued.rowCount ?? 0, hesaplanan, hatali, bildirim: bildirim.olusan, eposta: eposta.gonderilen };
 }
 
 /** Süresi biten vekaletler: "kendiliğinden sona erer ve denetim kaydına yazılır" (yapan: vekalet veren). */
@@ -152,13 +171,19 @@ function localDate(now: Date, tz: string): string {
 }
 
 /** İşi belirli aralıklarla çalıştırır; döndürülen fonksiyon zamanlayıcıyı durdurur. */
-export function scheduleDailyCompute(db: Db, intervalMs: number, log: FastifyBaseLogger, store?: ObjectStore | null): () => Promise<void> {
+export function scheduleDailyCompute(
+  db: Db,
+  intervalMs: number,
+  log: FastifyBaseLogger,
+  store?: ObjectStore | null,
+  mailer?: Mailer | null,
+): () => Promise<void> {
   let running: Promise<unknown> | null = null;
   const tick = () => {
     if (running) return;
-    running = runDailyCompute(db, new Date(), log, store)
+    running = runDailyCompute(db, new Date(), log, store, mailer)
       .then((r) => {
-        if (r.kuyruga_eklenen || r.hesaplanan || r.hatali || r.bildirim) log.info(r, "günlük hesaplama");
+        if (r.kuyruga_eklenen || r.hesaplanan || r.hatali || r.bildirim || r.eposta) log.info(r, "günlük hesaplama");
       })
       .catch((err: unknown) => log.error({ err }, "günlük hesaplama işi başarısız"))
       .finally(() => {

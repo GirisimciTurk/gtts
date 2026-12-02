@@ -42,13 +42,15 @@ DATABASE_URL=postgres://postgres:gtts@localhost:55432/gtts_test pnpm dev
 # OpenAPI belgesini yeniden üret (rota şeması değişince)
 pnpm --filter @gtts/server openapi
 
-# Ek deposu (RustFS) ve gerçek ClamAV testleri (CI'da "Ek deposu ve ClamAV" işi)
+# Ek deposu (RustFS), gerçek ClamAV ve SMTP (Mailpit) testleri (CI'da "Ek deposu, ClamAV ve SMTP" işi)
 docker run -d --rm --name gtts-test-rustfs -p 127.0.0.1:59000:9000 -e RUSTFS_VOLUMES=/data \
   -e RUSTFS_ACCESS_KEY=gtts -e RUSTFS_SECRET_KEY=gtts-test-secret rustfs/rustfs:1.0.7
 docker run -d --rm --name gtts-test-clamav -p 127.0.0.1:53310:3310 clamav/clamav:1.5-debian13-slim
 server/test/helpers/s3-policies.sh http://127.0.0.1:59000 gtts gtts-test-secret
+docker run -d --rm --name gtts-test-mailpit -p 127.0.0.1:51025:1025 -p 127.0.0.1:58025:8025 axllent/mailpit:v1.29
 cd server && TEST_S3_ENDPOINT=http://127.0.0.1:59000 TEST_S3_POLICIES=1 TEST_CLAMAV_HOST=127.0.0.1 \
-  TEST_CLAMAV_PORT=53310 pnpm vitest run test/s3-store.int.test.ts test/s3-policies.int.test.ts test/clamav.int.test.ts; cd ..
+  TEST_CLAMAV_PORT=53310 TEST_SMTP_HOST=127.0.0.1 TEST_SMTP_PORT=51025 TEST_SMTP_API=http://127.0.0.1:58025 \
+  pnpm vitest run test/s3-store.int.test.ts test/s3-policies.int.test.ts test/clamav.int.test.ts test/smtp.int.test.ts; cd ..
 
 # Ajan testleri
 cd agent && cargo test --workspace
@@ -87,6 +89,7 @@ docker compose run --rm --no-deps -v "$PWD/secrets:/out" migrate \
 # Ek deposu kök anahtarı (yalnızca kova kurulumu): .env'deki RUSTFS_ACCESS_KEY / RUSTFS_SECRET_KEY
 . ./.env && printf %s "$RUSTFS_ACCESS_KEY" > secrets/s3-root-access-key && printf %s "$RUSTFS_SECRET_KEY" > secrets/s3-root-secret-key
 openssl rand -base64 32 > secrets/ozel-ek-anahtari   # sağlık raporu ekleri (bir kez; yedekleyin)
+printf %s 'SMTP-PAROLASI' > secrets/smtp-password     # .env'de SMTP_HOST verildiyse (bildirim özet e-postası)
 docker compose up -d rustfs && docker compose run --rm bucket-init   # kova, nesne kilidi açık
 # Uygulama anahtarı (yazar, okur, kilidi uzatır; silemez) → secrets/s3-access-key, s3-secret-key
 # (aşağıdaki "Ek deposu hesapları"), sonra:
@@ -365,7 +368,7 @@ Yapılan:
 - Ajandan ek: akşam raporu, saha ve izin pencerelerinde "Dosya ekle" (liste, geri çekme). Dosya pencereden ajan servisine tepsi kanalında 128 KB'lık parçalarla gelir (kanal sürümü 2, en fazla 25 MB, iki eşzamanlı; ajan dosya yolu okumaz), ajan `POST /agent/attachments`'a yükler. JPEG pencerede en fazla 2560 piksele küçültülüp %80 kaliteyle yeniden kodlanır (konum dahil üst veri düşer), EXIF çekim zamanı önceden okunup gönderilir. Akşam raporu eki tarihle bağlanır (gün kaydı yoksa açılır)
 - Tepsiden izin talebi: "İzin talebi…" menüsü ve `izin` penceresi (tür, gün / yarım gün / saat, bakiye, taleplerim, geri çekme / iptal); ajan uçları `GET/POST /agent/leave`, `POST /agent/leave/{id}/cancel` (yalnızca kendi talebi)
 - Tatil takvimi (`GET/PUT /holidays?yil=&ulke=`): ülke ve yıl başına takvim; Türkiye takvimi ilk açılışta (günlük iş bu ve gelecek yılı açar) sabit tarihli resmi tatillerle gelir, dini bayramları İK girer ve takvimi onaylar; onaylanmamış takvim için İK'ya hatırlatma (aralıkta gelecek yıl; takvim yanıtında ve haftalık bildirimle). Kaydetme yılın bütün listesiyle yapılır, kaldırılan tatil pasif olur; değişen tarihte hesaplanmış günler yeniden hesaplanır ve o tarihi içeren izinlerin düşülen günü güncellenir (onaylı izinde fark bakiyeye düzeltme hareketiyle). Ofise özel şirket tatili. İK izin türü ekler, adını ve bakiyeden düşmesini değiştirir, pasifleştirir (`POST /leave-types`, `PATCH /leave-types/{id}`; birim ve özel nitelik değişmez)
-- Anlık bildirimler (`GET /notifications`, `POST /notifications/read`; ajan: `GET /agent/notifications?sonra=`): günlük iş her turda bugünün istisnalarından bildirim üretir. Geç gelme, plan yok, farklı ağ, ajan durdurma, günlük 11 saat ve yıllık fazla çalışma çalışanın en yakın yöneticisine ve vekillerine gider (zincirin üstüne gitmez); yasal sınırlar İK'ya da gider. Onaylanmamış tatil takvimi İK'ya haftada bir hatırlatılır. Aynı olay bir alıcıya bir kez gider, kayıtlar 90 gün tutulur. İK, son 90 günde CRM token'ında İK rolüyle görülen kişidir. Tepsi yenileri dakikada bir imleçle çeker (açılışta eskiler gösterilmez; kişisel cihazda yalnızca toplama penceresinde) ve masaüstü bildirimi olarak gösterir: Linux'ta org.freedesktop.Notifications, Windows'ta geçici bir bildirim alanı simgesinin balonu (Windows 10/11 bildirimi olarak görünür, simge 15 sn sonra kalkar). Okunmuş ve 24 saatten eski bildirim gösterilmez. E-posta kanalı yok
+- Anlık bildirimler (`GET /notifications`, `POST /notifications/read`; ajan: `GET /agent/notifications?sonra=`): günlük iş her turda bugünün istisnalarından bildirim üretir. Geç gelme, plan yok, farklı ağ, ajan durdurma, günlük 11 saat ve yıllık fazla çalışma çalışanın en yakın yöneticisine ve vekillerine gider (zincirin üstüne gitmez); yasal sınırlar İK'ya da gider. Onaylanmamış tatil takvimi İK'ya haftada bir hatırlatılır. Aynı olay bir alıcıya bir kez gider, kayıtlar 90 gün tutulur. İK, son 90 günde CRM token'ında İK rolüyle görülen kişidir. Tepsi yenileri dakikada bir imleçle çeker (açılışta eskiler gösterilmez; kişisel cihazda yalnızca toplama penceresinde) ve masaüstü bildirimi olarak gösterir: Linux'ta org.freedesktop.Notifications, Windows'ta geçici bir bildirim alanı simgesinin balonu (Windows 10/11 bildirimi olarak görünür, simge 15 sn sonra kalkar). Okunmuş ve 24 saatten eski bildirim gösterilmez. Ayrıca kişi başına günde bir özet e-postası gider (alıcının yerel saatiyle 17:30'dan sonraki ilk turda; e-postayla gitmemiş, okunmamış, son 24 saatin bildirimleri; okunmamış yoksa gitmez; gönderim başarısızsa sonraki turda yeniden denenir). Gönderen Zaman Servisidir, şirketin SMTP sunucusuyla (`SMTP_HOST`, `SMTP_PORT`, `SMTP_TLS`, `SMTP_USER`, `SMTP_PASSWORD_FILE`, `SMTP_FROM`; `SMTP_HOST` yoksa e-posta gitmez); adres CRM senkronizasyonundaki e-postadır. CI'da Mailpit'e gerçek gönderim denenir
 - İzin talep ve onay akışı (`/leave-types`, `/leave-requests`, karar, iptal) ve bakiye (`/leave-balances/{id}`, İK düzeltmesi): düşülen gün hafta tatili ve resmi tatil hariç; rapor İK'ya; başlamış izni yalnızca İK iptal eder; iptal edilen onaylı iznin günleri bakiyeye döner; varsayılan izin türleri göçle gelir
 - Günlük istisnalar (`GET /exceptions`): geç gelme / erken çıkma (10 dk tolerans, yalnızca beklenen saatler), tahmini çıkış, 60 dk'yı aşan açıklanmamış süre, plan yok, farklı ağ, ajan durdurma, günlük 11 saat, yıllık fazla çalışma (220/270 saat, TR); İK yalnızca geç gelme, erken çıkma ve yasal sınırlar
 - CRM'den saha bildirimi (`POST /field-days`): ajanla aynı kurallar (ortak `src/field-days.ts`); açılış denetim kaydına (`SAHA_TALEP`)

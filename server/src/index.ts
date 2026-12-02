@@ -7,6 +7,7 @@ import { loadDeviceCa } from "./auth/device-ca.js";
 import { scheduleDailyCompute } from "./jobs/daily-compute.js";
 import { FsStore, S3Store, type ObjectStore } from "./attachments/store.js";
 import { ClamdScanner, noScanner } from "./attachments/scanner.js";
+import { SmtpMailer } from "./jobs/email-digest.js";
 
 const config = loadConfig();
 const pool = createPool(config.DATABASE_URL);
@@ -57,8 +58,20 @@ if (!agentAuth) app.log.warn("Cihaz CA'sı ya da CLIENT_CERT_HEADER tanımlı de
 if (!attachments) app.log.warn("ATTACHMENT_STORE tanımlı değil: ek uç noktaları 503 döner");
 else if (config.ATTACHMENT_SCAN === "yok") app.log.warn("Virüs taraması kapalı (ATTACHMENT_SCAN=yok): yalnızca geliştirme için");
 
+const mailer = config.SMTP_HOST
+  ? await SmtpMailer.create({
+      host: config.SMTP_HOST,
+      port: config.SMTP_PORT,
+      tls: config.SMTP_TLS,
+      user: config.SMTP_USER,
+      passwordFile: config.SMTP_PASSWORD_FILE,
+      from: config.SMTP_FROM!,
+    })
+  : null;
+if (!mailer) app.log.warn("SMTP_HOST tanımlı değil: bildirim özet e-postaları gönderilmez");
+
 const stopJobs = config.JOBS_ENABLED
-  ? scheduleDailyCompute(db, config.JOB_INTERVAL_SEC * 1000, app.log, store)
+  ? scheduleDailyCompute(db, config.JOB_INTERVAL_SEC * 1000, app.log, store, mailer)
   : async () => {};
 
 const shutdown = async () => {
