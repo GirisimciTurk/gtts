@@ -33,6 +33,7 @@ import { HttpError } from "../http-error.js";
 import { audit } from "../audit.js";
 import { canDecide, resolveApprover } from "../approvals/approver.js";
 import { addDays, businessDayOf, businessDayWindow } from "../compute/tz.js";
+import { currentDay } from "./me.js";
 import { loadEmployee } from "../compute/recompute.js";
 import { submitFieldDay } from "../field-days.js";
 import { enqueueDays } from "../compute/queue.js";
@@ -307,11 +308,8 @@ export const approvalRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPlu
           const times = [d.gelis, d.cikis].filter((t): t is string => t !== null).map((t) => new Date(t));
           if (!times.every((t) => inDay(t) && past(t))) throw new HttpError(400, "Geliş ve çıkış o iş gününün içinde ve geçmişte olmalı");
           if (d.gelis && d.cikis && new Date(d.cikis) <= new Date(d.gelis)) throw new HttpError(400, "Çıkış gelişten sonra olmalı");
-          const [s] = await queryRows<{ gelis: Date | null; cikis: Date | null; tahmini_cikis: boolean | null }>(
-            db,
-            sql`SELECT gelis, cikis, tahmini_cikis FROM daily_summaries WHERE employee_id = ${user.employeeId} AND is_gunu = ${tarih}::date`,
-          );
-          eski = { gelis: s?.gelis?.toISOString() ?? null, cikis: s?.cikis?.toISOString() ?? null, tahmini_cikis: s?.tahmini_cikis ?? null };
+          const { ozet } = await currentDay(db, emp, tarih, new Date(now));
+          eski = { gelis: ozet.gelis, cikis: ozet.cikis, tahmini_cikis: ozet.tahmini_cikis };
         } else {
           const a = { baslangic: new Date(d.aralik.baslangic), bitis: new Date(d.aralik.bitis) };
           if (a.bitis <= a.baslangic) throw new HttpError(400, "Bitiş başlangıçtan sonra olmalı");
@@ -329,14 +327,13 @@ export const approvalRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPlu
             );
             if (overlap) throw new HttpError(409, "Bu aralıkla çakışan bir saha bildirimi var");
           }
-          const entries = await queryRows<{ baslangic: Date; bitis: Date; kategori: string; task_id: string | null }>(
-            db,
-            sql`SELECT baslangic, bitis, kategori, task_id FROM time_entries
-                WHERE employee_id = ${user.employeeId} AND is_gunu = ${tarih}::date
-                  AND tstzrange(baslangic, bitis) && tstzrange(${d.aralik.baslangic}, ${d.aralik.bitis})
-                ORDER BY baslangic`,
-          );
-          eski = { zaman_cizelgesi: entries.map((e) => ({ ...e, baslangic: e.baslangic.toISOString(), bitis: e.bitis.toISOString() })) };
+          // Benim günüm'de görülen çizelge: kapanmamış günde canlı hesaplanır (time_entries henüz yazılmadı).
+          const { zaman_cizelgesi } = await currentDay(db, emp, tarih, new Date(now));
+          eski = {
+            zaman_cizelgesi: zaman_cizelgesi
+              .filter((e) => new Date(e.baslangic) < a.bitis && new Date(e.bitis) > a.baslangic)
+              .map((e) => ({ baslangic: e.baslangic, bitis: e.bitis, kategori: e.kategori, task_id: e.task_id })),
+          };
         }
 
         const id = await db.transaction(async (tx) => {

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { CorrectionChange } from "./approvals.js";
 
 /**
  * CRM ekranlarının kullandığı uç noktalar: "Benim günüm" ve "Canlı durum".
@@ -76,9 +77,36 @@ export type TimelineEntry = z.infer<typeof TimelineEntry>;
 
 export const MyDayParams = z.object({ tarih: BusinessDate });
 
+/** Benim günüm'deki düzeltme talebi (kendi talebim). */
+export const MyDayCorrection = z.object({
+  id: z.uuid(),
+  tur: z.enum(["SINIFLANDIRMA", "GOREV", "SAHA", "MESAI"]),
+  yeni_deger: CorrectionChange,
+  gerekce: z.string(),
+  durum: z.enum(["BEKLIYOR", "ONAYLANDI", "REDDEDILDI"]),
+  talep_zamani: Timestamp,
+  karar_zamani: Timestamp.nullable(),
+  karar_gerekcesi: z.string().nullable(),
+});
+
+/** Düzeltme formu için bağlam: talep açılabilir mi, aralık en geç nereye kadar, hangi görevlere yazılabilir. */
+export const MyDayCorrectionContext = z.object({
+  /** Gün başladıysa true (düzeltme yalnızca geçmiş saatler için). */
+  acik: z.boolean(),
+  /** İş gününün başı (05:00). */
+  gun_baslangic: Timestamp,
+  /** Aralığın ya da saatin en geç olabileceği an: gün sonu ya da şimdi. */
+  en_gec: Timestamp,
+  /** GOREV düzeltmesinde seçilebilen görevler: bana atanmış açık görevler ve o gün çalışılanlar. */
+  gorevler: z.array(z.object({ id: z.uuid(), baslik: z.string(), durum: z.enum(["ACIK", "TAMAMLANDI"]) })),
+});
+
 export const MyDayResponse = z.object({
   ozet: DaySummary,
   zaman_cizelgesi: z.array(TimelineEntry),
+  /** O günün düzeltme talepleri (yeniden eskiye). */
+  duzeltmeler: z.array(MyDayCorrection),
+  duzeltme_baglami: MyDayCorrectionContext,
 });
 export type MyDayResponse = z.infer<typeof MyDayResponse>;
 

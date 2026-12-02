@@ -9,6 +9,7 @@ import { createDb, type Db } from "../src/db/client.js";
 import { migrate } from "../src/db/migrate.js";
 import { resolveApprover } from "../src/approvals/approver.js";
 import { recomputeDay } from "../src/compute/recompute.js";
+import { businessDayOf, businessDayWindow } from "../src/compute/tz.js";
 import { createTestAuth, type TestAuth } from "./helpers/auth.js";
 
 const url = process.env.TEST_DATABASE_URL;
@@ -208,6 +209,54 @@ describe.skipIf(!url)("onay yönlendirmesi ve saha kararı", () => {
       expect(r.json().durum).toBe("REDDEDILDI");
       const { rows: [k] } = await pool.query(`SELECT karar_gerekcesi FROM corrections WHERE id = $1`, [ret.id]);
       expect(k.karar_gerekcesi).toBe("Kayıtla uyuşmuyor");
+    });
+
+    it("Benim günüm düzeltme bağlamını verir: günün talepleri, aralık sınırı, seçilebilen görevler", async () => {
+      const res = await call("ali", "GET", `/me/day/${DUN}`);
+      expect(res.statusCode).toBe(200);
+      const gun = res.json();
+      expect(gun.duzeltmeler).toHaveLength(5);
+      expect(gun.duzeltmeler.map((c: { durum: string }) => c.durum).sort()).toEqual(["ONAYLANDI", "ONAYLANDI", "ONAYLANDI", "ONAYLANDI", "REDDEDILDI"]);
+      expect(gun.duzeltmeler.find((c: { durum: string }) => c.durum === "REDDEDILDI")).toMatchObject({
+        tur: "SINIFLANDIRMA", karar_gerekcesi: "Kayıtla uyuşmuyor", yeni_deger: { kategori: "DIGER" },
+      });
+      expect(gun.duzeltme_baglami).toEqual({
+        acik: true,
+        gun_baslangic: "2026-11-24T02:00:00.000Z",
+        en_gec: "2026-11-25T02:00:00.000Z",
+        gorevler: [expect.objectContaining({ baslik: "Rapor", durum: "ACIK" })],
+      });
+      // Başkasının günü ve talepleri görünmez.
+      expect((await call("ayse", "GET", `/me/day/${DUN}`)).json().duzeltmeler).toEqual([]);
+    });
+
+    it("kapanmamış günde eski değer Benim günüm'deki canlı çizelgeden dolar", async () => {
+      const now = Date.now();
+      const tz = "Europe/Istanbul";
+      const bugun = businessDayOf(new Date(now), tz);
+      const gunBasi = businessDayWindow(bugun, tz).baslangic.getTime();
+      const bas = Math.max(gunBasi + 60_000, now - 40 * 60_000);
+      if (now - bas < 15 * 60_000) return; // günün ilk dakikaları: canlı çizelge henüz oluşmaz
+      const cihaz = randomUUID();
+      const olay = (tip: string, t: number) =>
+        pool.query(`INSERT INTO agent_events (event_uuid, employee_id, device_id, tip, cihaz_zamani) VALUES ($1, $2, $3, $4, $5)`, [
+          randomUUID(), id.can, cihaz, tip, new Date(t),
+        ]);
+      await olay("LOGON", bas);
+      for (let t = bas + 5 * 60_000; t < now - 60_000; t += 5 * 60_000) await olay("HEARTBEAT", t);
+      const aralik = { baslangic: new Date(bas).toISOString(), bitis: new Date(now - 60_000).toISOString() };
+
+      const gun = (await call("can", "GET", `/me/day/${bugun}`)).json();
+      expect(gun.ozet.kesin).toBe(false);
+      expect(gun.zaman_cizelgesi.length).toBeGreaterThan(0);
+      expect(gun.duzeltme_baglami.acik).toBe(true);
+
+      const sinif = await talep("can", { tarih: bugun, degisiklik: { tur: "SINIFLANDIRMA", aralik, kategori: "TOPLANTI" }, gerekce: "Toplantıdaydım" });
+      expect(sinif.statusCode).toBe(201);
+      expect(sinif.json().eski_deger.zaman_cizelgesi.length).toBeGreaterThan(0);
+      const mesai = await talep("can", { tarih: bugun, degisiklik: { tur: "MESAI", gelis: aralik.baslangic }, gerekce: "Erken geldim" });
+      expect(mesai.json().eski_deger.gelis).toBe(gun.ozet.gelis);
+      expect(gun.ozet.gelis).not.toBeNull();
     });
   });
 });

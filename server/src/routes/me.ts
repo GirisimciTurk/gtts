@@ -1,6 +1,7 @@
 /**
  * "Benim günüm": çalışanın kendi günü ve haftası. Yalnızca token sahibinin verisi döner;
- * kendi verisini görmek access_log'a yazılmaz.
+ * kendi verisini görmek access_log'a yazılmaz. Gün yanıtı düzeltme formunun bağlamını da taşır:
+ * o günün talepleri, talebin açılabileceği aralık ve GOREV düzeltmesinde seçilebilen görevler.
  */
 import { sql } from "drizzle-orm";
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
@@ -12,6 +13,7 @@ import {
   MyDayResponse,
   MyWeekQuery,
   MyWeekResponse,
+  type CorrectionChange,
   type DaySummary,
   type TimelineEntry,
 } from "@gtts/api";
@@ -19,7 +21,7 @@ import { queryRows, withViewer, type Db } from "../db/client.js";
 import { requireUser, type UserAuthOptions } from "../auth/user-token.js";
 import type { DayTotals, TimeEntry } from "../compute/day.js";
 import { computeEmployeeDay, loadEmployee, type EmployeeRow } from "../compute/recompute.js";
-import { addDays, businessDayOf, isoWeekday } from "../compute/tz.js";
+import { addDays, businessDayOf, businessDayWindow, isoWeekday } from "../compute/tz.js";
 
 interface SummaryRow {
   is_gunu: string;
@@ -118,6 +120,26 @@ async function officeName(db: Db, officeId: number | null): Promise<string | nul
 }
 
 /**
+ * Çalışanın o günkü kaydı, Benim günüm'de gördüğüyle aynı: kayıtlı özet ve zaman çizelgesi, gün
+ * kapanmadıysa canlı hesaplama. Düzeltme talebinin eski değeri de buradan doldurulur.
+ */
+export async function currentDay(db: Db, emp: EmployeeRow, tarih: string, now: Date) {
+  const stored = (await storedSummaries(db, emp.id, tarih, tarih)).get(tarih);
+  return daySummary(db, emp, tarih, now, stored, true);
+}
+
+interface CorrectionRow {
+  id: string;
+  tur: CorrectionChange["tur"];
+  yeni_deger: CorrectionChange;
+  gerekce: string;
+  durum: "BEKLIYOR" | "ONAYLANDI" | "REDDEDILDI";
+  talep_zamani: Date;
+  karar_zamani: Date | null;
+  karar_gerekcesi: string | null;
+}
+
+/**
  * Bir günün özeti: kayıtlı özet varsa o (kesin), yoksa canlı hesaplama. Kaydetmeyi hesaplama işi yapar;
  * bu uçlar kullanıcı bağlamında (RLS) yalnızca okur.
  */
@@ -169,10 +191,33 @@ export const meRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPluginAsy
         if (req.params.tarih > businessDayOf(now, user.saatDilimi)) {
           return reply.code(400).send({ hata: "Gelecek bir gün sorgulanamaz" });
         }
+        const tarih = req.params.tarih;
         return withViewer(db, { employeeId: user.employeeId, ik: user.roller.has("IK") }, async (vdb) => {
           const emp = (await loadEmployee(vdb, user.employeeId))!;
-          const stored = (await storedSummaries(vdb, emp.id, req.params.tarih, req.params.tarih)).get(req.params.tarih);
-          return daySummary(vdb, emp, req.params.tarih, now, stored, true);
+          const gun = await currentDay(vdb, emp, tarih, now);
+          const duzeltmeler = await queryRows<CorrectionRow>(vdb, sql`
+            SELECT id, tur, yeni_deger, gerekce, durum, talep_zamani, karar_zamani, karar_gerekcesi FROM corrections
+            WHERE employee_id = ${emp.id} AND is_gunu = ${tarih}::date ORDER BY talep_zamani DESC`);
+          const gorevIds = [...new Set(gun.zaman_cizelgesi.map((e) => e.task_id).filter((t): t is string => t !== null))];
+          const gorevler = await queryRows<{ id: string; baslik: string; durum: "ACIK" | "TAMAMLANDI" }>(vdb, sql`
+            SELECT id, baslik, durum FROM tasks
+            WHERE atanan_id = ${emp.id} AND (durum = 'ACIK' OR id = ANY(${sql.param(gorevIds)}::uuid[]))
+            ORDER BY durum, olusturma_zamani DESC`);
+          const window = businessDayWindow(tarih, emp.saatDilimi);
+          return {
+            ...gun,
+            duzeltmeler: duzeltmeler.map((c) => ({
+              ...c,
+              talep_zamani: c.talep_zamani.toISOString(),
+              karar_zamani: c.karar_zamani?.toISOString() ?? null,
+            })),
+            duzeltme_baglami: {
+              acik: window.baslangic <= now,
+              gun_baslangic: window.baslangic.toISOString(),
+              en_gec: (window.bitis < now ? window.bitis : now).toISOString(),
+              gorevler,
+            },
+          };
         });
       },
     );
