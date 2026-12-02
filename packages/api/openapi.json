@@ -5763,6 +5763,593 @@
         }
       }
     },
+    "/agent/preferences": {
+      "get": {
+        "summary": "Ayarlar: dil, bölge biçimi, saat sistemi, para birimi, haftanın ilk günü; CRM'den gelen ülke ve saat dilimi",
+        "tags": [
+          "ajan"
+        ],
+        "description": "Kayıt yoksa ülkeden türetilen varsayılan döner (kayitli=false). Ülke ve saat dilimi İK'dan (CRM) gelir, burada değişmez.",
+        "security": [
+          {
+            "cihazSertifikasi": [],
+            "ajanToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "tercihler": {
+                      "type": "object",
+                      "properties": {
+                        "dil": {
+                          "type": "string",
+                          "enum": [
+                            "tr",
+                            "en"
+                          ]
+                        },
+                        "bolge": {
+                          "type": "string",
+                          "enum": [
+                            "tr-TR",
+                            "en-US",
+                            "en-GB",
+                            "de-DE",
+                            "fr-FR",
+                            "nl-NL",
+                            "es-ES"
+                          ]
+                        },
+                        "saat_sistemi": {
+                          "anyOf": [
+                            {
+                              "type": "number",
+                              "enum": [
+                                12
+                              ]
+                            },
+                            {
+                              "type": "number",
+                              "enum": [
+                                24
+                              ]
+                            }
+                          ]
+                        },
+                        "para_birimi": {
+                          "type": "string",
+                          "enum": [
+                            "TRY",
+                            "USD",
+                            "EUR",
+                            "GBP",
+                            "CHF"
+                          ]
+                        },
+                        "hafta_baslangici": {
+                          "anyOf": [
+                            {
+                              "type": "number",
+                              "enum": [
+                                0
+                              ]
+                            },
+                            {
+                              "type": "number",
+                              "enum": [
+                                1
+                              ]
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "dil",
+                        "bolge",
+                        "saat_sistemi",
+                        "para_birimi",
+                        "hafta_baslangici"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "kayitli": {
+                      "type": "boolean"
+                    },
+                    "crm": {
+                      "type": "object",
+                      "properties": {
+                        "ulke": {
+                          "type": "string"
+                        },
+                        "saat_dilimi": {
+                          "type": "string"
+                        },
+                        "ofis": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "ulke",
+                        "saat_dilimi",
+                        "ofis"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "tercihler",
+                    "kayitli",
+                    "crm"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "hata": {
+                      "type": "string"
+                    },
+                    "ayrinti": {}
+                  },
+                  "required": [
+                    "hata"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "hata": {
+                      "type": "string"
+                    },
+                    "ayrinti": {}
+                  },
+                  "required": [
+                    "hata"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "hata": {
+                      "type": "string"
+                    },
+                    "ayrinti": {}
+                  },
+                  "required": [
+                    "hata"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "hata": {
+                      "type": "string"
+                    },
+                    "ayrinti": {}
+                  },
+                  "required": [
+                    "hata"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "hata": {
+                      "type": "string"
+                    },
+                    "ayrinti": {}
+                  },
+                  "required": [
+                    "hata"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "hata": {
+                      "type": "string"
+                    },
+                    "ayrinti": {}
+                  },
+                  "required": [
+                    "hata"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "summary": "Ayarları kaydeder (yalnızca kendi tercihlerim)",
+        "tags": [
+          "ajan"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "dil": {
+                    "type": "string",
+                    "enum": [
+                      "tr",
+                      "en"
+                    ]
+                  },
+                  "bolge": {
+                    "type": "string",
+                    "enum": [
+                      "tr-TR",
+                      "en-US",
+                      "en-GB",
+                      "de-DE",
+                      "fr-FR",
+                      "nl-NL",
+                      "es-ES"
+                    ]
+                  },
+                  "saat_sistemi": {
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "enum": [
+                          12
+                        ]
+                      },
+                      {
+                        "type": "number",
+                        "enum": [
+                          24
+                        ]
+                      }
+                    ]
+                  },
+                  "para_birimi": {
+                    "type": "string",
+                    "enum": [
+                      "TRY",
+                      "USD",
+                      "EUR",
+                      "GBP",
+                      "CHF"
+                    ]
+                  },
+                  "hafta_baslangici": {
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "enum": [
+                          0
+                        ]
+                      },
+                      {
+                        "type": "number",
+                        "enum": [
+                          1
+                        ]
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "dil",
+                  "bolge",
+                  "saat_sistemi",
+                  "para_birimi",
+                  "hafta_baslangici"
+                ]
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "cihazSertifikasi": [],
+            "ajanToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "tercihler": {
+                      "type": "object",
+                      "properties": {
+                        "dil": {
+                          "type": "string",
+                          "enum": [
+                            "tr",
+                            "en"
+                          ]
+                        },
+                        "bolge": {
+                          "type": "string",
+                          "enum": [
+                            "tr-TR",
+                            "en-US",
+                            "en-GB",
+                            "de-DE",
+                            "fr-FR",
+                            "nl-NL",
+                            "es-ES"
+                          ]
+                        },
+                        "saat_sistemi": {
+                          "anyOf": [
+                            {
+                              "type": "number",
+                              "enum": [
+                                12
+                              ]
+                            },
+                            {
+                              "type": "number",
+                              "enum": [
+                                24
+                              ]
+                            }
+                          ]
+                        },
+                        "para_birimi": {
+                          "type": "string",
+                          "enum": [
+                            "TRY",
+                            "USD",
+                            "EUR",
+                            "GBP",
+                            "CHF"
+                          ]
+                        },
+                        "hafta_baslangici": {
+                          "anyOf": [
+                            {
+                              "type": "number",
+                              "enum": [
+                                0
+                              ]
+                            },
+                            {
+                              "type": "number",
+                              "enum": [
+                                1
+                              ]
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "dil",
+                        "bolge",
+                        "saat_sistemi",
+                        "para_birimi",
+                        "hafta_baslangici"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "kayitli": {
+                      "type": "boolean"
+                    },
+                    "crm": {
+                      "type": "object",
+                      "properties": {
+                        "ulke": {
+                          "type": "string"
+                        },
+                        "saat_dilimi": {
+                          "type": "string"
+                        },
+                        "ofis": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "ulke",
+                        "saat_dilimi",
+                        "ofis"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "tercihler",
+                    "kayitli",
+                    "crm"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "hata": {
+                      "type": "string"
+                    },
+                    "ayrinti": {}
+                  },
+                  "required": [
+                    "hata"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "hata": {
+                      "type": "string"
+                    },
+                    "ayrinti": {}
+                  },
+                  "required": [
+                    "hata"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "hata": {
+                      "type": "string"
+                    },
+                    "ayrinti": {}
+                  },
+                  "required": [
+                    "hata"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "hata": {
+                      "type": "string"
+                    },
+                    "ayrinti": {}
+                  },
+                  "required": [
+                    "hata"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "hata": {
+                      "type": "string"
+                    },
+                    "ayrinti": {}
+                  },
+                  "required": [
+                    "hata"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "hata": {
+                      "type": "string"
+                    },
+                    "ayrinti": {}
+                  },
+                  "required": [
+                    "hata"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/agent/corrections": {
       "post": {
         "summary": "Kendi günüm için geliş/çıkış düzeltmesi ister (MESAI); talep yöneticiye gider",

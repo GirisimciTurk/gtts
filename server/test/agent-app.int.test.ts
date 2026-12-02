@@ -241,4 +241,47 @@ describe.skipIf(!url)("ajan uygulaması", () => {
       expect((await post({ tarih: "2026-11-05", gelis: at("2026-11-05", "09:00").toISOString(), gerekce: " " })).statusCode).toBe(400);
     });
   });
+  describe("ayarlar", () => {
+    it("kayıt yoksa ülkeden varsayılan; CRM bilgisi değişmez", async () => {
+      const res = await call(mehmet, "GET", "/agent/preferences");
+      expect(res.statusCode).toBe(200);
+      expect(res.json()).toEqual({
+        tercihler: { dil: "tr", bolge: "tr-TR", saat_sistemi: 24, para_birimi: "TRY", hafta_baslangici: 1 },
+        kayitli: false,
+        crm: { ulke: "TR", saat_dilimi: "Europe/Istanbul", ofis: "Merkez" },
+      });
+    });
+
+    it("kaydedilir; bozuk değer reddedilir", async () => {
+      const yeni = { dil: "en", bolge: "en-US", saat_sistemi: 12, para_birimi: "USD", hafta_baslangici: 0 };
+      const put = await app.inject({ method: "PUT", url: "/api/v1/agent/preferences", headers: mehmet.headers, payload: yeni });
+      expect(put.statusCode).toBe(200);
+      expect(put.json()).toMatchObject({ tercihler: yeni, kayitli: true });
+      expect((await call(mehmet, "GET", "/agent/preferences")).json().tercihler).toEqual(yeni);
+      // Başkasının tercihi etkilenmez.
+      expect((await call(ali, "GET", "/agent/preferences")).json().kayitli).toBe(false);
+      for (const bozuk of [{ ...yeni, bolge: "xx-YY" }, { ...yeni, saat_sistemi: 13 }, { ...yeni, dil: "de" }]) {
+        expect((await app.inject({ method: "PUT", url: "/api/v1/agent/preferences", headers: mehmet.headers, payload: bozuk })).statusCode).toBe(400);
+      }
+    });
+
+    it("toplantı bildirimi alıcının dilinde ve saat biçiminde yazılır", async () => {
+      const yarin = addDays(bugun, 1);
+      const res = await call(ali, "POST", "/agent/meetings", {
+        baslik: "Demo",
+        baslangic: at(yarin, "14:00").toISOString(),
+        bitis: at(yarin, "15:00").toISOString(),
+        katilimcilar: [id.mehmet, id.ayse],
+      });
+      expect(res.statusCode).toBe(201);
+      const son = async (kim: string) =>
+        (await pool.query(`SELECT baslik, govde FROM notifications WHERE alici_id = $1 ORDER BY sira DESC LIMIT 1`, [kim])).rows[0];
+      const en = await son(id.mehmet);
+      expect(en.baslik).toBe("Meeting invitation: Ali Kaya");
+      expect(en.govde).toMatch(/0?2:00\sPM.0?3:00\sPM · Demo$/);
+      const tr = await son(id.ayse);
+      expect(tr.baslik).toBe("Toplantı daveti: Ali Kaya");
+      expect(tr.govde).toMatch(/14:00–15:00 · Demo$/);
+    });
+  });
 });

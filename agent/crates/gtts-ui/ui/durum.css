@@ -125,3 +125,11 @@ button.kucuk { padding: 3px 10px; font-size: 12px; }
 .lejant span::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 5px; vertical-align: 1px; }
 .lejant .l-bekliyor::before { background: var(--sari); }
 .lejant .l-onay::before { background: var(--mavi); }
+
+/* Ayarlar */
+.sekmeler .sag { margin-left: auto; }
+.ayar-formu { display: grid; gap: 10px; }
+.ayar-formu label { display: grid; gap: 3px; font-size: 12px; }
+.ayar-formu select { font: inherit; padding: 5px 7px; border-radius: 6px; border: 1px solid color-mix(in srgb, CanvasText 25%, transparent); background: Canvas; color: CanvasText; }
+#a-onizleme dd { text-align: right; }
+.not { margin: 10px 0 0; font-size: 11px; color: GrayText; }

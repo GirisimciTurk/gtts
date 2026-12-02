@@ -18,6 +18,7 @@
     <button role="tab" data-sekme="gecmis" aria-selected="false">Geçmiş</button>
     <button role="tab" data-sekme="toplantilar" aria-selected="false">Toplantılar <span class="rozet" id="davet-sayisi" hidden></span></button>
     <button role="tab" data-sekme="izinler" aria-selected="false">İzinler</button>
+    <button role="tab" data-sekme="ayarlar" aria-selected="false" class="sag">Ayarlar</button>
   </nav>
 
   <main>
@@ -109,6 +110,37 @@
         <button class="ana" data-ac="izin">Yeni izin talebi</button>
       </div>
       <div class="liste" id="izin-listesi"></div>
+    </section>
+
+    <!-- ───────────── Ayarlar ───────────── -->
+    <section class="sekme" id="ayarlar" hidden>
+      <div class="iki">
+        <form class="kart ayar-formu" id="ayar-formu">
+          <h2>Dil ve bölge</h2>
+          <label>Dil
+            <select id="a-dil"><option value="tr">Türkçe</option><option value="en">English</option></select></label>
+          <label>Bölge biçimi
+            <select id="a-bolge"></select></label>
+          <label>Saat sistemi
+            <select id="a-saat"><option value="24">24 saat</option><option value="12">12 saat (ÖÖ/ÖS)</option></select></label>
+          <label>Haftanın ilk günü
+            <select id="a-hafta"><option value="1">Pazartesi</option><option value="0">Pazar</option></select></label>
+          <label>Para birimi
+            <select id="a-para"></select></label>
+          <div class="hata" id="a-hata"></div>
+          <div class="tamam" id="a-tamam"></div>
+          <button class="ana" type="submit" id="a-kaydet">Kaydet</button>
+        </form>
+        <div>
+          <h2>Önizleme</h2>
+          <div class="kart"><dl class="degerler" id="a-onizleme"></dl></div>
+          <h2>Mesai bilgileri</h2>
+          <div class="kart">
+            <dl class="degerler" id="a-crm"></dl>
+            <p class="not">Ülke ve saat dilimi İK tarafından belirlenir; iş gününüzün sınırlarını ve resmî tatilleri bunlar belirler. Değişiklik için İK'ya başvurun.</p>
+          </div>
+        </div>
+      </div>
     </section>
   </main>
 

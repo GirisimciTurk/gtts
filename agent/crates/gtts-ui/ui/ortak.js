@@ -1,4 +1,5 @@
 // Pencerelerin ortak yardımcıları. Sunucu çağrıları ajan servisi üzerinden yapılır (Rust: api komutu).
+import { EN } from "./ceviri.js";
 const { invoke } = window.__TAURI__.core;
 
 export const pencereVerisi = () => invoke("pencere_verisi");
@@ -13,7 +14,87 @@ export async function api(method, path, govde = null) {
   }
 }
 
-const saat = new Intl.DateTimeFormat("tr-TR", { hour: "2-digit", minute: "2-digit" });
+// ───────────── Tercihler (Ayarlar) ─────────────
+// Dil, bölge biçimi, saat sistemi, para birimi ve haftanın ilk günü sunucuda kişi başına saklanır
+// (GET/PUT /agent/preferences). Pencereler açılırken beklememek için son bilinen değer yerel depoda
+// tutulur; sunucudaki değer arka planda okunur.
+
+const DEPO = "gtts.tercihler";
+const VARSAYILAN = { dil: "tr", bolge: "tr-TR", saat_sistemi: 24, para_birimi: "TRY", hafta_baslangici: 1 };
+function depodan() {
+  try {
+    return { ...VARSAYILAN, ...JSON.parse(localStorage.getItem(DEPO) ?? "{}") };
+  } catch {
+    return { ...VARSAYILAN };
+  }
+}
+export let tercih = depodan();
+
+let saat, gunBicimi, ayBicimi, kisaBicim;
+function bicimleriKur() {
+  saat = saatBicimi(tercih);
+  gunBicimi = new Intl.DateTimeFormat(tercih.bolge, { day: "numeric", month: "long", weekday: "long" });
+  ayBicimi = new Intl.DateTimeFormat(tercih.bolge, { month: "long", year: "numeric" });
+  kisaBicim = new Intl.DateTimeFormat(tercih.bolge, { day: "numeric", month: "short" });
+  document.documentElement.lang = tercih.dil;
+}
+/** Verilen tercihlerle saat biçimi (Ayarlar önizlemesi de kullanır). */
+export const saatBicimi = (p) =>
+  new Intl.DateTimeFormat(p.bolge, { hour: "2-digit", minute: "2-digit", hourCycle: Number(p.saat_sistemi) === 12 ? "h12" : "h23" });
+bicimleriKur();
+
+export function tercihKaydet(yeni) {
+  tercih = { ...VARSAYILAN, ...yeni };
+  localStorage.setItem(DEPO, JSON.stringify(tercih));
+  bicimleriKur();
+}
+
+/** Sunucudaki tercihleri okur ve yerel depoya yazar. { degisti, govde } ya da null (ulaşılamadı). */
+export async function tercihleriYenile() {
+  const r = await api("GET", "/agent/preferences");
+  if (r.durum !== 200) return null;
+  const degisti = JSON.stringify({ ...VARSAYILAN, ...r.govde.tercihler }) !== JSON.stringify(tercih);
+  if (degisti) tercihKaydet(r.govde.tercihler);
+  return { degisti, govde: r.govde };
+}
+
+/** Çeviri: Türkçe kaynak metin → seçili dil. "{ad}" yer tutucuları değerlerle doldurulur. */
+export function t(metin, degerler) {
+  let s = tercih.dil === "en" ? (EN[metin] ?? metin) : metin;
+  if (degerler) s = s.replace(/\{(\w+)\}/g, (_, k) => String(degerler[k] ?? ""));
+  return s;
+}
+
+/** Sayfadaki sabit metinleri (metin düğümleri, placeholder, title, aria-label) seçili dile çevirir. */
+export function cevir(kok = document.body) {
+  if (tercih.dil === "tr") return;
+  const yuru = document.createTreeWalker(kok, NodeFilter.SHOW_TEXT);
+  for (let n = yuru.nextNode(); n; n = yuru.nextNode()) {
+    const ham = n.nodeValue.trim();
+    if (ham && EN[ham]) n.nodeValue = n.nodeValue.replace(ham, EN[ham]);
+  }
+  for (const e of kok.querySelectorAll("[placeholder],[title],[aria-label]")) {
+    for (const a of ["placeholder", "title", "aria-label"]) {
+      const v = e.getAttribute(a);
+      if (v && EN[v]) e.setAttribute(a, EN[v]);
+    }
+  }
+  if (EN[document.title]) document.title = EN[document.title];
+}
+
+/** Para tutarı, seçili bölge ve para birimiyle. */
+export const paraMetni = (n, p = tercih) => new Intl.NumberFormat(p.bolge, { style: "currency", currency: p.para_birimi }).format(n);
+/** Sayı (ondalıklı), seçili bölgeyle. */
+export const sayiMetni = (n, basamak = 1) => n.toLocaleString(tercih.bolge, { maximumFractionDigits: basamak });
+/** Haftanın günleri (kısa ad), haftanın ilk gününden başlayarak. */
+export function haftaGunleri(p = tercih) {
+  const f = new Intl.DateTimeFormat(p.bolge, { weekday: "short" });
+  // 2026-11-01 Pazar.
+  return Array.from({ length: 7 }, (_, i) => f.format(new Date(2026, 10, 1 + ((i + Number(p.hafta_baslangici)) % 7), 12)));
+}
+export const ayMetni = (ay) => ayBicimi.format(new Date(`${ay}-15T12:00:00`));
+export const kisaTarihMetni = (d) => kisaBicim.format(new Date(d));
+
 export const saatMetni = (iso) => saat.format(new Date(iso));
 export const dakika = (a, b) => Math.round((new Date(b) - new Date(a)) / 60000);
 
@@ -25,11 +106,11 @@ export const sonuc = (veri) => invoke("sonuc", { veri });
 export function sure(sn) {
   const dk = Math.round(sn / 60);
   const sa = Math.floor(dk / 60);
-  return sa ? `${sa} sa ${dk % 60} dk` : `${dk} dk`;
+  const [h, m] = tercih.dil === "en" ? ["h", "min"] : ["sa", "dk"];
+  return sa ? `${sa} ${h} ${dk % 60} ${m}` : `${dk} ${m}`;
 }
 
-export const tarihMetni = (t) =>
-  new Intl.DateTimeFormat("tr-TR", { day: "numeric", month: "long", weekday: "long" }).format(new Date(`${t}T12:00:00`));
+export const tarihMetni = (g) => gunBicimi.format(new Date(`${g}T12:00:00`));
 
 /** Basit öğe oluşturucu: el("div", { class: "x" }, "metin", çocuk…). */
 export function el(tag, attrs = {}, ...children) {
@@ -44,8 +125,7 @@ export function el(tag, attrs = {}, ...children) {
 }
 
 /** ISO zaman damgasından yerel gün metni (ör. "3 Aralık Perşembe"). */
-export const gunMetni = (iso) =>
-  new Intl.DateTimeFormat("tr-TR", { day: "numeric", month: "long", weekday: "long" }).format(new Date(iso));
+export const gunMetni = (iso) => gunBicimi.format(new Date(iso));
 
 /** Yerel tarih (YYYY-AA-GG) ve saatten (SS:DD) ISO zaman damgası (yerel saat dilimiyle). */
 export function yerelAn(tarih, saat) {

@@ -127,3 +127,32 @@ export const AgentCorrectionCreate = z
     gerekce: z.string().trim().min(1).max(1000),
   })
   .refine((m) => m.gelis !== null || m.cikis !== null, { message: "Geliş ya da çıkış verilmeli", path: ["gelis"] });
+
+// ───────────── Ayarlar (görüntüleme tercihleri) ─────────────
+
+export const LANGUAGES = ["tr", "en"] as const;
+/** Pencerede sunulan bölge biçimleri (tarih, saat ve sayı biçimi). */
+export const REGIONS = ["tr-TR", "en-US", "en-GB", "de-DE", "fr-FR", "nl-NL", "es-ES"] as const;
+export const CURRENCIES = ["TRY", "USD", "EUR", "GBP", "CHF"] as const;
+
+export const Preferences = z.object({
+  dil: z.enum(LANGUAGES),
+  bolge: z.enum(REGIONS),
+  saat_sistemi: z.union([z.literal(12), z.literal(24)]),
+  para_birimi: z.enum(CURRENCIES),
+  /** 0 Pazar, 1 Pazartesi. */
+  hafta_baslangici: z.union([z.literal(0), z.literal(1)]),
+});
+export type Preferences = z.infer<typeof Preferences>;
+
+/** GET /agent/preferences — tercihler (kayıt yoksa ülkeden varsayılan) ve CRM'den gelen, değiştirilemeyen bilgiler. */
+export const PreferencesResponse = z.object({
+  tercihler: Preferences,
+  /** Kaydedilmiş mi (false: ülkeden türetilen varsayılan). */
+  kayitli: z.boolean(),
+  crm: z.object({
+    ulke: z.string(),
+    saat_dilimi: z.string(),
+    ofis: z.string().nullable(),
+  }),
+});

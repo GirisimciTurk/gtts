@@ -9,6 +9,8 @@
  * gider (src/corrections.ts, CRM'deki POST /corrections ile aynı kurallar). Onaylanan düzeltme geçmişte
  * ve gecikme/devamsızlıkta esas alınır.
  *
+ * Ayarlar: görüntüleme tercihleri (src/preferences.ts); toplantı bildirimleri alıcının diline ve biçimine göre yazılır.
+ *
  * Planlı toplantılar (karar: 2 Aralık 2026): düzenleyen ileri tarihli toplantı oluşturur, katılımcılar
  * kabul ya da reddeder. Düzenleyen ve kabul edenler için takvime 'plan' kaynaklı satır yazılır; toplantı
  * hesaplamada TOPLANTI sayılır. İptal ve ret yalnızca toplantı başlamadan yapılır. Davet, yanıt ve
@@ -29,6 +31,8 @@ import {
   MeetingCreate,
   MeetingParams,
   PlannedMeeting,
+  Preferences,
+  PreferencesResponse,
   type HistoryDay,
 } from "@gtts/api";
 import { queryRows, type Db } from "../db/client.js";
@@ -38,6 +42,7 @@ import { subtract } from "../compute/intervals.js";
 import { LATE_TOLERANCE_MS } from "../compute/exceptions.js";
 import { addDays, businessDayOf, zonedToUtc } from "../compute/tz.js";
 import { HttpError } from "../http-error.js";
+import { loadPreferences } from "../preferences.js";
 import { correctionSelect, createCorrection, toCorrection, type CorrectionRow } from "../corrections.js";
 
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
@@ -144,32 +149,44 @@ async function loadMeeting(db: Db, me: string, id: string): Promise<PlannedMeeti
   return m;
 }
 
-/** Toplantının saati, alıcının saat diliminde: "3 Aralık Perşembe 14:00–15:00". */
-function meetingTime(baslangic: Date, bitis: Date, tz: string): string {
-  const gun = new Intl.DateTimeFormat("tr-TR", { timeZone: tz, day: "numeric", month: "long", weekday: "long" }).format(baslangic);
-  const saat = new Intl.DateTimeFormat("tr-TR", { timeZone: tz, hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+/** Toplantının saati, alıcının saat diliminde ve bölge biçiminde: "3 Aralık Perşembe 14:00–15:00". */
+function meetingTime(baslangic: Date, bitis: Date, tz: string, p: Preferences): string {
+  const gun = new Intl.DateTimeFormat(p.bolge, { timeZone: tz, day: "numeric", month: "long", weekday: "long" }).format(baslangic);
+  const saat = new Intl.DateTimeFormat(p.bolge, { timeZone: tz, hour: "2-digit", minute: "2-digit", hourCycle: p.saat_sistemi === 12 ? "h12" : "h23" });
   return `${gun} ${saat.format(baslangic)}–${saat.format(bitis)}`;
 }
 
-/** Toplantı bildirimi (alıcının saat dilimiyle). Okuma havuzdan, yazma verilen işlemden. */
+/** Bildirim başlıkları, alıcının dilinde. */
+type MeetingNotice = "davet" | "iptal" | "katiliyor" | "katilmiyor";
+const NOTICE: Record<MeetingNotice, Record<Preferences["dil"], (ad: string) => string>> = {
+  davet: { tr: (ad) => `Toplantı daveti: ${ad}`, en: (ad) => `Meeting invitation: ${ad}` },
+  iptal: { tr: (ad) => `Toplantı iptal edildi: ${ad}`, en: (ad) => `Meeting cancelled: ${ad}` },
+  katiliyor: { tr: (ad) => `${ad} toplantıya katılıyor`, en: (ad) => `${ad} accepted the meeting` },
+  katilmiyor: { tr: (ad) => `${ad} toplantıya katılmıyor`, en: (ad) => `${ad} declined the meeting` },
+};
+
+/** Toplantı bildirimi (alıcının saat dilimi, dili ve bölge biçimiyle). Okuma havuzdan, yazma verilen işlemden. */
 async function notifyMeeting(
   db: Db,
   w: Writer,
   alicilar: string[],
   m: { id: string; baslik: string | null; baslangic: Date; bitis: Date },
   anahtar: string,
-  baslik: string,
+  tur: MeetingNotice,
+  ad: string,
 ): Promise<void> {
   if (alicilar.length === 0) return;
   const people = await queryRows<{ id: string; saat_dilimi: string }>(
     db,
     sql`SELECT id, saat_dilimi FROM employees WHERE id = ANY(${sql.param(alicilar)}::uuid[]) AND aktif`,
   );
+  const prefs = await loadPreferences(db, people.map((p) => p.id));
   for (const p of people) {
-    const govde = meetingTime(m.baslangic, m.bitis, p.saat_dilimi) + (m.baslik ? ` · ${m.baslik}` : "");
+    const pref = prefs.get(p.id)!;
+    const govde = meetingTime(m.baslangic, m.bitis, p.saat_dilimi, pref) + (m.baslik ? ` · ${m.baslik}` : "");
     await w.execute(sql`
       INSERT INTO notifications (alici_id, tur, anahtar, baslik, govde, baglanti)
-      VALUES (${p.id}, 'TOPLANTI', ${anahtar}, ${baslik.slice(0, 200)}, ${govde.slice(0, 1000)},
+      VALUES (${p.id}, 'TOPLANTI', ${anahtar}, ${NOTICE[tur][pref.dil](ad).slice(0, 200)}, ${govde.slice(0, 1000)},
               ${JSON.stringify({ ekran: "toplantilar", toplanti_id: m.id })}::jsonb)
       ON CONFLICT (alici_id, anahtar) DO NOTHING`);
   }
@@ -193,6 +210,16 @@ const adOf = async (db: Db, id: string) =>
 
 export const agentAppRoutes = (db: Db, auth: AgentAuthOptions | null): FastifyPluginAsyncZod =>
   async (app) => {
+    async function preferencesOf(me: string) {
+      const [crm] = await queryRows<{ ulke: string; saat_dilimi: string; ofis: string | null }>(
+        db,
+        sql`SELECT e.ulke, e.saat_dilimi, o.ad AS ofis FROM employees e LEFT JOIN offices o ON o.id = e.office_id WHERE e.id = ${me}`,
+      );
+      if (!crm) throw new HttpError(404, "Çalışan bulunamadı");
+      const { kayitli, ...tercihler } = (await loadPreferences(db, [me])).get(me)!;
+      return { tercihler, kayitli, crm };
+    }
+
     app.addHook("preHandler", requireDevice(db, auth));
 
     app.get(
@@ -261,6 +288,43 @@ export const agentAppRoutes = (db: Db, auth: AgentAuthOptions | null): FastifyPl
             beklenen_sn: gunler.reduce((s, g) => s + g.beklenen_sn, 0),
           },
         };
+      },
+    );
+
+    app.get(
+      "/agent/preferences",
+      {
+        schema: {
+          tags: ["ajan"],
+          summary: "Ayarlar: dil, bölge biçimi, saat sistemi, para birimi, haftanın ilk günü; CRM'den gelen ülke ve saat dilimi",
+          description: "Kayıt yoksa ülkeden türetilen varsayılan döner (kayitli=false). Ülke ve saat dilimi İK'dan (CRM) gelir, burada değişmez.",
+          security,
+          response: { 200: PreferencesResponse, ...errors },
+        },
+      },
+      async (req) => preferencesOf(req.authDevice!.employeeId),
+    );
+
+    app.put(
+      "/agent/preferences",
+      {
+        schema: {
+          tags: ["ajan"],
+          summary: "Ayarları kaydeder (yalnızca kendi tercihlerim)",
+          security,
+          body: Preferences,
+          response: { 200: PreferencesResponse, ...errors },
+        },
+      },
+      async (req) => {
+        const me = req.authDevice!.employeeId;
+        const p = req.body;
+        await db.execute(sql`
+          INSERT INTO employee_preferences (employee_id, dil, bolge, saat_sistemi, para_birimi, hafta_baslangici)
+          VALUES (${me}, ${p.dil}, ${p.bolge}, ${p.saat_sistemi}, ${p.para_birimi}, ${p.hafta_baslangici})
+          ON CONFLICT (employee_id) DO UPDATE SET dil = excluded.dil, bolge = excluded.bolge, saat_sistemi = excluded.saat_sistemi,
+            para_birimi = excluded.para_birimi, hafta_baslangici = excluded.hafta_baslangici, guncelleme = now()`);
+        return preferencesOf(me);
       },
     );
 
@@ -356,7 +420,7 @@ export const agentAppRoutes = (db: Db, auth: AgentAuthOptions | null): FastifyPl
             await tx.execute(sql`INSERT INTO meeting_attendees (meeting_id, employee_id) VALUES (${m.id}, ${k})`);
           }
           await addToCalendar(tx, me, m);
-          await notifyMeeting(db, tx, katilimcilar, m, `toplanti:${m.id}:davet`, `Toplantı daveti: ${ad}`);
+          await notifyMeeting(db, tx, katilimcilar, m, `toplanti:${m.id}:davet`, "davet", ad);
         });
         return reply.code(201).send(await loadMeeting(db, me, m.id));
       },
@@ -400,7 +464,8 @@ export const agentAppRoutes = (db: Db, auth: AgentAuthOptions | null): FastifyPl
               [m.duzenleyen_id],
               m,
               `toplanti:${m.id}:yanit:${me}:${Date.now()}`,
-              yanit === "KATILIYOR" ? `${ad} toplantıya katılıyor` : `${ad} toplantıya katılmıyor`,
+              yanit === "KATILIYOR" ? "katiliyor" : "katilmiyor",
+              ad,
             );
           });
         }
@@ -436,7 +501,7 @@ export const agentAppRoutes = (db: Db, auth: AgentAuthOptions | null): FastifyPl
         await db.transaction(async (tx) => {
           await tx.execute(sql`UPDATE meetings SET iptal_zamani = now() WHERE id = ${m.id}`);
           await removeFromCalendar(tx, m.id);
-          await notifyMeeting(db, tx, alicilar.map((a) => a.employee_id), m, `toplanti:${m.id}:iptal`, `Toplantı iptal edildi: ${ad}`);
+          await notifyMeeting(db, tx, alicilar.map((a) => a.employee_id), m, `toplanti:${m.id}:iptal`, "iptal", ad);
         });
         return loadMeeting(db, me, m.id);
       },
