@@ -109,3 +109,50 @@ export const TimeByResponse = z.object({
   satirlar: z.array(TimeByRow),
 });
 export type TimeByResponse = z.infer<typeof TimeByResponse>;
+
+/**
+ * GET /crm-reports/customers/{musteri} — CRM müşteri kartındaki zaman sekmesi. Yalnızca yöneticiler;
+ * süreler izleyenin yönettiği birimlerle sınırlıdır (şirket toplamını kök birimi yöneten genel müdür görür).
+ */
+export const CustomerTimeParams = z.object({ musteri: z.string().min(1).max(64) });
+export const CustomerTimeQuery = z.object({ birim: z.uuid().optional() });
+
+export const CustomerTask = z.object({
+  task_id: z.uuid(),
+  baslik: z.string(),
+  durum: z.enum(["ACIK", "TAMAMLANDI"]),
+  atanan: z.object({ employee_id: z.uuid(), ad_soyad: z.string().nullable() }),
+  sure_sn: z.number().int(),
+  bu_ay_sn: z.number().int(),
+});
+
+export const CustomerFieldVisit = z.object({
+  id: z.uuid(),
+  employee_id: z.uuid(),
+  ad_soyad: z.string().nullable(),
+  /** Gerçekleşen aralık; yoksa planlanan. */
+  baslangic: z.iso.datetime({ offset: true }),
+  bitis: z.iso.datetime({ offset: true }),
+  gerceklesti: z.boolean(),
+  not_metni: z.string().nullable(),
+});
+
+export const CustomerTimeResponse = z.object({
+  musteri: z.string(),
+  /** true: izleyen şirketin tamamını görür (genel müdür); false: yalnızca kendi birimleri. */
+  sirket_geneli: z.boolean(),
+  /** İzleyenin saat dilimine göre bu ay (YYYY-MM). */
+  ay: z.string(),
+  bu_ay_sn: z.number().int(),
+  toplam_sn: z.number().int(),
+  kisi_sayisi: z.number().int(),
+  ilk_tarih: z.iso.date().nullable(),
+  son_tarih: z.iso.date().nullable(),
+  /** En çok zaman alan görevler (en fazla 10). */
+  gorevler: z.array(CustomerTask),
+  /** Göreve bağlı olmayan süre: müşteriyle etiketli toplantılar, dağıtılmamış saha süresi. */
+  gorevsiz_sn: z.number().int(),
+  /** Onaylı saha ziyaretleri, yeniden eskiye (en fazla 20). */
+  saha_ziyaretleri: z.array(CustomerFieldVisit),
+});
+export type CustomerTimeResponse = z.infer<typeof CustomerTimeResponse>;

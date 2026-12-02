@@ -11,10 +11,12 @@
  * - `GET /crm-reports/time-by?boyut=&from=&to=&birim=&format=`: birimlere harcanan zaman (müşteri, proje,
  *   departman, iş türü) ve dönemsel eğilim; yalnızca yöneticiler, yalnızca kendi alt birimleri
  *   (ayrıntı: `reports/time-by.ts`). CSV ve XLSX bordro çıktısıyla aynı kurallarla yazılır.
+ * - `GET /crm-reports/customers/{musteri}?birim=`: CRM müşteri kartındaki zaman sekmesi (bu ay ve toplam
+ *   süre, en çok zaman alan görevler, saha ziyaretleri); aynı yetki ve kapsamla.
  */
 import { sql } from "drizzle-orm";
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
-import { ErrorResponse, PayrollQuery, PayrollResponse, TimeByQuery, TimeByResponse, type DayStatus, type PayrollEmployee, type Preferences } from "@gtts/api";
+import { CustomerTimeParams, CustomerTimeQuery, CustomerTimeResponse, ErrorResponse, PayrollQuery, PayrollResponse, TimeByQuery, TimeByResponse, type DayStatus, type PayrollEmployee, type Preferences } from "@gtts/api";
 import { queryRows, type Db } from "../db/client.js";
 import { requireUser, type AuthUser, type UserAuthOptions } from "../auth/user-token.js";
 import { HttpError } from "../http-error.js";
@@ -23,7 +25,7 @@ import { WEEKLY_LIMIT_SN } from "../compute/exceptions.js";
 import { addDays, businessDayOf } from "../compute/tz.js";
 import { loadPreferences } from "../preferences.js";
 import { xlsx, type Hucre, type Sayfa } from "../reports/xlsx.js";
-import { TIME_BY_MAX_DAYS, timeBy, timeByScope, timeBySheet } from "../reports/time-by.js";
+import { TIME_BY_MAX_DAYS, customerTime, timeBy, timeByScope, timeBySheet } from "../reports/time-by.js";
 
 const errors = { 400: ErrorResponse, 401: ErrorResponse, 403: ErrorResponse, 404: ErrorResponse, 503: ErrorResponse };
 const security = [{ crmKullanici: [] }];
@@ -286,6 +288,30 @@ export const reportRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPlugi
           .header("content-disposition", `attachment; filename="${kok}.csv"`)
           .serializer((p: unknown) => p as string)
           .send(csv(sayfa, tercih.bolge) as unknown as TimeByResponse);
+      },
+    );
+
+    app.get(
+      "/crm-reports/customers/:musteri",
+      {
+        schema: {
+          tags: ["raporlar"],
+          summary: "Müşteri kartında zaman: bu ay ve toplam süre, en çok zaman alan görevler, saha ziyaretleri (yalnızca yöneticiler, kendi alt birimleri)",
+          security,
+          params: CustomerTimeParams,
+          querystring: CustomerTimeQuery,
+          response: { 200: CustomerTimeResponse, ...errors },
+        },
+      },
+      async (req) => {
+        const user = req.authUser!;
+        const kapsam = await timeByScope(db, user.employeeId, req.query.birim);
+        if (kapsam === "yonetici-degil") throw new HttpError(403, "Bu raporu yalnızca yöneticiler alır");
+        if (kapsam === "birim-disinda") throw new HttpError(403, "Bu birim yönettiğiniz birimler arasında değil");
+        const ay = businessDayOf(new Date(), user.saatDilimi).slice(0, 7);
+        const sonuc = await customerTime(db, req.params.musteri, kapsam, ay);
+        await audit(db, user.employeeId, "MUSTERI_ZAMANI", req.params.musteri, { birim: req.query.birim ?? null });
+        return sonuc;
       },
     );
   };

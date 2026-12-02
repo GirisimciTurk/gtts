@@ -8,7 +8,7 @@ import { randomUUID } from "node:crypto";
 import { inflateRawSync } from "node:zlib";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import type { TimeByResponse } from "@gtts/api";
+import type { CustomerTimeResponse, TimeByResponse } from "@gtts/api";
 import { buildApp } from "../src/app.js";
 import { createDb } from "../src/db/client.js";
 import { migrate } from "../src/db/migrate.js";
@@ -216,5 +216,48 @@ describe.skipIf(!url)("GET /crm-reports/time-by", () => {
     }
     expect(sayfa).toContain("Portal");
     expect(sayfa).toContain("Belirtilmemiş");
+  });
+
+  describe("müşteri kartı", () => {
+    const kart = async (kim: keyof typeof k, musteri: string) => {
+      const r = await app.inject({ method: "GET", url: `/api/v1/crm-reports/customers/${musteri}`, headers: { authorization: `Bearer ${await auth.userToken(kim)}` } });
+      return r;
+    };
+    const bu = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Istanbul" }).format(new Date()).slice(0, 7);
+
+    it("bu ay ve toplam süre, en çok zaman alan görevler; kapsam yöneticinin birimleri", async () => {
+      // Bu ay Ayşe Portal'da 1 saat daha.
+      await aralik(k.ayse, `${bu}-01`, 1, "GOREV", { task: g.portal });
+      expect((await kart("ayse", "M-1")).statusCode).toBe(403);
+
+      const gm = (await kart("gm", "M-1")).json<CustomerTimeResponse>();
+      expect(gm).toMatchObject({ musteri: "M-1", sirket_geneli: true, ay: bu, kisi_sayisi: 2, ilk_tarih: "2026-10-05", gorevsiz_sn: 0 });
+      expect(gm.toplam_sn / SAAT).toBe(10);
+      expect(gm.bu_ay_sn / SAAT).toBe(1);
+      expect(gm.gorevler.map((t) => [t.baslik, t.sure_sn / SAAT, t.bu_ay_sn / SAAT, t.atanan.ad_soyad])).toEqual([
+        ["Portal girişi", 7, 1, "ayse"],
+        ["Teklif", 3, 0, "selin"],
+      ]);
+
+      const a = (await kart("liderA", "M-1")).json<CustomerTimeResponse>();
+      expect(a.sirket_geneli).toBe(false);
+      expect(a.toplam_sn / SAAT).toBe(7);
+      expect(a.gorevler.map((t) => t.baslik)).toEqual(["Portal girişi"]);
+
+      const m2 = (await kart("gm", "M-2")).json<CustomerTimeResponse>();
+      expect(m2.toplam_sn / SAAT).toBe(5);
+      expect(m2.gorevsiz_sn / SAAT).toBe(1); // müşteriyle etiketli toplantı
+    });
+
+    it("saha ziyaretleri yalnızca kapsamdaki çalışanlardan", async () => {
+      const s = (await kart("satis", "M-3")).json<CustomerTimeResponse>();
+      expect(s.toplam_sn / SAAT).toBe(2);
+      expect(s.gorevsiz_sn / SAAT).toBe(2);
+      expect(s.saha_ziyaretleri).toHaveLength(1);
+      expect(s.saha_ziyaretleri[0]).toMatchObject({ employee_id: k.selin, ad_soyad: "selin", gerceklesti: false });
+
+      const y = (await kart("yaz", "M-3")).json<CustomerTimeResponse>();
+      expect(y).toMatchObject({ toplam_sn: 0, ilk_tarih: null, saha_ziyaretleri: [], gorevler: [] });
+    });
   });
 });

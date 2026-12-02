@@ -16,8 +16,8 @@
  * - departman: aralığın birimi DEPARTMAN türündeyse kendisi, ekipse bağlı olduğu departman.
  * Bunlardan hiçbiri belirtilmemiş süre `anahtar: null` satırında toplanır.
  */
-import { sql } from "drizzle-orm";
-import type { Preferences, TimeByQuery, TimeByResponse } from "@gtts/api";
+import { sql, type SQL } from "drizzle-orm";
+import type { CustomerTimeResponse, Preferences, TimeByQuery, TimeByResponse } from "@gtts/api";
 import { queryRows, type Db } from "../db/client.js";
 import { addDays } from "../compute/tz.js";
 import type { Sayfa } from "./xlsx.js";
@@ -73,6 +73,49 @@ export function periods(from: string, to: string, donem: "hafta" | "ay"): string
 }
 
 /**
+ * Kapsamdaki birimlerin mola dışı zaman aralıkları, etiketleriyle: (employee_id, is_gunu, sn, task_id,
+ * musteri, proje, is_turu, departman). `from`/`to` verilmezse tarih süzgeci yoktur.
+ */
+export function entries(kapsam: string[], from: string | null, to: string | null): SQL {
+  const birimler = sql`ARRAY[${sql.join(kapsam.length ? kapsam.map((u) => sql`${u}::uuid`) : [sql`NULL::uuid`], sql`, `)}]`;
+  return sql`(
+    WITH RECURSIVE
+    bolum AS (
+        SELECT id AS unit_id, id AS departman_id, tur, ust_birim_id FROM org_units
+        UNION ALL
+        SELECT b.unit_id, u.id, u.tur, u.ust_birim_id FROM bolum b JOIN org_units u ON u.id = b.ust_birim_id
+        WHERE b.tur = 'EKIP'
+    ),
+    departman AS (
+        -- Ekip → bağlı olduğu departman; departmanı olmayan ekip (doğrudan şirkete bağlı) → kendisi;
+        -- departman ya da şirket düzeyi → kendisi.
+        SELECT DISTINCT ON (unit_id) unit_id, departman_id FROM bolum
+        ORDER BY unit_id, (tur = 'SIRKET' AND departman_id <> unit_id), (tur = 'EKIP')
+    )
+    SELECT te.employee_id, te.is_gunu, te.task_id,
+           EXTRACT(EPOCH FROM te.bitis - te.baslangic)::int AS sn,
+           COALESCE(t.crm_musteri_id, ce.crm_musteri_id, fd.crm_musteri_id) AS musteri,
+           COALESCE(t.proje_id, ce.proje_id)::text AS proje,
+           t.is_turu,
+           b.departman_id::text AS departman
+    FROM time_entries te
+    LEFT JOIN tasks t ON t.id = te.task_id
+    LEFT JOIN calendar_events ce ON ce.id = te.calendar_event_id
+    LEFT JOIN departman b ON b.unit_id = te.unit_id
+    LEFT JOIN LATERAL (
+        SELECT f.crm_musteri_id FROM field_days f
+        WHERE f.employee_id = te.employee_id AND f.durum = 'ONAYLANDI'
+          AND COALESCE(f.gerceklesen, f.planlanan) && tstzrange(te.baslangic, te.bitis)
+        ORDER BY lower(COALESCE(f.gerceklesen, f.planlanan)) LIMIT 1
+    ) fd ON te.kategori = 'SAHA'
+    WHERE te.unit_id = ANY(${birimler})
+      AND (${from}::date IS NULL OR te.is_gunu >= ${from}::date)
+      AND (${to}::date IS NULL OR te.is_gunu <= ${to}::date)
+      AND te.kategori <> 'MOLA'
+  )`;
+}
+
+/**
  * Rapor. Yetki ve `birim` denetimi çağıranındır: `kapsam` izleyenin görebildiği birimlerdir.
  * Uygulama rolüyle okunur (görev, toplantı ve saha etiketleri çalışanlar arası birleştirilir);
  * birim süzgeci sorgunun kendisindedir.
@@ -81,47 +124,13 @@ export async function timeBy(db: Db, q: Pick<TimeByQuery, "boyut" | "from" | "to
   const gunSayisi = Math.round((Date.parse(q.to) - Date.parse(q.from)) / 86_400_000) + 1;
   const donem = gunSayisi <= WEEKLY_TREND_MAX_DAYS ? "hafta" : "ay";
   const donemler = periods(q.from, q.to, donem);
-  const birimler = sql`ARRAY[${sql.join(kapsam.length ? kapsam.map((u) => sql`${u}::uuid`) : [sql`NULL::uuid`], sql`, `)}]`;
-
-  const anahtar = {
-    musteri: sql`COALESCE(t.crm_musteri_id, ce.crm_musteri_id, fd.crm_musteri_id)`,
-    proje: sql`COALESCE(t.proje_id, ce.proje_id)::text`,
-    is_turu: sql`t.is_turu`,
-    departman: sql`b.departman_id::text`,
-  }[q.boyut];
-
+  const anahtar = { musteri: sql`g.musteri`, proje: sql`g.proje`, is_turu: sql`g.is_turu`, departman: sql`g.departman` }[q.boyut];
   const rows = await queryRows<{ anahtar: string | null; donem: string; employee_id: string; sn: number }>(
     db,
-    sql`WITH RECURSIVE
-        bolum AS (
-            SELECT id AS unit_id, id AS departman_id, tur, ust_birim_id FROM org_units
-            UNION ALL
-            SELECT b.unit_id, u.id, u.tur, u.ust_birim_id FROM bolum b JOIN org_units u ON u.id = b.ust_birim_id
-            WHERE b.tur = 'EKIP'
-        ),
-        departman AS (
-            -- Ekip → bağlı olduğu departman; departmanı olmayan ekip (doğrudan şirkete bağlı) → kendisi;
-            -- departman ya da şirket düzeyi → kendisi.
-            SELECT DISTINCT ON (unit_id) unit_id, departman_id FROM bolum
-            ORDER BY unit_id, (tur = 'SIRKET' AND departman_id <> unit_id), (tur = 'EKIP')
-        )
-        SELECT ${anahtar} AS anahtar,
-               to_char(date_trunc(${donem === "hafta" ? "week" : "month"}::text, te.is_gunu), 'YYYY-MM-DD') AS donem,
-               te.employee_id,
-               SUM(EXTRACT(EPOCH FROM te.bitis - te.baslangic))::int AS sn
-        FROM time_entries te
-        LEFT JOIN tasks t ON t.id = te.task_id
-        LEFT JOIN calendar_events ce ON ce.id = te.calendar_event_id
-        LEFT JOIN departman b ON b.unit_id = te.unit_id
-        LEFT JOIN LATERAL (
-            SELECT f.crm_musteri_id FROM field_days f
-            WHERE f.employee_id = te.employee_id AND f.durum = 'ONAYLANDI'
-              AND COALESCE(f.gerceklesen, f.planlanan) && tstzrange(te.baslangic, te.bitis)
-            ORDER BY lower(COALESCE(f.gerceklesen, f.planlanan)) LIMIT 1
-        ) fd ON te.kategori = 'SAHA'
-        WHERE te.unit_id = ANY(${birimler})
-          AND te.is_gunu BETWEEN ${q.from}::date AND ${q.to}::date
-          AND te.kategori <> 'MOLA'
+    sql`SELECT ${anahtar} AS anahtar,
+               to_char(date_trunc(${donem === "hafta" ? "week" : "month"}::text, g.is_gunu), 'YYYY-MM-DD') AS donem,
+               g.employee_id, SUM(g.sn)::int AS sn
+        FROM ${entries(kapsam, q.from, q.to)} g
         GROUP BY 1, 2, 3`,
   );
 
@@ -215,5 +224,77 @@ export function timeBySheet(r: TimeByResponse, dil: Preferences["dil"]): Sayfa {
       r.toplam_sn ? Math.round((s.sure_sn / r.toplam_sn) * 1000) / 10 : 0,
       ...s.seri.map(saat),
     ]),
+  };
+}
+
+/** Kapsamın kök birimi (üst birimi olmayan) içerip içermediği: şirket genelini görür. */
+async function companyWide(db: Db, kapsam: string[]): Promise<boolean> {
+  if (!kapsam.length) return false;
+  const [r] = await queryRows<{ var: boolean }>(
+    db,
+    sql`SELECT EXISTS (SELECT 1 FROM org_units WHERE ust_birim_id IS NULL
+                       AND id = ANY(ARRAY[${sql.join(kapsam.map((u) => sql`${u}::uuid`), sql`, `)}])) AS var`,
+  );
+  return r?.var ?? false;
+}
+
+/**
+ * Müşteri kartı: bu ay ve toplamda harcanan süre, en çok zaman alan görevler, saha ziyaretleri.
+ * Süreler `entries` ile aynı kurallarla, kapsamdaki birimlerden; saha ziyaretleri, ziyaret günü
+ * kapsamdaki bir birimin üyesi olan çalışanlardan.
+ */
+export async function customerTime(db: Db, musteri: string, kapsam: string[], ay: string): Promise<CustomerTimeResponse> {
+  const kaynak = entries(kapsam, null, null);
+  const ilk = `${ay}-01`;
+  const [ozet] = await queryRows<{ toplam: number; bu_ay: number; kisi: number; ilk: string | null; son: string | null; gorevsiz: number }>(
+    db,
+    sql`SELECT COALESCE(SUM(g.sn), 0)::int AS toplam,
+               COALESCE(SUM(g.sn) FILTER (WHERE g.is_gunu >= ${ilk}::date AND g.is_gunu < (${ilk}::date + interval '1 month')), 0)::int AS bu_ay,
+               COUNT(DISTINCT g.employee_id)::int AS kisi,
+               to_char(MIN(g.is_gunu), 'YYYY-MM-DD') AS ilk, to_char(MAX(g.is_gunu), 'YYYY-MM-DD') AS son,
+               COALESCE(SUM(g.sn) FILTER (WHERE g.task_id IS NULL), 0)::int AS gorevsiz
+        FROM ${kaynak} g WHERE g.musteri = ${musteri}`,
+  );
+  const gorevler = await queryRows<{ task_id: string; baslik: string; durum: "ACIK" | "TAMAMLANDI"; atanan_id: string; ad_soyad: string | null; sure: number; bu_ay: number }>(
+    db,
+    sql`SELECT t.id AS task_id, t.baslik, t.durum, t.atanan_id, e.ad_soyad, x.sure, x.bu_ay
+        FROM (SELECT g.task_id, SUM(g.sn)::int AS sure,
+                     COALESCE(SUM(g.sn) FILTER (WHERE g.is_gunu >= ${ilk}::date AND g.is_gunu < (${ilk}::date + interval '1 month')), 0)::int AS bu_ay
+              FROM ${kaynak} g WHERE g.musteri = ${musteri} AND g.task_id IS NOT NULL
+              GROUP BY g.task_id) x
+        JOIN tasks t ON t.id = x.task_id
+        JOIN employees e ON e.id = t.atanan_id
+        ORDER BY x.sure DESC, t.baslik
+        LIMIT 10`,
+  );
+  const birimler = sql`ARRAY[${sql.join(kapsam.length ? kapsam.map((u) => sql`${u}::uuid`) : [sql`NULL::uuid`], sql`, `)}]`;
+  const ziyaretler = await queryRows<{ id: string; employee_id: string; ad_soyad: string | null; baslangic: Date; bitis: Date; gerceklesti: boolean; not_metni: string | null }>(
+    db,
+    sql`SELECT f.id, f.employee_id, e.ad_soyad, lower(r) AS baslangic, upper(r) AS bitis, f.gerceklesen IS NOT NULL AS gerceklesti, f.not_metni
+        FROM field_days f
+        JOIN employees e ON e.id = f.employee_id
+        CROSS JOIN LATERAL (SELECT COALESCE(f.gerceklesen, f.planlanan) AS r) z
+        WHERE f.crm_musteri_id = ${musteri} AND f.durum = 'ONAYLANDI'
+          AND EXISTS (SELECT 1 FROM unit_memberships m
+                      WHERE m.employee_id = f.employee_id AND m.unit_id = ANY(${birimler})
+                        AND m.baslangic <= (lower(r) AT TIME ZONE e.saat_dilimi)::date
+                        AND (m.bitis IS NULL OR m.bitis > (lower(r) AT TIME ZONE e.saat_dilimi)::date))
+        ORDER BY lower(r) DESC
+        LIMIT 20`,
+  );
+  return {
+    musteri,
+    sirket_geneli: await companyWide(db, kapsam),
+    ay,
+    bu_ay_sn: ozet?.bu_ay ?? 0,
+    toplam_sn: ozet?.toplam ?? 0,
+    kisi_sayisi: ozet?.kisi ?? 0,
+    ilk_tarih: ozet?.ilk ?? null,
+    son_tarih: ozet?.son ?? null,
+    gorevler: gorevler.map((g) => ({
+      task_id: g.task_id, baslik: g.baslik, durum: g.durum, atanan: { employee_id: g.atanan_id, ad_soyad: g.ad_soyad }, sure_sn: g.sure, bu_ay_sn: g.bu_ay,
+    })),
+    gorevsiz_sn: ozet?.gorevsiz ?? 0,
+    saha_ziyaretleri: ziyaretler.map((z) => ({ ...z, baslangic: new Date(z.baslangic).toISOString(), bitis: new Date(z.bitis).toISOString() })),
   };
 }
