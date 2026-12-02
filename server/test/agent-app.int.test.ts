@@ -283,5 +283,26 @@ describe.skipIf(!url)("ajan uygulaması", () => {
       expect(tr.baslik).toBe("Toplantı daveti: Ali Kaya");
       expect(tr.govde).toMatch(/14:00–15:00 · Demo$/);
     });
+
+    it("hata metinleri çalışanın dilinde döner", async () => {
+      // Mehmet İngilizce seçti (önceki test), Ayşe'nin kaydı yok (TR varsayılanı).
+      const gecmis = { baslangic: at(addDays(bugun, -2), "10:00").toISOString(), bitis: at(addDays(bugun, -2), "11:00").toISOString() };
+      const en = await call(mehmet, "POST", "/agent/meetings", { ...gecmis, katilimcilar: [id.ayse] });
+      expect(en.statusCode).toBe(400);
+      expect(en.json().hata).toBe("A meeting cannot be planned in the past");
+      const tr = await call(ayse, "POST", "/agent/meetings", { ...gecmis, katilimcilar: [id.mehmet] });
+      expect(tr.json().hata).toBe("Geçmiş bir saate toplantı planlanamaz");
+      // Değişkenli metin de çevrilir.
+      const uzak = addDays(bugun, 120);
+      const ileri = await call(mehmet, "POST", "/agent/meetings", { baslangic: at(uzak, "10:00").toISOString(), bitis: at(uzak, "11:00").toISOString(), katilimcilar: [id.ayse] });
+      expect(ileri.json().hata).toMatch(/^A meeting can be planned at most \d+ days ahead$/);
+      // Gövde doğrulaması kimlik doğrulamadan önce olur; o an çalışan bilinmez, Accept-Language geçerlidir.
+      const bozuk = await app.inject({ method: "POST", url: "/api/v1/agent/meetings", headers: { ...mehmet.headers, "accept-language": "en" }, payload: { baslangic: "dün" } });
+      expect(bozuk.json()).toMatchObject({ hata: "Invalid request", ayrinti: expect.any(Array) });
+      // Kimliksiz istekte Accept-Language.
+      const kimliksiz = await app.inject({ method: "GET", url: "/api/v1/agent/preferences", headers: { "accept-language": "en-US,en;q=0.9" } });
+      expect(kimliksiz.statusCode).toBe(401);
+      expect(kimliksiz.json().hata).toMatch(/required/);
+    });
   });
 });

@@ -1,0 +1,190 @@
+/**
+ * Hata metinlerinin çevirisi. Metinler Türkçe yazılır; yanıt `{ hata }` taşıyorsa uygulama kancası
+ * isteği yapanın diline çevirir (ajan ya da kullanıcı token'ıyla: çalışanın Ayarlar'daki dili;
+ * kimliksiz istekte Accept-Language). Değişken içeren metinler `{ad}` yer tutucusuyla yazılır ve
+ * Türkçe metinden geri okunur; sözlükte olmayan metin Türkçe kalır.
+ * `test/i18n.test.ts` kaynaktaki her hata metninin burada karşılığı olduğunu denetler.
+ */
+import type { Preferences } from "@gtts/api";
+
+export const EN: Record<string, string> = {
+  // Kimlik doğrulama
+  "Ajan kimlik doğrulaması yapılandırılmadı (DEVICE_CA_*, CLIENT_CERT_HEADER, CRM_JWKS_URL)":
+    "Agent authentication is not configured (DEVICE_CA_*, CLIENT_CERT_HEADER, CRM_JWKS_URL)",
+  "Kullanıcı kimlik doğrulaması yapılandırılmadı (CRM_JWKS_URL)": "User authentication is not configured (CRM_JWKS_URL)",
+  "Servis kimlik doğrulaması yapılandırılmadı (CRM_JWKS_URL)": "Service authentication is not configured (CRM_JWKS_URL)",
+  "Bearer token gerekli": "A bearer token is required",
+  "Geçerli bir ajan token'ı gerekli": "A valid agent token is required",
+  "Geçerli bir CRM servis hesabı token'ı gerekli": "A valid CRM service account token is required",
+  "Geçersiz ya da süresi dolmuş token": "Invalid or expired token",
+  "Kullanıcı aktif bir çalışan değil": "The user is not an active employee",
+  "Cihaz sertifikası gerekli": "A device certificate is required",
+  "Cihaz sertifikası geçersiz": "The device certificate is invalid",
+  "Cihaz kayıtlı değil": "The device is not registered",
+  "Cihaz devre dışı": "The device is disabled",
+  "Token cihazın sahibine ait değil": "The token does not belong to the device owner",
+  "device_id cihaz sertifikasıyla uyuşmuyor": "device_id does not match the device certificate",
+  "CSR okunamadı": "Could not read the CSR",
+  "CSR imzası geçersiz": "The CSR signature is invalid",
+  "Yalnızca ECDSA P-256 anahtarları kabul edilir": "Only ECDSA P-256 keys are accepted",
+  "Bu işlem için sistem yöneticisi rolü gerekli": "This action requires the system administrator role",
+
+  // Genel
+  "Geçersiz istek": "Invalid request",
+  "Sunucu hatası": "Server error",
+  "Çalışan bulunamadı": "Employee not found",
+  "Cihaz bulunamadı": "Device not found",
+  "Ekip bulunamadı": "Team not found",
+  "Proje bulunamadı": "Project not found",
+  "Bu tarihte bir ekibe bağlı değilsin": "You are not in a team on this date",
+  "Bu ekibin kartlarını görme yetkin yok": "You are not allowed to see this team's cards",
+  "Bu kimlik başka bir kayıtta kullanılmış": "This ID is already used by another record",
+  "Zaman gelecekte olamaz": "The time cannot be in the future",
+  "Aralık 24 saatten uzun olamaz": "The interval cannot be longer than 24 hours",
+  "Bitiş başlangıçtan sonra olmalı": "The end must be after the start",
+  "Bitiş başlangıçtan önce olamaz": "The end cannot be before the start",
+  "Bitiş tarihi başlangıçtan önce olamaz": "The end date cannot be before the start date",
+  "En fazla bir yıllık aralık sorgulanır": "At most one year can be queried",
+  "Gelecek bir gün sorgulanamaz": "A future day cannot be queried",
+  "Gelecek bir hafta sorgulanamaz": "A future week cannot be queried",
+  "Gelecek bir ay sorgulanamaz": "A future month cannot be queried",
+  "Gelecek bir gün için işlem yapılamaz": "No action is possible for a future day",
+  "Gelecek bir aralık sınıflandırılamaz": "A future interval cannot be classified",
+  "Gelecekteki bir gün için istisna yok": "There are no exceptions for a future day",
+
+  // Gün, plan ve rapor
+  "Güne yalnızca bugün başlanabilir": "You can only start today",
+  "Plan yalnızca bugün için girilir": "A plan can only be entered for today",
+  "Plan yalnızca size atanmış açık görevlerden oluşur": "A plan consists only of open tasks assigned to you",
+  "Gün kapatıldı; plan değiştirilemez": "The day is closed; the plan can no longer be changed",
+  "Gün zaten kapatıldı; değişiklik için düzeltme talebi açın": "The day is already closed; open a correction request to change it",
+  "Her planlı görev için bir durum seçilmeli (ve yalnızca planlı görevler için)": "Select a status for every planned task (and only for planned tasks)",
+  "Bloke görev için kısa bir neden yazılmalı": "Write a short reason for a blocked task",
+  "Dağıtım ve sınıflandırma aralıkları günün içinde olmalı": "Allocation and classification intervals must be within the day",
+  "Süre yalnızca size atanmış görevlere dağıtılabilir": "Time can only be allocated to tasks assigned to you",
+  "Görev bulunamadı ya da sana atanmamış": "Task not found or not assigned to you",
+  "Görev size atanmış açık bir görev değil": "The task is not an open task assigned to you",
+  "Bu görev kimliği başka bir kayıtta kullanılmış": "This task ID is already used by another record",
+  "Proje ekibinizin proje listesinde değil": "The project is not in your team's project list",
+
+  // Düzeltme talepleri
+  "Gelecekteki bir gün düzeltilemez": "A future day cannot be corrected",
+  "Aralık o iş gününün içinde ve geçmişte olmalı": "The interval must be within that working day and in the past",
+  "Geliş ve çıkış o iş gününün içinde ve geçmişte olmalı": "Arrival and departure must be within that working day and in the past",
+  "Çıkış gelişten sonra olmalı": "Departure must be after arrival",
+  "Bu gün için onay bekleyen bir düzeltme talebiniz var": "You already have a correction request awaiting approval for this day",
+  "Düzeltme talebi bulunamadı": "Correction request not found",
+  "Bu talebe karar verme yetkin yok": "You are not allowed to decide on this request",
+  "Bu talebe zaten karar verilmiş": "This request has already been decided",
+  "Talep bu sırada değişti; yeniden deneyin": "The request changed in the meantime; try again",
+  "Talep zaten kapanmış": "The request is already closed",
+
+  // İzin
+  "İzin talebi bulunamadı": "Leave request not found",
+  "İzin türü bulunamadı": "Leave type not found",
+  "Bu izin türü {birim} kapsamıyla girilir": "This leave type is entered with the {birim} scope",
+  "En fazla {gun} gün": "At most {gun} days",
+  "Son gün ilk günden önce olamaz": "The last day cannot be before the first day",
+  "Bu aralıkla çakışan bir izin talebi var": "A leave request overlaps this interval",
+  "Bu gün tam çalışma günü değil": "This day is not a full working day",
+  "Mesai saatleri yarım gün izne uygun değil": "The working hours do not allow a half-day leave",
+  "Saatlik izin tek bir iş günü içinde olmalı": "Hourly leave must be within a single working day",
+  "Seçilen günlerde çalışma beklenmiyor (hafta tatili ya da resmi tatil)": "No work is expected on the selected days (weekend or public holiday)",
+  "Başlamış ya da geçmiş tarihli izin için gerekçe yazılmalı": "A reason is required for leave that has started or is in the past",
+  "Başlamış izni yalnızca İK iptal edebilir": "Only HR can cancel leave that has started",
+  "Bu izni iptal etme yetkin yok": "You are not allowed to cancel this leave",
+  "Raporu yalnızca İK onaylar": "Only HR approves sick notes",
+  "Bakiyeyi yalnızca İK düzeltebilir": "Only HR can adjust the balance",
+  "Kendi bakiyeni düzeltemezsin": "You cannot adjust your own balance",
+  "Başkasının izin bakiyesini yalnızca İK görür": "Only HR can see another person's leave balance",
+  "İzin türlerini yalnızca İK yönetir": "Only HR manages leave types",
+  "Bu adla etkin bir izin türü var": "An active leave type with this name exists",
+
+  // Tatil takvimi ve yönetim
+  "Tatil takvimini yalnızca İK değiştirebilir": "Only HR can change the holiday calendar",
+  "{tarih}: \"{ad}\" iki kez yazılmış": "{tarih}: \"{ad}\" is listed twice",
+  "{tarih}: başlangıç saati yalnızca yarım gün tatilde verilir": "{tarih}: a start time is only given for a half-day holiday",
+  "{tarih}: tarih {yil} yılında olmalı": "{tarih}: the date must be in {yil}",
+  "Ofis bulunamadı: {kod}": "Office not found: {kod}",
+  "Ofis müdürü bulunamadı: {kod}": "Office manager not found: {kod}",
+  "Geçersiz saat dilimi: {deger}": "Invalid time zone: {deger}",
+  "Öğle arası başlangıcı ve bitişi birlikte verilmeli": "The lunch break start and end must be given together",
+
+  // Saha
+  "Saha bildirimi bulunamadı": "Field report not found",
+  "Açık ya da onaylı bir saha bildirimi bulunamadı": "No open or approved field report was found",
+  "Bu aralıkla çakışan bir saha bildirimi var": "A field report overlaps this interval",
+  "Bu aralıkla çakışan bir saha bildirimi var; önce o bildirime karar verilmeli": "A field report overlaps this interval; decide on that report first",
+  "Başlamış ya da geçmiş saha günü için gerekçe yazılmalı": "A reason is required for a field day that has started or is in the past",
+  "Gerçekleşen saatler gelecekte olamaz": "Actual times cannot be in the future",
+  "Saha aralığı 24 saatten uzun olamaz": "A field interval cannot be longer than 24 hours",
+  "Bu bildirime karar verme yetkin yok": "You are not allowed to decide on this report",
+  "Bu bildirime zaten karar verilmiş": "This report has already been decided",
+
+  // Toplantılar
+  "Toplantı bulunamadı": "Meeting not found",
+  "Toplantı iptal edildi": "The meeting was cancelled",
+  "Toplantı zaten iptal edildi": "The meeting is already cancelled",
+  "Başlamış toplantı iptal edilemez": "A meeting that has started cannot be cancelled",
+  "Toplantı başladı; yanıt değiştirilemez": "The meeting has started; the answer cannot be changed",
+  "Geçmiş bir saate toplantı planlanamaz": "A meeting cannot be planned in the past",
+  "Toplantı en fazla {gun} gün sonrasına planlanır": "A meeting can be planned at most {gun} days ahead",
+  "En az bir katılımcı seçin": "Select at least one participant",
+  "Katılımcılar aktif çalışanlar olmalı": "Participants must be active employees",
+  "Bu toplantı kimliği başka bir kayıtta kullanılmış": "This meeting ID is already used by another record",
+  "Karar bekleyen öneri bulunamadı": "No suggestion awaiting a decision was found",
+
+  // Ekler
+  "Ek bulunamadı": "Attachment not found",
+  "Ek deposu yapılandırılmamış": "Attachment storage is not configured",
+  "Ekin bağlanacağı kayıt bulunamadı": "The record for the attachment was not found",
+  "Bu kayda ek yükleme yetkin yok": "You are not allowed to attach files to this record",
+  "Desteklenmeyen dosya türü (JPG, PNG, HEIC, PDF, DOCX, XLSX)": "Unsupported file type (JPG, PNG, HEIC, PDF, DOCX, XLSX)",
+  "Dosya 25 MB'tan büyük olamaz": "The file cannot be larger than 25 MB",
+  "Dosya bulunamadı (`dosya` alanı)": "File not found (`dosya` field)",
+  "Dosya çok parçalı (multipart/form-data) gönderilmeli": "The file must be sent as multipart/form-data",
+  "Dosyada zararlı içerik bulundu; dosya karantinaya alındı": "Malicious content was found; the file was quarantined",
+  "Virüs taraması şu an yapılamıyor; daha sonra yeniden deneyin": "Virus scanning is unavailable right now; try again later",
+  "Ek karantinada; indirilemez": "The attachment is quarantined; it cannot be downloaded",
+  "Ek yükleyen tarafından geri çekildi": "The attachment was withdrawn by the uploader",
+  "Ek zaten geri çekilmiş ya da karantinada": "The attachment is already withdrawn or quarantined",
+  "Ek zaten imha edildi": "The attachment has already been destroyed",
+  "Eki yalnızca yükleyen geri çekebilir": "Only the uploader can withdraw the attachment",
+  "Geri çekme süresi (24 saat) doldu": "The withdrawal period (24 hours) has passed",
+  "Bu ek için zaten bir imha emri var": "A destruction order already exists for this attachment",
+  "Kalıcı silme yalnızca İK onayıyla yapılır": "Permanent deletion requires HR approval",
+  "Özel nitelikli ek anahtarı tanımlı değil": "The key for special-category attachments is not configured",
+  "Bu izin talebi bir rapor değil": "This leave request is not a sick note",
+  "Sağlık raporu eki RAPOR türüyle yüklenir": "A sick note is uploaded with the RAPOR type",
+};
+
+type Kalip = { re: RegExp; adlar: string[]; en: string };
+const YER = /\{(\w+)\}/g;
+const kaliplar: Kalip[] = Object.entries(EN)
+  .filter(([tr]) => /\{\w+\}/.test(tr))
+  .map(([tr, en]) => {
+    const adlar = [...tr.matchAll(YER)].map((m) => m[1]!);
+    const govde = tr.split(/\{\w+\}/).map((p) => p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("(.+?)");
+    return { re: new RegExp(`^${govde}$`, "s"), adlar, en };
+  });
+
+/** Türkçe hata metnini seçili dile çevirir; sözlükte yoksa olduğu gibi döner. */
+export function cevirHata(metin: string, dil: Preferences["dil"]): string {
+  if (dil !== "en") return metin;
+  const tam = EN[metin];
+  if (tam !== undefined) return tam;
+  for (const k of kaliplar) {
+    const m = k.re.exec(metin);
+    if (!m) continue;
+    const deger = Object.fromEntries(k.adlar.map((ad, i) => [ad, m[i + 1]!]));
+    return k.en.replace(YER, (_, ad: string) => deger[ad] ?? `{${ad}}`);
+  }
+  return metin;
+}
+
+/** Accept-Language'tan dil: başlık yoksa ya da Türkçeyse Türkçe, başka bir dilse İngilizce
+ *  (ülke varsayılanlarındaki gibi: Türkçe dışındaki diller için İngilizce). */
+export function dilBasligi(baslik: string | undefined): Preferences["dil"] {
+  const ilk = baslik?.split(",")[0]?.trim().toLowerCase() ?? "";
+  return ilk === "" || ilk === "*" || ilk.startsWith("tr") ? "tr" : "en";
+}

@@ -1,6 +1,6 @@
 // İngilizce çeviriler: Türkçe kaynak metin → İngilizce. Ayarlar'da dil "English" seçilince t() ve
 // cevir() (ortak.js) kullanır; sözlükte olmayan metin Türkçe kalır. "{ad}" yer tutucuları korunur.
-// Bütün pencereler çevrilir; sunucunun hata metinleri Türkçe kalır.
+// Bütün pencereler çevrilir; sunucunun hata metinlerini sunucu çevirir (server/src/i18n.ts).
 export const EN = {
   // Üst bölüm ve sekmeler
   "Bağlanılıyor…": "Connecting…",

@@ -1,5 +1,8 @@
-import Fastify, { type FastifyError, type FastifyServerOptions } from "fastify";
+import Fastify, { type FastifyError, type FastifyRequest, type FastifyServerOptions } from "fastify";
 import { HttpError } from "./http-error.js";
+import type { Preferences } from "@gtts/api";
+import { cevirHata, dilBasligi } from "./i18n.js";
+import { loadPreferences } from "./preferences.js";
 import swagger from "@fastify/swagger";
 import {
   jsonSchemaTransform,
@@ -41,6 +44,20 @@ export interface AppDeps {
   attachments?: AttachmentDeps | null;
 }
 
+/** İsteği yapanın dili: ajan ya da kullanıcı token'ındaki çalışanın tercihi, yoksa Accept-Language. */
+async function istekDili(db: Db, req: FastifyRequest): Promise<Preferences["dil"]> {
+  const id = req.authDevice?.employeeId ?? req.authUser?.employeeId;
+  if (id) {
+    try {
+      const p = (await loadPreferences(db, [id])).get(id);
+      if (p) return p.dil;
+    } catch (err) {
+      req.log.warn({ err }, "dil tercihi okunamadı");
+    }
+  }
+  return dilBasligi(req.headers["accept-language"]);
+}
+
 export async function buildApp(db: Db, opts: FastifyServerOptions = {}, deps: AppDeps = {}) {
   const app = Fastify(opts).withTypeProvider<ZodTypeProvider>();
   app.setValidatorCompiler(validatorCompiler);
@@ -58,6 +75,22 @@ export async function buildApp(db: Db, opts: FastifyServerOptions = {}, deps: Ap
       return reply.code(500).send({ hata: "Sunucu hatası" });
     }
     return reply.code(status).send({ hata: err.message });
+  });
+
+  // Hata metinleri isteği yapanın diline çevrilir (src/i18n.ts): çalışanın Ayarlar'daki dili,
+  // kimliksiz istekte Accept-Language. Başarılı yanıtlara dokunulmaz.
+  app.addHook("onSend", async (req, reply, payload) => {
+    if (reply.statusCode < 400 || typeof payload !== "string" || !payload.includes('"hata"')) return payload;
+    let govde: { hata?: unknown };
+    try {
+      govde = JSON.parse(payload) as { hata?: unknown };
+    } catch {
+      return payload;
+    }
+    if (typeof govde.hata !== "string") return payload;
+    const dil = await istekDili(db, req);
+    if (dil === "tr") return payload;
+    return JSON.stringify({ ...govde, hata: cevirHata(govde.hata, dil) });
   });
 
   // Çok parçalı gövde yalnızca ek yüklemede kullanılır; dosya boyutu sınırı rota içinde verilir.
