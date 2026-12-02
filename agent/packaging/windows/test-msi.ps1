@@ -60,8 +60,11 @@ Check (WaitFor { (Get-Service $svc).Status -eq "Running" }) "servis çalışıyo
 Check ((RegValue "HKLM:\SOFTWARE\GTTS" "ServerUrl") -eq $server) "sunucu adresi kayıt defterinde"
 Check ((RegValue "HKLM:\SOFTWARE\GTTS" "CrmIssuer") -eq $crm) "CRM adresi kayıt defterinde"
 Check ((RegValue "HKLM:\Software\Microsoft\Windows\CurrentVersion\Run" "GttsTray") -eq "`"$bin\gtts-tray.exe`"") "tepsi her oturumda başlar"
-$arp = Get-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*" | Where-Object { $_.DisplayName -eq "GTTS Ajanı" }
-Check ($arp -and $arp.DisplayIcon -like "*gtts.ico" -and (Test-Path $arp.DisplayIcon)) "Programlar ve Özellikler'de GTTS logosu ($($arp.DisplayIcon))"
+# ARPPRODUCTICON: Windows Installer simgeyi önbelleğe alır ve yolunu ürün kaydının ProductIcon değerine yazar.
+$urunler = Get-ChildItem "HKLM:\SOFTWARE\Classes\Installer\Products" | Get-ItemProperty
+$urun = $urunler | Where-Object { $_.ProductName -eq "GTTS Ajanı" }
+if (-not $urun) { Write-Host "Kurulu ürünler: $(($urunler | ForEach-Object ProductName) -join ', ')" }
+Check ($urun -and $urun.ProductIcon -like "*gtts.ico" -and (Test-Path $urun.ProductIcon)) "Programlar ve Özellikler'de GTTS logosu ($($urun.ProductIcon))"
 Check (WaitFor { (Test-Path "$state\agent.log") -and ((Get-Content "$state\agent.log" -Raw -Encoding utf8) -match "register --sahiplik") }) "ajan ayarları kayıt defterinden okudu ve kayıt bekliyor"
 
 $acl = Get-Acl $state
