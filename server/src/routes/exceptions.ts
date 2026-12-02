@@ -12,30 +12,15 @@ import { ErrorResponse, ExceptionsQuery, ExceptionsResponse } from "@gtts/api";
 import { queryRows, withViewer, type Db } from "../db/client.js";
 import { requireUser, type UserAuthOptions } from "../auth/user-token.js";
 import { HttpError } from "../http-error.js";
-import { computeEmployeeDay, loadDayCalendar, loadEmployee } from "../compute/recompute.js";
-import { subtract } from "../compute/intervals.js";
-import { businessDayOf, zonedToUtc } from "../compute/tz.js";
-import { dayExceptions, HR_TYPES, WEEKLY_LIMIT_SN } from "../compute/exceptions.js";
-import { PLAN_DEADLINE_LOCAL } from "./agent-day.js";
+import { businessDayOf } from "../compute/tz.js";
+import { HR_TYPES } from "../compute/exceptions.js";
+import { employeeDayExceptions } from "../compute/day-exceptions.js";
 
 interface Person {
   id: string;
   crm_personel_id: string;
   ad_soyad: string | null;
   yonetir: boolean;
-}
-
-/** Takvim yılında tarihe kadar haftalık 45 saati aşan net çalışmanın toplamı (sn). */
-async function yearlyOvertime(db: Db, employeeId: string, tarih: string): Promise<number> {
-  const [r] = await queryRows<{ sn: string | null }>(
-    db,
-    sql`SELECT sum(greatest(0, w - ${WEEKLY_LIMIT_SN})) AS sn FROM (
-          SELECT date_trunc('week', is_gunu) AS hafta, sum(coalesce(net_calisma_sn, 0)) AS w
-          FROM daily_summaries
-          WHERE employee_id = ${employeeId} AND is_gunu >= date_trunc('year', ${tarih}::date) AND is_gunu <= ${tarih}::date
-          GROUP BY 1) h`,
-  );
-  return Number(r?.sn ?? 0);
 }
 
 export const exceptionRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPluginAsyncZod =>
@@ -90,46 +75,8 @@ export const exceptionRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPl
 
         const istisnalar = (
           await Promise.all(
-            people.map(async (p) => {
-              const emp = await loadEmployee(db, p.id);
-              if (!emp) return [];
-              const { result, window, closed } = await computeEmployeeDay(db, emp, tarih, now);
-              const { calendar, fieldIntervals } = await loadDayCalendar(db, emp, tarih, window);
-              const ws = window.baslangic.toISOString();
-              const we = window.bitis.toISOString();
-              const [[plan], [olay], yillik] = await Promise.all([
-                queryRows<{ girildi: boolean }>(
-                  db,
-                  sql`SELECT plan_zamani IS NOT NULL AS girildi FROM daily_plans WHERE employee_id = ${p.id} AND is_gunu = ${tarih}::date`,
-                ),
-                queryRows<{ farkli_ag: number; durdurma: number }>(
-                  db,
-                  sql`SELECT count(*) FILTER (WHERE ag_eslesti = false)::int AS farkli_ag,
-                             count(*) FILTER (WHERE tip = 'AGENT_STOP')::int AS durdurma
-                      FROM agent_events WHERE employee_id = ${p.id} AND cihaz_zamani >= ${ws} AND cihaz_zamani < ${we}`,
-                ),
-                emp.ulke === "TR" ? yearlyOvertime(db, p.id, tarih) : Promise.resolve(null),
-              ]);
-              const t = result.totals;
-              const list = dayExceptions({
-                now,
-                closed,
-                expected: calendar.mesai ? subtract(calendar.mesai, calendar.calisilmayan) : [],
-                gelis: t.gelis,
-                cikis: t.cikis,
-                tahminiCikis: t.tahminiCikis,
-                devamEdiyor: t.devamEdiyor,
-                aciklanmamisSn: t.aciklanmamisSn,
-                netCalismaSn: t.netCalismaSn,
-                gunlukSinirAsildi: t.gunlukSinirAsildi,
-                planGirildi: plan?.girildi ?? false,
-                planDeadline: zonedToUtc(tarih, PLAN_DEADLINE_LOCAL, emp.saatDilimi),
-                sahaGunu: fieldIntervals.length > 0,
-                farkliAgOlay: olay?.farkli_ag ?? 0,
-                ajanDurdurma: olay?.durdurma ?? 0,
-                yillikFazlaSn: yillik,
-              });
-              return list
+            people.map(async (p) =>
+              ((await employeeDayExceptions(db, p.id, tarih, now)) ?? [])
                 .filter((e) => p.yonetir || HR_TYPES.has(e.tur))
                 .map((e) => ({
                   calisan: { employee_id: p.id, crm_personel_id: p.crm_personel_id, ad_soyad: p.ad_soyad },
@@ -138,8 +85,8 @@ export const exceptionRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPl
                   gerceklesen: e.gerceklesen?.toISOString() ?? null,
                   deger: e.deger,
                   esik: e.esik,
-                }));
-            }),
+                })),
+            ),
           )
         ).flat();
         return { tarih, istisnalar };

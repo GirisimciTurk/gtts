@@ -120,6 +120,12 @@ export function requireUser(db: Db, opts: UserAuthOptions | null) {
     const row = res.rows[0] as { id: string; saat_dilimi: string } | undefined;
     if (!row) return reply.code(403).send({ hata: "Kullanıcı aktif bir çalışan değil" });
 
+    // İK rolünün son görülmesi (İK bildirimlerinin alıcıları); yalnızca değişince ya da saatte bir yazılır.
+    const ik = roller.includes("IK");
+    await db.execute(sql`
+      UPDATE employees SET ik_rolu_goruldu = CASE WHEN ${ik} THEN now() END
+      WHERE id = ${row.id} AND CASE WHEN ${ik} THEN ik_rolu_goruldu IS NULL OR ik_rolu_goruldu < now() - interval '1 hour'
+                                    ELSE ik_rolu_goruldu IS NOT NULL END`);
     req.authUser = { employeeId: row.id, crmPersonelId: sub, saatDilimi: row.saat_dilimi, roller: new Set(roller) };
   };
 }

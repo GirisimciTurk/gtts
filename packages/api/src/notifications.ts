@@ -1,0 +1,75 @@
+import { z } from "zod";
+
+/**
+ * Anlık bildirimler. Zaman Servisi üretir; CRM listeler ve okundu işaretler, ajan yenilerini
+ * tepside masaüstü bildirimi olarak gösterir. Kaynaklar: günlük istisnalar (en yakın yönetici ve
+ * vekilleri; yasal sınırlar İK'ya da) ve onaylanmamış tatil takvimi (İK, haftada bir).
+ * Kayıtlar 90 gün tutulur.
+ */
+export const NOTIFICATION_TYPES = ["ISTISNA", "TATIL_TAKVIMI"] as const;
+export const NotificationType = z.enum(NOTIFICATION_TYPES);
+
+export const Notification = z.object({
+  id: z.uuid(),
+  tur: NotificationType,
+  baslik: z.string(),
+  govde: z.string(),
+  /**
+   * CRM'in açacağı ekran: {"ekran":"istisnalar","tarih","employee_id","istisna"} ya da
+   * {"ekran":"tatil-takvimi","yil","ulke"}.
+   */
+  baglanti: z.record(z.string(), z.unknown()),
+  olusturma: z.iso.datetime({ offset: true }),
+  okundu: z.iso.datetime({ offset: true }).nullable(),
+});
+export type Notification = z.infer<typeof Notification>;
+
+/** GET /notifications — izleyenin bildirimleri, yeniden eskiye. */
+export const NotificationsQuery = z.object({
+  /** Yalnızca okunmamışlar. */
+  okunmamis: z
+    .enum(["true", "false"])
+    .transform((v) => v === "true")
+    .optional(),
+  limit: z.coerce.number().int().min(1).max(200).default(50),
+});
+
+export const NotificationsResponse = z.object({
+  bildirimler: z.array(Notification),
+  okunmamis_sayisi: z.number().int().nonnegative(),
+});
+
+/** POST /notifications/read — verilen bildirimleri ya da hepsini okundu işaretler. */
+export const NotificationsRead = z
+  .object({
+    idler: z.array(z.uuid()).min(1).max(200).optional(),
+    hepsi: z.literal(true).optional(),
+  })
+  .refine((b) => (b.idler === undefined) !== (b.hepsi === undefined), { message: "idler ya da hepsi verilmeli (ikisi birden değil)" });
+
+export const NotificationsReadResponse = z.object({
+  isaretlenen: z.number().int().nonnegative(),
+  okunmamis_sayisi: z.number().int().nonnegative(),
+});
+
+/**
+ * GET /agent/notifications — cihazın gösterilecek yeni bildirimleri. Ajan `sonra` imlecini saklar;
+ * imleç verilmezse liste boş döner ve yalnızca güncel imleç gelir (ilk açılışta eski bildirimler
+ * yağmasın). Okunmuş ve 24 saatten eski bildirimler dönmez.
+ */
+export const AgentNotificationsQuery = z.object({
+  sonra: z.coerce.number().int().nonnegative().optional(),
+});
+
+export const AgentNotification = z.object({
+  id: z.uuid(),
+  tur: NotificationType,
+  baslik: z.string(),
+  govde: z.string(),
+});
+
+export const AgentNotificationsResponse = z.object({
+  bildirimler: z.array(AgentNotification),
+  /** Sonraki çağrıda `sonra` olarak gönderilecek imleç. */
+  imlec: z.number().int().nonnegative(),
+});

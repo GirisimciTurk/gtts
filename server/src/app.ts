@@ -22,6 +22,7 @@ import { attachmentRoutes, type AttachmentDeps } from "./routes/attachments.js";
 import { agentAttachmentRoutes } from "./routes/agent-attachments.js";
 import multipart from "@fastify/multipart";
 import { agentRegisterRoutes } from "./routes/agent-register.js";
+import { agentNotificationRoutes, notificationRoutes } from "./routes/notifications.js";
 import { agentConfigRoutes } from "./routes/agent-config.js";
 import { agentInputRoutes } from "./routes/agent-inputs.js";
 import { syncRoutes } from "./routes/sync.js";
@@ -105,6 +106,7 @@ export async function buildApp(db: Db, opts: FastifyServerOptions = {}, deps: Ap
       await v1.register(agentInputRoutes(db, deps.agentAuth ?? null));
       await v1.register(agentDayRoutes(db, deps.agentAuth ?? null));
       await v1.register(agentLeaveRoutes(db, deps.agentAuth ?? null));
+      await v1.register(agentNotificationRoutes(db, deps.agentAuth ?? null));
       await v1.register(agentAttachmentRoutes(db, deps.agentAuth ?? null, deps.attachments ?? null));
       await v1.register(meRoutes(db, deps.userAuth ?? null));
       await v1.register(presenceRoutes(db, deps.userAuth ?? null));
@@ -113,6 +115,7 @@ export async function buildApp(db: Db, opts: FastifyServerOptions = {}, deps: Ap
       await v1.register(exceptionRoutes(db, deps.userAuth ?? null));
       await v1.register(leaveRoutes(db, deps.userAuth ?? null));
       await v1.register(holidayRoutes(db, deps.userAuth ?? null));
+      await v1.register(notificationRoutes(db, deps.userAuth ?? null));
       await v1.register(attachmentRoutes(db, deps.userAuth ?? null, deps.attachments ?? null));
       await v1.register(syncRoutes(db, deps.userAuth ?? null));
       await v1.register(adminRoutes(db, deps.userAuth ?? null));
