@@ -16,12 +16,12 @@
     <button class="ana" id="basla">Toplantıyı başlat</button>
   </div>
   <script type="module">
-    import { kapat, sonuc, api, el } from "./ortak.js";
+    import { kapat, sonuc, api, el, t } from "./ortak.js";
 
     const liste = document.getElementById("kisiler");
     const r = await api("GET", "/agent/people");
     const kisiler = r.durum === 200 ? r.govde.kisiler : [];
-    if (r.durum !== 200) document.getElementById("hata").textContent = "Çalışan listesi alınamadı; toplantı yine de başlatılabilir.";
+    if (r.durum !== 200) document.getElementById("hata").textContent = t("Çalışan listesi alınamadı; toplantı yine de başlatılabilir.");
 
     const satirlar = kisiler.map((k) => {
       const ad = k.ad_soyad ?? k.eposta ?? k.employee_id;

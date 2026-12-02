@@ -1,14 +1,69 @@
-//! Tepsinin platformdan bağımsız parçaları: durum metni ve logo simgesi.
+//! Tepsinin platformdan bağımsız parçaları: durum metni, dil ve logo simgesi.
+
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use gtts_agent_core::ipc::Status;
 
+/// Ayarlar'da dil İngilizce mi (sunucudaki tercih; tepsi dakikada bir okur).
+static ENGLISH: AtomicBool = AtomicBool::new(false);
+
+/// Dili değiştirir; değiştiyse true (menü yeniden çizilmeli).
+pub fn set_english(on: bool) -> bool {
+    ENGLISH.swap(on, Ordering::Relaxed) != on
+}
+
+pub fn english() -> bool {
+    ENGLISH.load(Ordering::Relaxed)
+}
+
+/// Ayarlar'da 12 saat sistemi mi (hatırlatma bildirimindeki saatler).
+static TWELVE_HOUR: AtomicBool = AtomicBool::new(false);
+
+pub fn set_twelve_hour(on: bool) -> bool {
+    TWELVE_HOUR.swap(on, Ordering::Relaxed) != on
+}
+
+pub fn twelve_hour() -> bool {
+    TWELVE_HOUR.load(Ordering::Relaxed)
+}
+
+/// Tepsi metinleri: Türkçe kaynak → seçili dil (sözlükte yoksa Türkçe kalır).
+pub fn tr(metin: &'static str) -> &'static str {
+    translate(english(), metin)
+}
+
+fn translate(english: bool, metin: &'static str) -> &'static str {
+    if !english {
+        return metin;
+    }
+    match metin {
+        "GTTS: ajan servisi çalışmıyor" => "GTTS: agent service is not running",
+        "GTTS: şu an kayıt yapılmıyor" => "GTTS: not recording",
+        "GTTS: çevrimdışı, kayıtlar bekliyor" => "GTTS: offline, records are waiting",
+        "GTTS: kayıt yapılıyor" => "GTTS: recording",
+        "Bugünüm…" => "My day…",
+        "Güne başla" => "Start the day",
+        "Toplantı bitti" => "Meeting ended",
+        "Toplantıya giriyorum…" => "Entering a meeting…",
+        "Sabah planı…" => "Morning plan…",
+        "Akşam raporu / Günü kapat…" => "Evening report / Close the day…",
+        "Saha bildirimi…" => "Field report…",
+        "İzin talebi…" => "Leave request…",
+        "GTTS hakkında" => "About GTTS",
+        "Toplantı" => "Meeting",
+        "{dk} dk sonra toplantı: {baslik}" => "Meeting in {dk} min: {baslik}",
+        "{bas}–{bit} · düzenleyen {ad}" => "{bas}–{bit} · organizer {ad}",
+        _ => metin,
+    }
+}
+
 pub fn status_text(status: Option<&Status>) -> &'static str {
-    match status {
+    tr(match status {
         None => "GTTS: ajan servisi çalışmıyor",
         Some(s) if !s.toplaniyor => "GTTS: şu an kayıt yapılmıyor",
         Some(s) if !s.sunucuya_bagli => "GTTS: çevrimdışı, kayıtlar bekliyor",
         Some(_) => "GTTS: kayıt yapılıyor",
-    }
+    })
 }
 
 /// Kişisel cihazda kayıt yapılmıyorken (mesai dışı, günü kapattıktan sonra) "Güne başla" gösterilir.
@@ -36,6 +91,15 @@ pub fn logo_rgba(size: u32, active: bool) -> &'static [u8] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // Genel dil bayrağı değiştirilmez: testler paralel koşar (hatırlatma testi Türkçe bekler).
+    #[test]
+    fn tepsi_cevirisi() {
+        assert_eq!(translate(false, "Sabah planı…"), "Sabah planı…");
+        assert_eq!(translate(true, "Sabah planı…"), "Morning plan…");
+        assert_eq!(translate(true, "GTTS: ajan servisi çalışmıyor"), "GTTS: agent service is not running");
+        assert_eq!(translate(true, "sözlükte yok"), "sözlükte yok");
+    }
 
     #[test]
     fn simge_boyutu_ve_renk() {

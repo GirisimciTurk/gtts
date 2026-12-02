@@ -24,7 +24,7 @@
     </div>
   </form>
   <script type="module">
-    import { pencereVerisi, kapat, api, saatMetni, dakika } from "./ortak.js";
+    import { pencereVerisi, kapat, api, saatMetni, dakika, t } from "./ortak.js";
 
     // Pencere verisi: [{ baslangic, bitis }, …] (ajan servisinin "siniflandir" bildirimi).
     const araliklar = (await pencereVerisi()) ?? [];
@@ -36,7 +36,7 @@
       const a = araliklar[sira];
       if (!a) return kapat();
       document.getElementById("aralik").textContent =
-        `${saatMetni(a.baslangic)} – ${saatMetni(a.bitis)} (${dakika(a.baslangic, a.bitis)} dk). Bu sürede ne yapıyordunuz?` +
+        t("{bas} – {bit} ({dk} dk). Bu sürede ne yapıyordunuz?", { bas: saatMetni(a.baslangic), bit: saatMetni(a.bitis), dk: dakika(a.baslangic, a.bitis) }) +
         (araliklar.length > 1 ? ` (${sira + 1}/${araliklar.length})` : "");
       form.reset();
       not.hidden = true;
@@ -55,7 +55,7 @@
       const r = await api("POST", "/agent/classify", govde);
       kaydet.disabled = false;
       if (r.durum === 200) { sira++; goster(); }
-      else document.getElementById("hata").textContent = r.govde?.hata ?? "Kaydedilemedi; daha sonra akşam raporunda düzeltebilirsiniz.";
+      else document.getElementById("hata").textContent = r.govde?.hata ?? t("Kaydedilemedi; daha sonra akşam raporunda düzeltebilirsiniz.");
     });
     goster();
   </script>

@@ -31,7 +31,7 @@
   <div class="hata" id="hata"></div>
   <div class="dugmeler"><button id="kapat">Kapat</button></div>
   <script type="module">
-    import { kapat, api, saatMetni, gunMetni, el, yerelAn, bugunYerel, ekBolumu } from "./ortak.js";
+    import { kapat, api, saatMetni, gunMetni, el, yerelAn, bugunYerel, ekBolumu, t } from "./ortak.js";
 
     const $ = (id) => document.getElementById(id);
     const hata = $("hata");
@@ -49,12 +49,12 @@
       if ($("not").value.trim()) govde.not_metni = $("not").value.trim();
       const r = await api("POST", "/agent/field-days", govde);
       if (r.durum === 200 || r.durum === 201) { $("not").value = ""; $("musteri").value = ""; yukle(); }
-      else hata.textContent = r.govde?.hata ?? "Bildirim kaydedilemedi.";
+      else hata.textContent = r.govde?.hata ?? t("Bildirim kaydedilemedi.");
     });
 
     async function yukle() {
       const r = await api("GET", "/agent/field-days");
-      if (r.durum !== 200) { hata.textContent = r.govde?.hata ?? "Bildirimler alınamadı."; return; }
+      if (r.durum !== 200) { hata.textContent = r.govde?.hata ?? t("Bildirimler alınamadı."); return; }
       const gunler = r.govde.saha_gunleri;
       $("liste").replaceChildren(...(gunler.length ? gunler.map(satir) : [el("p", { class: "bos" }, "Son 30 günde bildirim yok.")]));
     }
@@ -75,7 +75,7 @@
       const bit = el("input", { type: "time", value: saat(g.bitis) });
       const kaydet = el("button", { onclick: async () => {
         const r = await api("POST", "/agent/field-days", { islem: "GERCEKLESEN", id: f.id, baslangic: yerelAn(yerelTarih, bas.value), bitis: yerelAn(yerelTarih, bit.value) });
-        if (r.durum === 200) yukle(); else hata.textContent = r.govde?.hata ?? "Kaydedilemedi.";
+        if (r.durum === 200) yukle(); else hata.textContent = r.govde?.hata ?? t("Kaydedilemedi.");
       } }, f.gerceklesen ? "Güncelle" : "Gerçekleşeni kaydet");
       // Ziyaret formu, iş fotoğrafı.
       return el("div", {}, ust, el("div", { class: "satir" }, el("span", { class: "baslik" }, "Gerçekleşen"), bas, bit, kaydet),

@@ -25,7 +25,7 @@ use windows_sys::Win32::{
 
 use crate::{
     TrayCommand,
-    ui_common::{can_start_day, logo_rgba, status_text},
+    ui_common::{can_start_day, logo_rgba, status_text, tr},
 };
 
 enum Update {
@@ -169,19 +169,19 @@ fn menu(status: Option<&Status>, meeting_open: bool) -> Menu {
     let menu = Menu::new();
     let _ = menu.append(&MenuItem::with_id("durum", status_text(status), false, None));
     let _ = menu.append(&PredefinedMenuItem::separator());
-    let _ = menu.append(&MenuItem::with_id("panel", "Bugünüm…", true, None));
+    let _ = menu.append(&MenuItem::with_id("panel", tr("Bugünüm…"), true, None));
     if can_start_day(status) {
-        let _ = menu.append(&MenuItem::with_id("basla", "Güne başla", true, None));
+        let _ = menu.append(&MenuItem::with_id("basla", tr("Güne başla"), true, None));
     }
-    let meeting = if meeting_open { "Toplantı bitti" } else { "Toplantıya giriyorum…" };
+    let meeting = tr(if meeting_open { "Toplantı bitti" } else { "Toplantıya giriyorum…" });
     let _ = menu.append_items(&[
         &MenuItem::with_id("toplanti", meeting, connected, None),
-        &MenuItem::with_id("plan", "Sabah planı…", connected, None),
-        &MenuItem::with_id("rapor", "Akşam raporu / Günü kapat…", connected, None),
-        &MenuItem::with_id("saha", "Saha bildirimi…", connected, None),
-        &MenuItem::with_id("izin", "İzin talebi…", connected, None),
+        &MenuItem::with_id("plan", tr("Sabah planı…"), connected, None),
+        &MenuItem::with_id("rapor", tr("Akşam raporu / Günü kapat…"), connected, None),
+        &MenuItem::with_id("saha", tr("Saha bildirimi…"), connected, None),
+        &MenuItem::with_id("izin", tr("İzin talebi…"), connected, None),
         &PredefinedMenuItem::separator(),
-        &MenuItem::with_id("hakkinda", "GTTS hakkında", true, None),
+        &MenuItem::with_id("hakkinda", tr("GTTS hakkında"), true, None),
     ]);
     menu
 }

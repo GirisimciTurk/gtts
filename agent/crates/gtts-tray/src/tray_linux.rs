@@ -16,7 +16,7 @@ pub struct GttsTray {
     pub cmd: mpsc::UnboundedSender<TrayCommand>,
 }
 
-use crate::ui_common::status_text;
+use crate::ui_common::{status_text, tr};
 
 /// Tepsi tutamağı (platformdan bağımsız arayüz; bkz. `tray_windows::Tray`).
 #[derive(Clone)]
@@ -102,7 +102,7 @@ impl ksni::Tray for GttsTray {
             StandardItem { label: status_text(self.status.as_ref()).into(), enabled: false, ..Default::default() }.into(),
             MenuItem::Separator,
             StandardItem {
-                label: "Bugünüm…".into(),
+                label: tr("Bugünüm…").into(),
                 activate: Box::new(|t: &mut Self| {
                     let _ = t.cmd.send(TrayCommand::Panel);
                 }),
@@ -113,7 +113,7 @@ impl ksni::Tray for GttsTray {
         if can_start {
             items.push(
                 StandardItem {
-                    label: "Güne başla".into(),
+                    label: tr("Güne başla").into(),
                     activate: Box::new(|t: &mut Self| {
                         let _ = t.cmd.send(TrayCommand::StartDay);
                     }),
@@ -124,7 +124,7 @@ impl ksni::Tray for GttsTray {
         }
         items.extend([
             StandardItem {
-                label: if self.meeting_open { "Toplantı bitti" } else { "Toplantıya giriyorum…" }.into(),
+                label: tr(if self.meeting_open { "Toplantı bitti" } else { "Toplantıya giriyorum…" }).into(),
                 enabled: connected,
                 activate: Box::new(|t: &mut Self| {
                     let _ = t.cmd.send(TrayCommand::ToggleMeeting);
@@ -133,7 +133,7 @@ impl ksni::Tray for GttsTray {
             }
             .into(),
             StandardItem {
-                label: "Sabah planı…".into(),
+                label: tr("Sabah planı…").into(),
                 enabled: connected,
                 activate: Box::new(|t: &mut Self| {
                     let _ = t.cmd.send(TrayCommand::Plan);
@@ -142,7 +142,7 @@ impl ksni::Tray for GttsTray {
             }
             .into(),
             StandardItem {
-                label: "Akşam raporu / Günü kapat…".into(),
+                label: tr("Akşam raporu / Günü kapat…").into(),
                 enabled: connected,
                 activate: Box::new(|t: &mut Self| {
                     let _ = t.cmd.send(TrayCommand::Report);
@@ -151,7 +151,7 @@ impl ksni::Tray for GttsTray {
             }
             .into(),
             StandardItem {
-                label: "Saha bildirimi…".into(),
+                label: tr("Saha bildirimi…").into(),
                 enabled: connected,
                 activate: Box::new(|t: &mut Self| {
                     let _ = t.cmd.send(TrayCommand::FieldDay);
@@ -160,7 +160,7 @@ impl ksni::Tray for GttsTray {
             }
             .into(),
             StandardItem {
-                label: "İzin talebi…".into(),
+                label: tr("İzin talebi…").into(),
                 enabled: connected,
                 activate: Box::new(|t: &mut Self| {
                     let _ = t.cmd.send(TrayCommand::OpenWindow("izin"));
@@ -170,7 +170,7 @@ impl ksni::Tray for GttsTray {
             .into(),
             MenuItem::Separator,
             StandardItem {
-                label: "GTTS hakkında".into(),
+                label: tr("GTTS hakkında").into(),
                 activate: Box::new(|t: &mut Self| {
                     let _ = t.cmd.send(TrayCommand::OpenWindow("hakkinda"));
                 }),

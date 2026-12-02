@@ -10,7 +10,7 @@
   <p class="alt" id="tarih">…</p>
   <div id="icerik"></div>
   <script type="module">
-    import { pencereVerisi, kapat, api, saatMetni, tarihMetni, sure, el, ekBolumu } from "./ortak.js";
+    import { pencereVerisi, kapat, api, saatMetni, tarihMetni, sure, el, ekBolumu, t } from "./ortak.js";
 
     // Şartname v2 → Akşam raporu: ön doldurulmuş; planlı görevlere durum (Bloke ise neden),
     // görevsiz ve açıklanmamış sürenin görevlere ya da kategorilere dağıtımı, yarın için not, onay.
@@ -82,18 +82,18 @@
         parcalar.push(bolum("Plan dışı çalışılan görevler", el("div", { class: "liste" },
           rp.plan_disi.map((t) => el("div", { class: "satir" }, el("span", { class: "baslik" }, t.baslik), el("span", { class: "sure" }, sure(t.sure_sn)))))));
       }
-      parcalar.push(bolum(`Toplantılar · ${sure(rp.toplanti_sn)}`,
+      parcalar.push(bolum(t("Toplantılar · {s}", { s: sure(rp.toplanti_sn) }),
         rp.toplantilar.length ? el("div", { class: "liste" }, rp.toplantilar.map((t) => el("div", { class: "satir" }, el("span", { class: "baslik" }, aralik(t)), el("span", { class: "sure" }, sure(t.sure_sn)))))
           : el("p", { class: "bos" }, "Toplantı yok.")));
-      if (gorevsiz.length) parcalar.push(bolum(`Görevsiz aktif süre · ${sure(rp.gorevsiz_sn)}`, el("div", { class: "liste" }, gorevsiz.map((d) => d.satir))));
-      if (aciklanmamis.length) parcalar.push(bolum(`Açıklanmamış süre · ${sure(rp.aciklanmamis_sn)}`, el("div", { class: "liste" }, aciklanmamis.map((d) => d.satir))));
+      if (gorevsiz.length) parcalar.push(bolum(t("Görevsiz aktif süre · {s}", { s: sure(rp.gorevsiz_sn) }), el("div", { class: "liste" }, gorevsiz.map((d) => d.satir))));
+      if (aciklanmamis.length) parcalar.push(bolum(t("Açıklanmamış süre · {s}", { s: sure(rp.aciklanmamis_sn) }), el("div", { class: "liste" }, aciklanmamis.map((d) => d.satir))));
       if (saha.length) parcalar.push(bolum("Saha", el("div", { class: "liste" }, saha.map((d) => d.satir))));
       parcalar.push(bolum("Yarın için", yarin));
 
       const onayla = el("button", { class: "ana", onclick: async () => {
         hata.textContent = "";
-        if (durumlar.some((d) => !d.sec.value)) { hata.textContent = "Her planlı görev için bir durum seç."; return; }
-        if (durumlar.some((d) => d.sec.value === "BLOKE" && !d.neden.value.trim())) { hata.textContent = "Bloke görevler için kısa bir neden yaz."; return; }
+        if (durumlar.some((d) => !d.sec.value)) { hata.textContent = t("Her planlı görev için bir durum seç."); return; }
+        if (durumlar.some((d) => d.sec.value === "BLOKE" && !d.neden.value.trim())) { hata.textContent = t("Bloke görevler için kısa bir neden yaz."); return; }
         const govde = {
           durumlar: durumlar.map((d) => ({ task_id: d.t.task_id, durum: d.sec.value, ...(d.sec.value === "BLOKE" ? { bloke_nedeni: d.neden.value.trim() } : {}) })),
           dagitimlar: [],
@@ -108,7 +108,7 @@
         onayla.disabled = true;
         const r = await api("POST", `/agent/day/${rp.tarih}/close`, govde);
         if (r.durum === 200) bitir();
-        else { onayla.disabled = false; hata.textContent = r.govde?.hata ?? "Rapor kaydedilemedi."; }
+        else { onayla.disabled = false; hata.textContent = r.govde?.hata ?? t("Rapor kaydedilemedi."); }
       } }, "Onayla ve günü kapat");
 
       // Günün çıktısı: tutanak, ekran görüntüsü (çalışanın kendi seçtiği dosya).

@@ -58,6 +58,8 @@ export async function tercihleriYenile() {
   return { degisti, govde: r.govde };
 }
 
+const sozluk = (metin) => (tercih.dil === "en" ? (EN[metin] ?? metin) : metin);
+
 /** Çeviri: Türkçe kaynak metin → seçili dil. "{ad}" yer tutucuları değerlerle doldurulur. */
 export function t(metin, degerler) {
   let s = tercih.dil === "en" ? (EN[metin] ?? metin) : metin;
@@ -79,7 +81,10 @@ export function cevir(kok = document.body) {
       if (v && EN[v]) e.setAttribute(a, EN[v]);
     }
   }
-  if (EN[document.title]) document.title = EN[document.title];
+  if (EN[document.title]) {
+    document.title = EN[document.title];
+    invoke("baslik", { metin: document.title }).catch(() => {});
+  }
 }
 
 /** Para tutarı, seçili bölge ve para birimiyle. */
@@ -113,14 +118,17 @@ export function sure(sn) {
 export const tarihMetni = (g) => gunBicimi.format(new Date(`${g}T12:00:00`));
 
 /** Basit öğe oluşturucu: el("div", { class: "x" }, "metin", çocuk…). */
+// Sabit metin çocukları ve placeholder/title/label öznitelikleri sözlükte varsa seçili dile çevrilir
+// (yalnızca tam eşleşme; değişken içeren metinler çağıran tarafta t() ile çevrilir).
+const CEVRILEN = new Set(["placeholder", "title", "label", "aria-label"]);
 export function el(tag, attrs = {}, ...children) {
   const e = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs)) {
     if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
     else if (v === true) e.setAttribute(k, "");
-    else if (v !== false && v != null) e.setAttribute(k, v);
+    else if (v !== false && v != null) e.setAttribute(k, CEVRILEN.has(k) ? sozluk(v) : v);
   }
-  for (const c of children.flat()) if (c != null) e.append(c);
+  for (const c of children.flat()) if (c != null) e.append(typeof c === "string" ? sozluk(c) : c);
   return e;
 }
 
@@ -237,7 +245,7 @@ export function ekBolumu(sorgu) {
           e.geri_cekilebilir
             ? el("button", { onclick: async () => {
                 const g = await api("POST", `/agent/attachments/${e.id}/withdraw`);
-                if (g.durum === 200) yukle(); else hata.textContent = g.govde?.hata ?? "Geri çekilemedi.";
+                if (g.durum === 200) yukle(); else hata.textContent = g.govde?.hata ?? t("Geri çekilemedi.");
               } }, "Geri çek")
             : null)),
     );
@@ -247,9 +255,9 @@ export function ekBolumu(sorgu) {
     const dosya = secici.files[0];
     secici.value = "";
     if (!dosya) return;
-    hata.textContent = `${dosya.name} yükleniyor…`;
+    hata.textContent = t("{ad} yükleniyor…", { ad: dosya.name });
     const r = await ekYukle(dosya, sorgu);
-    hata.textContent = r.durum === 201 ? "" : (r.govde?.hata ?? "Dosya yüklenemedi.");
+    hata.textContent = r.durum === 201 ? "" : (r.govde?.hata ?? t("Dosya yüklenemedi."));
     yukle();
   });
 
@@ -262,3 +270,10 @@ export function ekBolumu(sorgu) {
       secici),
     hata);
 }
+
+// ───────────── Açılış ─────────────
+// Sunucudaki tercihler en fazla 1 sn beklenir (yoksa son bilinenle açılır); sonra sayfanın sabit
+// metinleri ve pencere başlığı seçili dile çevrilir. Pencereler bu modülü ilk iş içe aktarır.
+export const tercihHazir = tercihleriYenile();
+await Promise.race([tercihHazir, new Promise((r) => setTimeout(r, 1000))]);
+cevir();

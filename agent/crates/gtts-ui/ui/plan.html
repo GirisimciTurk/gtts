@@ -10,7 +10,7 @@
   <p class="alt" id="tarih">…</p>
   <div id="icerik"></div>
   <script type="module">
-    import { pencereVerisi, kapat, ertele, api, saatMetni, tarihMetni, el } from "./ortak.js";
+    import { pencereVerisi, kapat, ertele, api, saatMetni, tarihMetni, el, t } from "./ortak.js";
 
     // Şartname v2 → Sabah planı: 1–5 görev, isteğe bağlı not (≤500), toplantılar salt okunur,
     // dünkü "yarın için not", ertele (30 dk) bir kez.
@@ -41,7 +41,7 @@
 
       if (p.kapanmamis_rapor) {
         parcalar.push(el("div", { class: "bilgi" },
-          el("span", {}, `${tarihMetni(p.kapanmamis_rapor)} raporu kapatılmadı.`),
+          el("span", {}, t("{g} raporu kapatılmadı.", { g: tarihMetni(p.kapanmamis_rapor) })),
           el("button", { onclick: () => { location.href = `rapor.html?tarih=${p.kapanmamis_rapor}&donus=plan&plan=${tarih}`; } }, "Önce raporu kapat")));
       }
       if (p.dunku_not) parcalar.push(el("section", {}, el("h2", {}, "Dünkü notun"), el("p", {}, p.dunku_not)));
@@ -55,11 +55,11 @@
       const satir = (g, isaretli) => el("label", { class: "satir" },
         el("input", { type: "checkbox", value: g.id, checked: isaretli, onchange: sinirla }),
         el("span", { class: "baslik" }, g.baslik),
-        g.atandi ? el("span", { class: "etiket" }, `${g.atayan?.ad_soyad ?? "Yönetici"} atadı`) : null,
+        g.atandi ? el("span", { class: "etiket" }, t("{ad} atadı", { ad: g.atayan?.ad_soyad ?? t("Yönetici") })) : null,
         g.dunden_kalan ? el("span", { class: "etiket uyari" }, "dünden kaldı") : null);
       function sinirla() {
         const isaretli = liste.querySelectorAll("input:checked");
-        hata.textContent = isaretli.length > 5 ? "En fazla 5 görev seçebilirsin." : "";
+        hata.textContent = isaretli.length > 5 ? t("En fazla 5 görev seçebilirsin.") : "";
       }
       for (const g of p.aday_gorevler) liste.append(satir(g, secili.has(g.id)));
       if (!p.aday_gorevler.length) liste.append(el("p", { class: "bos" }, "Açık görevin yok; aşağıdan ekleyebilirsin."));
@@ -74,7 +74,7 @@
           liste.append(satir({ ...r.govde, dunden_kalan: false }, true));
           yeniBaslik.value = "";
           sinirla();
-        } else hata.textContent = r.govde?.hata ?? "Görev eklenemedi.";
+        } else hata.textContent = r.govde?.hata ?? t("Görev eklenemedi.");
       };
       yeniBaslik.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); yeniEkle(); } });
 
@@ -84,12 +84,12 @@
 
       const kaydet = el("button", { class: "ana", onclick: async () => {
         const gorevler = [...liste.querySelectorAll("input:checked")].map((i) => i.value);
-        if (gorevler.length < 1 || gorevler.length > 5) { hata.textContent = "1 ile 5 arasında görev seç."; return; }
+        if (gorevler.length < 1 || gorevler.length > 5) { hata.textContent = t("1 ile 5 arasında görev seç."); return; }
         kaydet.disabled = true;
         const govde = { gorevler };
         if (not.value.trim()) govde.not_metni = not.value.trim();
         const r = await api("PUT", `/agent/day/${p.tarih}/plan`, govde);
-        if (r.durum !== 200) { kaydet.disabled = false; hata.textContent = r.govde?.hata ?? "Plan kaydedilemedi."; return; }
+        if (r.durum !== 200) { kaydet.disabled = false; hata.textContent = r.govde?.hata ?? t("Plan kaydedilemedi."); return; }
         if (zamanlayici.checked) {
           await api("PUT", "/agent/timer", { event_uuid: crypto.randomUUID(), task_id: gorevler[0], cihaz_zamani: new Date().toISOString() });
         }
@@ -104,7 +104,7 @@
       parcalar.push(
         el("section", {}, el("h2", {}, "Görevler (1–5)"), liste, el("div", { class: "yeni" }, yeniBaslik, el("button", { onclick: yeniEkle }, "Ekle"))),
         el("section", {}, not),
-        el("label", {}, zamanlayici, " İlk görev için zamanlayıcıyı başlat"),
+        el("label", {}, zamanlayici, " ", t("İlk görev için zamanlayıcıyı başlat")),
         hata, dugmeler);
       icerik.replaceChildren(...parcalar);
     }

@@ -2,17 +2,15 @@
 // Metinler Türkçe yazılır ve t() ile seçili dile çevrilir (ceviri.js).
 import {
   api, pencereVerisi, saatMetni, sure, tarihMetni, gunMetni, sonuc, el, yerelAn, bugunYerel,
-  t, cevir, tercih, tercihKaydet, tercihleriYenile, saatBicimi, paraMetni, sayiMetni, haftaGunleri, ayMetni, kisaTarihMetni,
+  t, tercih, tercihHazir, tercihKaydet, tercihleriYenile, saatBicimi, paraMetni, sayiMetni, haftaGunleri, ayMetni, kisaTarihMetni,
 } from "./ortak.js";
 const { invoke } = window.__TAURI__.core;
 const $ = (id) => document.getElementById(id);
 
 // Pencere verisi (tepsi verir): { toplanti: true } toplantı açıksa; { sekme } açılacak sekme.
 const veri = (await pencereVerisi()) ?? {};
-// Sunucudaki tercihler (en fazla 1,5 sn beklenir; yoksa son bilinenle açılır).
-const tercihYaniti = tercihleriYenile();
-await Promise.race([tercihYaniti, new Promise((r) => setTimeout(r, 1500))]);
-cevir();
+// Sunucudaki tercihler ve sabit metinlerin çevirisi ortak.js açılışında yapılır.
+const tercihYaniti = tercihHazir;
 if (veri.toplanti) $("toplanti-dugme").textContent = t("Toplantı bitti");
 
 // Kısayollar tepsiye "ne açılsın" diye döner; pencereyi tepsi açar, bu pencere kapanır.

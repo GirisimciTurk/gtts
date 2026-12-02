@@ -12,7 +12,7 @@
   <div class="hata" id="hata"></div>
   <div class="dugmeler"><button id="kapat">Kapat</button></div>
   <script type="module">
-    import { kapat, api, saatMetni, gunMetni, el } from "./ortak.js";
+    import { kapat, api, saatMetni, gunMetni, el, t } from "./ortak.js";
 
     const liste = document.getElementById("liste");
     const hata = document.getElementById("hata");
@@ -20,16 +20,16 @@
 
     async function yukle() {
       const r = await api("GET", "/agent/meeting/suggestions");
-      if (r.durum !== 200) { hata.textContent = r.govde?.hata ?? "Öneriler alınamadı."; return; }
+      if (r.durum !== 200) { hata.textContent = r.govde?.hata ?? t("Öneriler alınamadı."); return; }
       if (!r.govde.oneriler.length) return kapat();
       liste.replaceChildren(...r.govde.oneriler.map((o) => {
         const karar = async (k) => {
           const s = await api("POST", `/agent/meeting/suggestions/${o.oneri_id}`, { karar: k });
-          if (s.durum === 200) yukle(); else hata.textContent = s.govde?.hata ?? "Kaydedilemedi.";
+          if (s.durum === 200) yukle(); else hata.textContent = s.govde?.hata ?? t("Kaydedilemedi.");
         };
         return el("div", { class: "satir" },
           el("span", { class: "baslik" },
-            `${o.duzenleyen.ad_soyad ?? "Bir çalışma arkadaşın"} · ${gunMetni(o.baslangic)} ${saatMetni(o.baslangic)} – ${o.bitis ? saatMetni(o.bitis) : "sürüyor"}`),
+            `${o.duzenleyen.ad_soyad ?? t("Bir çalışma arkadaşın")} · ${gunMetni(o.baslangic)} ${saatMetni(o.baslangic)} – ${o.bitis ? saatMetni(o.bitis) : t("sürüyor")}`),
           el("button", { onclick: () => karar("RED") }, "Katılmadım"),
           el("button", { class: "ana", onclick: () => karar("KABUL") }, "Kabul et"));
       }));

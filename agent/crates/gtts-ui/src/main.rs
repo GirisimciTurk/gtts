@@ -87,6 +87,12 @@ async fn ek_yukle(state: State<'_, UiState>, request: tauri::ipc::Request<'_>) -
     Ok(ApiResult { durum, govde })
 }
 
+/// Pencere başlığı (Ayarlar'daki dile çevrilmiş başlık; sayfa yüklenince ortak.js verir).
+#[tauri::command]
+fn baslik(window: WebviewWindow, metin: String) {
+    let _ = window.set_title(&metin.chars().take(100).collect::<String>());
+}
+
 #[tauri::command]
 fn kapat(window: WebviewWindow) {
     let _ = window.close();
@@ -115,7 +121,7 @@ fn main() {
 
     tauri::Builder::default()
         .manage(UiState { data, client: OnceCell::new() })
-        .invoke_handler(tauri::generate_handler![ajan_durumu, ek_yukle, pencere_verisi, api, kapat, ertele, sonuc])
+        .invoke_handler(tauri::generate_handler![ajan_durumu, baslik, ek_yukle, pencere_verisi, api, kapat, ertele, sonuc])
         .setup(move |app| {
             WebviewWindowBuilder::new(app, id, WebviewUrl::App(format!("{id}.html").into()))
                 .title(title)

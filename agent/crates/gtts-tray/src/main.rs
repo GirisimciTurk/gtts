@@ -76,13 +76,15 @@ fn due_reminders(
             continue;
         }
         let dk = (kalan.num_seconds() + 59) / 60;
-        let baslik = format!("{dk} dk sonra toplantı: {}", m["baslik"].as_str().unwrap_or("Toplantı"));
-        let govde = format!(
-            "{}–{} · düzenleyen {}",
-            bas.with_timezone(&Local).format("%H:%M"),
-            bit.with_timezone(&Local).format("%H:%M"),
-            m["duzenleyen"]["ad_soyad"].as_str().unwrap_or("?")
-        );
+        let baslik = ui_common::tr("{dk} dk sonra toplantı: {baslik}")
+            .replace("{dk}", &dk.to_string())
+            .replace("{baslik}", m["baslik"].as_str().unwrap_or(ui_common::tr("Toplantı")));
+        // Saat biçimi Ayarlar'daki saat sistemine uyar.
+        let fmt = if ui_common::twelve_hour() { "%-I:%M %p" } else { "%H:%M" };
+        let govde = ui_common::tr("{bas}–{bit} · düzenleyen {ad}")
+            .replace("{bas}", &bas.with_timezone(&Local).format(fmt).to_string())
+            .replace("{bit}", &bit.with_timezone(&Local).format(fmt).to_string())
+            .replace("{ad}", m["duzenleyen"]["ad_soyad"].as_str().unwrap_or("?"));
         out.push((baslik, govde));
     }
     out
@@ -302,6 +304,17 @@ async fn main() {
         let mut tick = tokio::time::interval(NOTIFICATION_POLL);
         loop {
             tick.tick().await;
+            // Ayarlar'daki dil ve saat sistemi: değiştiyse menü yeniden çizilir.
+            if let Ok((200, p)) = notify_client.api("GET", "/agent/preferences", None).await {
+                let dil = ui_common::set_english(p["tercihler"]["dil"] == "en");
+                let saat = ui_common::set_twelve_hour(p["tercihler"]["saat_sistemi"] == 12);
+                if dil || saat {
+                    let simdiki = notify_client.status.borrow().clone();
+                    if let Some(t) = &notify_tray {
+                        t.set_status(simdiki).await;
+                    }
+                }
+            }
             let goster = notify_client.status.borrow().as_ref().is_some_and(|s| s.sahiplik != "KISISEL" || s.toplaniyor);
             if !goster {
                 continue;
