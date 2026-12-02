@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# Logo dosyalarından ajanın simgelerini üretir (ImageMagick 7 + librsvg). Logo değişince çalıştırın:
+#   assets/simgeler.sh
+# Kaynaklar: assets/logo.jpeg (tam logo), assets/isaret.svg (işaret, saydam),
+# assets/simge.svg (koyu zeminli uygulama simgesi), assets/isaret-tepsi*.svg (tepsi için kalın çizgili işaret).
+set -euo pipefail
+cd "$(dirname "$0")/.."
+ui=agent/crates/gtts-ui
+tray=agent/crates/gtts-tray/icons
+mkdir -p "$tray"
+svg() { magick -background none -density "$3" "$1" -resize "$2x$2" "PNG32:$4"; }
+
+# Pencere ve uygulama simgeleri (Tauri).
+svg assets/simge.svg 32 300 "$ui/icons/32x32.png"
+svg assets/simge.svg 128 300 "$ui/icons/128x128.png"
+svg assets/simge.svg 512 600 "$ui/icons/icon.png"
+magick -background none -density 600 assets/simge.svg -define icon:auto-resize=256,64,48,32,24,16 "$ui/icons/icon.ico"
+svg assets/isaret-tepsi.svg 64 300 "$ui/icons/tray.png"
+svg assets/isaret-tepsi-gri.svg 64 300 "$ui/icons/tray-gri.png"
+
+# Pencerelerde: başlıktaki işaret ve "Hakkında"daki tam logo.
+cp assets/isaret.svg "$ui/ui/isaret.svg"
+magick assets/logo.jpeg -resize 256x256 -strip -quality 90 "$ui/ui/logo.jpg"
+
+# Tepsi simgesi: ham RGBA (tepsi resim çözücü içermez; include_bytes! ile gömülür).
+for n in 22 32 48; do
+  magick -background none -density 300 assets/isaret-tepsi.svg -resize "${n}x${n}" -depth 8 "RGBA:$tray/isaret-$n.rgba"
+  magick -background none -density 300 assets/isaret-tepsi-gri.svg -resize "${n}x${n}" -depth 8 "RGBA:$tray/isaret-gri-$n.rgba"
+done

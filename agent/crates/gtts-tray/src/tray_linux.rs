@@ -65,10 +65,10 @@ pub async fn spawn(cmd: mpsc::UnboundedSender<TrayCommand>) -> Option<Tray> {
 }
 
 /// ksni ARGB32 (ağ bayt sırası) ister; ortak RGBA simgeden çevrilir.
-fn clock_icon(size: i32, active: bool) -> Icon {
-    let rgba = crate::ui_common::clock_rgba(size as u32, active);
+fn logo_icon(size: u32, active: bool) -> Icon {
+    let rgba = crate::ui_common::logo_rgba(size, active);
     let data = rgba.as_chunks::<4>().0.iter().flat_map(|&[r, g, b, a]| [a, r, g, b]).collect();
-    Icon { width: size, height: size, data }
+    Icon { width: size as i32, height: size as i32, data }
 }
 
 impl ksni::Tray for GttsTray {
@@ -82,7 +82,7 @@ impl ksni::Tray for GttsTray {
 
     fn icon_pixmap(&self) -> Vec<Icon> {
         let active = self.status.as_ref().is_some_and(|s| s.toplaniyor);
-        vec![clock_icon(22, active), clock_icon(32, active), clock_icon(48, active)]
+        crate::ui_common::ICON_SIZES.into_iter().map(|n| logo_icon(n, active)).collect()
     }
 
     /// Simgeye sol tık: "Bugünüm" paneli (menü sağ tıkla açılır).

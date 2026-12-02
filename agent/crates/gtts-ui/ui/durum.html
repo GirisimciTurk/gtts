@@ -6,73 +6,80 @@
 <link rel="stylesheet" href="ortak.css">
 <style>
   [hidden] { display: none !important; }
-  body { padding: 16px; }
-  header { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 12px; }
-  header h1 { margin: 0; }
+  html, body { height: 100%; }
+  body { padding: 16px; box-sizing: border-box; display: flex; flex-direction: column; overflow: hidden; }
+  header { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 12px; }
+  header h1 { margin: 0; display: flex; align-items: center; gap: 8px; }
+  header h1 img { width: 26px; height: 26px; }
   .tarih { color: GrayText; font-size: 13px; }
+  main { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  main > div { min-height: 0; display: flex; flex-direction: column; }
   .kayit { display: flex; align-items: center; gap: 8px; padding: 7px 10px; border-radius: 6px; margin-bottom: 14px;
            background: color-mix(in srgb, CanvasText 6%, Canvas); font-size: 13px; }
   .nokta { width: 9px; height: 9px; border-radius: 50%; background: #94a3b8; flex: none; }
   .kayit.acik .nokta { background: #16a34a; }
   .kayit.cevrimdisi .nokta { background: #d97706; }
-  .buyuk { display: flex; align-items: baseline; gap: 6px; }
-  .buyuk strong { font-size: 28px; font-weight: 600; font-variant-numeric: tabular-nums; }
-  .cubuk { height: 8px; border-radius: 4px; background: color-mix(in srgb, CanvasText 10%, Canvas); overflow: hidden; margin: 6px 0 12px; }
+  .buyuk strong { display: block; font-size: 30px; font-weight: 600; line-height: 1.1; font-variant-numeric: tabular-nums; }
+  .buyuk .sure { font-size: 12px; }
+  .cubuk { height: 8px; border-radius: 4px; background: color-mix(in srgb, CanvasText 10%, Canvas); overflow: hidden; margin: 8px 0 12px; }
   .cubuk div { height: 100%; background: #2563eb; width: 0; transition: width .3s; }
   .cubuk.asim div { background: #d97706; }
-  dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 0 0 14px; font-size: 13px; }
+  dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 0 0 12px; font-size: 13px; }
   dt { color: GrayText; }
   dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
-  .bilgi { font-size: 13px; }
-  .bildirim { font-size: 13px; padding: 6px 8px; border-left: 3px solid #2563eb; background: color-mix(in srgb, #2563eb 6%, Canvas); border-radius: 0 6px 6px 0; }
-  .bildirim .alt { margin: 0; font-size: 12px; }
-  .kisayollar { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
-  .kisayollar button { padding: 8px 10px; text-align: left; }
-  .kisayollar button.genis { grid-column: 1 / -1; }
-  footer { margin-top: 10px; font-size: 11px; color: GrayText; text-align: center; }
+  .bilgi { font-size: 12px; margin: auto 0 0; flex-direction: column; align-items: stretch; gap: 6px; }
+  section { margin-bottom: 12px; }
+  .bildirim { font-size: 12px; padding: 5px 8px; border-left: 3px solid #2563eb; background: color-mix(in srgb, #2563eb 6%, Canvas); border-radius: 0 6px 6px 0; }
+  .bildirim div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .bildirim .alt { margin: 0; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .kisayollar { display: grid; gap: 6px; }
+  .kisayollar button { padding: 7px 10px; text-align: left; }
+  footer { margin-top: 8px; font-size: 11px; color: GrayText; text-align: center; }
+  .hata { margin-top: 4px; min-height: 0; font-size: 12px; }
 </style>
 </head>
 <body>
   <header>
-    <h1>Bugünüm</h1>
+    <h1><img src="isaret.svg" alt="GTTS">Bugünüm</h1>
     <span class="tarih" id="tarih"></span>
   </header>
 
-  <div class="kayit" id="kayit"><span class="nokta"></span><span id="kayit-metni">Ajan servisine bağlanılıyor…</span></div>
-
-  <section>
-    <div class="buyuk"><strong id="net">—</strong><span class="sure" id="beklenen"></span></div>
-    <div class="cubuk" id="cubuk"><div></div></div>
-    <dl>
-      <dt>Geliş</dt><dd id="gelis">—</dd>
-      <dt>Çıkış</dt><dd id="cikis">—</dd>
-      <dt>Toplantı</dt><dd id="toplanti">—</dd>
-      <dt>Mola</dt><dd id="mola">—</dd>
-      <dt>Açıklanmamış</dt><dd id="aciklanmamis">—</dd>
-    </dl>
-  </section>
-
-  <div class="bilgi" id="plan-uyari" hidden>
-    <span>Bugünün sabah planı henüz girilmedi.</span>
-    <button class="ana" data-ac="plan">Plan gir</button>
-  </div>
-
-  <section id="bildirimler" hidden>
-    <h2>Son bildirimler</h2>
-    <div class="liste" id="bildirim-listesi"></div>
-  </section>
-
-  <section>
-    <h2>Kısayollar</h2>
-    <div class="kisayollar">
-      <button data-ac="basla" class="genis" id="basla" hidden>Güne başla</button>
-      <button data-ac="toplanti" id="toplanti-dugme">Toplantıya giriyorum</button>
-      <button data-ac="plan">Sabah planı</button>
-      <button data-ac="rapor">Akşam raporu</button>
-      <button data-ac="saha">Saha bildirimi</button>
-      <button data-ac="izin" class="genis">İzin talebi</button>
+  <main>
+    <div>
+      <div class="kayit" id="kayit"><span class="nokta"></span><span id="kayit-metni">Ajan servisine bağlanılıyor…</span></div>
+      <div class="buyuk"><strong id="net">—</strong><span class="sure" id="beklenen"></span></div>
+      <div class="cubuk" id="cubuk"><div></div></div>
+      <dl>
+        <dt>Geliş</dt><dd id="gelis">—</dd>
+        <dt>Çıkış</dt><dd id="cikis">—</dd>
+        <dt>Toplantı</dt><dd id="toplanti">—</dd>
+        <dt>Mola</dt><dd id="mola">—</dd>
+        <dt>Açıklanmamış</dt><dd id="aciklanmamis">—</dd>
+      </dl>
+      <div class="bilgi" id="plan-uyari" hidden>
+        <span>Bugünün sabah planı henüz girilmedi.</span>
+        <button class="ana" data-ac="plan">Plan gir</button>
+      </div>
     </div>
-  </section>
+
+    <div>
+      <section>
+        <h2>Kısayollar</h2>
+        <div class="kisayollar">
+          <button data-ac="basla" id="basla" hidden>Güne başla</button>
+          <button data-ac="toplanti" id="toplanti-dugme">Toplantıya giriyorum</button>
+          <button data-ac="plan">Sabah planı</button>
+          <button data-ac="rapor">Akşam raporu</button>
+          <button data-ac="saha">Saha bildirimi</button>
+          <button data-ac="izin">İzin talebi</button>
+        </div>
+      </section>
+      <section id="bildirimler" hidden>
+        <h2>Son bildirimler</h2>
+        <div class="liste" id="bildirim-listesi"></div>
+      </section>
+    </div>
+  </main>
 
   <div class="hata" id="hata"></div>
   <footer id="guncelleme"></footer>
@@ -121,7 +128,7 @@
         const o = r.govde.ozet;
         $("tarih").textContent = tarihMetni(o.tarih) + (GUN[o.gun_durumu] ? ` · ${GUN[o.gun_durumu]}` : "");
         $("net").textContent = sure(o.net_calisma_sn);
-        $("beklenen").textContent = o.beklenen_sn ? `/ ${sure(o.beklenen_sn)} net çalışma` : "net çalışma";
+        $("beklenen").textContent = o.beklenen_sn ? `net çalışma · beklenen ${sure(o.beklenen_sn)}` : "net çalışma";
         const oran = o.beklenen_sn ? o.net_calisma_sn / o.beklenen_sn : 0;
         $("cubuk").firstElementChild.style.width = `${Math.min(100, oran * 100)}%`;
         $("cubuk").classList.toggle("asim", o.gunluk_sinir_asildi || oran > 1);
@@ -134,12 +141,12 @@
         $("plan-uyari").hidden = !planGerekli;
       }
 
-      // Son 24 saatin okunmamış bildirimleri (en fazla 3).
+      // Son 24 saatin okunmamış bildirimleri (en fazla 2; kare pencereye sığsın).
       const b = await api("GET", "/agent/notifications?sonra=0");
-      const liste = b.durum === 200 ? b.govde.bildirimler.slice(-3).reverse() : [];
+      const liste = b.durum === 200 ? b.govde.bildirimler.slice(-2).reverse() : [];
       $("bildirimler").hidden = liste.length === 0;
       $("bildirim-listesi").replaceChildren(
-        ...liste.map((n) => el("div", { class: "bildirim" }, el("div", {}, n.baslik), n.govde ? el("p", { class: "alt" }, n.govde) : null)),
+        ...liste.map((n) => el("div", { class: "bildirim", title: n.govde ? `${n.baslik}\n${n.govde}` : n.baslik }, el("div", {}, n.baslik), n.govde ? el("p", { class: "alt" }, n.govde) : null)),
       );
 
       $("guncelleme").textContent = `Son güncelleme ${saatMetni(new Date().toISOString())} · 30 sn'de bir yenilenir`;

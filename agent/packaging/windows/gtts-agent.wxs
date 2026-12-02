@@ -17,6 +17,9 @@
     <MajorUpgrade AllowSameVersionUpgrades="yes" DowngradeErrorMessage="Bu bilgisayarda daha yeni bir GTTS ajanı kurulu." />
     <MediaTemplate EmbedCab="yes" />
     <Property Id="ARPNOMODIFY" Value="1" />
+    <!-- "Programlar ve Özellikler"deki simge: GTTS logosu (assets/simgeler.sh üretir). -->
+    <Icon Id="gtts.ico" SourceFile="$(sys.SOURCEFILEDIR)..\..\crates\gtts-ui\icons\icon.ico" />
+    <Property Id="ARPPRODUCTICON" Value="gtts.ico" />
 
     <!-- Ayarlar: komut satırında verilmezse önceki kurulumun değerleri kullanılır. -->
     <Property Id="SERVER_URL" Secure="yes" />

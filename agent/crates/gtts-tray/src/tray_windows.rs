@@ -25,7 +25,7 @@ use windows_sys::Win32::{
 
 use crate::{
     TrayCommand,
-    ui_common::{can_start_day, clock_rgba, status_text},
+    ui_common::{can_start_day, logo_rgba, status_text},
 };
 
 enum Update {
@@ -147,7 +147,7 @@ pub async fn notify(tray: Option<&Tray>, baslik: &str, govde: &str) {
 }
 
 fn icon(active: bool) -> Option<Icon> {
-    Icon::from_rgba(clock_rgba(32, active), 32, 32).ok()
+    Icon::from_rgba(logo_rgba(32, active).to_vec(), 32, 32).ok()
 }
 
 fn command(id: &str) -> Option<TrayCommand> {

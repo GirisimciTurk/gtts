@@ -1,4 +1,4 @@
-//! Tepsinin platformdan bağımsız parçaları: durum metni ve saat simgesi.
+//! Tepsinin platformdan bağımsız parçaları: durum metni ve logo simgesi.
 
 use gtts_agent_core::ipc::Status;
 
@@ -16,27 +16,21 @@ pub fn can_start_day(status: Option<&Status>) -> bool {
     status.is_some_and(|s| s.sahiplik == "KISISEL" && !s.toplaniyor)
 }
 
-/// Saat simgesi, RGBA. Kayıt yapılmıyorsa gri (şartname: toplama durumu her zaman görünür).
-pub fn clock_rgba(size: u32, active: bool) -> Vec<u8> {
-    let (r, g, b) = if active { (37u8, 99u8, 235u8) } else { (148, 163, 184) };
-    let c = (size as f32 - 1.0) / 2.0;
-    let radius = size as f32 / 2.0 - 1.0;
-    let hand = (size / 12).max(1) as f32 / 2.0;
-    let mut data = Vec::with_capacity((size * size * 4) as usize);
-    for y in 0..size {
-        for x in 0..size {
-            let (dx, dy) = (x as f32 - c, y as f32 - c);
-            let inside = dx * dx + dy * dy <= radius * radius;
-            // Akrep yukarı, yelkovan sağa.
-            let on_hand = (dx.abs() <= hand && dy <= 0.0 && -dy <= radius * 0.55) || (dy.abs() <= hand && dx >= 0.0 && dx <= radius * 0.45);
-            data.extend_from_slice(&match (inside, on_hand) {
-                (true, true) => [255, 255, 255, 255],
-                (true, false) => [r, g, b, 255],
-                _ => [0, 0, 0, 0],
-            });
-        }
+/// Tepsi simgesinin boyutları (piksel).
+#[cfg_attr(windows, allow(dead_code))] // Windows tek boyut (32) kullanır.
+pub const ICON_SIZES: [u32; 3] = [22, 32, 48];
+
+/// GTTS işareti, RGBA (`assets/simgeler.sh` üretir). Kayıt yapılmıyorsa gri (şartname: toplama
+/// durumu her zaman görünür). Yalnızca `ICON_SIZES` boyutları vardır.
+pub fn logo_rgba(size: u32, active: bool) -> &'static [u8] {
+    match (size, active) {
+        (22, true) => include_bytes!("../icons/isaret-22.rgba"),
+        (22, false) => include_bytes!("../icons/isaret-gri-22.rgba"),
+        (48, true) => include_bytes!("../icons/isaret-48.rgba"),
+        (48, false) => include_bytes!("../icons/isaret-gri-48.rgba"),
+        (_, true) => include_bytes!("../icons/isaret-32.rgba"),
+        (_, false) => include_bytes!("../icons/isaret-gri-32.rgba"),
     }
-    data
 }
 
 #[cfg(test)]
@@ -45,11 +39,20 @@ mod tests {
 
     #[test]
     fn simge_boyutu_ve_renk() {
-        let icon = clock_rgba(32, true);
-        assert_eq!(icon.len(), 32 * 32 * 4);
-        assert_eq!(&icon[0..4], &[0, 0, 0, 0]); // köşe saydam
-        let i = ((16 * 32 + 6) * 4) as usize;
-        assert_eq!(&icon[i..i + 4], &[37, 99, 235, 255]);
-        assert_eq!(&clock_rgba(32, false)[i..i + 4], &[148, 163, 184, 255]);
+        for n in ICON_SIZES {
+            for active in [true, false] {
+                assert_eq!(logo_rgba(n, active).len(), (n * n * 4) as usize, "{n} {active}");
+            }
+        }
+        let px = |active: bool| {
+            let d = logo_rgba(48, active);
+            let i = ((24 * 48 + 24) * 4) as usize; // dikey çubuğun ortası
+            [d[i], d[i + 1], d[i + 2], d[i + 3]]
+        };
+        assert_eq!(&logo_rgba(32, true)[0..4], &[0, 0, 0, 0]); // köşe saydam
+        assert_eq!(px(true)[3], 255);
+        let (renkli, gri) = (px(true), px(false));
+        assert!(renkli[1] > renkli[0] + 80, "yeşil: {renkli:?}");
+        assert!(gri[0].abs_diff(gri[1]) < 30 && gri[1].abs_diff(gri[2]) < 40, "gri: {gri:?}");
     }
 }
