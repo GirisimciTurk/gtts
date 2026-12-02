@@ -156,3 +156,47 @@ export const CustomerTimeResponse = z.object({
   saha_ziyaretleri: z.array(CustomerFieldVisit),
 });
 export type CustomerTimeResponse = z.infer<typeof CustomerTimeResponse>;
+
+/**
+ * GET /crm-reports/meeting-load — toplantı yükü: kişi ve ekip başına haftalık toplantı saati ve
+ * toplantının net çalışmaya oranı. Yalnızca yöneticiler, yalnızca kendi alt birimleri.
+ */
+export const MeetingLoadQuery = z.object({
+  from: z.iso.date(),
+  to: z.iso.date(),
+  birim: z.uuid().optional(),
+  format: z.enum(["json", "csv", "xlsx"]).default("json"),
+  /** CSV'de hangi tablo (XLSX iki sayfayı da içerir). */
+  gorunum: z.enum(["kisi", "ekip"]).default("kisi"),
+});
+
+const MeetingLoadTotals = z.object({
+  toplanti_sn: z.number().int(),
+  /** Net çalışma (mola dışı süre). */
+  calisma_sn: z.number().int(),
+  /** toplanti_sn / calisma_sn, 0–1; çalışma yoksa 0. */
+  oran: z.number(),
+  /** Hafta başına toplantı süresi, `haftalar` ile aynı sırada. */
+  haftalik: z.array(z.number().int()),
+  /** Çalışılan hafta başına ortalama toplantı süresi. */
+  haftalik_ortalama_sn: z.number().int(),
+});
+
+export const MeetingLoadResponse = z.object({
+  from: z.iso.date(),
+  to: z.iso.date(),
+  /** Hafta başlangıçları (Pazartesi). */
+  haftalar: z.array(z.iso.date()),
+  kisiler: z.array(
+    MeetingLoadTotals.extend({
+      employee_id: z.uuid(),
+      crm_personel_id: z.string(),
+      ad_soyad: z.string().nullable(),
+      /** Aralıktaki son çalışma gününün birimi. */
+      birim: z.object({ id: z.uuid(), ad: z.string() }).nullable(),
+    }),
+  ),
+  ekipler: z.array(MeetingLoadTotals.extend({ id: z.uuid(), ad: z.string(), kisi_sayisi: z.number().int() })),
+  toplam: MeetingLoadTotals.extend({ kisi_sayisi: z.number().int() }),
+});
+export type MeetingLoadResponse = z.infer<typeof MeetingLoadResponse>;

@@ -73,8 +73,8 @@ export function periods(from: string, to: string, donem: "hafta" | "ay"): string
 }
 
 /**
- * Kapsamdaki birimlerin mola dışı zaman aralıkları, etiketleriyle: (employee_id, is_gunu, sn, task_id,
- * musteri, proje, is_turu, departman). `from`/`to` verilmezse tarih süzgeci yoktur.
+ * Kapsamdaki birimlerin mola dışı zaman aralıkları, etiketleriyle: (employee_id, is_gunu, task_id, kategori,
+ * unit_id, sn, musteri, proje, is_turu, departman). `from`/`to` verilmezse tarih süzgeci yoktur.
  */
 export function entries(kapsam: string[], from: string | null, to: string | null): SQL {
   const birimler = sql`ARRAY[${sql.join(kapsam.length ? kapsam.map((u) => sql`${u}::uuid`) : [sql`NULL::uuid`], sql`, `)}]`;
@@ -92,7 +92,7 @@ export function entries(kapsam: string[], from: string | null, to: string | null
         SELECT DISTINCT ON (unit_id) unit_id, departman_id FROM bolum
         ORDER BY unit_id, (tur = 'SIRKET' AND departman_id <> unit_id), (tur = 'EKIP')
     )
-    SELECT te.employee_id, te.is_gunu, te.task_id,
+    SELECT te.employee_id, te.is_gunu, te.task_id, te.kategori, te.unit_id,
            EXTRACT(EPOCH FROM te.bitis - te.baslangic)::int AS sn,
            COALESCE(t.crm_musteri_id, ce.crm_musteri_id, fd.crm_musteri_id) AS musteri,
            COALESCE(t.proje_id, ce.proje_id)::text AS proje,

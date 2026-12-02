@@ -8,7 +8,7 @@ import { randomUUID } from "node:crypto";
 import { inflateRawSync } from "node:zlib";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import type { CustomerTimeResponse, TimeByResponse } from "@gtts/api";
+import type { CustomerTimeResponse, MeetingLoadResponse, TimeByResponse } from "@gtts/api";
 import { buildApp } from "../src/app.js";
 import { createDb } from "../src/db/client.js";
 import { migrate } from "../src/db/migrate.js";
@@ -258,6 +258,47 @@ describe.skipIf(!url)("GET /crm-reports/time-by", () => {
 
       const y = (await kart("yaz", "M-3")).json<CustomerTimeResponse>();
       expect(y).toMatchObject({ toplam_sn: 0, ilk_tarih: null, saha_ziyaretleri: [], gorevler: [] });
+    });
+  });
+
+  describe("toplantı yükü", () => {
+    const yuk = async (kim: keyof typeof k, query: string) =>
+      app.inject({ method: "GET", url: `/api/v1/crm-reports/meeting-load?${query}`, headers: { authorization: `Bearer ${await auth.userToken(kim)}` } });
+
+    it("kişi ve ekip başına toplantı saati, oran ve haftalık ortalama", async () => {
+      expect((await yuk("ayse", EKIM)).statusCode).toBe(403);
+      expect((await yuk("liderA", "from=2026-10-31&to=2026-10-01")).statusCode).toBe(400);
+
+      const r = await yuk("liderA", EKIM);
+      expect(r.statusCode, r.body).toBe(200);
+      const a = r.json<MeetingLoadResponse>();
+      expect(a.haftalar).toEqual(["2026-09-28", "2026-10-05", "2026-10-12", "2026-10-19", "2026-10-26"]);
+      // Ayşe: 1 sa toplantı / 9 sa net çalışma (mola sayılmaz); toplantı 5 Ekim haftasında, 2 haftada çalıştı.
+      expect(a.kisiler.map((x) => x.crm_personel_id)).toEqual(["ayse", "cem"]);
+      expect(a.kisiler[0]).toMatchObject({ toplanti_sn: SAAT, calisma_sn: 9 * SAAT, oran: 0.111, haftalik: [0, SAAT, 0, 0, 0], haftalik_ortalama_sn: SAAT / 2 });
+      expect(a.kisiler[0]!.birim).toEqual({ id: u.a, ad: "Ekip A" });
+      // Cem'in Ekip B'deki günü lider A'nın kapsamında değil.
+      expect(a.kisiler[1]).toMatchObject({ toplanti_sn: 0, calisma_sn: 5 * SAAT, birim: { id: u.a, ad: "Ekip A" } });
+      expect(a.ekipler).toEqual([expect.objectContaining({ id: u.a, ad: "Ekip A", kisi_sayisi: 2, toplanti_sn: SAAT, calisma_sn: 14 * SAAT, oran: 0.071 })]);
+      expect(a.toplam).toMatchObject({ kisi_sayisi: 2, toplanti_sn: SAAT, calisma_sn: 14 * SAAT });
+
+      const y = (await yuk("yaz", EKIM)).json<MeetingLoadResponse>();
+      expect(y.ekipler.map((e) => e.ad)).toEqual(["Ekip A", "Ekip B"]);
+      // Kişinin birimi aralıktaki son çalışma gününün birimi.
+      expect(y.kisiler.find((x) => x.crm_personel_id === "cem")!.birim?.ad).toBe("Ekip B");
+    });
+
+    it("CSV kişi ve ekip tablosu, XLSX", async () => {
+      const c = await yuk("yaz", `${EKIM}&format=csv&gorunum=ekip`);
+      expect(c.headers["content-disposition"]).toContain("toplanti-yuku-2026-10-01-2026-10-31-ekip.csv");
+      const satirlar = c.body.replace(/^\uFEFF/, "").trim().split("\r\n");
+      expect(satirlar[0]!.split(";").slice(0, 6)).toEqual(["Ekip", "Kişi", "Toplantı (sa)", "Net çalışma (sa)", "Toplantı oranı (%)", "Haftalık ortalama (sa)"]);
+      expect(satirlar[1]).toMatch(/^Ekip A;2;1,00;14,00;7,1;/);
+      const k1 = await yuk("yaz", `${EKIM}&format=csv`);
+      expect(k1.body.split("\r\n")[1]).toMatch(/^ayse;ayse;Ekip A;1,00;9,00;11,1;0,50;0,00;1,00;0,00/);
+      const x = await yuk("yaz", `${EKIM}&format=xlsx`);
+      expect(x.statusCode).toBe(200);
+      expect(x.rawPayload.subarray(0, 2).toString()).toBe("PK");
     });
   });
 });

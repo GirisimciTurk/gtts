@@ -13,10 +13,12 @@
  *   (ayrıntı: `reports/time-by.ts`). CSV ve XLSX bordro çıktısıyla aynı kurallarla yazılır.
  * - `GET /crm-reports/customers/{musteri}?birim=`: CRM müşteri kartındaki zaman sekmesi (bu ay ve toplam
  *   süre, en çok zaman alan görevler, saha ziyaretleri); aynı yetki ve kapsamla.
+ * - `GET /crm-reports/meeting-load?from=&to=&birim=&format=&gorunum=`: toplantı yükü; kişi ve ekip başına
+ *   haftalık toplantı saati ve net çalışmaya oranı; aynı yetki ve kapsamla (ayrıntı: `reports/meeting-load.ts`).
  */
 import { sql } from "drizzle-orm";
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
-import { CustomerTimeParams, CustomerTimeQuery, CustomerTimeResponse, ErrorResponse, PayrollQuery, PayrollResponse, TimeByQuery, TimeByResponse, type DayStatus, type PayrollEmployee, type Preferences } from "@gtts/api";
+import { CustomerTimeParams, CustomerTimeQuery, CustomerTimeResponse, ErrorResponse, MeetingLoadQuery, MeetingLoadResponse, PayrollQuery, PayrollResponse, TimeByQuery, TimeByResponse, type DayStatus, type PayrollEmployee, type Preferences } from "@gtts/api";
 import { queryRows, type Db } from "../db/client.js";
 import { requireUser, type AuthUser, type UserAuthOptions } from "../auth/user-token.js";
 import { HttpError } from "../http-error.js";
@@ -26,6 +28,7 @@ import { addDays, businessDayOf } from "../compute/tz.js";
 import { loadPreferences } from "../preferences.js";
 import { xlsx, type Hucre, type Sayfa } from "../reports/xlsx.js";
 import { TIME_BY_MAX_DAYS, customerTime, timeBy, timeByScope, timeBySheet } from "../reports/time-by.js";
+import { meetingLoad, meetingLoadSheet } from "../reports/meeting-load.js";
 
 const errors = { 400: ErrorResponse, 401: ErrorResponse, 403: ErrorResponse, 404: ErrorResponse, 503: ErrorResponse };
 const security = [{ crmKullanici: [] }];
@@ -204,6 +207,24 @@ export function csv(sayfa: Sayfa, bolge: string): string {
   return "\uFEFF" + [sayfa.basliklar.map(hucre).join(";"), ...sayfa.satirlar.map(satir)].join("\r\n") + "\r\n";
 }
 
+/** Tarih aralığı denetimi (birimlere harcanan zaman ve toplantı yükü). */
+function checkRange(from: string, to: string): void {
+  if (from > to) throw new HttpError(400, "Başlangıç tarihi bitişten sonra olamaz");
+  if ((Date.parse(to) - Date.parse(from)) / 86_400_000 + 1 > TIME_BY_MAX_DAYS) {
+    throw new HttpError(400, `Tarih aralığı en fazla ${TIME_BY_MAX_DAYS} gün olabilir`);
+  }
+}
+
+/** Yöneticinin görebildiği birimler; yönetici değilse ya da birim kapsam dışındaysa 403. */
+async function managerScope(db: Db, user: AuthUser, birim: string | undefined): Promise<string[]> {
+  const kapsam = await timeByScope(db, user.employeeId, birim);
+  if (kapsam === "yonetici-degil") throw new HttpError(403, "Bu raporu yalnızca yöneticiler alır");
+  if (kapsam === "birim-disinda") throw new HttpError(403, "Bu birim yönettiğiniz birimler arasında değil");
+  return kapsam;
+}
+
+const XLSX_TURU = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+
 export const reportRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPluginAsyncZod =>
   async function (app) {
     app.addHook("preHandler", requireUser(db, auth));
@@ -238,7 +259,7 @@ export const reportRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPlugi
           // Excel dosyasında iki sayfa: kişi başına özet ve gün başına satırlar.
           const dosya = xlsx([payrollSheet(sonuc, "ozet", tercih.dil), payrollSheet(sonuc, "gunluk", tercih.dil)]);
           return reply
-            .type("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+            .type(XLSX_TURU)
             .header("content-disposition", `attachment; filename="${kok}.xlsx"`)
             .send(dosya as unknown as PayrollResponse);
         }
@@ -264,13 +285,8 @@ export const reportRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPlugi
       async (req, reply) => {
         const user = req.authUser!;
         const { boyut, from, to, birim, format } = req.query;
-        if (from > to) throw new HttpError(400, "Başlangıç tarihi bitişten sonra olamaz");
-        if ((Date.parse(to) - Date.parse(from)) / 86_400_000 + 1 > TIME_BY_MAX_DAYS) {
-          throw new HttpError(400, `Tarih aralığı en fazla ${TIME_BY_MAX_DAYS} gün olabilir`);
-        }
-        const kapsam = await timeByScope(db, user.employeeId, birim);
-        if (kapsam === "yonetici-degil") throw new HttpError(403, "Bu raporu yalnızca yöneticiler alır");
-        if (kapsam === "birim-disinda") throw new HttpError(403, "Bu birim yönettiğiniz birimler arasında değil");
+        checkRange(from, to);
+        const kapsam = await managerScope(db, user, birim);
         const sonuc = await timeBy(db, { boyut, from, to }, kapsam);
         await audit(db, user.employeeId, "ZAMAN_RAPORU", `${from}/${to}`, { boyut, birim: birim ?? null, format });
         if (format === "json") return sonuc;
@@ -279,7 +295,7 @@ export const reportRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPlugi
         const kok = `zaman-${boyut}-${from}-${to}`;
         if (format === "xlsx") {
           return reply
-            .type("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+            .type(XLSX_TURU)
             .header("content-disposition", `attachment; filename="${kok}.xlsx"`)
             .send(xlsx([sayfa]) as unknown as TimeByResponse);
         }
@@ -305,13 +321,46 @@ export const reportRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPlugi
       },
       async (req) => {
         const user = req.authUser!;
-        const kapsam = await timeByScope(db, user.employeeId, req.query.birim);
-        if (kapsam === "yonetici-degil") throw new HttpError(403, "Bu raporu yalnızca yöneticiler alır");
-        if (kapsam === "birim-disinda") throw new HttpError(403, "Bu birim yönettiğiniz birimler arasında değil");
+        const kapsam = await managerScope(db, user, req.query.birim);
         const ay = businessDayOf(new Date(), user.saatDilimi).slice(0, 7);
         const sonuc = await customerTime(db, req.params.musteri, kapsam, ay);
         await audit(db, user.employeeId, "MUSTERI_ZAMANI", req.params.musteri, { birim: req.query.birim ?? null });
         return sonuc;
+      },
+    );
+
+    app.get(
+      "/crm-reports/meeting-load",
+      {
+        schema: {
+          tags: ["raporlar"],
+          summary: "Toplantı yükü: kişi ve ekip başına haftalık toplantı saati, net çalışmaya oranı (yalnızca yöneticiler, kendi alt birimleri)",
+          security,
+          querystring: MeetingLoadQuery,
+          response: { 200: MeetingLoadResponse, ...errors },
+        },
+      },
+      async (req, reply) => {
+        const user = req.authUser!;
+        const { from, to, birim, format, gorunum } = req.query;
+        checkRange(from, to);
+        const kapsam = await managerScope(db, user, birim);
+        const sonuc = await meetingLoad(db, from, to, kapsam);
+        await audit(db, user.employeeId, "TOPLANTI_YUKU", `${from}/${to}`, { birim: birim ?? null, format });
+        if (format === "json") return sonuc;
+        const tercih = (await loadPreferences(db, [user.employeeId])).get(user.employeeId) ?? { dil: "tr" as const, bolge: "tr-TR" as const };
+        const kok = `toplanti-yuku-${from}-${to}`;
+        if (format === "xlsx") {
+          return reply
+            .type(XLSX_TURU)
+            .header("content-disposition", `attachment; filename="${kok}.xlsx"`)
+            .send(xlsx([meetingLoadSheet(sonuc, "kisi", tercih.dil), meetingLoadSheet(sonuc, "ekip", tercih.dil)]) as unknown as MeetingLoadResponse);
+        }
+        return reply
+          .type("text/csv; charset=utf-8")
+          .header("content-disposition", `attachment; filename="${kok}${gorunum === "ekip" ? "-ekip" : ""}.csv"`)
+          .serializer((p: unknown) => p as string)
+          .send(csv(meetingLoadSheet(sonuc, gorunum, tercih.dil), tercih.bolge) as unknown as MeetingLoadResponse);
       },
     );
   };
