@@ -27,7 +27,7 @@ import { WEEKLY_LIMIT_SN } from "../compute/exceptions.js";
 import { addDays, businessDayOf } from "../compute/tz.js";
 import { loadPreferences } from "../preferences.js";
 import { xlsx, type Hucre, type Sayfa } from "../reports/xlsx.js";
-import { TIME_BY_MAX_DAYS, customerTime, timeBy, timeByScope, timeBySheet } from "../reports/time-by.js";
+import { checkRange, customerTime, timeBy, timeByScope, timeBySheet } from "../reports/time-by.js";
 import { meetingLoad, meetingLoadSheet } from "../reports/meeting-load.js";
 
 const errors = { 400: ErrorResponse, 401: ErrorResponse, 403: ErrorResponse, 404: ErrorResponse, 503: ErrorResponse };
@@ -207,14 +207,6 @@ export function csv(sayfa: Sayfa, bolge: string): string {
   return "\uFEFF" + [sayfa.basliklar.map(hucre).join(";"), ...sayfa.satirlar.map(satir)].join("\r\n") + "\r\n";
 }
 
-/** Tarih aralığı denetimi (birimlere harcanan zaman ve toplantı yükü). */
-function checkRange(from: string, to: string): void {
-  if (from > to) throw new HttpError(400, "Başlangıç tarihi bitişten sonra olamaz");
-  if ((Date.parse(to) - Date.parse(from)) / 86_400_000 + 1 > TIME_BY_MAX_DAYS) {
-    throw new HttpError(400, `Tarih aralığı en fazla ${TIME_BY_MAX_DAYS} gün olabilir`);
-  }
-}
-
 /** Yöneticinin görebildiği birimler; yönetici değilse ya da birim kapsam dışındaysa 403. */
 async function managerScope(db: Db, user: AuthUser, birim: string | undefined): Promise<string[]> {
   const kapsam = await timeByScope(db, user.employeeId, birim);
@@ -223,7 +215,7 @@ async function managerScope(db: Db, user: AuthUser, birim: string | undefined): 
   return kapsam;
 }
 
-const XLSX_TURU = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+export const XLSX_TURU = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
 export const reportRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPluginAsyncZod =>
   async function (app) {

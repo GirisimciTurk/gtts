@@ -33,6 +33,7 @@ import { agentDayRoutes } from "./routes/agent-day.js";
 import { agentAppRoutes } from "./routes/agent-app.js";
 import { adminRoutes } from "./routes/admin.js";
 import { reportRoutes } from "./routes/reports.js";
+import { apiClientRoutes, extRoutes } from "./routes/ext.js";
 import type { UserAuthOptions } from "./auth/user-token.js";
 import type { AgentAuthOptions } from "./auth/agent-auth.js";
 
@@ -121,6 +122,11 @@ export async function buildApp(db: Db, opts: FastifyServerOptions = {}, deps: Ap
             bearerFormat: "JWT",
             description: "CRM servis hesabının client credentials token'ı (azp = CRM_SYNC_CLIENT_ID, en fazla 1 saat)",
           },
+          apiAnahtari: {
+            type: "http",
+            scheme: "bearer",
+            description: "Dış sistem API anahtarı (gtts_…); genel müdürün tanımladığı istemciye aittir",
+          },
           // OpenAPI 3.1 türü; @fastify/swagger tipleri yalnızca 3.0 türlerini tanıyor.
           cihazSertifikasi: {
             type: "mutualTLS",
@@ -156,6 +162,8 @@ export async function buildApp(db: Db, opts: FastifyServerOptions = {}, deps: Ap
       await v1.register(syncRoutes(db, deps.userAuth ?? null));
       await v1.register(adminRoutes(db, deps.userAuth ?? null));
       await v1.register(reportRoutes(db, deps.userAuth ?? null));
+      await v1.register(apiClientRoutes(db, deps.userAuth ?? null));
+      await v1.register(extRoutes(db));
     },
     { prefix: "/api/v1" },
   );

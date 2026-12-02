@@ -21,6 +21,7 @@ import type { CustomerTimeResponse, Preferences, TimeByQuery, TimeByResponse } f
 import { queryRows, type Db } from "../db/client.js";
 import { addDays } from "../compute/tz.js";
 import type { Sayfa } from "./xlsx.js";
+import { HttpError } from "../http-error.js";
 
 /** Aralık bu kadar günü aşmıyorsa eğilim haftalık, aşıyorsa aylık. */
 export const WEEKLY_TREND_MAX_DAYS = 62;
@@ -47,7 +48,7 @@ export async function managedUnits(db: Db, employeeId: string): Promise<string[]
 }
 
 /** Birimin kendisi ve alt birimleri. */
-async function subtree(db: Db, unitId: string): Promise<string[]> {
+export async function subtree(db: Db, unitId: string): Promise<string[]> {
   const rows = await queryRows<{ id: string }>(
     db,
     sql`WITH RECURSIVE alt AS (
@@ -58,6 +59,28 @@ async function subtree(db: Db, unitId: string): Promise<string[]> {
         SELECT id FROM alt`,
   );
   return rows.map((r) => r.id);
+}
+
+/** Birimlerin kendileri ve bütün alt birimleri. */
+export async function subtrees(db: Db, unitIds: string[]): Promise<string[]> {
+  const rows = await queryRows<{ id: string }>(
+    db,
+    sql`WITH RECURSIVE alt AS (
+            SELECT id FROM org_units WHERE id = ANY(ARRAY[${sql.join(unitIds.map((u) => sql`${u}::uuid`).concat(sql`NULL::uuid`), sql`, `)}])
+            UNION
+            SELECT c.id FROM org_units c JOIN alt a ON c.ust_birim_id = a.id
+        )
+        SELECT id::text FROM alt`,
+  );
+  return rows.map((r) => r.id);
+}
+
+/** Rapor tarih aralığı denetimi: başlangıç bitişten sonra olamaz, en fazla `TIME_BY_MAX_DAYS` gün. */
+export function checkRange(from: string, to: string): void {
+  if (from > to) throw new HttpError(400, "Başlangıç tarihi bitişten sonra olamaz");
+  if ((Date.parse(to) - Date.parse(from)) / 86_400_000 + 1 > TIME_BY_MAX_DAYS) {
+    throw new HttpError(400, `Tarih aralığı en fazla ${TIME_BY_MAX_DAYS} gün olabilir`);
+  }
 }
 
 /** `from`–`to` aralığındaki dönem başlangıçları (hafta: Pazartesi; ay: ayın 1'i). */
@@ -228,7 +251,7 @@ export function timeBySheet(r: TimeByResponse, dil: Preferences["dil"]): Sayfa {
 }
 
 /** Kapsamın kök birimi (üst birimi olmayan) içerip içermediği: şirket genelini görür. */
-async function companyWide(db: Db, kapsam: string[]): Promise<boolean> {
+export async function companyWide(db: Db, kapsam: string[]): Promise<boolean> {
   if (!kapsam.length) return false;
   const [r] = await queryRows<{ var: boolean }>(
     db,
