@@ -6,8 +6,8 @@
  *   sütunda), haftalık 45 saati aşan süre ve tatilde çalışma. Kaynak kapanmış günlerin özetleridir
  *   (`daily_summaries`); süren gün yer almaz. Haftalık fazla çalışma Pazartesi–Pazar haftası üzerinden
  *   hesaplanır ve haftanın bittiği ayın çıktısına yazılır (yalnızca Türkiye'deki çalışanlar). CSV
- *   Excel'in açabileceği biçimdedir (UTF-8 BOM, `;` ayırıcı); başlıklar ve sayılar isteyenin Ayarlar'daki
- *   dil ve bölge biçimine uyar. Her çıktı denetim kaydına yazılır.
+ *   Excel'in açabileceği biçimdedir (UTF-8 BOM, `;` ayırıcı); XLSX iki sayfalıdır (özet, günlük; sayılar
+ *   biçimli hücre). Başlıklar isteyenin Ayarlar'daki diline, CSV sayıları bölge biçimine uyar. Her çıktı denetim kaydına yazılır.
  */
 import { sql } from "drizzle-orm";
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
@@ -19,6 +19,7 @@ import { audit } from "../audit.js";
 import { WEEKLY_LIMIT_SN } from "../compute/exceptions.js";
 import { addDays, businessDayOf } from "../compute/tz.js";
 import { loadPreferences } from "../preferences.js";
+import { xlsx, type Hucre, type Sayfa } from "../reports/xlsx.js";
 
 const errors = { 400: ErrorResponse, 401: ErrorResponse, 403: ErrorResponse, 404: ErrorResponse, 503: ErrorResponse };
 const security = [{ crmKullanici: [] }];
@@ -132,55 +133,69 @@ export async function payroll(db: Db, ay: string, ofis: string | undefined, now:
   return { ay, kesin, kisiler: out };
 }
 
-// ───────────── CSV ─────────────
+// ───────────── CSV ve XLSX ─────────────
 
 const BASLIK = {
   tr: {
     sicil: "Sicil no", ad: "Ad soyad", ofis: "Ofis", tarih: "Tarih", durum: "Gün durumu", gelis: "Geliş", cikis: "Çıkış",
     tahmini: "Çıkış tahmini", gun: "Çalışılan gün", net: "Net çalışma (sa)", beklenen: "Beklenen (sa)",
     fazla: "Haftalık 45 saati aşan (sa)", tatil: "Tatilde çalışma (sa)", izin: "İzinli gün", rapor: "Raporlu gün",
-    devamsiz: "Devamsız gün", aciklanmamis: "Açıklanmamış (sa, bilgi)", sinir: "11 saat aşıldı", evet: "evet", hayir: "",
+    devamsiz: "Devamsız gün", aciklanmamis: "Açıklanmamış (sa, bilgi)", sinir: "11 saat aşıldı", evet: "evet",
+    ozet: "Özet", gunluk: "Günlük",
   },
   en: {
     sicil: "Employee no", ad: "Name", ofis: "Office", tarih: "Date", durum: "Day status", gelis: "Arrival", cikis: "Departure",
     tahmini: "Departure estimated", gun: "Days worked", net: "Net work (h)", beklenen: "Expected (h)",
     fazla: "Over 45 h/week (h)", tatil: "Holiday work (h)", izin: "Leave days", rapor: "Sick days",
-    devamsiz: "Absent days", aciklanmamis: "Unexplained (h, info)", sinir: "Over 11 h", evet: "yes", hayir: "",
+    devamsiz: "Absent days", aciklanmamis: "Unexplained (h, info)", sinir: "Over 11 h", evet: "yes",
+    ozet: "Summary", gunluk: "Daily",
   },
 } as const;
+
+/** Bordro tablosu: saatler sayı (saat cinsinden), geliş-çıkış çalışanın yerel saatiyle metin. */
+export function payrollSheet(r: PayrollResponse, gorunum: "ozet" | "gunluk", dil: Preferences["dil"]): Sayfa {
+  const b = BASLIK[dil];
+  const saat = (sn: number | null) => (sn === null ? null : Math.round((sn / 3600) * 100) / 100);
+  const yerel = (iso: string | null, tz: string) =>
+    iso === null ? null : new Intl.DateTimeFormat("sv-SE", { timeZone: tz, dateStyle: "short", timeStyle: "short" }).format(new Date(iso));
+  if (gorunum === "ozet") {
+    return {
+      ad: b.ozet,
+      basliklar: [b.sicil, b.ad, b.ofis, b.gun, b.net, b.beklenen, b.fazla, b.tatil, b.izin, b.rapor, b.devamsiz, b.aciklanmamis],
+      bicimler: [null, null, null, "tam", "iki", "iki", "iki", "iki", "bir", "tam", "tam", "iki"],
+      satirlar: r.kisiler.map((k) => {
+        const t = k.toplam;
+        return [k.crm_personel_id, k.ad_soyad, k.ofis, t.calisilan_gun, saat(t.net_calisma_sn), saat(t.beklenen_sn), saat(t.haftalik_fazla_sn),
+          saat(t.tatil_calismasi_sn), t.izin_gun, t.raporlu_gun, t.devamsiz_gun, saat(t.aciklanmamis_sn)];
+      }),
+    };
+  }
+  return {
+    ad: b.gunluk,
+    basliklar: [b.sicil, b.ad, b.tarih, b.durum, b.gelis, b.cikis, b.tahmini, b.net, b.beklenen, b.tatil, b.sinir, b.aciklanmamis],
+    bicimler: [null, null, null, null, null, null, null, "iki", "iki", "iki", null, "iki"],
+    satirlar: r.kisiler.flatMap((k) =>
+      k.gunler.map((g) => [k.crm_personel_id, k.ad_soyad, g.tarih, g.gun_durumu, yerel(g.gelis, k.saat_dilimi), yerel(g.cikis, k.saat_dilimi),
+        g.tahmini_cikis ? b.evet : null, saat(g.net_calisma_sn), saat(g.beklenen_sn), saat(g.tatil_calismasi_sn),
+        g.gunluk_sinir_asildi ? b.evet : null, saat(g.aciklanmamis_sn)]),
+    ),
+  };
+}
 
 function hucre(v: string | number | null): string {
   const s = v === null ? "" : String(v);
   return /[;"\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 
-export function payrollCsv(r: PayrollResponse, gorunum: "ozet" | "gunluk", tercih: Pick<Preferences, "dil" | "bolge">): string {
-  const b = BASLIK[tercih.dil];
-  const sayi = new Intl.NumberFormat(tercih.bolge, { minimumFractionDigits: 2, maximumFractionDigits: 2, useGrouping: false });
-  const saat = (sn: number | null) => (sn === null ? null : sayi.format(sn / 3600));
-  const gunSayisi = new Intl.NumberFormat(tercih.bolge, { maximumFractionDigits: 1, useGrouping: false });
-  // Geliş ve çıkış çalışanın yerel saatiyle: YYYY-AA-GG SS:DD.
-  const yerel = (iso: string | null, tz: string) =>
-    iso === null ? null : new Intl.DateTimeFormat("sv-SE", { timeZone: tz, dateStyle: "short", timeStyle: "short" }).format(new Date(iso));
-  const satirlar: (string | number | null)[][] = [];
-  if (gorunum === "ozet") {
-    satirlar.push([b.sicil, b.ad, b.ofis, b.gun, b.net, b.beklenen, b.fazla, b.tatil, b.izin, b.rapor, b.devamsiz, b.aciklanmamis]);
-    for (const k of r.kisiler) {
-      const t = k.toplam;
-      satirlar.push([k.crm_personel_id, k.ad_soyad, k.ofis, t.calisilan_gun, saat(t.net_calisma_sn), saat(t.beklenen_sn), saat(t.haftalik_fazla_sn),
-        saat(t.tatil_calismasi_sn), gunSayisi.format(t.izin_gun), t.raporlu_gun, t.devamsiz_gun, saat(t.aciklanmamis_sn)]);
-    }
-  } else {
-    satirlar.push([b.sicil, b.ad, b.tarih, b.durum, b.gelis, b.cikis, b.tahmini, b.net, b.beklenen, b.tatil, b.sinir, b.aciklanmamis]);
-    for (const k of r.kisiler) {
-      for (const g of k.gunler) {
-        satirlar.push([k.crm_personel_id, k.ad_soyad, g.tarih, g.gun_durumu, yerel(g.gelis, k.saat_dilimi), yerel(g.cikis, k.saat_dilimi),
-          g.tahmini_cikis ? b.evet : b.hayir, saat(g.net_calisma_sn), saat(g.beklenen_sn), saat(g.tatil_calismasi_sn),
-          g.gunluk_sinir_asildi ? b.evet : b.hayir, saat(g.aciklanmamis_sn)]);
-      }
-    }
-  }
-  return "﻿" + satirlar.map((s) => s.map(hucre).join(";")).join("\r\n") + "\r\n";
+/** CSV: Excel'in açabileceği biçim (UTF-8 BOM, `;`, CRLF); sayılar bölge biçimiyle. */
+export function csv(sayfa: Sayfa, bolge: string): string {
+  const fmt = {
+    tam: new Intl.NumberFormat(bolge, { maximumFractionDigits: 0, useGrouping: false }),
+    bir: new Intl.NumberFormat(bolge, { maximumFractionDigits: 1, useGrouping: false }),
+    iki: new Intl.NumberFormat(bolge, { minimumFractionDigits: 2, maximumFractionDigits: 2, useGrouping: false }),
+  };
+  const satir = (r: Hucre[]) => r.map((v, c) => hucre(typeof v === "number" ? fmt[sayfa.bicimler[c] ?? "iki"].format(v) : v)).join(";");
+  return "\uFEFF" + [sayfa.basliklar.map(hucre).join(";"), ...sayfa.satirlar.map(satir)].join("\r\n") + "\r\n";
 }
 
 export const reportRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPluginAsyncZod =>
@@ -192,7 +207,7 @@ export const reportRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPlugi
       {
         schema: {
           tags: ["raporlar"],
-          summary: "Aylık bordro çıktısı (yalnızca İK ve muhasebe; format=csv ile CSV)",
+          summary: "Aylık bordro çıktısı (yalnızca İK ve muhasebe; format=csv ya da xlsx ile dosya)",
           security,
           querystring: PayrollQuery,
           response: { 200: PayrollResponse, ...errors },
@@ -212,12 +227,20 @@ export const reportRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPlugi
         await audit(db, user.employeeId, "BORDRO_CIKTISI", ay, { ofis: ofis ?? null, format, gorunum, kisi: sonuc.kisiler.length });
         if (format === "json") return sonuc;
         const tercih = (await loadPreferences(db, [user.employeeId])).get(user.employeeId) ?? { dil: "tr" as const, bolge: "tr-TR" as const };
-        const ad = `bordro-${ay}${ofis ? `-${ofis}` : ""}${gorunum === "gunluk" ? "-gunluk" : ""}.csv`;
+        const kok = `bordro-${ay}${ofis ? `-${ofis}` : ""}`;
+        if (format === "xlsx") {
+          // Excel dosyasında iki sayfa: kişi başına özet ve gün başına satırlar.
+          const dosya = xlsx([payrollSheet(sonuc, "ozet", tercih.dil), payrollSheet(sonuc, "gunluk", tercih.dil)]);
+          return reply
+            .type("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+            .header("content-disposition", `attachment; filename="${kok}.xlsx"`)
+            .send(dosya as unknown as PayrollResponse);
+        }
         return reply
           .type("text/csv; charset=utf-8")
-          .header("content-disposition", `attachment; filename="${ad}"`)
+          .header("content-disposition", `attachment; filename="${kok}${gorunum === "gunluk" ? "-gunluk" : ""}.csv"`)
           .serializer((p: unknown) => p as string)
-          .send(payrollCsv(sonuc, gorunum, tercih) as unknown as PayrollResponse);
+          .send(csv(payrollSheet(sonuc, gorunum, tercih.dil), tercih.bolge) as unknown as PayrollResponse);
       },
     );
   };

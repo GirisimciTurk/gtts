@@ -9,8 +9,8 @@ export const PayrollQuery = z.object({
   ay: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, "YYYY-AA"),
   /** Ofis kodu (CRM); verilmezse bütün ofisler. */
   ofis: z.string().min(1).max(20).optional(),
-  format: z.enum(["json", "csv"]).default("json"),
-  /** Yalnızca CSV: kişi başına bir satır (ozet) ya da gün başına bir satır (gunluk). */
+  format: z.enum(["json", "csv", "xlsx"]).default("json"),
+  /** Yalnızca CSV: kişi başına bir satır (ozet) ya da gün başına bir satır (gunluk). XLSX ikisini ayrı sayfalarda verir. */
   gorunum: z.enum(["ozet", "gunluk"]).default("ozet"),
 });
 export type PayrollQuery = z.infer<typeof PayrollQuery>;

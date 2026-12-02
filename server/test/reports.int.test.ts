@@ -2,6 +2,7 @@
  * CRM raporları: aylık bordro çıktısı. TEST_DATABASE_URL tanımlı değilse atlanır; veritabanı sıfırlanır.
  */
 import { randomUUID } from "node:crypto";
+import { inflateRawSync } from "node:zlib";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { buildApp } from "../src/app.js";
@@ -130,5 +131,44 @@ describe.skipIf(!url)("GET /crm-reports/payroll", () => {
     expect(g[0]).toBe("Employee no;Name;Date;Day status;Arrival;Departure;Departure estimated;Net work (h);Expected (h);Holiday work (h);Over 11 h;Unexplained (h, info)");
     expect(g).toContain('ali;"Ali; Yılmaz";2026-10-26;NORMAL;2026-10-26 09:00;2026-10-26 21:00;;12.00;9.00;0.00;yes;0.17');
     expect(g).toContain('ali;"Ali; Yılmaz";2026-10-14;NORMAL;;;;0.00;9.00;0.00;;0.17');
+  });
+
+  /** ZIP paketindeki dosyalar (merkez dizinden). */
+  function unzip(b: Buffer): Map<string, string> {
+    const out = new Map<string, string>();
+    const son = b.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]));
+    let o = b.readUInt32LE(son + 16);
+    for (let i = 0; i < b.readUInt16LE(son + 10); i++) {
+      expect(b.readUInt32LE(o)).toBe(0x02014b50);
+      const [boy, adBoy, yerel] = [b.readUInt32LE(o + 20), b.readUInt16LE(o + 28), b.readUInt32LE(o + 42)];
+      const ad = b.subarray(o + 46, o + 46 + adBoy).toString("utf8");
+      const veri = yerel + 30 + b.readUInt16LE(yerel + 26) + b.readUInt16LE(yerel + 28);
+      out.set(ad, inflateRawSync(b.subarray(veri, veri + boy)).toString("utf8"));
+      o += 46 + adBoy;
+    }
+    return out;
+  }
+
+  it("XLSX: özet ve günlük iki sayfa, sayılar biçimli hücre", async () => {
+    const res = await get("ik", "ay=2026-10&format=xlsx", ["IK"]);
+    expect(res.statusCode).toBe(200);
+    expect(res.headers["content-type"]).toBe("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    expect(res.headers["content-disposition"]).toBe('attachment; filename="bordro-2026-10.xlsx"');
+    const dosyalar = unzip(res.rawPayload);
+    expect([...dosyalar.keys()]).toEqual([
+      "[Content_Types].xml", "_rels/.rels", "xl/workbook.xml", "xl/_rels/workbook.xml.rels", "xl/styles.xml",
+      "xl/worksheets/sheet1.xml", "xl/worksheets/sheet2.xml",
+    ]);
+    expect(dosyalar.get("xl/workbook.xml")).toContain('<sheet name="Özet" sheetId="1" r:id="rId1"/><sheet name="Günlük" sheetId="2" r:id="rId2"/>');
+    const ozet = dosyalar.get("xl/worksheets/sheet1.xml")!;
+    expect(ozet).toContain('<c r="A1" t="inlineStr" s="1"><is><t xml:space="preserve">Sicil no</t></is></c>');
+    // Ali ikinci satırda (ada göre sıralı): adındaki ; korunur, net 125 sa iki ondalık biçimli sayı.
+    expect(ozet).toContain('<c r="B2" t="inlineStr"><is><t xml:space="preserve">Ali; Yılmaz</t></is></c>');
+    expect(ozet).toContain('<c r="E2" s="4"><v>125</v></c>');
+    expect(ozet).toContain('<c r="I2" s="3"><v>1.5</v></c>');
+    // John için haftalık kural yok: hücre boş bırakılır.
+    expect(ozet).not.toMatch(/<c r="G3"/);
+    const gunluk = dosyalar.get("xl/worksheets/sheet2.xml")!;
+    expect(gunluk).toContain('<t xml:space="preserve">2026-10-26 09:00</t>');
   });
 });

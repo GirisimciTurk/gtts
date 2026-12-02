@@ -22245,7 +22245,7 @@
     },
     "/crm-reports/payroll": {
       "get": {
-        "summary": "Aylık bordro çıktısı (yalnızca İK ve muhasebe; format=csv ile CSV)",
+        "summary": "Aylık bordro çıktısı (yalnızca İK ve muhasebe; format=csv ya da xlsx ile dosya)",
         "tags": [
           "raporlar"
         ],
@@ -22275,7 +22275,8 @@
               "type": "string",
               "enum": [
                 "json",
-                "csv"
+                "csv",
+                "xlsx"
               ]
             },
             "in": "query",
