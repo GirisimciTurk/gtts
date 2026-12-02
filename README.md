@@ -98,17 +98,24 @@ docker compose up -d
 Uygulama kök anahtarla çalışmaz: kilitli eki silebilecek yetki yalnızca ayrı imha hesabındadır.
 `deploy/rustfs/` altındaki politikalar RustFS 1.0.7'de CI'da her gönderimde denenir (uygulama anahtarı
 silmede ve kilidi aşmada `AccessDenied`, imha anahtarı yazmada `AccessDenied`, imha bütün sürümleri siler;
-`server/test/s3-policies.int.test.ts`, kurulum `server/test/helpers/s3-policies.sh`). RustFS konsolundan ya
-da S3 yönetim istemcisiyle aynı politikalar tanımlanır:
+`server/test/s3-policies.int.test.ts`, kurulum `server/test/helpers/s3-policies.sh`). Hesaplar RustFS imajındaki
+`rc` istemcisiyle kurulur (MinIO istemcisi `mc` arşivlendi, dağıtılmıyor); `deploy` klasöründe:
 
 ```sh
-mc alias set gtts http://127.0.0.1:9000 "$RUSTFS_ACCESS_KEY" "$RUSTFS_SECRET_KEY"   # SSH tüneliyle
-mc admin policy create gtts gtts-app  deploy/rustfs/gtts-app-policy.json
-mc admin policy create gtts gtts-imha deploy/rustfs/gtts-imha-policy.json
-mc admin user add gtts gtts-app  "$(openssl rand -hex 20)"     # parolayı secrets/s3-secret-key'e yazın
-mc admin policy attach gtts gtts-app --user gtts-app
-mc admin user add gtts gtts-imha "$(openssl rand -hex 20)"     # imha görevlisinde kalır, sunucuya konmaz
-mc admin policy attach gtts gtts-imha --user gtts-imha
+. ./.env
+printf gtts-app > secrets/s3-access-key && openssl rand -hex 20 > secrets/s3-secret-key
+IMHA_SECRET=$(openssl rand -hex 20); echo "$IMHA_SECRET"   # imha görevlisine verilir, sunucuya konmaz
+docker compose run --rm --no-deps -v "$PWD/rustfs:/p:ro" --entrypoint sh \
+  -e RK="$RUSTFS_ACCESS_KEY" -e RS="$RUSTFS_SECRET_KEY" -e APP_SECRET="$(cat secrets/s3-secret-key)" \
+  -e IMHA_SECRET="$IMHA_SECRET" rustfs -c '
+    set -e
+    rc alias set g http://rustfs:9000 "$RK" "$RS" >/dev/null
+    rc admin policy create g gtts-app  /p/gtts-app-policy.json
+    rc admin policy create g gtts-imha /p/gtts-imha-policy.json
+    rc admin user add g gtts-app  "$APP_SECRET"
+    rc admin policy attach g gtts-app  --user gtts-app
+    rc admin user add g gtts-imha "$IMHA_SECRET"
+    rc admin policy attach g gtts-imha --user gtts-imha'
 ```
 
 İmha (İK onayından sonra, imha görevlisi; tutanak `GET /attachment-destructions`'ta):
