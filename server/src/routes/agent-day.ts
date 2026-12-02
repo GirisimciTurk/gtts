@@ -9,6 +9,7 @@ import { randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
 import {
+  AgentDaySummaryResponse,
   CloseRequest,
   CloseResponse,
   DayParams,
@@ -33,6 +34,7 @@ import { addDays, businessDayOf, businessDayWindow, zonedToUtc } from "../comput
 import type { TimeEntry } from "../compute/day.js";
 import { HttpError } from "../http-error.js";
 import { listOwnFieldDays, submitFieldDay } from "../field-days.js";
+import { currentDay } from "./me.js";
 
 /** Bu saate kadar plan girilmemişse gün "plan yok" sayılır (çalışanın yerel saati). */
 export const PLAN_DEADLINE_LOCAL = "11:00";
@@ -207,6 +209,26 @@ export const agentDayRoutes = (db: Db, auth: AgentAuthOptions | null): FastifyPl
     app.addHook("preHandler", requireDevice(db, auth));
 
     const employee = async (employeeId: string) => (await loadEmployee(db, employeeId))!;
+
+    app.get(
+      "/agent/day/:tarih/summary",
+      {
+        schema: {
+          tags: ["ajan"],
+          summary: "Tepsi paneli (Bugünüm): o ana kadarki gün özeti, plan ve kapanış durumu",
+          security,
+          params: DayParams,
+          response: { 200: AgentDaySummaryResponse, ...errors },
+        },
+      },
+      async (req) => {
+        const emp = await employee(req.authDevice!.employeeId);
+        const now = new Date();
+        const tarih = resolveDate(emp, req.params.tarih, now);
+        const [{ ozet }, plan] = await Promise.all([currentDay(db, emp, tarih, now), planRow(db, emp.id, tarih)]);
+        return { ozet, plan_girildi: plan?.plan_zamani != null, gun_kapandi: plan?.onaylandi ?? false };
+      },
+    );
 
     app.get(
       "/agent/day/:tarih/plan",

@@ -185,3 +185,13 @@ export const AccessLogResponse = z.object({
     }),
   ),
 });
+
+/** GET /agent/day/{tarih}/summary — tepsi panelinin ("Bugünüm") içeriği: o ana kadarki gün özeti. */
+export const AgentDaySummaryResponse = z.object({
+  ozet: DaySummary,
+  /** Sabah planı girildi mi. */
+  plan_girildi: z.boolean(),
+  /** Akşam raporu onaylandı (gün kapandı) mı. */
+  gun_kapandi: z.boolean(),
+});
+export type AgentDaySummaryResponse = z.infer<typeof AgentDaySummaryResponse>;

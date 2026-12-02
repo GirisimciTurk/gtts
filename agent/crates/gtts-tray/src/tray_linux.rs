@@ -85,6 +85,11 @@ impl ksni::Tray for GttsTray {
         vec![clock_icon(22, active), clock_icon(32, active), clock_icon(48, active)]
     }
 
+    /// Simgeye sol tık: "Bugünüm" paneli (menü sağ tıkla açılır).
+    fn activate(&mut self, _x: i32, _y: i32) {
+        let _ = self.cmd.send(TrayCommand::Panel);
+    }
+
     fn tool_tip(&self) -> ToolTip {
         ToolTip { title: status_text(self.status.as_ref()).into(), ..Default::default() }
     }
@@ -96,6 +101,14 @@ impl ksni::Tray for GttsTray {
         let mut items: Vec<MenuItem<Self>> = vec![
             StandardItem { label: status_text(self.status.as_ref()).into(), enabled: false, ..Default::default() }.into(),
             MenuItem::Separator,
+            StandardItem {
+                label: "Bugünüm…".into(),
+                activate: Box::new(|t: &mut Self| {
+                    let _ = t.cmd.send(TrayCommand::Panel);
+                }),
+                ..Default::default()
+            }
+            .into(),
         ];
         if can_start {
             items.push(

@@ -58,6 +58,8 @@ const NOTIFICATION_POLL: std::time::Duration = std::time::Duration::from_secs(60
 /// Tepsi menüsünden gelen komutlar.
 #[derive(Debug, Clone, Copy)]
 pub enum TrayCommand {
+    /// "Bugünüm" paneli (simgeye sol tık ya da menü).
+    Panel,
     ToggleMeeting,
     OpenWindow(&'static str),
     /// Sabah planı (bugün).
@@ -130,6 +132,19 @@ fn open_plan(tarih: String) {
             run_window("plan", Some(serde_json::json!({ "tarih": tarih, "ertelenebilir": false }))).await;
         }
     });
+}
+
+/// Paneldeki kısayolun ("ac") tepsi komutu.
+fn panel_command(ac: &str) -> Option<TrayCommand> {
+    Some(match ac {
+        "basla" => TrayCommand::StartDay,
+        "toplanti" => TrayCommand::ToggleMeeting,
+        "plan" => TrayCommand::Plan,
+        "rapor" => TrayCommand::Report,
+        "saha" => TrayCommand::FieldDay,
+        "izin" => TrayCommand::OpenWindow("izin"),
+        _ => return None,
+    })
 }
 
 /// Toplantıyı başlatır (katılımcı penceresinden sonra) ya da bitirir; başarılıysa yeni açık toplantı kimliğini döner.
@@ -278,6 +293,17 @@ async fn main() {
     let client: Arc<AgentClient> = client;
     while let Some(cmd) = cmd_rx.recv().await {
         match cmd {
+            TrayCommand::Panel => {
+                // Toplantı işlemi sürüyorsa (kilitli) düğme "giriyorum" olarak kalır.
+                let toplanti = meeting.try_lock().is_ok_and(|m| m.is_some());
+                let tx = cmd_tx.clone();
+                tokio::spawn(async move {
+                    let Some((_, Some(sonuc))) = run_window("durum", Some(serde_json::json!({ "toplanti": toplanti }))).await else { return };
+                    if let Some(c) = sonuc["ac"].as_str().and_then(panel_command) {
+                        let _ = tx.send(c);
+                    }
+                });
+            }
             TrayCommand::ToggleMeeting => {
                 let Ok(mut guard) = meeting.clone().try_lock_owned() else { continue };
                 let client = client.clone();
@@ -301,5 +327,19 @@ async fn main() {
                 Err(e) => tracing::warn!(error = %e, "güne başlanamadı"),
             },
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn panel_kisayollari() {
+        for ac in ["basla", "toplanti", "plan", "rapor", "saha", "izin"] {
+            assert!(panel_command(ac).is_some(), "{ac}");
+        }
+        assert!(panel_command("hakkinda").is_none());
+        assert!(matches!(panel_command("izin"), Some(TrayCommand::OpenWindow("izin"))));
     }
 }

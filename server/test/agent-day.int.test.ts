@@ -96,6 +96,14 @@ describe.skipIf(!url)("plan, rapor ve saha", () => {
     it("gelecek gün sorgulanamaz", async () => {
       expect((await call(ali, "GET", `/agent/day/${addDays(bugun, 1)}/plan`)).statusCode).toBe(400);
     });
+
+    it("tepsi paneli özeti: kendi günü, plan girildi mi, gün kapandı mı", async () => {
+      const a = await call(ali, "GET", "/agent/day/bugun/summary");
+      expect(a.statusCode).toBe(200);
+      expect(a.json()).toMatchObject({ ozet: { tarih: bugun, gelis: null }, plan_girildi: true, gun_kapandi: false });
+      expect((await call(ayse, "GET", "/agent/day/bugun/summary")).json()).toMatchObject({ plan_girildi: false, gun_kapandi: false });
+      expect((await call(ali, "GET", `/agent/day/${addDays(bugun, 1)}/summary`)).statusCode).toBe(400);
+    });
   });
 
   describe("akşam raporu ve günü kapatma", () => {

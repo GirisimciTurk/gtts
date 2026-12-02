@@ -17,6 +17,7 @@ use tokio::sync::OnceCell;
 
 /// Açılabilecek pencereler: (ad, başlık, genişlik, yükseklik).
 const WINDOWS: &[(&str, &str, f64, f64)] = &[
+    ("durum", "GTTS — Bugünüm", 380.0, 660.0),
     ("hakkinda", "GTTS hakkında", 420.0, 220.0),
     ("mola", "GTTS — Bilgisayardan uzaktaydınız", 420.0, 430.0),
     ("plan", "GTTS — Sabah planı", 500.0, 640.0),
@@ -47,12 +48,25 @@ fn pencere_verisi(state: State<'_, UiState>) -> Value {
     state.data.clone()
 }
 
-#[tauri::command]
-async fn api(state: State<'_, UiState>, method: String, path: String, govde: Option<Value>) -> Result<ApiResult, String> {
+/// Ajan servisine bağlanır; bağlantı yeni kurulduysa ilk durum mesajını bekler (en fazla 5 sn).
+async fn connected(state: &UiState) -> &Arc<AgentClient> {
     let client = state.client.get_or_init(|| async { AgentClient::spawn(client::socket_path()) }).await;
-    // Bağlantı yeni kurulduysa ilk durum mesajını bekle (en fazla 5 sn).
     let mut status = client.status.clone();
     let _ = tokio::time::timeout(std::time::Duration::from_secs(5), status.wait_for(Option::is_some)).await;
+    client
+}
+
+/// Ajan servisinin durumu (kayıt yapılıyor mu, sunucuya bağlı mı, sahiplik); servis yoksa null.
+#[tauri::command]
+async fn ajan_durumu(state: State<'_, UiState>) -> Result<Value, String> {
+    let client = connected(&state).await;
+    let status = client.status.borrow().clone();
+    serde_json::to_value(status).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn api(state: State<'_, UiState>, method: String, path: String, govde: Option<Value>) -> Result<ApiResult, String> {
+    let client = connected(&state).await;
     let (durum, govde) = client.api(&method, &path, govde).await.map_err(|e| e.to_string())?;
     Ok(ApiResult { durum, govde })
 }
@@ -68,9 +82,7 @@ async fn ek_yukle(state: State<'_, UiState>, request: tauri::ipc::Request<'_>) -
     let sorgu = header("x-sorgu").ok_or("x-sorgu eksik")?;
     let ad = header("x-dosya-adi").ok_or("x-dosya-adi eksik")?;
     let ad = percent_encoding::percent_decode_str(&ad).decode_utf8().map_err(|e| e.to_string())?.into_owned();
-    let client = state.client.get_or_init(|| async { AgentClient::spawn(client::socket_path()) }).await;
-    let mut status = client.status.clone();
-    let _ = tokio::time::timeout(std::time::Duration::from_secs(5), status.wait_for(Option::is_some)).await;
+    let client = connected(&state).await;
     let (durum, govde) = client.upload(&sorgu, &ad, data).await.map_err(|e| e.to_string())?;
     Ok(ApiResult { durum, govde })
 }
@@ -103,7 +115,7 @@ fn main() {
 
     tauri::Builder::default()
         .manage(UiState { data, client: OnceCell::new() })
-        .invoke_handler(tauri::generate_handler![ek_yukle, pencere_verisi, api, kapat, ertele, sonuc])
+        .invoke_handler(tauri::generate_handler![ajan_durumu, ek_yukle, pencere_verisi, api, kapat, ertele, sonuc])
         .setup(move |app| {
             WebviewWindowBuilder::new(app, id, WebviewUrl::App(format!("{id}.html").into()))
                 .title(title)

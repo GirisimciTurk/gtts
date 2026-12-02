@@ -8,7 +8,7 @@ use std::sync::mpsc as std_mpsc;
 use gtts_agent_core::ipc::Status;
 use tokio::sync::mpsc;
 use tray_icon::{
-    Icon, TrayIcon, TrayIconBuilder,
+    Icon, MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent,
     menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem},
 };
 use windows_sys::Win32::{
@@ -152,6 +152,7 @@ fn icon(active: bool) -> Option<Icon> {
 
 fn command(id: &str) -> Option<TrayCommand> {
     Some(match id {
+        "panel" => TrayCommand::Panel,
         "basla" => TrayCommand::StartDay,
         "toplanti" => TrayCommand::ToggleMeeting,
         "plan" => TrayCommand::Plan,
@@ -168,6 +169,7 @@ fn menu(status: Option<&Status>, meeting_open: bool) -> Menu {
     let menu = Menu::new();
     let _ = menu.append(&MenuItem::with_id("durum", status_text(status), false, None));
     let _ = menu.append(&PredefinedMenuItem::separator());
+    let _ = menu.append(&MenuItem::with_id("panel", "Bugünüm…", true, None));
     if can_start_day(status) {
         let _ = menu.append(&MenuItem::with_id("basla", "Güne başla", true, None));
     }
@@ -185,7 +187,11 @@ fn menu(status: Option<&Status>, meeting_open: bool) -> Menu {
 }
 
 fn build(status: Option<&Status>, meeting_open: bool) -> anyhow::Result<TrayIcon> {
-    let mut b = TrayIconBuilder::new().with_tooltip(status_text(status)).with_menu(Box::new(menu(status, meeting_open)));
+    // Sol tık "Bugünüm" panelini açar; menü sağ tıkla.
+    let mut b = TrayIconBuilder::new()
+        .with_tooltip(status_text(status))
+        .with_menu(Box::new(menu(status, meeting_open)))
+        .with_menu_on_left_click(false);
     if let Some(i) = icon(status.is_some_and(|s| s.toplaniyor)) {
         b = b.with_icon(i);
     }
@@ -193,6 +199,12 @@ fn build(status: Option<&Status>, meeting_open: bool) -> anyhow::Result<TrayIcon
 }
 
 pub async fn spawn(cmd: mpsc::UnboundedSender<TrayCommand>) -> Option<Tray> {
+    let click = cmd.clone();
+    TrayIconEvent::set_event_handler(Some(move |e: TrayIconEvent| {
+        if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = e {
+            let _ = click.send(TrayCommand::Panel);
+        }
+    }));
     MenuEvent::set_event_handler(Some(std::sync::Arc::new(move |e: MenuEvent| {
         if let Some(c) = command(e.id.as_ref()) {
             let _ = cmd.send(c);
