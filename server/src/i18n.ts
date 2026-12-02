@@ -110,6 +110,9 @@ export const EN: Record<string, string> = {
   "Geçersiz saat dilimi: {deger}": "Invalid time zone: {deger}",
   "Öğle arası başlangıcı ve bitişi birlikte verilmeli": "The lunch break start and end must be given together",
 
+  // Raporlar
+  "Bordro çıktısını yalnızca İK ve muhasebe alır": "Only HR and accounting can export payroll",
+
   // Saha
   "Saha bildirimi bulunamadı": "Field report not found",
   "Açık ya da onaylı bir saha bildirimi bulunamadı": "No open or approved field report was found",

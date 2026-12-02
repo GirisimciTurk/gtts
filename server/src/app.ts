@@ -32,6 +32,7 @@ import { syncRoutes } from "./routes/sync.js";
 import { agentDayRoutes } from "./routes/agent-day.js";
 import { agentAppRoutes } from "./routes/agent-app.js";
 import { adminRoutes } from "./routes/admin.js";
+import { reportRoutes } from "./routes/reports.js";
 import type { UserAuthOptions } from "./auth/user-token.js";
 import type { AgentAuthOptions } from "./auth/agent-auth.js";
 
@@ -154,6 +155,7 @@ export async function buildApp(db: Db, opts: FastifyServerOptions = {}, deps: Ap
       await v1.register(attachmentRoutes(db, deps.userAuth ?? null, deps.attachments ?? null));
       await v1.register(syncRoutes(db, deps.userAuth ?? null));
       await v1.register(adminRoutes(db, deps.userAuth ?? null));
+      await v1.register(reportRoutes(db, deps.userAuth ?? null));
     },
     { prefix: "/api/v1" },
   );

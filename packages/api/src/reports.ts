@@ -1,0 +1,71 @@
+/**
+ * CRM raporları (/crm-reports). Şartname v2 → CRM ekranları → Aylık bordro çıktısı.
+ * Süreler saniye cinsindendir; CSV çıktısında saat (iki ondalık) olarak verilir.
+ */
+import { z } from "zod";
+import { DayStatus } from "./crm.js";
+
+export const PayrollQuery = z.object({
+  ay: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, "YYYY-AA"),
+  /** Ofis kodu (CRM); verilmezse bütün ofisler. */
+  ofis: z.string().min(1).max(20).optional(),
+  format: z.enum(["json", "csv"]).default("json"),
+  /** Yalnızca CSV: kişi başına bir satır (ozet) ya da gün başına bir satır (gunluk). */
+  gorunum: z.enum(["ozet", "gunluk"]).default("ozet"),
+});
+export type PayrollQuery = z.infer<typeof PayrollQuery>;
+
+export const PayrollDay = z.object({
+  tarih: z.iso.date(),
+  gun_durumu: DayStatus,
+  gelis: z.iso.datetime({ offset: true }).nullable(),
+  cikis: z.iso.datetime({ offset: true }).nullable(),
+  /** Çıkış kapanış olayı olmadan, son etkinlikten belirlendi. */
+  tahmini_cikis: z.boolean(),
+  net_calisma_sn: z.number().int(),
+  beklenen_sn: z.number().int(),
+  tatil_calismasi_sn: z.number().int(),
+  /** Bilgi amaçlı; net çalışmaya dahil değildir. */
+  aciklanmamis_sn: z.number().int(),
+  gunluk_sinir_asildi: z.boolean(),
+});
+export type PayrollDay = z.infer<typeof PayrollDay>;
+
+export const PayrollWeek = z.object({
+  /** Pazartesi. Hafta, bittiği (Pazar) ayın çıktısında yer alır. */
+  hafta_baslangic: z.iso.date(),
+  net_calisma_sn: z.number().int(),
+  fazla_sn: z.number().int(),
+});
+
+export const PayrollEmployee = z.object({
+  employee_id: z.uuid(),
+  crm_personel_id: z.string(),
+  ad_soyad: z.string().nullable(),
+  ofis: z.string().nullable(),
+  saat_dilimi: z.string(),
+  gunler: z.array(PayrollDay),
+  /** Haftalık 45 saat kuralı yalnızca Türkiye'deki çalışanlara uygulanır; diğerlerinde boş. */
+  haftalar: z.array(PayrollWeek),
+  toplam: z.object({
+    calisilan_gun: z.number().int(),
+    net_calisma_sn: z.number().int(),
+    beklenen_sn: z.number().int(),
+    /** Haftalık 45 saati aşan süre; kural uygulanmıyorsa null. */
+    haftalik_fazla_sn: z.number().int().nullable(),
+    tatil_calismasi_sn: z.number().int(),
+    aciklanmamis_sn: z.number().int(),
+    izin_gun: z.number(),
+    raporlu_gun: z.number().int(),
+    devamsiz_gun: z.number().int(),
+  }),
+});
+export type PayrollEmployee = z.infer<typeof PayrollEmployee>;
+
+export const PayrollResponse = z.object({
+  ay: z.string(),
+  /** Ay bitti ve bütün günler yeniden hesaplandı; false ise değerler değişebilir. */
+  kesin: z.boolean(),
+  kisiler: z.array(PayrollEmployee),
+});
+export type PayrollResponse = z.infer<typeof PayrollResponse>;

@@ -10,7 +10,7 @@
  *   sub    çalışanın CRM personel numarası (employees.crm_personel_id)
  *   iat    zorunlu; token en fazla 15 dakikalık olabilir
  *   exp    zorunlu
- *   roller isteğe bağlı dizi: "IK", "SISTEM_YONETICISI"
+ *   roller isteğe bağlı dizi: "IK", "MUHASEBE", "SISTEM_YONETICISI"
  *
  * Ajanın OAuth2 cihaz akışıyla aldığı erişim token'ı aynı anahtarlarla imzalanır; farkı
  * `azp` = "gtts-ajan" taşıması ve 1 saate kadar geçerli olabilmesidir (bkz. agent-auth.ts).
@@ -23,7 +23,7 @@ import { sql } from "drizzle-orm";
 import type { FastifyReply, FastifyRequest } from "fastify";
 import type { Db } from "../db/client.js";
 
-export const USER_ROLES = ["IK", "SISTEM_YONETICISI"] as const;
+export const USER_ROLES = ["IK", "MUHASEBE", "SISTEM_YONETICISI"] as const;
 export type UserRole = (typeof USER_ROLES)[number];
 export const MAX_TOKEN_AGE = "15m";
 

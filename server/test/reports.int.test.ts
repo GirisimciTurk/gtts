@@ -1,0 +1,134 @@
+/**
+ * CRM raporları: aylık bordro çıktısı. TEST_DATABASE_URL tanımlı değilse atlanır; veritabanı sıfırlanır.
+ */
+import { randomUUID } from "node:crypto";
+import pg from "pg";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { buildApp } from "../src/app.js";
+import { createDb } from "../src/db/client.js";
+import { migrate } from "../src/db/migrate.js";
+import { createTestAuth, type TestAuth } from "./helpers/auth.js";
+
+const url = process.env.TEST_DATABASE_URL;
+const SAAT = 3600;
+
+describe.skipIf(!url)("GET /crm-reports/payroll", () => {
+  let pool: pg.Pool;
+  let app: Awaited<ReturnType<typeof buildApp>>;
+  let auth: TestAuth;
+  const id = { ali: randomUUID(), john: randomUUID(), ik: randomUUID(), muh: randomUUID() };
+
+  const get = async (kim: string, query: string, roller: string[] = []) =>
+    app.inject({ method: "GET", url: `/api/v1/crm-reports/payroll?${query}`, headers: { authorization: `Bearer ${await auth.userToken(kim, { roller })}` } });
+
+  /** Günlük özet: yerel 09:00'da geliş (İstanbul, UTC+3), net çalışma kadar sonra çıkış. */
+  async function gun(kim: string, tarih: string, netSaat: number, durum = "NORMAL", beklenenSaat = 9) {
+    const gelis = netSaat > 0 ? new Date(`${tarih}T06:00:00Z`) : null;
+    const cikis = gelis ? new Date(gelis.getTime() + netSaat * SAAT * 1000) : null;
+    await pool.query(
+      `INSERT INTO daily_summaries (employee_id, is_gunu, gelis, cikis, tahmini_cikis, gun_durumu, net_calisma_sn, beklenen_sn,
+         tatil_calismasi_sn, aciklanmamis_sn, gunluk_sinir_asildi)
+       VALUES ($1, $2, $3, $4, false, $5, $6, $7, 0, 600, $8)`,
+      [kim, tarih, gelis, cikis, durum, netSaat * SAAT, beklenenSaat * SAAT, netSaat > 11],
+    );
+  }
+
+  beforeAll(async () => {
+    const admin = new pg.Client({ connectionString: url });
+    await admin.connect();
+    await admin.query("DROP SCHEMA public CASCADE; CREATE SCHEMA public;");
+    await admin.end();
+    await migrate(url!, () => {});
+    pool = new pg.Pool({ connectionString: url });
+    await pool.query(`INSERT INTO offices (id, ad, kod) VALUES (1, 'İstanbul', 'IST'), (2, 'Boston', 'BOS')`);
+    const kisi = (k: keyof typeof id, ad: string, ofis: number, ulke = "TR", tz = "Europe/Istanbul") =>
+      pool.query(`INSERT INTO employees (id, crm_personel_id, ad_soyad, office_id, ulke, saat_dilimi) VALUES ($1, $2, $3, $4, $5, $6)`, [id[k], k, ad, ofis, ulke, tz]);
+    await kisi("ali", "Ali; Yılmaz", 1);
+    await kisi("john", "John Smith", 2, "US", "America/New_York");
+    await kisi("ik", "İK Uzmanı", 1);
+    await kisi("muh", "Muhasebeci", 1);
+
+    // Ali: 28 Eylül haftası (Ekim'de biter) 5×10 sa = 50 sa → 5 sa fazla; 5 Ekim haftası 45 sa → fazla yok.
+    for (const d of ["2026-09-28", "2026-09-29", "2026-09-30", "2026-10-01", "2026-10-02"]) await gun(id.ali, d, 10);
+    for (const d of ["2026-10-05", "2026-10-06", "2026-10-07", "2026-10-08", "2026-10-09"]) await gun(id.ali, d, 9);
+    await gun(id.ali, "2026-10-12", 0, "IZIN");
+    await gun(id.ali, "2026-10-13", 0, "RAPORLU");
+    await gun(id.ali, "2026-10-14", 0); // gelmedi
+    await gun(id.ali, "2026-10-15", 0, "YARIM_GUN_IZIN");
+    // 26 Ekim haftası Kasım'da biter: Ekim çıktısında fazla çalışma olarak sayılmaz.
+    for (const d of ["2026-10-26", "2026-10-27", "2026-10-28", "2026-10-29", "2026-10-30"]) await gun(id.ali, d, 12);
+    // John (ABD): haftalık 45 saat kuralı uygulanmaz.
+    for (const d of ["2026-10-05", "2026-10-06", "2026-10-07", "2026-10-08", "2026-10-09"]) await gun(id.john, d, 10);
+
+    auth = await createTestAuth();
+    app = await buildApp(createDb(pool), { logger: false }, { userAuth: auth.userAuth });
+  });
+
+  afterAll(async () => {
+    await app?.close();
+    await pool?.end();
+  });
+
+  it("yalnızca İK ve muhasebe alır; gelecek ay ve bilinmeyen ofis reddedilir", async () => {
+    expect((await get("ali", "ay=2026-10")).statusCode).toBe(403);
+    expect((await get("ik", "ay=2026-10", ["IK"])).statusCode).toBe(200);
+    expect((await get("muh", "ay=2026-10", ["MUHASEBE"])).statusCode).toBe(200);
+    expect((await get("ik", "ay=2027-01", ["IK"])).statusCode).toBe(400);
+    expect((await get("ik", "ay=2026-13", ["IK"])).statusCode).toBe(400);
+    expect((await get("ik", "ay=2026-10&ofis=XXX", ["IK"])).statusCode).toBe(404);
+  });
+
+  it("kişi bazında toplamlar ve haftanın bittiği aya yazılan fazla çalışma", async () => {
+    const r = (await get("ik", "ay=2026-10", ["IK"])).json();
+    expect(r.kesin).toBe(true);
+    const ali = r.kisiler.find((k: { crm_personel_id: string }) => k.crm_personel_id === "ali");
+    expect(ali.gunler.map((g: { tarih: string }) => g.tarih)).not.toContain("2026-09-28");
+    expect(ali.haftalar).toEqual([
+      { hafta_baslangic: "2026-09-28", net_calisma_sn: 50 * SAAT, fazla_sn: 5 * SAAT },
+      { hafta_baslangic: "2026-10-05", net_calisma_sn: 45 * SAAT, fazla_sn: 0 },
+      { hafta_baslangic: "2026-10-12", net_calisma_sn: 0, fazla_sn: 0 },
+    ]);
+    expect(ali.toplam).toEqual({
+      calisilan_gun: 12,
+      net_calisma_sn: (2 * 10 + 5 * 9 + 5 * 12) * SAAT,
+      beklenen_sn: 16 * 9 * SAAT,
+      haftalik_fazla_sn: 5 * SAAT,
+      tatil_calismasi_sn: 0,
+      aciklanmamis_sn: 16 * 600,
+      izin_gun: 1.5,
+      raporlu_gun: 1,
+      devamsiz_gun: 1,
+    });
+    const john = r.kisiler.find((k: { crm_personel_id: string }) => k.crm_personel_id === "john");
+    expect(john.toplam.haftalik_fazla_sn).toBeNull();
+    expect(john.haftalar).toEqual([]);
+    // Ofis süzgeci.
+    const bos = (await get("ik", "ay=2026-10&ofis=BOS", ["IK"])).json();
+    expect(bos.kisiler.map((k: { crm_personel_id: string }) => k.crm_personel_id)).toEqual(["john"]);
+    // Denetim kaydı.
+    const { rows } = await pool.query(`SELECT yapan, hedef FROM audit_log WHERE islem = 'BORDRO_CIKTISI'`);
+    expect(rows).toContainEqual({ yapan: id.ik, hedef: "2026-10" });
+  });
+
+  it("CSV: Excel uyumlu, başlıklar ve sayılar isteyenin diline ve bölgesine göre", async () => {
+    const ozet = await get("ik", "ay=2026-10&format=csv", ["IK"]);
+    expect(ozet.statusCode).toBe(200);
+    expect(ozet.headers["content-type"]).toMatch(/^text\/csv/);
+    expect(ozet.headers["content-disposition"]).toBe('attachment; filename="bordro-2026-10.csv"');
+    const satirlar = ozet.body.replace(/^﻿/, "").trimEnd().split("\r\n");
+    expect(ozet.body.startsWith("﻿")).toBe(true);
+    expect(satirlar[0]).toBe(
+      "Sicil no;Ad soyad;Ofis;Çalışılan gün;Net çalışma (sa);Beklenen (sa);Haftalık 45 saati aşan (sa);Tatilde çalışma (sa);İzinli gün;Raporlu gün;Devamsız gün;Açıklanmamış (sa, bilgi)",
+    );
+    expect(satirlar).toContain('ali;"Ali; Yılmaz";İstanbul;12;125,00;144,00;5,00;0,00;1,5;1;1;2,67');
+    expect(satirlar.find((s) => s.startsWith("john;"))).toBe("john;John Smith;Boston;5;50,00;45,00;;0,00;0;0;0;0,83");
+
+    await pool.query(`INSERT INTO employee_preferences (employee_id, dil, bolge, saat_sistemi, para_birimi, hafta_baslangici) VALUES ($1, 'en', 'en-US', 12, 'USD', 0)`, [id.muh]);
+    const gunluk = await get("muh", "ay=2026-10&format=csv&gorunum=gunluk&ofis=IST", ["MUHASEBE"]);
+    expect(gunluk.headers["content-disposition"]).toBe('attachment; filename="bordro-2026-10-IST-gunluk.csv"');
+    const g = gunluk.body.replace(/^﻿/, "").trimEnd().split("\r\n");
+    expect(g[0]).toBe("Employee no;Name;Date;Day status;Arrival;Departure;Departure estimated;Net work (h);Expected (h);Holiday work (h);Over 11 h;Unexplained (h, info)");
+    expect(g).toContain('ali;"Ali; Yılmaz";2026-10-26;NORMAL;2026-10-26 09:00;2026-10-26 21:00;;12.00;9.00;0.00;yes;0.17');
+    expect(g).toContain('ali;"Ali; Yılmaz";2026-10-14;NORMAL;;;;0.00;9.00;0.00;;0.17');
+  });
+});

@@ -188,7 +188,7 @@ Zaman Servisi imzayı `CRM_JWKS_URL` adresindeki anahtarlarla doğrular.
 | `aud` | `CRM_AUDIENCE` (varsayılan `gtts-zaman-servisi`) |
 | `sub` | Çalışanın CRM personel numarası (`employees.crm_personel_id`) |
 | `iat`, `exp` | Zorunlu; token en fazla 15 dakikalık olabilir |
-| `roller` | İsteğe bağlı dizi: `IK`, `SISTEM_YONETICISI` |
+| `roller` | İsteğe bağlı dizi: `IK`, `MUHASEBE`, `SISTEM_YONETICISI` |
 
 Yöneticilik ve ofis müdürlüğü token'dan alınmaz; hiyerarşiden (`org_units.yonetici_id`,
 `offices.mudur_id`) ve vekaletlerden (`delegations`) hesaplanır.
@@ -391,6 +391,7 @@ Yapılan:
 - Windows sistem servisi: servis denetim iletilerinden oturum/kilit/uyku olayları (WTS), named pipe tepsi kanalı (SYSTEM/yönetici/etkileşimli kullanıcı, session 0 reddi), DPAPI anahtar deposu, ağ geçidi MAC (GetIpForwardTable2/GetIpNetTable2), MSI paketi (WiX 5; CI'da kurulum, yükseltme ve kaldırma denenir; ayarlar HKLM\SOFTWARE\GTTS'ten, servis kayıt yapılana kadar bekler); tepsi (tray-icon, kendi Win32 mesaj döngüsü, menü Linux'la aynı) ve boşta algılama (GetLastInputInfo, ES_DISPLAY_REQUIRED varken boşta sayılmaz), her oturumda HKLM Run ile başlar. Windows hedefine çapraz derlenip CI'da test edilir; gerçek Windows makinesinde denenmedi
 - Pencereler: saha bildirimi (bildirim, durum, gerçekleşen saatler), toplantı katılımcısı seçimi, gelen toplantı önerileri (5 dk'da bir yoklanır)
 - Yönetim (sistem yöneticisi): `GET /admin/devices`, cihaz devre dışı/etkin, `GET/PUT /admin/offices/{kod}`; `audit_log`
+- Aylık bordro çıktısı (`GET /crm-reports/payroll?ay=&ofis=&format=json|csv&gorunum=ozet|gunluk`; yalnızca İK ve muhasebe): kişi başına çalışılan gün, net çalışma, beklenen, haftalık 45 saati aşan süre (Pazartesi–Pazar; hafta bittiği ayın çıktısına yazılır; yalnızca TR), tatilde çalışma, izinli / raporlu / devamsız gün, açıklanmamış süre (bilgi); günlük görünümde geliş-çıkış çalışanın yerel saatiyle. Kaynak kapanmış günlerin özetleri; `kesin` ay bitip kuyruk boşalınca true. CSV Excel uyumlu (UTF-8 BOM, `;`), başlıklar ve sayılar isteyenin dil ve bölge tercihine göre; her çıktı `audit_log`'a (`BORDRO_CIKTISI`)
 - `GET /me/leave-balance` (yıllık izin hak edişi İş Kanunu m.53'e göre günlük işte; TR çalışanları) ve `GET /me/access-log`
 - `GET /agent/config`, kişisel cihaz toplama pencereleri (ajan ve sunucu), birim bazında boşta eşiği, ağ geçidi MAC adresi (Linux)
 - Çalışan girdileri: `POST /agent/classify` (mola penceresi), `PUT /agent/timer`, `GET/POST /agent/tasks`,
