@@ -42,6 +42,14 @@ DATABASE_URL=postgres://postgres:gtts@localhost:55432/gtts_test pnpm dev
 # OpenAPI belgesini yeniden üret (rota şeması değişince)
 pnpm --filter @gtts/server openapi
 
+# Ek deposu (RustFS) ve gerçek ClamAV testleri (CI'da "Ek deposu ve ClamAV" işi)
+docker run -d --rm --name gtts-test-rustfs -p 127.0.0.1:59000:9000 -e RUSTFS_VOLUMES=/data \
+  -e RUSTFS_ACCESS_KEY=gtts -e RUSTFS_SECRET_KEY=gtts-test-secret rustfs/rustfs:1.0.7
+docker run -d --rm --name gtts-test-clamav -p 127.0.0.1:53310:3310 clamav/clamav:1.5-debian13-slim
+server/test/helpers/s3-policies.sh http://127.0.0.1:59000 gtts gtts-test-secret
+cd server && TEST_S3_ENDPOINT=http://127.0.0.1:59000 TEST_S3_POLICIES=1 TEST_CLAMAV_HOST=127.0.0.1 \
+  TEST_CLAMAV_PORT=53310 pnpm vitest run test/s3-store.int.test.ts test/s3-policies.int.test.ts test/clamav.int.test.ts; cd ..
+
 # Ajan testleri
 cd agent && cargo test --workspace
 ```
@@ -88,9 +96,10 @@ docker compose up -d
 ### Ek deposu hesapları
 
 Uygulama kök anahtarla çalışmaz: kilitli eki silebilecek yetki yalnızca ayrı imha hesabındadır.
-`deploy/rustfs/` altındaki politikalar MinIO'da denendi (uygulama anahtarı silmede `AccessDenied`,
-imha anahtarı yazmada `AccessDenied`); RustFS konsolundan ya da S3 yönetim istemcisiyle aynı politikalar
-tanımlanır:
+`deploy/rustfs/` altındaki politikalar RustFS 1.0.7'de CI'da her gönderimde denenir (uygulama anahtarı
+silmede ve kilidi aşmada `AccessDenied`, imha anahtarı yazmada `AccessDenied`, imha bütün sürümleri siler;
+`server/test/s3-policies.int.test.ts`, kurulum `server/test/helpers/s3-policies.sh`). RustFS konsolundan ya
+da S3 yönetim istemcisiyle aynı politikalar tanımlanır:
 
 ```sh
 mc alias set gtts http://127.0.0.1:9000 "$RUSTFS_ACCESS_KEY" "$RUSTFS_SECRET_KEY"   # SSH tüneliyle
@@ -312,7 +321,7 @@ Yapılan:
 - `gtts-ui` pencereleri: mola, sabah planı (görev seçimi, yeni görev, ertele, zamanlayıcı), akşam raporu (durumlar, dağıtım, onay); sunucunun pencere ipuçları
 - RLS (kullanıcı bağlamı, kapsam fonksiyonları, politikalar) ve aylık bölüm işi
 - Düzeltme talepleri (`GET/POST /corrections`, `POST /corrections/{id}/decision`): SINIFLANDIRMA, GOREV, SAHA ("müşterideydim" → onaylı saha günü), MESAI (geliş/çıkış; hesaplama onaylı son düzeltmeyi esas alır); eski değer sunucuda Benim günüm'ün gösterdiği kayıttan doldurulur (kapanmamış günde canlı çizelge), onaylanan düzeltme ayrı kayıt olarak eklenir, RLS: çalışan ve yönetici zinciri. `GET /me/day/{tarih}` düzeltme bağlamını da verir: günün talepleri ve kararları, aralığın en geç anı, GOREV için seçilebilen görevler
-- Ekler (`POST/GET /attachments`, `GET /attachments/{id}`, `/verify`, `/withdraw`): tür içerikten (JPG, PNG, HEIC, PDF, DOCX, XLSX; 25 MB), ClamAV taraması (zararlı → karantina, indirilemez; tarayıcı yoksa yükleme reddedilir), SHA-256 ham dosyadan, EXIF çekim zamanı ve 24 saat farkı uyarısı, belgeler zstd, sağlık raporu ayrı anahtarla AES-256-GCM, S3 nesne kilidi (yönetişim, 1 yıl; MinIO'ya karşı test edildi) ya da geliştirmede klasör deposu; görünürlük RLS'de kayıt türüne göre; her indirme access_log'a, yükleme ve geri çekme denetim kaydına
+- Ekler (`POST/GET /attachments`, `GET /attachments/{id}`, `/verify`, `/withdraw`): tür içerikten (JPG, PNG, HEIC, PDF, DOCX, XLSX; 25 MB), ClamAV taraması (zararlı → karantina, indirilemez; tarayıcı yoksa yükleme reddedilir), SHA-256 ham dosyadan, EXIF çekim zamanı ve 24 saat farkı uyarısı, belgeler zstd, sağlık raporu ayrı anahtarla AES-256-GCM, S3 nesne kilidi (yönetişim, 1 yıl; CI'da RustFS 1.0.7 ve gerçek ClamAV ile test edilir) ya da geliştirmede klasör deposu; görünürlük RLS'de kayıt türüne göre; her indirme access_log'a, yükleme ve geri çekme denetim kaydına
 - Ek kanıt değeri: PDF doğrulama raporu (`/attachments/{id}/verify.pdf`; DejaVu Sans gömülü, doğrulama da erişim kaydına), kilit süresi işi (yaklaşan kilit 1 yıl uzar, ayrılanınki ayrılış + 6 yıla sabitlenir, kısaltılmaz), kalıcı silme (`/attachments/{id}/destroy` İK emri → `attachment-destroy` aracı imha hesabıyla bütün sürümleri siler, IMHA, tutanak; uygulama anahtarı silemez)
 - Ajandan ek: akşam raporu, saha ve izin pencerelerinde "Dosya ekle" (liste, geri çekme). Dosya pencereden ajan servisine tepsi kanalında 128 KB'lık parçalarla gelir (kanal sürümü 2, en fazla 25 MB, iki eşzamanlı; ajan dosya yolu okumaz), ajan `POST /agent/attachments`'a yükler. JPEG pencerede en fazla 2560 piksele küçültülüp %80 kaliteyle yeniden kodlanır (konum dahil üst veri düşer), EXIF çekim zamanı önceden okunup gönderilir. Akşam raporu eki tarihle bağlanır (gün kaydı yoksa açılır)
 - Tepsiden izin talebi: "İzin talebi…" menüsü ve `izin` penceresi (tür, gün / yarım gün / saat, bakiye, taleplerim, geri çekme / iptal); ajan uçları `GET/POST /agent/leave`, `POST /agent/leave/{id}/cancel` (yalnızca kendi talebi)
@@ -348,4 +357,4 @@ Sıradaki:
 - macOS ajanı (LaunchDaemon/Agent, olaylar, boşta algılama, tepsi, keychain); X11 boşta algılama
 - macOS'ta ağ geçidi MAC adresi; paketlerin imzalanması ve apt/pacman deposu (4. aşama)
 - İstisnaların yöneticiye ve tatil takvimi hatırlatmasının İK'ya anlık bildirimi (şimdilik ekranda listelenir)
-- Ek deposu hesap ve politikalarının RustFS'te denenmesi; CI'da S3 ve gerçek ClamAV testi
+- Ek deposu ve ClamAV'ın pilot sunucuda kurulumla denenmesi (kova, hesaplar, imha aracı)
