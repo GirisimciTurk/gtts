@@ -54,6 +54,39 @@ const DEFAULT_IDLE_THRESHOLD_SN: u32 = 15 * 60;
 const SUGGESTION_POLL: std::time::Duration = std::time::Duration::from_secs(5 * 60);
 /// Yeni bildirimler (yöneticiye istisnalar, İK'ya hatırlatmalar) dakikada bir çekilir.
 const NOTIFICATION_POLL: std::time::Duration = std::time::Duration::from_secs(60);
+/// Kabul edilen planlı toplantı bu kadar önce hatırlatılır.
+const MEETING_REMINDER: chrono::Duration = chrono::Duration::minutes(10);
+
+/// Hatırlatma zamanı gelen toplantılar (iptal edilmemiş, katılınan, 10 dk içinde başlayacak; daha
+/// önce hatırlatılmamış): (id, başlık, gövde). Hatırlatılanlar `seen`e eklenir.
+fn due_reminders(
+    body: &serde_json::Value,
+    now: chrono::DateTime<chrono::Utc>,
+    seen: &mut std::collections::HashSet<String>,
+) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    for m in body["toplantilar"].as_array().into_iter().flatten() {
+        let (Some(id), Some(bas), Some(bit)) = (m["id"].as_str(), m["baslangic"].as_str(), m["bitis"].as_str()) else { continue };
+        let (Ok(bas), Ok(bit)) = (chrono::DateTime::parse_from_rfc3339(bas), chrono::DateTime::parse_from_rfc3339(bit)) else { continue };
+        let kalan = bas.with_timezone(&chrono::Utc) - now;
+        if m["iptal"].as_bool() != Some(false) || m["yanitim"] != "KATILIYOR" || kalan <= chrono::Duration::zero() || kalan > MEETING_REMINDER {
+            continue;
+        }
+        if !seen.insert(id.to_owned()) {
+            continue;
+        }
+        let dk = (kalan.num_seconds() + 59) / 60;
+        let baslik = format!("{dk} dk sonra toplantı: {}", m["baslik"].as_str().unwrap_or("Toplantı"));
+        let govde = format!(
+            "{}–{} · düzenleyen {}",
+            bas.with_timezone(&Local).format("%H:%M"),
+            bit.with_timezone(&Local).format("%H:%M"),
+            m["duzenleyen"]["ad_soyad"].as_str().unwrap_or("?")
+        );
+        out.push((baslik, govde));
+    }
+    out
+}
 
 /// Tepsi menüsünden gelen komutlar.
 #[derive(Debug, Clone, Copy)]
@@ -286,6 +319,27 @@ async fn main() {
         }
     });
 
+    // Planlı toplantı hatırlatması: kabul edilen toplantıdan 10 dk önce masaüstü bildirimi (dakikada bir yoklanır).
+    let remind_client = client.clone();
+    let remind_tray = tray.clone();
+    tokio::spawn(async move {
+        let mut seen = std::collections::HashSet::<String>::new();
+        let mut tick = tokio::time::interval(NOTIFICATION_POLL);
+        loop {
+            tick.tick().await;
+            if remind_client.status.borrow().as_ref().is_none_or(|s| s.sahiplik == "KISISEL" && !s.toplaniyor) {
+                continue;
+            }
+            let bugun = Local::now().date_naive();
+            let path = format!("/agent/meetings?baslangic={bugun}&bitis={}", bugun.succ_opt().unwrap_or(bugun));
+            let Ok((200, body)) = remind_client.api("GET", &path, None).await else { continue };
+            for (baslik, govde) in due_reminders(&body, chrono::Utc::now(), &mut seen) {
+                tracing::info!(baslik, "toplantı hatırlatması");
+                tray::notify(remind_tray.as_ref(), &baslik, &govde).await;
+            }
+        }
+    });
+
     // Menü komutları.
     // Açık toplantı; kilit aynı anda iki başlat/bitir işlemini önler. İşlem pencere beklediği için
     // ayrı görevde çalışır, menü kilitlenmez.
@@ -333,6 +387,28 @@ async fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn toplanti_hatirlatmasi() {
+        let now = chrono::DateTime::parse_from_rfc3339("2026-12-02T10:00:00Z").unwrap().to_utc();
+        let m = |id: &str, bas: &str, yanit: &str, iptal: bool| {
+            serde_json::json!({ "id": id, "baslik": "Sprint", "baslangic": bas, "bitis": "2026-12-02T11:00:00Z",
+                "yanitim": yanit, "iptal": iptal, "duzenleyen": { "ad_soyad": "Ali Kaya" } })
+        };
+        let body = serde_json::json!({ "toplantilar": [
+            m("a", "2026-12-02T10:08:00Z", "KATILIYOR", false),
+            m("b", "2026-12-02T10:30:00Z", "KATILIYOR", false),
+            m("c", "2026-12-02T10:05:00Z", "BEKLIYOR", false),
+            m("d", "2026-12-02T10:05:00Z", "KATILIYOR", true),
+            m("e", "2026-12-02T09:59:00Z", "KATILIYOR", false),
+        ]});
+        let mut seen = std::collections::HashSet::new();
+        let due = due_reminders(&body, now, &mut seen);
+        assert_eq!(due.len(), 1);
+        assert_eq!(due[0].0, "8 dk sonra toplantı: Sprint");
+        assert!(due[0].1.ends_with("düzenleyen Ali Kaya"));
+        assert!(due_reminders(&body, now, &mut seen).is_empty(), "bir kez hatırlatılır");
+    }
 
     #[test]
     fn panel_kisayollari() {

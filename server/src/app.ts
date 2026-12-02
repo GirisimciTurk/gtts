@@ -27,6 +27,7 @@ import { agentConfigRoutes } from "./routes/agent-config.js";
 import { agentInputRoutes } from "./routes/agent-inputs.js";
 import { syncRoutes } from "./routes/sync.js";
 import { agentDayRoutes } from "./routes/agent-day.js";
+import { agentAppRoutes } from "./routes/agent-app.js";
 import { adminRoutes } from "./routes/admin.js";
 import type { UserAuthOptions } from "./auth/user-token.js";
 import type { AgentAuthOptions } from "./auth/agent-auth.js";
@@ -105,6 +106,7 @@ export async function buildApp(db: Db, opts: FastifyServerOptions = {}, deps: Ap
       await v1.register(agentConfigRoutes(db, deps.agentAuth ?? null));
       await v1.register(agentInputRoutes(db, deps.agentAuth ?? null));
       await v1.register(agentDayRoutes(db, deps.agentAuth ?? null));
+      await v1.register(agentAppRoutes(db, deps.agentAuth ?? null));
       await v1.register(agentLeaveRoutes(db, deps.agentAuth ?? null));
       await v1.register(agentNotificationRoutes(db, deps.agentAuth ?? null));
       await v1.register(agentAttachmentRoutes(db, deps.agentAuth ?? null, deps.attachments ?? null));

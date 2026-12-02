@@ -3,10 +3,11 @@ import { z } from "zod";
 /**
  * Anlık bildirimler. Zaman Servisi üretir; CRM listeler ve okundu işaretler, ajan yenilerini
  * tepside masaüstü bildirimi olarak gösterir. Kaynaklar: günlük istisnalar (en yakın yönetici ve
- * vekilleri; yasal sınırlar İK'ya da) ve onaylanmamış tatil takvimi (İK, haftada bir).
+ * vekilleri; yasal sınırlar İK'ya da), onaylanmamış tatil takvimi (İK, haftada bir) ve planlı toplantılar
+ * (davet, iptal, yanıt).
  * Kayıtlar 90 gün tutulur.
  */
-export const NOTIFICATION_TYPES = ["ISTISNA", "TATIL_TAKVIMI"] as const;
+export const NOTIFICATION_TYPES = ["ISTISNA", "TATIL_TAKVIMI", "TOPLANTI"] as const;
 export const NotificationType = z.enum(NOTIFICATION_TYPES);
 
 export const Notification = z.object({

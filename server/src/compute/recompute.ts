@@ -109,7 +109,7 @@ export async function computeEmployeeDay(
   emp: EmployeeRow,
   isGunu: string,
   now: Date,
-): Promise<{ result: DayResult; window: Interval; closed: boolean }> {
+): Promise<{ result: DayResult; window: Interval; closed: boolean; calendar: DayCalendar }> {
   const window = businessDayWindow(isGunu, emp.saatDilimi);
   const closed = isDayClosed(window, now);
   const asOf = now < window.bitis ? now : window.bitis;
@@ -182,7 +182,7 @@ export async function computeEmployeeDay(
     calendar,
     mesaiDuzeltme: fix ? { gelis: fix.gelis ? new Date(fix.gelis) : null, cikis: fix.cikis ? new Date(fix.cikis) : null } : null,
   });
-  return { result, window, closed };
+  return { result, window, closed, calendar };
 }
 
 /**

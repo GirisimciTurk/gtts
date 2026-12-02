@@ -17,7 +17,7 @@ use tokio::sync::OnceCell;
 
 /// Açılabilecek pencereler: (ad, başlık, genişlik, yükseklik).
 const WINDOWS: &[(&str, &str, f64, f64)] = &[
-    ("durum", "GTTS — Bugünüm", 540.0, 540.0),
+    ("durum", "GTTS", 720.0, 720.0),
     ("hakkinda", "GTTS hakkında", 520.0, 200.0),
     ("mola", "GTTS — Bilgisayardan uzaktaydınız", 420.0, 430.0),
     ("plan", "GTTS — Sabah planı", 500.0, 640.0),

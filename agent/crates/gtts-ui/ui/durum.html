@@ -2,158 +2,117 @@
 <html lang="tr">
 <head>
 <meta charset="utf-8">
-<title>GTTS — Bugünüm</title>
+<title>GTTS</title>
 <link rel="stylesheet" href="ortak.css">
-<style>
-  [hidden] { display: none !important; }
-  html, body { height: 100%; }
-  body { padding: 16px; box-sizing: border-box; display: flex; flex-direction: column; overflow: hidden; }
-  header { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 12px; }
-  header h1 { margin: 0; display: flex; align-items: center; gap: 8px; }
-  header h1 img { width: 26px; height: 26px; }
-  .tarih { color: GrayText; font-size: 13px; }
-  main { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
-  main > div { min-height: 0; display: flex; flex-direction: column; }
-  .kayit { display: flex; align-items: center; gap: 8px; padding: 7px 10px; border-radius: 6px; margin-bottom: 14px;
-           background: color-mix(in srgb, CanvasText 6%, Canvas); font-size: 13px; }
-  .nokta { width: 9px; height: 9px; border-radius: 50%; background: #94a3b8; flex: none; }
-  .kayit.acik .nokta { background: #16a34a; }
-  .kayit.cevrimdisi .nokta { background: #d97706; }
-  .buyuk strong { display: block; font-size: 30px; font-weight: 600; line-height: 1.1; font-variant-numeric: tabular-nums; }
-  .buyuk .sure { font-size: 12px; }
-  .cubuk { height: 8px; border-radius: 4px; background: color-mix(in srgb, CanvasText 10%, Canvas); overflow: hidden; margin: 8px 0 12px; }
-  .cubuk div { height: 100%; background: #2563eb; width: 0; transition: width .3s; }
-  .cubuk.asim div { background: #d97706; }
-  dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 0 0 12px; font-size: 13px; }
-  dt { color: GrayText; }
-  dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
-  .bilgi { font-size: 12px; margin: auto 0 0; flex-direction: column; align-items: stretch; gap: 6px; }
-  section { margin-bottom: 12px; }
-  .bildirim { font-size: 12px; padding: 5px 8px; border-left: 3px solid #2563eb; background: color-mix(in srgb, #2563eb 6%, Canvas); border-radius: 0 6px 6px 0; }
-  .bildirim div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .bildirim .alt { margin: 0; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .kisayollar { display: grid; gap: 6px; }
-  .kisayollar button { padding: 7px 10px; text-align: left; }
-  footer { margin-top: 8px; font-size: 11px; color: GrayText; text-align: center; }
-  .hata { margin-top: 4px; min-height: 0; font-size: 12px; }
-</style>
+<link rel="stylesheet" href="durum.css">
 </head>
 <body>
-  <header>
-    <h1><img src="isaret.svg" alt="GTTS">Bugünüm</h1>
+  <header class="ust">
+    <div class="marka"><img src="isaret.svg" alt=""><span>GTTS</span></div>
+    <div class="kayit" id="kayit"><span class="nokta"></span><span id="kayit-metni">Bağlanılıyor…</span></div>
     <span class="tarih" id="tarih"></span>
   </header>
 
-  <main>
-    <div>
-      <div class="kayit" id="kayit"><span class="nokta"></span><span id="kayit-metni">Ajan servisine bağlanılıyor…</span></div>
-      <div class="buyuk"><strong id="net">—</strong><span class="sure" id="beklenen"></span></div>
-      <div class="cubuk" id="cubuk"><div></div></div>
-      <dl>
-        <dt>Geliş</dt><dd id="gelis">—</dd>
-        <dt>Çıkış</dt><dd id="cikis">—</dd>
-        <dt>Toplantı</dt><dd id="toplanti">—</dd>
-        <dt>Mola</dt><dd id="mola">—</dd>
-        <dt>Açıklanmamış</dt><dd id="aciklanmamis">—</dd>
-      </dl>
-      <div class="bilgi" id="plan-uyari" hidden>
-        <span>Bugünün sabah planı henüz girilmedi.</span>
-        <button class="ana" data-ac="plan">Plan gir</button>
-      </div>
-    </div>
+  <nav class="sekmeler" role="tablist">
+    <button role="tab" data-sekme="bugun" aria-selected="true">Bugün</button>
+    <button role="tab" data-sekme="gecmis" aria-selected="false">Geçmiş</button>
+    <button role="tab" data-sekme="toplantilar" aria-selected="false">Toplantılar <span class="rozet" id="davet-sayisi" hidden></span></button>
+    <button role="tab" data-sekme="izinler" aria-selected="false">İzinler</button>
+  </nav>
 
-    <div>
-      <section>
-        <h2>Kısayollar</h2>
-        <div class="kisayollar">
-          <button data-ac="basla" id="basla" hidden>Güne başla</button>
-          <button data-ac="toplanti" id="toplanti-dugme">Toplantıya giriyorum</button>
-          <button data-ac="plan">Sabah planı</button>
-          <button data-ac="rapor">Akşam raporu</button>
-          <button data-ac="saha">Saha bildirimi</button>
-          <button data-ac="izin">İzin talebi</button>
+  <main>
+    <!-- ───────────── Bugün ───────────── -->
+    <section class="sekme" id="bugun">
+      <div class="iki">
+        <div class="kart">
+          <div class="buyuk"><strong id="net">—</strong><span id="beklenen"></span></div>
+          <div class="cubuk" id="cubuk"><div></div></div>
+          <dl class="degerler">
+            <dt>Geliş</dt><dd id="gelis">—</dd>
+            <dt>Çıkış</dt><dd id="cikis">—</dd>
+            <dt>Toplantı</dt><dd id="toplanti">—</dd>
+            <dt>Mola</dt><dd id="mola">—</dd>
+            <dt>Açıklanmamış</dt><dd id="aciklanmamis">—</dd>
+          </dl>
+          <div class="plan-uyari" id="plan-uyari" hidden>
+            <span>Bugünün sabah planı henüz girilmedi.</span>
+            <button class="ana" data-ac="plan">Plan gir</button>
+          </div>
         </div>
-      </section>
-      <section id="bildirimler" hidden>
-        <h2>Son bildirimler</h2>
-        <div class="liste" id="bildirim-listesi"></div>
-      </section>
-    </div>
+        <div>
+          <h2>Bugünkü toplantılar</h2>
+          <div class="liste" id="bugun-toplantilar"></div>
+          <h2>Kısayollar</h2>
+          <div class="kisayollar">
+            <button data-ac="basla" id="basla" hidden>Güne başla</button>
+            <button data-ac="toplanti" id="toplanti-dugme">Toplantıya giriyorum</button>
+            <button data-ac="plan">Sabah planı</button>
+            <button data-ac="rapor">Akşam raporu</button>
+            <button data-ac="saha">Saha bildirimi</button>
+            <button data-ac="izin">İzin talebi</button>
+          </div>
+          <div id="bildirimler" hidden>
+            <h2>Son bildirimler</h2>
+            <div class="liste" id="bildirim-listesi"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ───────────── Geçmiş ───────────── -->
+    <section class="sekme" id="gecmis" hidden>
+      <div class="ay-secici">
+        <button id="ay-geri" aria-label="Önceki ay">‹</button>
+        <strong id="ay-adi"></strong>
+        <button id="ay-ileri" aria-label="Sonraki ay">›</button>
+      </div>
+      <div class="kpiler" id="kpiler"></div>
+      <div class="takvim" id="takvim"></div>
+      <div class="gun-detay" id="gun-detay"></div>
+    </section>
+
+    <!-- ───────────── Toplantılar ───────────── -->
+    <section class="sekme" id="toplantilar" hidden>
+      <div class="iki">
+        <div>
+          <h2>Yaklaşan toplantılar (30 gün)</h2>
+          <div id="toplanti-listesi"></div>
+        </div>
+        <form class="kart" id="yeni-toplanti">
+          <h2>Yeni toplantı</h2>
+          <label>Başlık (isteğe bağlı)<input type="text" id="t-baslik" maxlength="200" placeholder="ör. Sprint planlama"></label>
+          <div class="satir-3">
+            <label>Gün<select id="t-gun"></select></label>
+            <label>Saat<select id="t-saat"></select></label>
+            <label>Süre<select id="t-sure">
+              <option value="15">15 dk</option><option value="30" selected>30 dk</option><option value="45">45 dk</option>
+              <option value="60">1 saat</option><option value="90">1,5 saat</option><option value="120">2 saat</option>
+              <option value="180">3 saat</option><option value="240">4 saat</option>
+            </select></label>
+          </div>
+          <label>Katılımcılar <span id="t-secili" class="sure"></span>
+            <input type="text" id="t-ara" placeholder="Ad ya da e-posta ile ara"></label>
+          <div class="kisiler" id="t-kisiler"></div>
+          <div class="hata" id="t-hata"></div>
+          <div class="tamam" id="t-tamam"></div>
+          <button class="ana" type="submit" id="t-planla">Planla ve davet gönder</button>
+        </form>
+      </div>
+    </section>
+
+    <!-- ───────────── İzinler ───────────── -->
+    <section class="sekme" id="izinler" hidden>
+      <div class="kpiler izin-kpi" id="izin-kpi"></div>
+      <div class="baslik-satir">
+        <h2>İzin taleplerim</h2>
+        <button class="ana" data-ac="izin">Yeni izin talebi</button>
+      </div>
+      <div class="liste" id="izin-listesi"></div>
+    </section>
   </main>
 
-  <div class="hata" id="hata"></div>
-  <footer id="guncelleme"></footer>
+  <footer><span class="hata" id="hata"></span><span id="guncelleme"></span></footer>
 
-  <script type="module">
-    import { api, pencereVerisi, saatMetni, sure, tarihMetni, sonuc, el } from "./ortak.js";
-    const { invoke } = window.__TAURI__.core;
-
-    // Pencere verisi (tepsi verir): { toplanti: true } toplantı açıksa.
-    const veri = (await pencereVerisi()) ?? {};
-    if (veri.toplanti) document.getElementById("toplanti-dugme").textContent = "Toplantı bitti";
-
-    // Kısayollar tepsiye "ne açılsın" diye döner; pencereyi tepsi açar, bu panel kapanır.
-    for (const b of document.querySelectorAll("[data-ac]")) b.addEventListener("click", () => sonuc({ ac: b.dataset.ac }));
-    addEventListener("keydown", (e) => e.key === "Escape" && invoke("kapat"));
-
-    const GUN = {
-      RAPORLU: "Raporlu", TATIL: "Resmi tatil", IZIN: "İzinli", YARIM_GUN_TATIL: "Yarım gün tatil",
-      YARIM_GUN_IZIN: "Yarım gün izin", SAATLIK_IZIN: "Saatlik izin", SAHA: "Saha günü", HAFTA_TATILI: "Hafta tatili",
-    };
-    const $ = (id) => document.getElementById(id);
-
-    function kayitDurumu(s) {
-      const k = $("kayit");
-      k.className = "kayit";
-      if (!s) return ($("kayit-metni").textContent = "Ajan servisi çalışmıyor");
-      if (!s.toplaniyor) return ($("kayit-metni").textContent = "Şu an kayıt yapılmıyor");
-      if (!s.sunucuya_bagli) {
-        k.classList.add("cevrimdisi");
-        return ($("kayit-metni").textContent = "Çevrimdışı — kayıtlar cihazda bekliyor");
-      }
-      k.classList.add("acik");
-      $("kayit-metni").textContent = "Kayıt yapılıyor";
-    }
-
-    async function yenile() {
-      const s = await invoke("ajan_durumu").catch(() => null);
-      kayitDurumu(s);
-      $("basla").hidden = !(s && s.sahiplik === "KISISEL" && !s.toplaniyor);
-
-      const r = await api("GET", "/agent/day/bugun/summary");
-      if (r.durum !== 200) {
-        $("hata").textContent = r.durum === 0 ? "Sunucuya ulaşılamadı; değerler güncel değil." : (r.govde?.hata ?? "Gün özeti alınamadı.");
-      } else {
-        $("hata").textContent = "";
-        const o = r.govde.ozet;
-        $("tarih").textContent = tarihMetni(o.tarih) + (GUN[o.gun_durumu] ? ` · ${GUN[o.gun_durumu]}` : "");
-        $("net").textContent = sure(o.net_calisma_sn);
-        $("beklenen").textContent = o.beklenen_sn ? `net çalışma · beklenen ${sure(o.beklenen_sn)}` : "net çalışma";
-        const oran = o.beklenen_sn ? o.net_calisma_sn / o.beklenen_sn : 0;
-        $("cubuk").firstElementChild.style.width = `${Math.min(100, oran * 100)}%`;
-        $("cubuk").classList.toggle("asim", o.gunluk_sinir_asildi || oran > 1);
-        $("gelis").textContent = o.gelis ? saatMetni(o.gelis) : "henüz yok";
-        $("cikis").textContent = o.devam_ediyor ? "gün devam ediyor" : o.cikis ? saatMetni(o.cikis) + (o.tahmini_cikis ? " (tahmini)" : "") : "—";
-        $("toplanti").textContent = sure(o.toplanti_sn);
-        $("mola").textContent = sure(o.mola_sn);
-        $("aciklanmamis").textContent = sure(o.aciklanmamis_sn);
-        const planGerekli = !r.govde.plan_girildi && !r.govde.gun_kapandi && o.gun_durumu === "NORMAL" && o.gelis;
-        $("plan-uyari").hidden = !planGerekli;
-      }
-
-      // Son 24 saatin okunmamış bildirimleri (en fazla 2; kare pencereye sığsın).
-      const b = await api("GET", "/agent/notifications?sonra=0");
-      const liste = b.durum === 200 ? b.govde.bildirimler.slice(-2).reverse() : [];
-      $("bildirimler").hidden = liste.length === 0;
-      $("bildirim-listesi").replaceChildren(
-        ...liste.map((n) => el("div", { class: "bildirim", title: n.govde ? `${n.baslik}\n${n.govde}` : n.baslik }, el("div", {}, n.baslik), n.govde ? el("p", { class: "alt" }, n.govde) : null)),
-      );
-
-      $("guncelleme").textContent = `Son güncelleme ${saatMetni(new Date().toISOString())} · 30 sn'de bir yenilenir`;
-    }
-
-    await yenile();
-    setInterval(yenile, 30_000);
-  </script>
+  <script type="module" src="durum.js"></script>
 </body>
 </html>

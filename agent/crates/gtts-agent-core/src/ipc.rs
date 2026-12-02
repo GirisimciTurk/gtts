@@ -92,6 +92,7 @@ pub const ALLOWED_API_PREFIXES: &[&str] = &[
     "/agent/leave",
     "/agent/attachments",
     "/agent/notifications",
+    "/agent/history",
 ];
 
 /// Yol izinli mi: izinli bir önekle başlar, `..` ve sorgu dışı garip karakter içermez.
@@ -133,6 +134,9 @@ mod tests {
         assert!(api_path_allowed("GET", "/agent/day/2026-12-01/report"));
         assert!(api_path_allowed("POST", "/agent/meeting/suggestions/6f1c"));
         assert!(api_path_allowed("GET", "/agent/notifications?sonra=42"));
+        assert!(api_path_allowed("GET", "/agent/history?ay=2026-11"));
+        assert!(api_path_allowed("GET", "/agent/meetings?baslangic=2026-12-02"));
+        assert!(api_path_allowed("POST", "/agent/meetings/0b8e7c1e-3f5a-4a7e-9a0e-0d6f2a1b2c3d/answer"));
         assert!(!api_path_allowed("POST", "/agent/register"));
         assert!(!api_path_allowed("POST", "/agent/events"));
         assert!(!api_path_allowed("GET", "/me/day/2026-12-01"));

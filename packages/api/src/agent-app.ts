@@ -1,0 +1,103 @@
+import { z } from "zod";
+import { DayStatus } from "./crm.js";
+
+/**
+ * Ajan uygulamasının (tepsi penceresi) geçmiş ve toplantı sekmeleri. Ajan yalnızca cihaz sahibinin
+ * kendi verisini okur; toplantıda düzenleyen ve katılımcılar birbirini görür.
+ */
+
+const Timestamp = z.iso.datetime({ offset: true });
+
+// ───────────── Geçmiş ─────────────
+
+/** GET /agent/history?ay=2026-12 — bir ayın günleri (bugüne kadar) ve ay toplamı. */
+export const AgentHistoryQuery = z.object({ ay: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, "YYYY-AA") });
+
+export const HistoryDay = z.object({
+  tarih: z.iso.date(),
+  gun_durumu: DayStatus,
+  /** Mesainin beklenen başlangıcı (çalışma beklenmiyorsa null). */
+  beklenen_baslangic: Timestamp.nullable(),
+  gelis: Timestamp.nullable(),
+  cikis: Timestamp.nullable(),
+  tahmini_cikis: z.boolean(),
+  devam_ediyor: z.boolean(),
+  net_calisma_sn: z.number().int(),
+  beklenen_sn: z.number().int(),
+  /** Geç gelme (10 dk toleransı aşınca): beklenen başlangıçtan bu yana dakika; geç değilse null. */
+  gec_dk: z.number().int().nullable(),
+  /** Erken çıkma (10 dk toleransı aşınca): beklenen bitişe kalan dakika; değilse null. */
+  erken_dk: z.number().int().nullable(),
+  /** Çalışma beklenen, kapanmış ve hiç gelinmemiş gün. */
+  devamsiz: z.boolean(),
+});
+export type HistoryDay = z.infer<typeof HistoryDay>;
+
+export const HistoryTotals = z.object({
+  /** Çalışma beklenen gün sayısı (bugüne kadar). */
+  is_gunu: z.number().int(),
+  gelinen_gun: z.number().int(),
+  gec_gun: z.number().int(),
+  toplam_gec_dk: z.number().int(),
+  erken_gun: z.number().int(),
+  devamsiz_gun: z.number().int(),
+  /** İzinli, raporlu ya da tatil olan gün sayısı (tam ve yarım gün). */
+  izinli_gun: z.number().int(),
+  net_calisma_sn: z.number().int(),
+  beklenen_sn: z.number().int(),
+});
+
+export const AgentHistoryResponse = z.object({
+  ay: z.string(),
+  gunler: z.array(HistoryDay),
+  toplam: HistoryTotals,
+});
+export type AgentHistoryResponse = z.infer<typeof AgentHistoryResponse>;
+
+// ───────────── Planlı toplantılar ─────────────
+
+export const MEETING_ANSWERS = ["BEKLIYOR", "KATILIYOR", "KATILMIYOR"] as const;
+export const MeetingAnswer = z.enum(MEETING_ANSWERS);
+
+const MeetingPerson = z.object({ employee_id: z.uuid(), ad_soyad: z.string().nullable() });
+
+export const PlannedMeeting = z.object({
+  id: z.uuid(),
+  /** Başlık yalnızca düzenleyen ve katılımcılara görünür; isteğe bağlı. */
+  baslik: z.string().nullable(),
+  baslangic: Timestamp,
+  bitis: Timestamp,
+  duzenleyen: MeetingPerson,
+  ben_duzenleyen: z.boolean(),
+  /** Benim yanıtım (düzenleyen için her zaman KATILIYOR). */
+  yanitim: MeetingAnswer,
+  katilimcilar: z.array(MeetingPerson.extend({ yanit: MeetingAnswer })),
+  iptal: z.boolean(),
+});
+export type PlannedMeeting = z.infer<typeof PlannedMeeting>;
+
+/** GET /agent/meetings — düzenlediğim ya da davet edildiğim toplantılar; varsayılan bugünden 30 gün. */
+export const AgentMeetingsQuery = z.object({
+  baslangic: z.iso.date().optional(),
+  bitis: z.iso.date().optional(),
+});
+export const AgentMeetingsResponse = z.object({ toplantilar: z.array(PlannedMeeting) });
+
+/** POST /agent/meetings — ileri tarihli toplantı (en fazla 8 saat, 90 gün içinde, 1–50 katılımcı). */
+export const MeetingCreate = z
+  .object({
+    baslik: z.string().trim().min(1).max(200).nullable().default(null),
+    baslangic: Timestamp,
+    bitis: Timestamp,
+    katilimcilar: z.array(z.uuid()).min(1).max(50),
+  })
+  .refine((m) => new Date(m.bitis) > new Date(m.baslangic), { message: "Bitiş başlangıçtan sonra olmalı", path: ["bitis"] })
+  .refine((m) => new Date(m.bitis).getTime() - new Date(m.baslangic).getTime() <= 8 * 3600 * 1000, {
+    message: "Toplantı en fazla 8 saat sürebilir",
+    path: ["bitis"],
+  });
+export type MeetingCreate = z.infer<typeof MeetingCreate>;
+
+export const MeetingParams = z.object({ id: z.uuid() });
+/** POST /agent/meetings/{id}/answer — davete yanıt (toplantı başlamadan). */
+export const MeetingAnswerRequest = z.object({ yanit: z.enum(["KATILIYOR", "KATILMIYOR"]) });
