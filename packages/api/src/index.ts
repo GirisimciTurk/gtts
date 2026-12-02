@@ -9,3 +9,4 @@ export * from "./approvals.js";
 export * from "./exceptions.js";
 export * from "./leave.js";
 export * from "./attachments.js";
+export * from "./holidays.js";

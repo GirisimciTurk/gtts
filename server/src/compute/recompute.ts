@@ -78,7 +78,7 @@ export async function loadDayCalendar(
     rows<HolidayInput>(
       db,
       sql`SELECT kapsam, baslangic_saati::text AS "baslangicSaati" FROM holidays
-          WHERE tarih = ${isGunu} AND ulke = ${emp.ulke}
+          WHERE aktif AND tarih = ${isGunu} AND ulke = ${emp.ulke}
             AND (office_id IS NULL OR office_id IS NOT DISTINCT FROM ${emp.officeId})`,
     ),
     rows<{ baslangic: Date; bitis: Date; birim: LeaveInput["birim"]; ozelNitelikli: boolean }>(

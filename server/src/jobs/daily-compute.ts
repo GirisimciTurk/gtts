@@ -2,7 +2,8 @@
  * Günlük hesaplama işi. Zaman Servisi sürecinin içinde belirli aralıklarla çalışır; birden çok
  * sunucu örneği varsa PostgreSQL advisory lock ile yalnızca biri işler.
  *
- * 0. agent_events'in bu ay ve sonraki iki ayının bölümlerini açar (yoksa); süresi biten
+ * 0. agent_events'in bu ay ve sonraki iki ayının bölümlerini açar (yoksa); Türkiye tatil takviminin
+ *    bu ve gelecek yılını açar (sabit tatiller hazır gelir); süresi biten
  *    vekaletleri denetim kaydına yazar; ek deposu varsa ek kilitlerini uzatır.
  * 1. Kapanmış son 3 iş gününden özeti olmayanları kuyruğa ekler (olay gelmeyen günler dahil:
  *    izin, tatil ve devamsızlık günleri de özet satırı alır).
@@ -14,6 +15,7 @@ import type { FastifyBaseLogger } from "fastify";
 import { queryRows, type Db } from "../db/client.js";
 import { CLOSE_GRACE_MS, recomputeDay } from "../compute/recompute.js";
 import { accruals } from "../compute/leave.js";
+import { ensureUpcomingCalendars } from "../compute/holidays.js";
 import type { ObjectStore } from "../attachments/store.js";
 import { extendAttachmentLocks } from "./attachment-retention.js";
 
@@ -59,6 +61,7 @@ async function runLocked(db: Db, now: Date, log: FastifyBaseLogger | undefined, 
     FROM generate_series(0, ${PARTITION_MONTHS_AHEAD}::int) AS m`);
   const closed = lastClosedDay(n, sql`e.saat_dilimi`);
 
+  await ensureUpcomingCalendars(db, now);
   await accrueLeave(db, now);
   await closeExpiredDelegations(db, now);
   if (store) {

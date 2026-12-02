@@ -28,7 +28,8 @@ import {
   LeaveRequestCreated,
   LeaveRequestsQuery,
   LeaveRequestsResponse,
-  LeaveTypesResponse,
+  LeaveTypesAdminResponse,
+  LeaveTypesQuery,
 } from "@gtts/api";
 import { z } from "zod";
 import { queryRows, withViewer, type Db } from "../db/client.js";
@@ -37,9 +38,10 @@ import { HttpError } from "../http-error.js";
 import { audit } from "../audit.js";
 import { canDecide, resolveApprover } from "../approvals/approver.js";
 import { lunchWindow, loadEmployee, type EmployeeRow } from "../compute/recompute.js";
-import { addDays, businessDayOf, businessDayWindow, isoWeekday, localRange, zonedToUtc } from "../compute/tz.js";
+import { addDays, businessDayOf, businessDayWindow, localRange, zonedToUtc } from "../compute/tz.js";
 import { DEFAULT_WORK_HOURS } from "../compute/collection.js";
 import { HALF_DAY_HOLIDAY_START } from "../compute/calendar.js";
+import { workdayShares } from "../compute/holidays.js";
 import { enqueueDays } from "../compute/queue.js";
 import type { Interval } from "../compute/intervals.js";
 
@@ -139,24 +141,6 @@ export async function leaveBalance(db: Db, employeeId: string) {
   const hareketler = rows.map((r) => ({ hareket: r.hareket, gun: Number(r.gun), zaman: r.zaman.toISOString(), gerekce: r.gerekce }));
   const bakiye = hareketler.reduce((s, h) => s + (h.hareket === "KULLANIM" ? -h.gun : h.gun), 0);
   return { bakiye_gun: round1(bakiye), hareketler };
-}
-
-/** Bir günün bakiyeden düşülecek payı: çalışma günü değilse ya da tam gün tatilse 0, yarım gün tatilse 0,5. */
-async function workdayShares(db: Db, emp: EmployeeRow, ilk: string, son: string): Promise<Map<string, number>> {
-  const holidays = await queryRows<{ tarih: string; kapsam: "TAM" | "OGLEDEN_SONRA" }>(
-    db,
-    sql`SELECT tarih::text, kapsam FROM holidays
-        WHERE tarih BETWEEN ${ilk}::date AND ${son}::date AND ulke = ${emp.ulke}
-          AND (office_id IS NULL OR office_id IS NOT DISTINCT FROM ${emp.officeId})`,
-  );
-  const byDay = new Map<string, "TAM" | "OGLEDEN_SONRA">();
-  for (const h of holidays) if (byDay.get(h.tarih) !== "TAM") byDay.set(h.tarih, h.kapsam);
-  const out = new Map<string, number>();
-  for (let d = ilk; d <= son; d = addDays(d, 1)) {
-    const h = byDay.get(d);
-    out.set(d, !emp.calismaGunleri.includes(isoWeekday(d)) || h === "TAM" ? 0 : h === "OGLEDEN_SONRA" ? 0.5 : 1);
-  }
-  return out;
 }
 
 /** Talebi doğrular ve yazar; aynı kimlik tekrar gelirse false döner (kayıt değişmez). */
@@ -321,13 +305,25 @@ export const leaveRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPlugin
 
     app.get(
       "/leave-types",
-      { schema: { tags: ["izin"], summary: "İzin türleri", security, response: { 200: LeaveTypesResponse, ...errors } } },
-      async () => ({
-        turler: await queryRows<z.infer<typeof LeaveTypesResponse>["turler"][number]>(
-          db,
-          sql`SELECT id, ad, birim, bakiyeden_duser, ozel_nitelikli FROM leave_types WHERE aktif ORDER BY id`,
-        ),
-      }),
+      {
+        schema: {
+          tags: ["izin"],
+          summary: "İzin türleri",
+          description: "Etkin türler; İK `hepsi=true` ile pasifleri de görür.",
+          security,
+          querystring: LeaveTypesQuery,
+          response: { 200: LeaveTypesAdminResponse, ...errors },
+        },
+      },
+      async (req) => {
+        const hepsi = !!req.query.hepsi && isHr(actorOf(req.authUser!));
+        return {
+          turler: await queryRows<z.infer<typeof LeaveTypesAdminResponse>["turler"][number]>(
+            db,
+            sql`SELECT id, ad, birim, bakiyeden_duser, ozel_nitelikli, aktif FROM leave_types WHERE aktif OR ${hepsi} ORDER BY id`,
+          ),
+        };
+      },
     );
 
     app.get(

@@ -16,6 +16,7 @@ import { planRoutes } from "./routes/plans.js";
 import { approvalRoutes } from "./routes/approvals.js";
 import { exceptionRoutes } from "./routes/exceptions.js";
 import { leaveRoutes } from "./routes/leave.js";
+import { holidayRoutes } from "./routes/holidays.js";
 import { agentLeaveRoutes } from "./routes/agent-leave.js";
 import { attachmentRoutes, type AttachmentDeps } from "./routes/attachments.js";
 import { agentAttachmentRoutes } from "./routes/agent-attachments.js";
@@ -111,6 +112,7 @@ export async function buildApp(db: Db, opts: FastifyServerOptions = {}, deps: Ap
       await v1.register(approvalRoutes(db, deps.userAuth ?? null));
       await v1.register(exceptionRoutes(db, deps.userAuth ?? null));
       await v1.register(leaveRoutes(db, deps.userAuth ?? null));
+      await v1.register(holidayRoutes(db, deps.userAuth ?? null));
       await v1.register(attachmentRoutes(db, deps.userAuth ?? null, deps.attachments ?? null));
       await v1.register(syncRoutes(db, deps.userAuth ?? null));
       await v1.register(adminRoutes(db, deps.userAuth ?? null));
