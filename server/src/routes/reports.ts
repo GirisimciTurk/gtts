@@ -8,10 +8,13 @@
  *   hesaplanır ve haftanın bittiği ayın çıktısına yazılır (yalnızca Türkiye'deki çalışanlar). CSV
  *   Excel'in açabileceği biçimdedir (UTF-8 BOM, `;` ayırıcı); XLSX iki sayfalıdır (özet, günlük; sayılar
  *   biçimli hücre). Başlıklar isteyenin Ayarlar'daki diline, CSV sayıları bölge biçimine uyar. Her çıktı denetim kaydına yazılır.
+ * - `GET /crm-reports/time-by?boyut=&from=&to=&birim=&format=`: birimlere harcanan zaman (müşteri, proje,
+ *   departman, iş türü) ve dönemsel eğilim; yalnızca yöneticiler, yalnızca kendi alt birimleri
+ *   (ayrıntı: `reports/time-by.ts`). CSV ve XLSX bordro çıktısıyla aynı kurallarla yazılır.
  */
 import { sql } from "drizzle-orm";
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
-import { ErrorResponse, PayrollQuery, PayrollResponse, type DayStatus, type PayrollEmployee, type Preferences } from "@gtts/api";
+import { ErrorResponse, PayrollQuery, PayrollResponse, TimeByQuery, TimeByResponse, type DayStatus, type PayrollEmployee, type Preferences } from "@gtts/api";
 import { queryRows, type Db } from "../db/client.js";
 import { requireUser, type AuthUser, type UserAuthOptions } from "../auth/user-token.js";
 import { HttpError } from "../http-error.js";
@@ -20,6 +23,7 @@ import { WEEKLY_LIMIT_SN } from "../compute/exceptions.js";
 import { addDays, businessDayOf } from "../compute/tz.js";
 import { loadPreferences } from "../preferences.js";
 import { xlsx, type Hucre, type Sayfa } from "../reports/xlsx.js";
+import { TIME_BY_MAX_DAYS, timeBy, timeByScope, timeBySheet } from "../reports/time-by.js";
 
 const errors = { 400: ErrorResponse, 401: ErrorResponse, 403: ErrorResponse, 404: ErrorResponse, 503: ErrorResponse };
 const security = [{ crmKullanici: [] }];
@@ -241,6 +245,47 @@ export const reportRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPlugi
           .header("content-disposition", `attachment; filename="${kok}${gorunum === "gunluk" ? "-gunluk" : ""}.csv"`)
           .serializer((p: unknown) => p as string)
           .send(csv(payrollSheet(sonuc, gorunum, tercih.dil), tercih.bolge) as unknown as PayrollResponse);
+      },
+    );
+
+    app.get(
+      "/crm-reports/time-by",
+      {
+        schema: {
+          tags: ["raporlar"],
+          summary: "Birimlere harcanan zaman: müşteri, proje, departman ya da iş türü kırılımı ve eğilim (yalnızca yöneticiler, kendi alt birimleri)",
+          security,
+          querystring: TimeByQuery,
+          response: { 200: TimeByResponse, ...errors },
+        },
+      },
+      async (req, reply) => {
+        const user = req.authUser!;
+        const { boyut, from, to, birim, format } = req.query;
+        if (from > to) throw new HttpError(400, "Başlangıç tarihi bitişten sonra olamaz");
+        if ((Date.parse(to) - Date.parse(from)) / 86_400_000 + 1 > TIME_BY_MAX_DAYS) {
+          throw new HttpError(400, `Tarih aralığı en fazla ${TIME_BY_MAX_DAYS} gün olabilir`);
+        }
+        const kapsam = await timeByScope(db, user.employeeId, birim);
+        if (kapsam === "yonetici-degil") throw new HttpError(403, "Bu raporu yalnızca yöneticiler alır");
+        if (kapsam === "birim-disinda") throw new HttpError(403, "Bu birim yönettiğiniz birimler arasında değil");
+        const sonuc = await timeBy(db, { boyut, from, to }, kapsam);
+        await audit(db, user.employeeId, "ZAMAN_RAPORU", `${from}/${to}`, { boyut, birim: birim ?? null, format });
+        if (format === "json") return sonuc;
+        const tercih = (await loadPreferences(db, [user.employeeId])).get(user.employeeId) ?? { dil: "tr" as const, bolge: "tr-TR" as const };
+        const sayfa = timeBySheet(sonuc, tercih.dil);
+        const kok = `zaman-${boyut}-${from}-${to}`;
+        if (format === "xlsx") {
+          return reply
+            .type("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+            .header("content-disposition", `attachment; filename="${kok}.xlsx"`)
+            .send(xlsx([sayfa]) as unknown as TimeByResponse);
+        }
+        return reply
+          .type("text/csv; charset=utf-8")
+          .header("content-disposition", `attachment; filename="${kok}.csv"`)
+          .serializer((p: unknown) => p as string)
+          .send(csv(sayfa, tercih.bolge) as unknown as TimeByResponse);
       },
     );
   };

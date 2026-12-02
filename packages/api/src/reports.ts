@@ -69,3 +69,43 @@ export const PayrollResponse = z.object({
   kisiler: z.array(PayrollEmployee),
 });
 export type PayrollResponse = z.infer<typeof PayrollResponse>;
+
+/**
+ * GET /crm-reports/time-by — birimlere harcanan zaman. Yalnızca yöneticiler, yalnızca kendi alt
+ * birimleri (zaman aralığının o tarihteki birimine göre). Mola dışındaki bütün süre (net çalışma) sayılır;
+ * müşteri, proje ya da iş türü belirtilmemiş süre `anahtar: null` satırında toplanır.
+ */
+export const TIME_BY_DIMENSIONS = ["musteri", "proje", "departman", "is_turu"] as const;
+export const TimeByQuery = z.object({
+  boyut: z.enum(TIME_BY_DIMENSIONS),
+  from: z.iso.date(),
+  to: z.iso.date(),
+  /** Yalnızca bu birim ve alt birimleri (izleyenin yönettiği birimlerden biri olmalı). */
+  birim: z.uuid().optional(),
+  format: z.enum(["json", "csv", "xlsx"]).default("json"),
+});
+export type TimeByQuery = z.infer<typeof TimeByQuery>;
+
+export const TimeByRow = z.object({
+  /** Müşteri: CRM müşteri numarası; proje ve departman: kimlik; iş türü: kod. Belirtilmemiş süre: null. */
+  anahtar: z.string().nullable(),
+  /** Proje ve departman adı; müşteri adını CRM gösterir. */
+  ad: z.string().nullable(),
+  sure_sn: z.number().int(),
+  kisi_sayisi: z.number().int(),
+  /** `donemler` ile aynı sırada, dönem başına süre (sn). */
+  seri: z.array(z.number().int()),
+});
+
+export const TimeByResponse = z.object({
+  boyut: z.enum(TIME_BY_DIMENSIONS),
+  from: z.iso.date(),
+  to: z.iso.date(),
+  /** Eğilim dönemi: aralık 62 günü aşmıyorsa hafta (Pazartesi), aşıyorsa ay. */
+  donem: z.enum(["hafta", "ay"]),
+  donemler: z.array(z.iso.date()),
+  toplam_sn: z.number().int(),
+  kisi_sayisi: z.number().int(),
+  satirlar: z.array(TimeByRow),
+});
+export type TimeByResponse = z.infer<typeof TimeByResponse>;

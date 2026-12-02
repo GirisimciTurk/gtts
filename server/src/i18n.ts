@@ -121,6 +121,10 @@ export const EN: Record<string, string> = {
   "Başlamış ya da geçmiş saha günü için gerekçe yazılmalı": "A reason is required for a field day that has started or is in the past",
   "Gerçekleşen saatler gelecekte olamaz": "Actual times cannot be in the future",
   "Saha aralığı 24 saatten uzun olamaz": "A field interval cannot be longer than 24 hours",
+  "Başlangıç tarihi bitişten sonra olamaz": "The start date cannot be after the end date",
+  "Bu raporu yalnızca yöneticiler alır": "Only managers can view this report",
+  "Tarih aralığı en fazla {gun} gün olabilir": "The date range can be at most {gun} days",
+  "Bu birim yönettiğiniz birimler arasında değil": "This unit is not one of the units you manage",
   "Bu bildirime karar verme yetkin yok": "You are not allowed to decide on this report",
   "Bu bildirime zaten karar verilmiş": "This report has already been decided",
 
