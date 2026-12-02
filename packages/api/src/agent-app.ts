@@ -30,6 +30,17 @@ export const HistoryDay = z.object({
   erken_dk: z.number().int().nullable(),
   /** Çalışma beklenen, kapanmış ve hiç gelinmemiş gün. */
   devamsiz: z.boolean(),
+  /** O günün en son mesai düzeltme talebi (geliş/çıkış); onaylandıysa yukarıdaki değerler onu esas alır. */
+  duzeltme: z
+    .object({
+      id: z.uuid(),
+      durum: z.enum(["BEKLIYOR", "ONAYLANDI", "REDDEDILDI"]),
+      gelis: Timestamp.nullable(),
+      cikis: Timestamp.nullable(),
+      gerekce: z.string(),
+      karar_gerekcesi: z.string().nullable(),
+    })
+    .nullable(),
 });
 export type HistoryDay = z.infer<typeof HistoryDay>;
 
@@ -101,3 +112,18 @@ export type MeetingCreate = z.infer<typeof MeetingCreate>;
 export const MeetingParams = z.object({ id: z.uuid() });
 /** POST /agent/meetings/{id}/answer — davete yanıt (toplantı başlamadan). */
 export const MeetingAnswerRequest = z.object({ yanit: z.enum(["KATILIYOR", "KATILMIYOR"]) });
+
+// ───────────── Mesai düzeltmesi ─────────────
+
+/**
+ * POST /agent/corrections — kendi günüm için geliş ve/veya çıkış düzeltmesi (MESAI). Talep yöneticiye
+ * gider; onaylanınca gün yeniden hesaplanır, ham veri değişmez.
+ */
+export const AgentCorrectionCreate = z
+  .object({
+    tarih: z.iso.date(),
+    gelis: Timestamp.nullable().default(null),
+    cikis: Timestamp.nullable().default(null),
+    gerekce: z.string().trim().min(1).max(1000),
+  })
+  .refine((m) => m.gelis !== null || m.cikis !== null, { message: "Geliş ya da çıkış verilmeli", path: ["gelis"] });

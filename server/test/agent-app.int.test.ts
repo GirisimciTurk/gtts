@@ -189,4 +189,56 @@ describe.skipIf(!url)("ajan uygulaması", () => {
       expect((await call(ayse, "POST", `/agent/meetings/${res.json().id}/answer`, { yanit: "KATILIYOR" })).statusCode).toBe(409);
     });
   });
+  describe("mesai düzeltmesi", () => {
+    const gecmis = async () => (await call(ali, "GET", "/agent/history?ay=2026-11")).json();
+    const gunu = (body: { gunler: { tarih: string }[] }, t: string) => body.gunler.find((g) => g.tarih === t) as Record<string, unknown>;
+    // Yönetici onayı (CRM'deki karar ucunun yazdığı alanlar).
+    const onayla = (cid: string) =>
+      pool.query(`UPDATE corrections SET durum = 'ONAYLANDI', karar_zamani = now(), onaylayan = $2 WHERE id = $1`, [cid, id.ayse]);
+
+    it("geç gelinen günün gelişi düzeltilir: talep bekler, onaylanınca gecikme kalkar", async () => {
+      const res = await call(ali, "POST", "/agent/corrections", {
+        tarih: "2026-11-02",
+        gelis: at("2026-11-02", "09:00").toISOString(),
+        gerekce: "Kapıda kart okuyucu arızalıydı",
+      });
+      expect(res.statusCode).toBe(201);
+      expect(res.json()).toMatchObject({ tur: "MESAI", durum: "BEKLIYOR", eski_deger: { gelis: at("2026-11-02", "09:25").toISOString() } });
+      const tekrar = await call(ali, "POST", "/agent/corrections", { tarih: "2026-11-02", cikis: at("2026-11-02", "18:00").toISOString(), gerekce: "x" });
+      expect(tekrar.statusCode).toBe(409);
+
+      let g = gunu(await gecmis(), "2026-11-02");
+      expect(g.gec_dk).toBe(25);
+      expect(g.duzeltme).toMatchObject({ durum: "BEKLIYOR", gelis: at("2026-11-02", "09:00").toISOString(), cikis: null });
+
+      await onayla(res.json().id);
+      g = gunu(await gecmis(), "2026-11-02");
+      expect(g.gec_dk).toBeNull();
+      expect(g.gelis).toBe(at("2026-11-02", "09:00").toISOString());
+      expect((g.duzeltme as { durum: string }).durum).toBe("ONAYLANDI");
+    });
+
+    it("gelinmemiş gün için geliş ve çıkış verilir; onaylanınca devamsızlık kalkar", async () => {
+      const res = await call(ali, "POST", "/agent/corrections", {
+        tarih: "2026-11-04",
+        gelis: at("2026-11-04", "09:00").toISOString(),
+        cikis: at("2026-11-04", "18:00").toISOString(),
+        gerekce: "Bilgisayarım serviste, ofisteydim",
+      });
+      expect(res.statusCode).toBe(201);
+      await onayla(res.json().id);
+      const g = gunu(await gecmis(), "2026-11-04");
+      expect(g).toMatchObject({ devamsiz: false, gec_dk: null, gelis: at("2026-11-04", "09:00").toISOString() });
+    });
+
+    it("geçersiz talepler reddedilir", async () => {
+      const post = (b: object) => call(ali, "POST", "/agent/corrections", { gerekce: "x", ...b });
+      const yarin = addDays(bugun, 1);
+      expect((await post({ tarih: yarin, gelis: at(yarin, "09:00").toISOString() })).statusCode).toBe(400);
+      expect((await post({ tarih: "2026-11-05", gelis: at("2026-11-06", "09:00").toISOString() })).statusCode).toBe(400);
+      expect((await post({ tarih: "2026-11-05", gelis: at("2026-11-05", "18:00").toISOString(), cikis: at("2026-11-05", "09:00").toISOString() })).statusCode).toBe(400);
+      expect((await post({ tarih: "2026-11-05" })).statusCode).toBe(400);
+      expect((await post({ tarih: "2026-11-05", gelis: at("2026-11-05", "09:00").toISOString(), gerekce: " " })).statusCode).toBe(400);
+    });
+  });
 });

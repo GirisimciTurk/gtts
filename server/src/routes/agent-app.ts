@@ -5,6 +5,10 @@
  * kurallar istisna ekranıyla aynıdır (10 dk tolerans, compute/exceptions.ts). Gün kapanmamışsa o ana
  * kadar hesaplanır.
  *
+ * Mesai düzeltmesi: geçmişte bir günün geliş/çıkışı yanlışsa çalışan düzeltme ister; talep yöneticiye
+ * gider (src/corrections.ts, CRM'deki POST /corrections ile aynı kurallar). Onaylanan düzeltme geçmişte
+ * ve gecikme/devamsızlıkta esas alınır.
+ *
  * Planlı toplantılar (karar: 2 Aralık 2026): düzenleyen ileri tarihli toplantı oluşturur, katılımcılar
  * kabul ya da reddeder. Düzenleyen ve kabul edenler için takvime 'plan' kaynaklı satır yazılır; toplantı
  * hesaplamada TOPLANTI sayılır. İptal ve ret yalnızca toplantı başlamadan yapılır. Davet, yanıt ve
@@ -14,7 +18,9 @@ import { randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
 import {
+  AgentCorrectionCreate,
   AgentHistoryQuery,
+  Correction,
   AgentHistoryResponse,
   AgentMeetingsQuery,
   AgentMeetingsResponse,
@@ -32,6 +38,7 @@ import { subtract } from "../compute/intervals.js";
 import { LATE_TOLERANCE_MS } from "../compute/exceptions.js";
 import { addDays, businessDayOf, zonedToUtc } from "../compute/tz.js";
 import { HttpError } from "../http-error.js";
+import { correctionSelect, createCorrection, toCorrection, type CorrectionRow } from "../corrections.js";
 
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 /** Yazma: havuz ya da işlem. */
@@ -50,7 +57,7 @@ const minutes = (ms: number) => Math.ceil(ms / 60_000);
 
 // ───────────── Geçmiş ─────────────
 
-async function historyDay(db: Db, emp: EmployeeRow, tarih: string, now: Date): Promise<HistoryDay> {
+async function historyDay(db: Db, emp: EmployeeRow, tarih: string, now: Date, duzeltme: HistoryDay["duzeltme"]): Promise<HistoryDay> {
   const { result, closed, calendar } = await computeEmployeeDay(db, emp, tarih, now);
   const t = result.totals;
   const expected = calendar.mesai ? subtract(calendar.mesai, calendar.calisilmayan) : [];
@@ -73,6 +80,7 @@ async function historyDay(db: Db, emp: EmployeeRow, tarih: string, now: Date): P
     gec_dk: late ? minutes(t.gelis!.getTime() - first.baslangic.getTime()) : null,
     erken_dk: early ? minutes(last.bitis.getTime() - t.cikis!.getTime()) : null,
     devamsiz: expected.length > 0 && closed && !t.gelis,
+    duzeltme,
   };
 }
 
@@ -212,7 +220,31 @@ export const agentAppRoutes = (db: Db, auth: AgentAuthOptions | null): FastifyPl
         for (let d = ilk; d.startsWith(req.query.ay) && d <= bugun; d = addDays(d, 1)) {
           if (!ise_giris || d >= ise_giris) days.push(d);
         }
-        const gunler = await Promise.all(days.map((d) => historyDay(db, emp, d, now)));
+        // Her günün en son mesai düzeltme talebi.
+        const duzeltmeler = await queryRows<{
+          is_gunu: string;
+          id: string;
+          durum: "BEKLIYOR" | "ONAYLANDI" | "REDDEDILDI";
+          gelis: string | null;
+          cikis: string | null;
+          gerekce: string;
+          karar_gerekcesi: string | null;
+        }>(
+          db,
+          sql`SELECT DISTINCT ON (is_gunu) is_gunu::text, id, durum, yeni_deger->>'gelis' AS gelis, yeni_deger->>'cikis' AS cikis,
+                     gerekce, karar_gerekcesi
+              FROM corrections
+              WHERE employee_id = ${me} AND tur = 'MESAI' AND is_gunu >= ${ilk}::date AND is_gunu <= ${bugun}::date
+              ORDER BY is_gunu, talep_zamani DESC`,
+        );
+        const iso = (t: string | null) => (t ? new Date(t).toISOString() : null);
+        const duzeltme = new Map(
+          duzeltmeler.map((c) => [
+            c.is_gunu,
+            { id: c.id, durum: c.durum, gelis: iso(c.gelis), cikis: iso(c.cikis), gerekce: c.gerekce, karar_gerekcesi: c.karar_gerekcesi },
+          ]),
+        );
+        const gunler = await Promise.all(days.map((d) => historyDay(db, emp, d, now, duzeltme.get(d) ?? null)));
         const beklenen = gunler.filter((g) => g.beklenen_baslangic !== null);
         return {
           ay: req.query.ay,
@@ -229,6 +261,34 @@ export const agentAppRoutes = (db: Db, auth: AgentAuthOptions | null): FastifyPl
             beklenen_sn: gunler.reduce((s, g) => s + g.beklenen_sn, 0),
           },
         };
+      },
+    );
+
+    app.post(
+      "/agent/corrections",
+      {
+        schema: {
+          tags: ["ajan"],
+          summary: "Kendi günüm için geliş/çıkış düzeltmesi ister (MESAI); talep yöneticiye gider",
+          description:
+            "Saatler o iş gününün içinde ve geçmişte olmalı. Aynı gün için bekleyen bir mesai düzeltmesi varken yenisi açılamaz (409). " +
+            "Onaylanınca gün yeniden hesaplanır; ham veri değişmez.",
+          security,
+          body: AgentCorrectionCreate,
+          response: { 201: Correction, ...errors },
+        },
+      },
+      async (req, reply) => {
+        const me = req.authDevice!.employeeId;
+        const { tarih, gelis, cikis, gerekce } = req.body;
+        const [bekleyen] = await queryRows<{ id: string }>(
+          db,
+          sql`SELECT id FROM corrections WHERE employee_id = ${me} AND is_gunu = ${tarih}::date AND tur = 'MESAI' AND durum = 'BEKLIYOR'`,
+        );
+        if (bekleyen) throw new HttpError(409, "Bu gün için onay bekleyen bir düzeltme talebiniz var");
+        const id = await createCorrection(db, me, { tarih, degisiklik: { tur: "MESAI", gelis, cikis }, gerekce });
+        const [row] = await queryRows<CorrectionRow>(db, sql`${correctionSelect} WHERE c.id = ${id}`);
+        return reply.code(201).send(toCorrection(row!, false));
       },
     );
 
