@@ -6,7 +6,7 @@
     msiexec /i gtts-agent.msi /qn SERVER_URL=https://gtts.example.com/api/v1 CRM_ISSUER=https://crm.example.com
   Ayarlar HKLM\SOFTWARE\GTTS altına yazılır; yükseltmede verilmezse kayıtlı değerler korunur.
   Servis kurulumda başlar ve cihaz kaydedilene kadar bekler:
-    "C:\Program Files\GTTS\gtts-agent.exe" register --sahiplik SIRKET
+    gtts-agent.exe register (sahiplik: SIRKET ya da KISISEL; bkz. README)
   Kaldırınca C:\ProgramData\GTTS (cihaz kimliği, anahtarlar, gönderilmemiş olaylar) kalır.
 -->
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs" xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util">
@@ -71,7 +71,7 @@
 
       <!-- Ayarlar: ajan ortam ve agent.env'de yoksa buradan okur. -->
       <Component Id="Ayarlar" Directory="INSTALLFOLDER">
-        <RegistryKey Root="HKLM" Key="SOFTWARE\GTTS">
+        <RegistryKey Root="HKLM" Key="SOFTWARE\GTTS" ForceDeleteOnUninstall="yes">
           <RegistryValue Name="ServerUrl" Type="string" Value="[SERVER_URL]" KeyPath="yes" />
           <RegistryValue Name="CrmIssuer" Type="string" Value="[CRM_ISSUER]" />
         </RegistryKey>
