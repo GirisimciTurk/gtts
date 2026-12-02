@@ -105,3 +105,69 @@ export const ExtReportResponse = z.discriminatedUnion("tur", [
   z.object({ tur: z.literal("toplanti"), kisi_bazinda: z.boolean(), veri: MeetingLoadResponse }),
 ]);
 export type ExtReportResponse = z.infer<typeof ExtReportResponse>;
+
+/**
+ * Zamanlanmış dağıtım. Dönem kapandıktan sonra (ertesi gün 12:00 UTC; bütün ofislerin günü kapanmış
+ * olur) rapor hedef adrese POST edilir. Gövde HMAC-SHA256 ile imzalanır:
+ * `X-GTTS-Signature: sha256=<hex(HMAC(imza_anahtari, X-GTTS-Timestamp + "." + gövde))>`.
+ * Başarısız gönderim 15 dk, 1 sa, 4 sa ve 16 sa sonra yeniden denenir; beşinci başarısızlıktan sonra
+ * o dönemden vazgeçilir ve sıradaki döneme geçilir.
+ */
+export const DELIVERY_FREQUENCIES = ["GUNLUK", "HAFTALIK", "AYLIK"] as const;
+
+export const CreateReportSubscription = z.object({
+  rapor_turu: ExtReportType,
+  /** Günlük: dünü; haftalık: geçen Pazartesi–Pazar haftasını; aylık: geçen ayı gönderir. */
+  siklik: z.enum(DELIVERY_FREQUENCIES),
+  hedef_url: z.url().max(2000),
+  format: z.enum(["json", "csv"]).default("json"),
+  birim: z.uuid().optional(),
+  boyut: z.enum(TIME_BY_DIMENSIONS).optional(),
+  /** CSV başlıklarının dili. */
+  dil: z.enum(["tr", "en"]).default("tr"),
+});
+
+export const ReportSubscription = z.object({
+  id: z.uuid(),
+  rapor_turu: ExtReportType,
+  siklik: z.enum(DELIVERY_FREQUENCIES),
+  hedef_url: z.string(),
+  format: z.enum(["json", "csv"]),
+  birim: z.uuid().nullable(),
+  boyut: z.enum(TIME_BY_DIMENSIONS).nullable(),
+  dil: z.enum(["tr", "en"]),
+  aktif: z.boolean(),
+  olusturma: z.iso.datetime({ offset: true }),
+  /** Sıradaki gönderilecek dönem. */
+  sonraki_donem: z.object({ from: z.iso.date(), to: z.iso.date() }),
+});
+export type ReportSubscription = z.infer<typeof ReportSubscription>;
+
+export const ReportSubscriptionList = z.object({ abonelikler: z.array(ReportSubscription) });
+export const ReportSubscriptionParams = z.object({ id: z.uuid() });
+
+export const ReportDelivery = z.object({
+  id: z.uuid(),
+  donem: z.object({ from: z.iso.date(), to: z.iso.date() }),
+  /** Bu dönem için kaçıncı deneme (1'den). */
+  deneme: z.number().int(),
+  zaman: z.iso.datetime({ offset: true }),
+  durum: z.enum(["BASARILI", "HATA"]),
+  /** Hedefin yanıt kodu; bağlantı kurulamadıysa null. */
+  http_kodu: z.number().int().nullable(),
+  hata: z.string().nullable(),
+  /** true: bu dönem için yeniden denenmeyecek. */
+  son_deneme: z.boolean(),
+  sure_ms: z.number().int(),
+  bayt: z.number().int(),
+});
+export type ReportDelivery = z.infer<typeof ReportDelivery>;
+export const ReportDeliveryList = z.object({ gonderimler: z.array(ReportDelivery) });
+
+/** JSON gönderiminin gövdesi. */
+export const ReportDeliveryPayload = z.object({
+  abonelik_id: z.uuid(),
+  gonderim_id: z.uuid(),
+  donem: z.object({ from: z.iso.date(), to: z.iso.date() }),
+  rapor: ExtReportResponse,
+});

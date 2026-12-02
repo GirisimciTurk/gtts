@@ -8,25 +8,42 @@
  *   birimlere harcanan zaman, toplantı yükü, izin). İstemci yalnızca kendisine verilen birimlerin ve
  *   alt birimlerinin verisini, yalnızca izinli türleri alır; kişi bazında veri yalnızca izin verilmişse.
  *   Her çekim denetim kaydına (`DIS_RAPOR`, yapan: istemci) yazılır.
+ * - `/ext/report-subscriptions` (listeleme, tanımlama, iptal) ve `/{id}/deliveries`: istemcinin kendi
+ *   zamanlanmış gönderimleri ve gönderim geçmişi (gönderim: `jobs/report-delivery.ts`). İstemci başına
+ *   en fazla 20 etkin abonelik.
  */
 import { randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
 import {
-  ApiClient, ApiClientList, ApiClientParams, CreateApiClient, CreatedApiClient, ErrorResponse, ExtReportParams, ExtReportQuery,
-  ExtReportResponse, type ExtReportType,
+  ApiClient, ApiClientList, ApiClientParams, CreateApiClient, CreateReportSubscription, CreatedApiClient, ErrorResponse, ExtReportParams,
+  ExtReportQuery, ExtReportResponse, ReportDeliveryList, ReportSubscription, ReportSubscriptionList, ReportSubscriptionParams,
+  type ExtReportType,
 } from "@gtts/api";
 import { queryRows, type Db } from "../db/client.js";
 import { requireUser, type UserAuthOptions } from "../auth/user-token.js";
-import { newKeys, requireApiClient, type ApiClientAuth } from "../auth/api-client.js";
+import { newKeys, requireApiClient } from "../auth/api-client.js";
 import { HttpError } from "../http-error.js";
 import { audit } from "../audit.js";
 import { dilBasligi } from "../i18n.js";
-import { checkRange, companyWide, managedUnits, subtree, subtrees, timeBy, timeBySheet } from "../reports/time-by.js";
-import { meetingLoad, meetingLoadSheet } from "../reports/meeting-load.js";
-import { leaveReport, leaveSheet, workHours, workHoursSheet } from "../reports/attendance.js";
-import { csv } from "./reports.js";
-import type { Sayfa } from "../reports/xlsx.js";
+import { companyWide, managedUnits } from "../reports/time-by.js";
+import { clientScope, extReport, extSheet } from "../reports/ext.js";
+import { csv } from "../reports/csv.js";
+import { periodEnd, periodStart, targetProblem, type Frequency } from "../jobs/report-delivery.js";
+import { businessDayOf } from "../compute/tz.js";
+
+export const MAX_SUBSCRIPTIONS = 20;
+
+type SubscriptionRow = {
+  id: string; rapor_turu: ExtReportType; siklik: Frequency; hedef_url: string; format: "json" | "csv"; birim: string | null;
+  boyut: ReportSubscription["boyut"]; dil: "tr" | "en"; aktif: boolean; olusturma: Date; sonraki_bitis: string;
+};
+const SUB_COLUMNS = sql`id, rapor_turu, siklik, hedef_url, format, birim::text AS birim, boyut, dil, aktif, olusturma,
+                        to_char(sonraki_bitis, 'YYYY-MM-DD') AS sonraki_bitis`;
+const subscription = (r: SubscriptionRow): ReportSubscription => ({
+  id: r.id, rapor_turu: r.rapor_turu, siklik: r.siklik, hedef_url: r.hedef_url, format: r.format, birim: r.birim, boyut: r.boyut, dil: r.dil,
+  aktif: r.aktif, olusturma: new Date(r.olusturma).toISOString(), sonraki_donem: { from: periodStart(r.siklik, r.sonraki_bitis), to: r.sonraki_bitis },
+});
 
 const errors = { 400: ErrorResponse, 401: ErrorResponse, 403: ErrorResponse, 404: ErrorResponse, 409: ErrorResponse, 503: ErrorResponse };
 
@@ -136,52 +153,117 @@ export const apiClientRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPl
     );
   };
 
-/** İstemcinin görebileceği birimler; `birim` verilmişse (kapsamda olmalı) onun alt ağacı. */
-export async function clientScope(db: Db, c: Pick<ApiClientAuth, "birimler">, birim: string | undefined): Promise<string[]> {
-  const kapsam = await subtrees(db, c.birimler);
-  if (!birim) return kapsam;
-  if (!kapsam.includes(birim)) throw new HttpError(403, "Bu birim istemcinin birimleri arasında değil");
-  return subtree(db, birim);
-}
-
-/** Bir dış rapor (çekme ve zamanlanmış gönderim ortak). */
-export async function extReport(
-  db: Db, c: Pick<ApiClientAuth, "birimler" | "kisiBazinda">, tur: ExtReportType, q: Pick<ExtReportQuery, "from" | "to" | "birim" | "boyut">,
-): Promise<ExtReportResponse> {
-  checkRange(q.from, q.to);
-  const kapsam = await clientScope(db, c, q.birim);
-  const kisi = c.kisiBazinda;
-  switch (tur) {
-    case "mesai":
-      return { tur, kisi_bazinda: kisi, veri: await workHours(db, q.from, q.to, kapsam, kisi) };
-    case "izin":
-      return { tur, kisi_bazinda: kisi, veri: await leaveReport(db, q.from, q.to, kapsam, kisi) };
-    case "zaman":
-      return { tur, kisi_bazinda: kisi, veri: await timeBy(db, { boyut: q.boyut, from: q.from, to: q.to }, kapsam) };
-    case "toplanti": {
-      const veri = await meetingLoad(db, q.from, q.to, kapsam);
-      return { tur, kisi_bazinda: kisi, veri: kisi ? veri : { ...veri, kisiler: [] } };
-    }
-  }
-}
-
-/** Raporun tablo biçimi (CSV). */
-export function extSheet(r: ExtReportResponse, dil: "tr" | "en"): Sayfa {
-  switch (r.tur) {
-    case "mesai":
-      return workHoursSheet(r.veri, dil);
-    case "izin":
-      return leaveSheet(r.veri, dil);
-    case "zaman":
-      return timeBySheet(r.veri, dil);
-    case "toplanti":
-      return meetingLoadSheet(r.veri, r.kisi_bazinda ? "kisi" : "ekip", dil);
-  }
-}
-
-export const extRoutes = (db: Db): FastifyPluginAsyncZod =>
+export const extRoutes = (db: Db, opts: { allowPrivateTargets: boolean }): FastifyPluginAsyncZod =>
   async function (app) {
     app.addHook("preHandler", requireApiClient(db));
+    const security = [{ apiAnahtari: [] }];
+
+    app.get(
+      "/ext/report-subscriptions",
+      { schema: { tags: ["dış sistemler"], summary: "İstemcinin zamanlanmış gönderimleri", security, response: { 200: ReportSubscriptionList, ...errors } } },
+      async (req) => {
+        const rows = await queryRows<SubscriptionRow>(
+          db,
+          sql`SELECT ${SUB_COLUMNS} FROM report_subscriptions WHERE api_client_id = ${req.apiClient!.id} ORDER BY aktif DESC, olusturma DESC`,
+        );
+        return { abonelikler: rows.map(subscription) };
+      },
+    );
+
+    app.post(
+      "/ext/report-subscriptions",
+      {
+        schema: {
+          tags: ["dış sistemler"],
+          summary: "Zamanlanmış gönderim tanımla: rapor türü, sıklık, hedef adres, biçim; gövde HMAC ile imzalanır",
+          security,
+          body: CreateReportSubscription,
+          response: { 201: ReportSubscription, ...errors },
+        },
+      },
+      async (req, reply) => {
+        const c = req.apiClient!;
+        const b = req.body;
+        if (!c.raporTurleri.has(b.rapor_turu)) throw new HttpError(403, "Bu istemci bu rapor türünü alamaz");
+        const sorun = targetProblem(b.hedef_url, opts.allowPrivateTargets);
+        if (sorun) throw new HttpError(400, sorun);
+        if (b.birim) await clientScope(db, c, b.birim);
+        if (b.boyut && b.rapor_turu !== "zaman") throw new HttpError(400, "Kırılım yalnızca birimlere harcanan zaman raporunda verilir");
+        const [{ n }] = (await queryRows<{ n: number }>(
+          db,
+          sql`SELECT count(*)::int AS n FROM report_subscriptions WHERE api_client_id = ${c.id} AND aktif`,
+        )) as [{ n: number }];
+        if (n >= MAX_SUBSCRIPTIONS) throw new HttpError(409, `Bir istemcinin en fazla ${MAX_SUBSCRIPTIONS} etkin aboneliği olabilir`);
+        // İlk gönderim içinde bulunulan dönemin kapanışından sonradır.
+        const ilk = periodEnd(b.siklik, businessDayOf(new Date(), "UTC"));
+        const id = randomUUID();
+        const [row] = await queryRows<SubscriptionRow>(
+          db,
+          sql`INSERT INTO report_subscriptions (id, api_client_id, rapor_turu, siklik, hedef_url, format, birim, boyut, dil, sonraki_bitis)
+              VALUES (${id}, ${c.id}, ${b.rapor_turu}, ${b.siklik}, ${b.hedef_url}, ${b.format}, ${b.birim ?? null}, ${b.rapor_turu === "zaman" ? (b.boyut ?? "musteri") : null},
+                      ${b.dil}, ${ilk}::date)
+              RETURNING ${SUB_COLUMNS}`,
+        );
+        await audit(db, c.id, "RAPOR_ABONELIGI", id, { istemci: c.ad, rapor_turu: b.rapor_turu, siklik: b.siklik, hedef_url: b.hedef_url });
+        return reply.code(201).send(subscription(row!));
+      },
+    );
+
+    app.delete(
+      "/ext/report-subscriptions/:id",
+      {
+        schema: {
+          tags: ["dış sistemler"],
+          summary: "Zamanlanmış gönderimi durdur",
+          security,
+          params: ReportSubscriptionParams,
+          response: { 200: ReportSubscription, ...errors },
+        },
+      },
+      async (req) => {
+        const c = req.apiClient!;
+        const [row] = await queryRows<SubscriptionRow>(
+          db,
+          sql`UPDATE report_subscriptions SET aktif = false, iptal_zamani = COALESCE(iptal_zamani, now())
+              WHERE id = ${req.params.id} AND api_client_id = ${c.id} RETURNING ${SUB_COLUMNS}`,
+        );
+        if (!row) throw new HttpError(404, "Abonelik bulunamadı");
+        await audit(db, c.id, "RAPOR_ABONELIGI_IPTALI", row.id, { istemci: c.ad });
+        return subscription(row);
+      },
+    );
+
+    app.get(
+      "/ext/report-subscriptions/:id/deliveries",
+      {
+        schema: {
+          tags: ["dış sistemler"],
+          summary: "Gönderim geçmişi ve hatalar (son 100 deneme)",
+          security,
+          params: ReportSubscriptionParams,
+          response: { 200: ReportDeliveryList, ...errors },
+        },
+      },
+      async (req) => {
+        const [s] = await queryRows<{ id: string }>(
+          db,
+          sql`SELECT id FROM report_subscriptions WHERE id = ${req.params.id} AND api_client_id = ${req.apiClient!.id}`,
+        );
+        if (!s) throw new HttpError(404, "Abonelik bulunamadı");
+        const rows = await queryRows<{
+          id: string; from: string; to: string; deneme: number; zaman: Date; durum: "BASARILI" | "HATA"; http_kodu: number | null;
+          hata: string | null; son_deneme: boolean; sure_ms: number; bayt: number;
+        }>(
+          db,
+          sql`SELECT id, to_char(donem_baslangic, 'YYYY-MM-DD') AS "from", to_char(donem_bitis, 'YYYY-MM-DD') AS "to", deneme, zaman, durum,
+                     http_kodu, hata, son_deneme, sure_ms, bayt
+              FROM report_deliveries WHERE subscription_id = ${s.id} ORDER BY zaman DESC, deneme DESC LIMIT 100`,
+        );
+        return {
+          gonderimler: rows.map(({ from, to, zaman, ...r }) => ({ ...r, donem: { from, to }, zaman: new Date(zaman).toISOString() })),
+        };
+      },
+    );
 
     app.get(
       "/ext/reports/:tur",
@@ -189,7 +271,7 @@ export const extRoutes = (db: Db): FastifyPluginAsyncZod =>
         schema: {
           tags: ["dış sistemler"],
           summary: "Rapor çekme (API anahtarıyla): mesai, birimlere harcanan zaman, toplantı yükü, izin",
-          security: [{ apiAnahtari: [] }],
+          security,
           params: ExtReportParams,
           querystring: ExtReportQuery,
           response: { 200: ExtReportResponse, ...errors },

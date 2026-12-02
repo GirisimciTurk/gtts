@@ -19,6 +19,14 @@ const Env = z.object({
     .default("true")
     .transform((v) => v === "true"),
   JOB_INTERVAL_SEC: z.coerce.number().int().min(30).default(300),
+  /**
+   * Zamanlanmış rapor gönderiminde özel ağ adreslerine (10/8, 192.168/16, loopback…) ve düz http'ye
+   * izin verilsin mi. Varsayılan hayır: bir API istemcisi iç ağdaki servisleri hedef gösteremez.
+   */
+  REPORT_DELIVERY_ALLOW_PRIVATE: z
+    .enum(["true", "false"])
+    .default("false")
+    .transform((v) => v === "true"),
   /** Cihaz CA'sı (PEM). Üçü de verilmezse ajan uç noktaları 503 döner. */
   DEVICE_CA_CERT_FILE: z.string().min(1).optional(),
   DEVICE_CA_KEY_FILE: z.string().min(1).optional(),

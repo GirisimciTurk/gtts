@@ -44,6 +44,8 @@ export interface AppDeps {
   agentAuth?: AgentAuthOptions | null;
   /** Ek deposu ve virüs tarayıcısı; yoksa ek uç noktaları 503 döner. */
   attachments?: AttachmentDeps | null;
+  /** Rapor aboneliklerinde özel ağ adreslerine ve http'ye izin (yalnızca geliştirme). */
+  reportDeliveryAllowPrivate?: boolean;
 }
 
 /** İsteği yapanın dili: ajan ya da kullanıcı token'ındaki çalışanın tercihi, yoksa Accept-Language. */
@@ -163,7 +165,7 @@ export async function buildApp(db: Db, opts: FastifyServerOptions = {}, deps: Ap
       await v1.register(adminRoutes(db, deps.userAuth ?? null));
       await v1.register(reportRoutes(db, deps.userAuth ?? null));
       await v1.register(apiClientRoutes(db, deps.userAuth ?? null));
-      await v1.register(extRoutes(db));
+      await v1.register(extRoutes(db, { allowPrivateTargets: deps.reportDeliveryAllowPrivate ?? false }));
     },
     { prefix: "/api/v1" },
   );

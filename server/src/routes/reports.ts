@@ -26,7 +26,8 @@ import { audit } from "../audit.js";
 import { WEEKLY_LIMIT_SN } from "../compute/exceptions.js";
 import { addDays, businessDayOf } from "../compute/tz.js";
 import { loadPreferences } from "../preferences.js";
-import { xlsx, type Hucre, type Sayfa } from "../reports/xlsx.js";
+import { xlsx, type Sayfa } from "../reports/xlsx.js";
+import { csv } from "../reports/csv.js";
 import { checkRange, customerTime, timeBy, timeByScope, timeBySheet } from "../reports/time-by.js";
 import { meetingLoad, meetingLoadSheet } from "../reports/meeting-load.js";
 
@@ -191,21 +192,6 @@ export function payrollSheet(r: PayrollResponse, gorunum: "ozet" | "gunluk", dil
   };
 }
 
-function hucre(v: string | number | null): string {
-  const s = v === null ? "" : String(v);
-  return /[;"\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-}
-
-/** CSV: Excel'in açabileceği biçim (UTF-8 BOM, `;`, CRLF); sayılar bölge biçimiyle. */
-export function csv(sayfa: Sayfa, bolge: string): string {
-  const fmt = {
-    tam: new Intl.NumberFormat(bolge, { maximumFractionDigits: 0, useGrouping: false }),
-    bir: new Intl.NumberFormat(bolge, { maximumFractionDigits: 1, useGrouping: false }),
-    iki: new Intl.NumberFormat(bolge, { minimumFractionDigits: 2, maximumFractionDigits: 2, useGrouping: false }),
-  };
-  const satir = (r: Hucre[]) => r.map((v, c) => hucre(typeof v === "number" ? fmt[sayfa.bicimler[c] ?? "iki"].format(v) : v)).join(";");
-  return "\uFEFF" + [sayfa.basliklar.map(hucre).join(";"), ...sayfa.satirlar.map(satir)].join("\r\n") + "\r\n";
-}
 
 /** Yöneticinin görebildiği birimler; yönetici değilse ya da birim kapsam dışındaysa 403. */
 async function managerScope(db: Db, user: AuthUser, birim: string | undefined): Promise<string[]> {

@@ -11,6 +11,7 @@
  *    ilgili günü kuyruğa yazar; gün henüz kapanmadıysa satır kuyrukta bekler.
  * 3. Bugünün istisnaları ve tatil takvimi hatırlatması için bildirimleri üretir (jobs/notifications);
  *    SMTP tanımlıysa günlük özet e-postalarını gönderir (jobs/email-digest).
+ * 4. Dönemi kapanmış zamanlanmış rapor gönderimlerini yapar (jobs/report-delivery).
  */
 import { sql } from "drizzle-orm";
 import type { FastifyBaseLogger } from "fastify";
@@ -22,6 +23,7 @@ import type { ObjectStore } from "../attachments/store.js";
 import { extendAttachmentLocks } from "./attachment-retention.js";
 import { generateNotifications } from "./notifications.js";
 import { sendDigests, type Mailer } from "./email-digest.js";
+import { deliverReports, type Sender } from "./report-delivery.js";
 
 /** Advisory lock anahtarı ("GTTS" + iş no). */
 const LOCK_KEY = 0x47545453_01;
@@ -41,6 +43,9 @@ export interface RunResult {
   bildirim: number;
   /** Gönderilen özet e-postası sayısı. */
   eposta: number;
+  /** Başarılı ve başarısız rapor gönderimi. */
+  rapor_gonderimi: number;
+  rapor_hatasi: number;
 }
 
 export async function runDailyCompute(
@@ -49,14 +54,15 @@ export async function runDailyCompute(
   log?: FastifyBaseLogger,
   store?: ObjectStore | null,
   mailer?: Mailer | null,
+  sender?: Sender | null,
 ): Promise<RunResult> {
   const pool = db.$client;
   const lockClient = await pool.connect();
   try {
     const { rows } = await lockClient.query<{ ok: boolean }>("SELECT pg_try_advisory_lock($1) AS ok", [LOCK_KEY]);
-    if (!rows[0]?.ok) return { calisti: false, kuyruga_eklenen: 0, hesaplanan: 0, hatali: 0, bildirim: 0, eposta: 0 };
+    if (!rows[0]?.ok) return { calisti: false, kuyruga_eklenen: 0, hesaplanan: 0, hatali: 0, bildirim: 0, eposta: 0, rapor_gonderimi: 0, rapor_hatasi: 0 };
     try {
-      return await runLocked(db, now, log, store ?? null, mailer ?? null);
+      return await runLocked(db, now, log, store ?? null, mailer ?? null, sender ?? null);
     } finally {
       await lockClient.query("SELECT pg_advisory_unlock($1)", [LOCK_KEY]);
     }
@@ -74,6 +80,7 @@ async function runLocked(
   log: FastifyBaseLogger | undefined,
   store: ObjectStore | null,
   mailer: Mailer | null,
+  sender: Sender | null,
 ): Promise<RunResult> {
   const n = now.toISOString();
   await db.execute(sql`
@@ -129,7 +136,13 @@ async function runLocked(
   const eposta = mailer
     ? await sendDigests(db, now, mailer, (err, employee_id) => log?.error({ err, employee_id }, "özet e-postası gönderilemedi"))
     : { gonderilen: 0 };
-  return { calisti: true, kuyruga_eklenen: enqueued.rowCount ?? 0, hesaplanan, hatali, bildirim: bildirim.olusan, eposta: eposta.gonderilen };
+  const rapor = sender
+    ? await deliverReports(db, now, sender, (err, subscription_id) => log?.warn({ err, subscription_id }, "rapor gönderilemedi"))
+    : { basarili: 0, hatali: 0 };
+  return {
+    calisti: true, kuyruga_eklenen: enqueued.rowCount ?? 0, hesaplanan, hatali, bildirim: bildirim.olusan, eposta: eposta.gonderilen,
+    rapor_gonderimi: rapor.basarili, rapor_hatasi: rapor.hatali,
+  };
 }
 
 /** Süresi biten vekaletler: "kendiliğinden sona erer ve denetim kaydına yazılır" (yapan: vekalet veren). */
@@ -177,13 +190,14 @@ export function scheduleDailyCompute(
   log: FastifyBaseLogger,
   store?: ObjectStore | null,
   mailer?: Mailer | null,
+  sender?: Sender | null,
 ): () => Promise<void> {
   let running: Promise<unknown> | null = null;
   const tick = () => {
     if (running) return;
-    running = runDailyCompute(db, new Date(), log, store, mailer)
+    running = runDailyCompute(db, new Date(), log, store, mailer, sender)
       .then((r) => {
-        if (r.kuyruga_eklenen || r.hesaplanan || r.hatali || r.bildirim || r.eposta) log.info(r, "günlük hesaplama");
+        if (r.kuyruga_eklenen || r.hesaplanan || r.hatali || r.bildirim || r.eposta || r.rapor_gonderimi || r.rapor_hatasi) log.info(r, "günlük hesaplama");
       })
       .catch((err: unknown) => log.error({ err }, "günlük hesaplama işi başarısız"))
       .finally(() => {

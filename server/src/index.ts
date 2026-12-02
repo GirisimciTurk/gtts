@@ -8,6 +8,7 @@ import { scheduleDailyCompute } from "./jobs/daily-compute.js";
 import { FsStore, S3Store, type ObjectStore } from "./attachments/store.js";
 import { ClamdScanner, noScanner } from "./attachments/scanner.js";
 import { SmtpMailer } from "./jobs/email-digest.js";
+import { httpSender } from "./jobs/report-delivery.js";
 
 const config = loadConfig();
 const pool = createPool(config.DATABASE_URL);
@@ -52,7 +53,11 @@ if (config.SPECIAL_KEY_FILE) {
 const attachments = store
   ? { store, scanner: config.ATTACHMENT_SCAN === "yok" ? noScanner : new ClamdScanner(config.CLAMAV_HOST, config.CLAMAV_PORT), specialKey }
   : null;
-const app = await buildApp(db, { logger: { level: config.LOG_LEVEL } }, { userAuth, agentAuth, attachments });
+const app = await buildApp(
+  db,
+  { logger: { level: config.LOG_LEVEL } },
+  { userAuth, agentAuth, attachments, reportDeliveryAllowPrivate: config.REPORT_DELIVERY_ALLOW_PRIVATE },
+);
 if (!userAuth) app.log.warn("CRM_JWKS_URL tanımlı değil: CRM uç noktaları 503 döner");
 if (!agentAuth) app.log.warn("Cihaz CA'sı ya da CLIENT_CERT_HEADER tanımlı değil: ajan uç noktaları 503 döner");
 if (!attachments) app.log.warn("ATTACHMENT_STORE tanımlı değil: ek uç noktaları 503 döner");
@@ -69,9 +74,10 @@ const mailer = config.SMTP_HOST
     })
   : null;
 if (!mailer) app.log.warn("SMTP_HOST tanımlı değil: bildirim özet e-postaları gönderilmez");
+if (config.REPORT_DELIVERY_ALLOW_PRIVATE) app.log.warn("Rapor gönderimi özel ağ adreslerine ve http'ye izin veriyor (REPORT_DELIVERY_ALLOW_PRIVATE): yalnızca geliştirme için");
 
 const stopJobs = config.JOBS_ENABLED
-  ? scheduleDailyCompute(db, config.JOB_INTERVAL_SEC * 1000, app.log, store, mailer)
+  ? scheduleDailyCompute(db, config.JOB_INTERVAL_SEC * 1000, app.log, store, mailer, httpSender({ allowPrivate: config.REPORT_DELIVERY_ALLOW_PRIVATE }))
   : async () => {};
 
 const shutdown = async () => {
