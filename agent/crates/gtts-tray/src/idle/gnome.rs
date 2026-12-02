@@ -32,14 +32,19 @@ trait SessionManager {
     fn is_inhibited(&self, flags: u32) -> zbus::Result<bool>;
 }
 
-pub async fn run(threshold_sn: watch::Receiver<u32>, tx: mpsc::UnboundedSender<IdleChange>) {
+/// GNOME değilse (IdleMonitor yoksa) hemen `Err` döner; çağıran X11'i dener.
+pub async fn run(threshold_sn: watch::Receiver<u32>, tx: mpsc::UnboundedSender<IdleChange>) -> Result<(), ()> {
     let conn = match zbus::Connection::session().await {
         Ok(c) => c,
-        Err(e) => return tracing::warn!(error = %e, "oturum D-Bus'ına bağlanılamadı; boşta algılama yok"),
+        Err(e) => {
+            tracing::info!(error = %e, "oturum D-Bus'ına bağlanılamadı; GNOME boşta algılama yok");
+            return Err(());
+        }
     };
-    let Ok(monitor) = IdleMonitorProxy::new(&conn).await else { return };
+    let Ok(monitor) = IdleMonitorProxy::new(&conn).await else { return Err(()) };
     if monitor.get_idletime().await.is_err() {
-        return tracing::warn!("Mutter IdleMonitor yok; bu masaüstünde boşta algılama desteklenmiyor");
+        tracing::info!("Mutter IdleMonitor yok; X11 deneniyor");
+        return Err(());
     }
     tracing::info!("boşta algılama: GNOME Mutter IdleMonitor");
     let session = SessionManagerProxy::new(&conn).await.ok();
@@ -54,7 +59,7 @@ pub async fn run(threshold_sn: watch::Receiver<u32>, tx: mpsc::UnboundedSender<I
             if let Some(change) = state.update(idle_ms, threshold_ms, inhibited, Local::now().fixed_offset())
                 && tx.send(change).is_err()
             {
-                return;
+                return Ok(());
             }
         }
         tokio::time::sleep(if state.is_idle() { POLL_WHILE_IDLE } else { POLL }).await;

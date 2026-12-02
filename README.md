@@ -263,7 +263,9 @@ kilitten dönüş ve rapor onaylanmamış; tatil/izin günlerinde gelmez). Tepsi
 (`/agent/day/bugun/...`). "Ertele" ile kapanan plan penceresi (çıkış kodu 10) 30 dk sonra bir kez daha açılır.
 
 **Boşta algılama:** Wayland'de `ext-idle-notify-v1` (COSMIC, KDE, wlroots; uyku engellemelerine uyar),
-GNOME'da Mutter IdleMonitor (15 sn'de bir; oturum yöneticisinin boşta engellemesine bakılır). Eşik
+GNOME'da Mutter IdleMonitor (15 sn'de bir; oturum yöneticisinin boşta engellemesine bakılır), diğer X11
+masaüstlerinde (XFCE, MATE, Cinnamon, KDE X11) MIT-SCREEN-SAVER (saf Rust X11 istemcisi, libXss gerekmez;
+`org.freedesktop.PowerManagement.Inhibit` engellemesine bakılır; CI'da Xvfb ile denenir). Eşik
 `/agent/config`'ten gelir. Tepsi "boşta" bildirince ajan IDLE_START yazar ve HEARTBEAT'i durdurur.
 
 ## Linux paketleri
@@ -354,7 +356,7 @@ Yapılan:
 - `GET /me/day/{tarih}`, `GET /me/week` ("Benim günüm"), `GET /presence/live` ("Canlı durum")
 - Ajan kimliği: cihaz akışıyla giriş, `/agent/register`, cihaz CA'sı, Caddy mTLS, token yenileme
 - Linux toplayıcısı (logind): LOGON/LOGOFF, LOCK/UNLOCK, SLEEP/WAKE; HEARTBEAT yalnızca kullanıcı başındayken; systemd servisi
-- Tepsi kanalı (Unix soketi), `gtts-tray` (StatusNotifierItem tepsi, toplantı düğmesi, Wayland/GNOME boşta algılama)
+- Tepsi kanalı (Unix soketi), `gtts-tray` (StatusNotifierItem tepsi, toplantı düğmesi, Wayland/GNOME/X11 boşta algılama)
 - `gtts-ui` pencereleri: mola, sabah planı (görev seçimi, yeni görev, ertele, zamanlayıcı), akşam raporu (durumlar, dağıtım, onay); sunucunun pencere ipuçları
 - RLS (kullanıcı bağlamı, kapsam fonksiyonları, politikalar) ve aylık bölüm işi
 - Düzeltme talepleri (`GET/POST /corrections`, `POST /corrections/{id}/decision`): SINIFLANDIRMA, GOREV, SAHA ("müşterideydim" → onaylı saha günü), MESAI (geliş/çıkış; hesaplama onaylı son düzeltmeyi esas alır); eski değer sunucuda Benim günüm'ün gösterdiği kayıttan doldurulur (kapanmamış günde canlı çizelge), onaylanan düzeltme ayrı kayıt olarak eklenir, RLS: çalışan ve yönetici zinciri. `GET /me/day/{tarih}` düzeltme bağlamını da verir: günün talepleri ve kararları, aralığın en geç anı, GOREV için seçilebilen görevler
@@ -392,7 +394,6 @@ Yapılan:
 Sıradaki:
 - Gerçek Windows makinesinde uçtan uca deneme (oturum, kilit, uyku olayları, tepsi, bildirim balonu, pencereler); MSI ve ikililerin kod imzalaması (4. aşama)
 - Ek deposu ve ClamAV'ın pilot sunucuda kurulumla denenmesi (kova, hesaplar, imha aracı)
-- Linux'ta X11 oturumlarında boşta algılama (şimdilik Wayland ve GNOME)
 - Paketlerin imzalanması ve apt/pacman deposu (4. aşama)
 
 Sonraya bırakılan (macOS; Mac olmadan denenemiyor):

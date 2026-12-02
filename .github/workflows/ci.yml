@@ -107,7 +107,7 @@ jobs:
         working-directory: .
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev xvfb
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy
@@ -116,6 +116,9 @@ jobs:
           workspaces: agent
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
+      - name: X11 boşta süresi (Xvfb, MIT-SCREEN-SAVER)
+        if: runner.os == 'Linux'
+        run: xvfb-run -a cargo test -p gtts-tray -- --ignored
 
   # Windows Installer paketi (WiX 5) ve çalıştırıcıda gerçek kurulum / yükseltme / kaldırma denemesi.
   msi:

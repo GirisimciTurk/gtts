@@ -4,9 +4,10 @@
 //! "girdi var / yok" bilgisi kullanılır; tuş, fare konumu ya da tıklama sayısı okunmaz.
 //!
 //! Linux sırası: Wayland `ext-idle-notify-v1` (COSMIC, KDE, wlroots; uyku engellemelerine uyar) →
-//! GNOME Mutter IdleMonitor (D-Bus, 15 sn'de bir; GNOME oturum yöneticisinin engellemesine bakılır).
+//! GNOME Mutter IdleMonitor (D-Bus, 15 sn'de bir; GNOME oturum yöneticisinin engellemesine bakılır) →
+//! X11 MIT-SCREEN-SAVER (XFCE, MATE, Cinnamon, KDE X11; PowerManagement engellemesine bakılır).
 //! Windows: GetLastInputInfo yoklaması, ekran açık kalma isteğine (ES_DISPLAY_REQUIRED) uyar.
-//! TODO: X11 (XScreenSaver), macOS (CGEventSource).
+//! TODO: macOS (CGEventSource).
 
 use chrono::{DateTime, FixedOffset};
 use tokio::sync::{mpsc, watch};
@@ -15,6 +16,8 @@ use tokio::sync::{mpsc, watch};
 mod gnome;
 #[cfg(target_os = "linux")]
 mod wayland;
+#[cfg(target_os = "linux")]
+mod x11;
 #[cfg(windows)]
 mod windows;
 
@@ -39,7 +42,11 @@ pub fn spawn(threshold_sn: watch::Receiver<u32>, tx: mpsc::UnboundedSender<IdleC
                 Err(e) => tracing::info!(error = %e, "Wayland boşta bildirimi yok; GNOME deneniyor"),
             }
         }
-        tokio::spawn(gnome::run(threshold_sn, tx));
+        tokio::spawn(async move {
+            if gnome::run(threshold_sn.clone(), tx.clone()).await.is_err() && std::env::var_os("DISPLAY").is_some() {
+                x11::run(threshold_sn, tx).await;
+            }
+        });
     }
     #[cfg(windows)]
     tokio::spawn(windows::run(threshold_sn, tx));
@@ -51,7 +58,7 @@ pub fn spawn(threshold_sn: watch::Receiver<u32>, tx: mpsc::UnboundedSender<IdleC
 }
 
 /// Yoklama yapan arka uçlar için durum makinesi: boşta süresi ve eşikten geçişleri çıkarır
-/// (GNOME ve Windows).
+/// (GNOME, X11 ve Windows).
 #[cfg_attr(not(any(target_os = "linux", windows)), allow(dead_code))]
 #[derive(Debug, Default)]
 pub struct PollState {
