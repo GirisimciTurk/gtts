@@ -142,7 +142,7 @@ export async function generateNotifications(db: Db, now: Date, onError?: (err: u
   const ik = await hrRecipients(db, now);
   const people = await queryRows<{ id: string; ad: string; saat_dilimi: string }>(
     db,
-    sql`SELECT id, coalesce(ad_soyad, crm_personel_id) AS ad, saat_dilimi FROM employees WHERE aktif ORDER BY id`,
+    sql`SELECT id, coalesce(ad_soyad, crm_personel_id) AS ad, saat_dilimi FROM employees WHERE aktif ORDER BY 2, id`,
   );
 
   let olusan = 0;
