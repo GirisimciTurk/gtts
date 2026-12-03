@@ -42,7 +42,7 @@ if ($Pfx) {
 }
 if ($TimestampUrl) { $arguments += @("/tr", $TimestampUrl, "/td", "SHA256") }
 
-$paths = $Files | ForEach-Object { (Resolve-Path $_).Path }
+$paths = @($Files | ForEach-Object { (Resolve-Path $_).Path })
 & $signtool.FullName @arguments @paths | Out-Host
 if ($LASTEXITCODE -ne 0) { throw "signtool başarısız ($LASTEXITCODE)" }
 
