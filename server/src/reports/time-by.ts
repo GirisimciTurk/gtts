@@ -35,7 +35,7 @@ export async function managedUnits(db: Db, employeeId: string): Promise<string[]
         yetki AS (
             SELECT ${employeeId}::uuid AS id
             UNION
-            SELECT veren_id FROM delegations WHERE vekil_id = ${employeeId}::uuid AND baslangic <= now() AND bitis > now()
+            SELECT veren_id FROM delegations WHERE vekil_id = ${employeeId}::uuid AND baslangic <= now() AND bitis > now() AND iptal_zamani IS NULL
         ),
         yonetilen AS (
             SELECT u.id FROM org_units u WHERE u.yonetici_id IN (SELECT id FROM yetki)
