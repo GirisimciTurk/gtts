@@ -16,6 +16,14 @@
     <!-- Pilotta aynı sürüm numarasıyla birden çok derleme çıkar: aynı sürüm de yükseltme sayılır. -->
     <MajorUpgrade AllowSameVersionUpgrades="yes" DowngradeErrorMessage="Bu bilgisayarda daha yeni bir GTTS ajanı kurulu." />
     <MediaTemplate EmbedCab="yes" />
+    <!-- Kullanıcı oturumlarındaki tepsi ve pencereler kapatılır. Restart Manager yalnızca servis
+         oturumundakileri kapatır; kalırlarsa kaldırmada silinmiş ikiliden, yükseltmede eski sürümle
+         çalışmayı sürdürürler (Windows 11'de görüldü). Yeni servis açılınca tepsiyi açık oturumlarda
+         yeniden başlatır (gtts-agent/src/platform/tray_launch.rs). -->
+    <util:CloseApplication Id="TepsiyiKapat" Target="gtts-tray.exe" CloseMessage="yes" ElevatedCloseMessage="yes"
+                           TerminateProcess="1" RebootPrompt="no" />
+    <util:CloseApplication Id="PencereleriKapat" Target="gtts-ui.exe" CloseMessage="yes" ElevatedCloseMessage="yes"
+                           TerminateProcess="1" RebootPrompt="no" />
     <Property Id="ARPNOMODIFY" Value="1" />
     <!-- "Programlar ve Özellikler"deki simge: GTTS logosu (assets/simgeler.sh üretir). -->
     <Icon Id="gtts.ico" SourceFile="$(sys.SOURCEFILEDIR)..\..\crates\gtts-ui\icons\icon.ico" />

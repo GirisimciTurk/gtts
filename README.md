@@ -372,7 +372,9 @@ msiexec /i gtts-agent.msi /qn SERVER_URL=https://gtts.example.com/api/v1 CRM_ISS
   adres verilmeden ya da https olmayan adresle ilk kurulum reddedilir.
 - `GttsAgent` servisi (LocalSystem, gecikmeli otomatik, çökünce yeniden başlar) kurulumda başlar ve cihaz
   kaydedilene kadar bekler; kayıttan sonra kendiliğinden çalışmaya başlar.
-- Tepsi her kullanıcı oturumunda başlar (HKLM Run). Pencereler WebView2 çalışma zamanını kullanır
+- Tepsi her kullanıcı oturumunda başlar (HKLM Run), oturum başına tek kopya. Kurulum, yükseltme ve kaldırma
+  açık oturumlardaki tepsi ve pencereleri kapatır; servis açılınca tepsiyi açık oturumlarda kullanıcı adına
+  yeniden başlatır (yükseltmeden sonra oturumu kapatıp açmak gerekmez). Pencereler WebView2 çalışma zamanını kullanır
   (Windows 10/11'de hazır gelir).
 - `C:\ProgramData\GTTS` yalnızca SYSTEM ve Yöneticilere açıktır; kaldırınca kalır (cihaz kimliği,
   anahtarlar, gönderilmemiş olaylar). Cihazı tamamen silmek için klasör elle silinir.

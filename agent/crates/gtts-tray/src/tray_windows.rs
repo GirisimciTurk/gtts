@@ -12,8 +12,8 @@ use tray_icon::{
     menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem},
 };
 use windows_sys::Win32::{
-    Foundation::HWND,
-    System::Threading::GetCurrentThreadId,
+    Foundation::{ERROR_ALREADY_EXISTS, GetLastError, HWND},
+    System::Threading::{CreateMutexW, GetCurrentThreadId},
     UI::{
         Shell::{NIF_ICON, NIF_INFO, NIIF_INFO, NIM_ADD, NIM_DELETE, NIM_MODIFY, NOTIFYICONDATAW, Shell_NotifyIconW},
         WindowsAndMessaging::{
@@ -196,6 +196,17 @@ fn build(status: Option<&Status>, meeting_open: bool) -> anyhow::Result<TrayIcon
         b = b.with_icon(i);
     }
     Ok(b.build()?)
+}
+
+/// Oturum başına tek tepsi: oturum açılışında Run kaydı ile ajan servisi (tray_launch) aynı anda
+/// başlatabilir. Kilit (Local\ ad alanı, oturuma özgü) süreç boyunca tutulur. İkinci kopya `false` alır.
+pub fn single_instance() -> bool {
+    let name: Vec<u16> = "Local\\GttsTepsi".encode_utf16().chain(std::iter::once(0)).collect();
+    // SAFETY: ad sıfırla biten UTF-16 dizedir; tutamaç bilerek kapatılmaz (süreç bitince bırakılır).
+    unsafe {
+        let handle = CreateMutexW(std::ptr::null(), 0, name.as_ptr());
+        !(handle.is_null() || GetLastError() == ERROR_ALREADY_EXISTS)
+    }
 }
 
 pub async fn spawn(cmd: mpsc::UnboundedSender<TrayCommand>) -> Option<Tray> {

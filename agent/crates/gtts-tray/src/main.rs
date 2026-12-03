@@ -214,6 +214,12 @@ async fn main() {
         .with_env_filter(tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()))
         .init();
 
+    #[cfg(windows)]
+    if !tray_windows::single_instance() {
+        tracing::info!("bu oturumda tepsi zaten çalışıyor; çıkılıyor");
+        return;
+    }
+
     let client = AgentClient::spawn(client::socket_path());
     let (cmd_tx, mut cmd_rx) = mpsc::unbounded_channel::<TrayCommand>();
 

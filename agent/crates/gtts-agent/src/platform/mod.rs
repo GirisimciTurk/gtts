@@ -23,6 +23,8 @@ mod netinfo_windows;
 #[cfg(windows)]
 pub mod pipe;
 #[cfg(windows)]
+pub mod tray_launch;
+#[cfg(windows)]
 pub mod windows;
 
 /// Kullanıcının bu bilgisayarda yerel grafik oturumu var mı (tepsi kanalına bağlanma yetkisi).

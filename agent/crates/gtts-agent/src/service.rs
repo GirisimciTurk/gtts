@@ -91,6 +91,8 @@ fn run_service() -> anyhow::Result<()> {
         if logged {
             tracing::info!("cihaz kaydı bulundu; ajan başlıyor");
         }
+        // Kurulum/yükseltme tepsiyi kapatır; açık oturumlarda yeniden başlatılır (platform/tray_launch.rs).
+        crate::platform::tray_launch::ensure_tray_in_sessions();
         crate::run(config).await
     });
     handle.set_service_status(status(ServiceState::Stopped, ServiceControlAccept::empty(), u32::from(result.is_err())))?;
