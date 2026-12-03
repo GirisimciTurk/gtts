@@ -95,7 +95,7 @@ describe.skipIf(!url)("kişi bazında imha", () => {
     await q(`INSERT INTO employee_preferences (employee_id, dil, bolge, saat_sistemi, para_birimi, hafta_baslangici) VALUES ($1, 'tr', 'tr-TR', 24, 'TRY', 1)`, [giden]);
     // Ekler: dosyası depoda, kilidi ayrılış + 6 yıl.
     for (const [id, sahip, yukleyen] of [[ekGiden, giden, giden], [ekMudur, mudur, giden]] as const) {
-      await store.put(`ekler/${id}`, Buffer.from(`dosya ${id}`), new Date("2026-11-01"));
+      await store.put(`ekler/${id}`, Buffer.from(`dosya ${id}`));
       await q(
         `INSERT INTO attachments (id, kayit_turu, kayit_id, employee_id, yukleyen, dosya_adi, mime, boyut_bayt, sha256, depo_anahtari, kilit_bitis)
          VALUES ($1, 'GOREV', $2, $3, $4, 'a.pdf', 'application/pdf', 10, repeat('a', 64), $5, '2026-11-01T00:00:00Z')`,
