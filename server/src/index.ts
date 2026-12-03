@@ -53,10 +53,12 @@ if (config.SPECIAL_KEY_FILE) {
 const attachments = store
   ? { store, scanner: config.ATTACHMENT_SCAN === "yok" ? noScanner : new ClamdScanner(config.CLAMAV_HOST, config.CLAMAV_PORT), specialKey }
   : null;
+const ekypHookSecret = config.EKYP_HOOK_SECRET_FILE ? await secret(config.EKYP_HOOK_SECRET_FILE) : null;
+if (ekypHookSecret !== null && ekypHookSecret.length < 32) throw new Error("EKYP_HOOK_SECRET_FILE en az 32 karakterlik bir anahtar içermeli");
 const app = await buildApp(
   db,
   { logger: { level: config.LOG_LEVEL } },
-  { userAuth, agentAuth, attachments, reportDeliveryAllowPrivate: config.REPORT_DELIVERY_ALLOW_PRIVATE },
+  { userAuth, agentAuth, attachments, reportDeliveryAllowPrivate: config.REPORT_DELIVERY_ALLOW_PRIVATE, ekypHookSecret },
 );
 if (!userAuth) app.log.warn("CRM_JWKS_URL tanımlı değil: CRM uç noktaları 503 döner");
 if (!agentAuth) app.log.warn("Cihaz CA'sı ya da CLIENT_CERT_HEADER tanımlı değil: ajan uç noktaları 503 döner");
@@ -73,6 +75,7 @@ const mailer = config.SMTP_HOST
       from: config.SMTP_FROM!,
     })
   : null;
+if (!ekypHookSecret) app.log.warn("EKYP_HOOK_SECRET_FILE tanımlı değil: /hooks/ekyp 503 döner");
 if (!mailer) app.log.warn("SMTP_HOST tanımlı değil: bildirim özet e-postaları gönderilmez");
 if (config.REPORT_DELIVERY_ALLOW_PRIVATE) app.log.warn("Rapor gönderimi özel ağ adreslerine ve http'ye izin veriyor (REPORT_DELIVERY_ALLOW_PRIVATE): yalnızca geliştirme için");
 

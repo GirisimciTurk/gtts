@@ -66,6 +66,8 @@ services:
       SMTP_USER: ${SMTP_USER:-}
       SMTP_PASSWORD_FILE: ${SMTP_HOST:+/run/gtts/smtp-password}
       SMTP_FROM: ${SMTP_FROM:-}
+      # EKYP webhook'u (EKYP_HOOK boşsa /hooks/ekyp 503 döner).
+      EKYP_HOOK_SECRET_FILE: ${EKYP_HOOK:+/run/gtts/ekyp-hook-secret}
     volumes:
       - ./secrets:/run/gtts:ro
     # Port dışarıya açılmaz: X-Client-Cert başlığına yalnızca Caddy üzerinden gelen isteklerde güvenilir.

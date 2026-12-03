@@ -18,6 +18,7 @@ import { presenceRoutes } from "./routes/presence.js";
 import { planRoutes } from "./routes/plans.js";
 import { taskRoutes } from "./routes/tasks.js";
 import { summaryRoutes } from "./routes/summaries.js";
+import { agentEkypRoutes, ekypHookRoutes } from "./routes/ekyp.js";
 import { approvalRoutes } from "./routes/approvals.js";
 import { exceptionRoutes } from "./routes/exceptions.js";
 import { leaveRoutes } from "./routes/leave.js";
@@ -48,6 +49,8 @@ export interface AppDeps {
   attachments?: AttachmentDeps | null;
   /** Rapor aboneliklerinde özel ağ adreslerine ve http'ye izin (yalnızca geliştirme). */
   reportDeliveryAllowPrivate?: boolean;
+  /** EKYP webhook'unun HMAC paylaşılan anahtarı; yoksa /hooks/ekyp 503 döner. */
+  ekypHookSecret?: string | null;
 }
 
 /** İsteği yapanın dili: ajan ya da kullanıcı token'ındaki çalışanın tercihi, yoksa Accept-Language. */
@@ -131,6 +134,12 @@ export async function buildApp(db: Db, opts: FastifyServerOptions = {}, deps: Ap
             scheme: "bearer",
             description: "Dış sistem API anahtarı (gtts_…); genel müdürün tanımladığı istemciye aittir",
           },
+          ekypImza: {
+            type: "apiKey",
+            in: "header",
+            name: "X-EKYP-Signature",
+            description: "sha256=<hex>: HMAC-SHA256(paylaşılan anahtar, `<X-EKYP-Timestamp>.<ham gövde>`)",
+          },
           // OpenAPI 3.1 türü; @fastify/swagger tipleri yalnızca 3.0 türlerini tanıyor.
           cihazSertifikasi: {
             type: "mutualTLS",
@@ -154,6 +163,7 @@ export async function buildApp(db: Db, opts: FastifyServerOptions = {}, deps: Ap
       await v1.register(agentLeaveRoutes(db, deps.agentAuth ?? null));
       await v1.register(agentNotificationRoutes(db, deps.agentAuth ?? null));
       await v1.register(agentAttachmentRoutes(db, deps.agentAuth ?? null, deps.attachments ?? null));
+      await v1.register(agentEkypRoutes(db, deps.agentAuth ?? null));
       await v1.register(meRoutes(db, deps.userAuth ?? null));
       await v1.register(presenceRoutes(db, deps.userAuth ?? null));
       await v1.register(planRoutes(db, deps.userAuth ?? null));
@@ -169,6 +179,7 @@ export async function buildApp(db: Db, opts: FastifyServerOptions = {}, deps: Ap
       await v1.register(adminRoutes(db, deps.userAuth ?? null));
       await v1.register(reportRoutes(db, deps.userAuth ?? null));
       await v1.register(apiClientRoutes(db, deps.userAuth ?? null));
+      await v1.register(ekypHookRoutes(db, deps.ekypHookSecret ?? null));
       await v1.register(extRoutes(db, { allowPrivateTargets: deps.reportDeliveryAllowPrivate ?? false }));
     },
     { prefix: "/api/v1" },

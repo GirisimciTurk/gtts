@@ -66,6 +66,14 @@ export const EN: Record<string, string> = {
   "Görev size atanmış açık bir görev değil": "The task is not an open task assigned to you",
   "Bu görev kimliği başka bir kayıtta kullanılmış": "This task ID is already used by another record",
   "Proje ekibinizin proje listesinde değil": "The project is not in your team's project list",
+  // EKYP webhook'u ve EKYP toplantıları
+  "İmza eksik": "Signature missing",
+  "İmzanın zamanı geçersiz": "Signature timestamp is invalid",
+  "İmza geçersiz": "Invalid signature",
+  "Geçersiz JSON": "Invalid JSON",
+  "EKYP webhook'u yapılandırılmadı": "The EKYP webhook is not configured",
+  "Toplantı en fazla 24 saat sürebilir": "A meeting can last at most 24 hours",
+  "En fazla 92 günlük aralık sorgulanır": "At most a 92-day range can be queried",
   // Günlük özetler ve zaman çizelgesi
   "Aralık en fazla 62 gün olabilir": "The range can be at most 62 days",
   "Bu çalışanın zaman çizelgesini görme yetkin yok": "You are not allowed to see this employee's timeline",

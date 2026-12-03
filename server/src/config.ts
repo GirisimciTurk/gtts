@@ -59,6 +59,8 @@ const Env = z.object({
   SMTP_PASSWORD_FILE: z.string().min(1).optional(),
   /** Gönderen, ör. "GTTS <gtts@sirket.com>". */
   SMTP_FROM: z.string().min(1).optional(),
+  /** EKYP webhook'unun HMAC paylaşılan anahtarı (dosyada). Verilmezse /hooks/ekyp 503 döner. */
+  EKYP_HOOK_SECRET_FILE: z.string().min(1).optional(),
 })
   .refine((e) => !e.CRM_JWKS_URL || e.CRM_ISSUER, {
     message: "CRM_JWKS_URL verildiyse CRM_ISSUER da verilmeli",
