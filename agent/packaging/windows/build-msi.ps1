@@ -23,8 +23,15 @@ $exes = "gtts-agent.exe", "gtts-tray.exe", "gtts-ui.exe"
 $meta = cargo metadata --no-deps --format-version 1 --manifest-path (Join-Path $PSScriptRoot "..\..\Cargo.toml") | ConvertFrom-Json
 $version = ($meta.packages | Where-Object name -eq "gtts-agent").version -replace "[-+].*$", ""
 
+# Temiz Windows'ta Visual C++ çalışma zamanı yoktur: ikililer ona bağlıysa paket derlenmez
+# (.cargo/config.toml → crt-static).
+. (Join-Path $PSScriptRoot "pe-imports.ps1")
 foreach ($f in $exes) {
-    if (-not (Test-Path (Join-Path $BinDir $f))) { throw "$f bulunamadı: $BinDir (önce cargo build --release)" }
+    $p = Join-Path $BinDir $f
+    if (-not (Test-Path $p)) { throw "$f bulunamadı: $BinDir (önce cargo build --release)" }
+    # Kültürden bağımsız: Türkçe Windows'ta -match "VCRUNTIME"i "vcruntime" ile eşlemez (I → ı).
+    $vc = Get-PeImports $p | Where-Object { [regex]::IsMatch($_, '^(vcruntime|msvcp)\d', 'IgnoreCase, CultureInvariant') }
+    if ($vc) { throw "$f Visual C++ çalışma zamanına bağlı ($($vc -join ', ')); agent klasöründe derleyin (.cargo/config.toml, crt-static)" }
 }
 
 $stage = $null

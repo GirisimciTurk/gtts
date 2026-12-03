@@ -1,0 +1,5 @@
+# Windows ikilileri Visual C++ çalışma zamanını içine gömer (crt-static): temiz Windows'ta
+# VCRUNTIME140.dll yoktur; olmadan servis 0xC0000135 ile açılamaz ve MSI hata 1920 ile geri alınır
+# (Windows 11 sanal makinesinde görüldü). packaging/windows/build-msi.ps1 bunu ikililerde denetler.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
