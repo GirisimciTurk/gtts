@@ -383,6 +383,63 @@ async function yukleToplantilar() {
     $("toplanti-listesi").replaceChildren(...(ogeler.length ? ogeler : [el("div", { class: "bos" }, t("Yaklaşan toplantı yok. Sağdan yeni bir toplantı planlayabilirsiniz."))]));
   }
   formuHazirla();
+  yukleEkyp();
+}
+
+// EKYP'den gelen toplantılar (son 7 gün ve sonraki 30 gün): proje etiketi. EKYP'den hiç toplantı
+// gelmediyse bölüm gizli kalır.
+async function yukleEkyp() {
+  const r = await api("GET", "/agent/meetings/ekyp");
+  if (r.durum !== 200) return;
+  const { toplantilar: liste, projeler } = r.govde;
+  $("ekyp-blok").hidden = liste.length === 0;
+  const ogeler = [];
+  let son = null;
+  for (const m of liste) {
+    const g = yerelGun(m.baslangic);
+    if (g !== son) ogeler.push(el("div", { class: "gun-baslik" }, g === bugun ? `${t("Bugün")} · ${gunMetni(m.baslangic)}` : gunMetni(m.baslangic)));
+    son = g;
+    ogeler.push(ekypKarti(m, projeler));
+  }
+  $("ekyp-listesi").replaceChildren(...ogeler);
+}
+
+function ekypKarti(m, projeler) {
+  const secim = el("select", { "aria-label": t("Proje") }, el("option", { value: "" }, t("Proje yok")));
+  const secenekler = [...projeler];
+  // Etiketteki proje artık listede değilse (pasif, ekip değişti) yine de gösterilir.
+  if (m.proje && !secenekler.some((p) => p.id === m.proje.id)) secenekler.push(m.proje);
+  for (const p of secenekler) {
+    const o = el("option", { value: p.id });
+    o.textContent = p.ad;
+    if (m.proje?.id === p.id) o.selected = true;
+    secim.append(o);
+  }
+  const durum = el("span", { class: "hata" });
+  const tamam = el("span", { class: "tamam" });
+  secim.addEventListener("change", async () => {
+    durum.textContent = "";
+    tamam.textContent = "";
+    secim.disabled = true;
+    const r = await api("PUT", `/agent/meetings/ekyp/${m.id}/label`, { proje_id: secim.value || null, crm_musteri_id: m.crm_musteri_id });
+    secim.disabled = false;
+    if (r.durum !== 200) return (durum.textContent = hata(r, "Etiket kaydedilemedi."));
+    tamam.textContent = r.govde.guncellenen > 1 ? t("Kaydedildi; serinin {n} toplantısına uygulandı.", { n: r.govde.guncellenen }) : t("Kaydedildi.");
+    if (r.govde.guncellenen > 1) yukleEkyp();
+  });
+  const bilgi = [
+    m.katilimci_sayisi ? t("{n} kişi", { n: m.katilimci_sayisi }) : null,
+    m.cevrimici ? t("Çevrimiçi") : null,
+    m.seri ? t("Tekrarlayan") : null,
+  ].filter(Boolean).join(" · ");
+  return el("div", { class: "toplanti" },
+    el("div", { class: "ust-satir" },
+      el("strong", {}, t("EKYP toplantısı")),
+      el("span", { class: "saat" }, `${saatMetni(m.baslangic)}–${saatMetni(m.bitis)}`)),
+    bilgi ? el("p", { class: "kim" }, bilgi) : null,
+    el("div", { class: "dugmeler" }, secim),
+    durum,
+    tamam);
 }
 
 function toplantiKarti(m) {

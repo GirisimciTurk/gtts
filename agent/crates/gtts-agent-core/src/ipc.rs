@@ -141,6 +141,8 @@ mod tests {
         assert!(api_path_allowed("PUT", "/agent/preferences"));
         assert!(api_path_allowed("GET", "/agent/meetings?baslangic=2026-12-02"));
         assert!(api_path_allowed("POST", "/agent/meetings/0b8e7c1e-3f5a-4a7e-9a0e-0d6f2a1b2c3d/answer"));
+        assert!(api_path_allowed("GET", "/agent/meetings/ekyp"));
+        assert!(api_path_allowed("PUT", "/agent/meetings/ekyp/0b8e7c1e-3f5a-4a7e-9a0e-0d6f2a1b2c3d/label"));
         assert!(!api_path_allowed("POST", "/agent/register"));
         assert!(!api_path_allowed("POST", "/agent/events"));
         assert!(!api_path_allowed("GET", "/me/day/2026-12-01"));
