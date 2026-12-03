@@ -39,14 +39,11 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter @gtts/api build
       - run: pnpm typecheck
-      - name: pg_dump (yedek testi; veritabanıyla aynı ana sürüm)
-        run: |
-          sudo apt-get install -y -qq postgresql-client-16 >/dev/null
-          echo /usr/lib/postgresql/16/bin >> "$GITHUB_PATH"
       - run: pnpm test
         env:
           TEST_DATABASE_URL: postgres://postgres:gtts@localhost:5432/gtts_test
-          # Ofisteki aylık geri yükleme betiği gerçek yedekle Docker'da çalıştırılır.
+          # Yedek testi: pg_dump 16 Docker'da; ofisteki aylık geri yükleme betiği gerçek yedekle çalıştırılır.
+          TEST_PG_DUMP: ${{ github.workspace }}/server/test/helpers/pg-dump-docker.sh
           TEST_RESTORE_SCRIPT: "1"
       - name: OpenAPI belgesi güncel mi
         run: |

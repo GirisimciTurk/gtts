@@ -1,6 +1,6 @@
 /**
  * Günlük şifreli yedek (şartname v2 → Operasyon). Gerçek pg_dump ile; TEST_DATABASE_URL yoksa atlanır.
- * pg_dump PATH'te olmalı (ya da TEST_PG_DUMP). TEST_RESTORE_SCRIPT=1 ise ofisteki aylık geri yükleme
+ * pg_dump PATH'te olmalı ya da TEST_PG_DUMP (CI: test/helpers/pg-dump-docker.sh, PostgreSQL 16). TEST_RESTORE_SCRIPT=1 ise ofisteki aylık geri yükleme
  * betiği (deploy/ofis/yedek-dogrula.sh) Docker ile gerçekten çalıştırılır.
  */
 import { execFile } from "node:child_process";
