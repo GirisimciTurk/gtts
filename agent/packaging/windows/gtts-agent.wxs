@@ -19,10 +19,11 @@
     <!-- Kullanıcı oturumlarındaki tepsi ve pencereler kapatılır. Restart Manager yalnızca servis
          oturumundakileri kapatır; kalırlarsa kaldırmada silinmiş ikiliden, yükseltmede eski sürümle
          çalışmayı sürdürürler (Windows 11'de görüldü). Yeni servis açılınca tepsiyi açık oturumlarda
-         yeniden başlatır (gtts-agent/src/platform/tray_launch.rs). -->
-    <util:CloseApplication Id="TepsiyiKapat" Target="gtts-tray.exe" CloseMessage="yes" ElevatedCloseMessage="yes"
+         yeniden başlatır (gtts-agent/src/platform/tray_launch.rs). Aynı paketle onarımda (servis yeniden
+         başlamaz) kapatılmaz. -->
+    <util:CloseApplication Id="TepsiyiKapat" Target="gtts-tray.exe" Condition="NOT Installed OR REMOVE=&quot;ALL&quot;" CloseMessage="yes" ElevatedCloseMessage="yes"
                            TerminateProcess="1" RebootPrompt="no" />
-    <util:CloseApplication Id="PencereleriKapat" Target="gtts-ui.exe" CloseMessage="yes" ElevatedCloseMessage="yes"
+    <util:CloseApplication Id="PencereleriKapat" Target="gtts-ui.exe" Condition="NOT Installed OR REMOVE=&quot;ALL&quot;" CloseMessage="yes" ElevatedCloseMessage="yes"
                            TerminateProcess="1" RebootPrompt="no" />
     <Property Id="ARPNOMODIFY" Value="1" />
     <!-- "Programlar ve Özellikler"deki simge: GTTS logosu (assets/simgeler.sh üretir). -->
