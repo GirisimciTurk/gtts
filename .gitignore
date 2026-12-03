@@ -22,3 +22,6 @@ deploy/secrets/
 
 # Tauri derlemesinin ürettiği şemalar
 agent/crates/gtts-ui/gen/
+
+# Paket deposu (build-repo.sh çıktısı; sunucuya ayrıca konur)
+deploy/depo/

@@ -15,8 +15,17 @@
 		}
 	}
 
-	reverse_proxy server:8080 {
-		header_up X-Client-Cert {http.request.tls.client.certificate_der_base64}
+	# Ajan paket deposu (imzalı apt ve pacman deposu; agent/packaging/linux/build-repo.sh çıktısı,
+	# sunucuda deploy/depo klasörüne konur). Yalnızca dosya sunulur, Zaman Servisine gitmez.
+	handle_path /depo/* {
+		root * /srv/depo
+		file_server
+	}
+
+	handle {
+		reverse_proxy server:8080 {
+			header_up X-Client-Cert {http.request.tls.client.certificate_der_base64}
+		}
 	}
 
 	request_body {

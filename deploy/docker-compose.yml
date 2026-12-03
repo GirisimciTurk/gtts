@@ -102,6 +102,7 @@ services:
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - ./secrets/device-ca.pem:/etc/caddy/device-ca.pem:ro
+      - ./depo:/srv/depo:ro
       - caddydata:/data
       - caddyconfig:/config
     depends_on: [server]

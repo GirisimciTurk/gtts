@@ -5,7 +5,8 @@
 #
 # Sürüm derlemesini yapar, sonra iki paketi üretir. .deb için dpkg-deb varsa onu, yoksa ar + tar
 # kullanır (Arch'ta da üretilebilsin). Pacman paketi için makepkg gerekir (yoksa atlanır).
-# Pilotta paketler imzasızdır (şartname: kod imzalama 4. aşamadan önce).
+# GTTS_BIN verilirse derleme yapılmaz, ikililer oradan alınır (CI'da Ubuntu'da derlenip Arch kabında
+# paketlenir). Paketler imzasızdır; imza depo üretilirken atılır (build-repo.sh).
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -14,9 +15,14 @@ out="$(mkdir -p "${1:-$agent/target/paketler}" && cd "${1:-$agent/target/paketle
 version="$(sed -n 's/^version = "\(.*\)"/\1/p' "$agent/Cargo.toml" | head -1)"
 arch_deb=amd64
 
-echo "==> sürüm derlemesi ($version)"
-cargo build --manifest-path "$agent/Cargo.toml" --release -p gtts-agent -p gtts-tray -p gtts-ui
-bin="$agent/target/release"
+if [ -n "${GTTS_BIN:-}" ]; then
+    bin="$(cd "$GTTS_BIN" && pwd)"
+    echo "==> ikililer: $bin ($version)"
+else
+    echo "==> sürüm derlemesi ($version)"
+    cargo build --manifest-path "$agent/Cargo.toml" --release -p gtts-agent -p gtts-tray -p gtts-ui
+    bin="$agent/target/release"
+fi
 
 # ───────────── .deb ─────────────
 stage="$(mktemp -d)"

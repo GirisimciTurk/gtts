@@ -278,7 +278,47 @@ agent/packaging/linux/build-packages.sh [çıktı]   # .deb (dpkg-deb ya da ar+t
 ```
 
 CI her `main` gönderiminde Ubuntu'da `.deb` üretir (Actions → çalıştırma → `gtts-agent-deb`); pacman
-paketi CachyOS'ta bu betikle üretilir. Pilotta paketler imzasızdır.
+paketi aynı ikililerden Arch kabında üretilir (`GTTS_BIN=<klasör>` derlemeyi atlar).
+
+### Paket deposu (imzalı apt ve pacman)
+
+```sh
+GTTS_REPO_KEY=<parmak izi> agent/packaging/linux/build-repo.sh <paket-klasörü> <depo-klasörü>
+```
+
+Paketleri depoya ekler (var olan depoda eski sürümler korunur; pacman veritabanında paket başına en
+yeni sürüm kalır) ve imzalar: apt'de `Release` (`InRelease`, `Release.gpg`; paketlerin SHA-256 özetleri
+oradan zincirlenir), pacman'da veritabanı ve her paket ayrı imzalı. Açık anahtar depo kökünde
+(`gtts.asc`, `gtts-archive-keyring.gpg`). Anahtar gpg anahtarlığında olmalı; parolalıysa
+`GTTS_REPO_KEY_PASSFILE`. `test-repo.sh` depoyu temiz bir Ubuntu ya da Arch kabında dener: imzalı depo
+kabul edilip paket kurulur; bilinmeyen anahtar, imzadan sonra değişmiş dizin, bozuk ya da imzasız
+veritabanı reddedilir.
+
+CI depoyu her `main` gönderiminde üretip dener (Actions → `gtts-depo`). İmza anahtarı depo gizi
+`GTTS_DEPO_GPG_KEY` (ASCII zırhlı gizli anahtar; parolalıysa `GTTS_DEPO_GPG_PASSPHRASE`); giz yokken
+tek kullanımlık deneme anahtarıyla imzalanır ve `gtts-depo-deneme` adıyla yüklenir: bu çıktı
+yayınlanmaz. Anahtarı bir kez üretip (ör. `gpg --quick-gen-key "GTTS Paket Deposu" ed25519 sign 3y`)
+gizli yarısını gize, yedeğini kasaya koyun.
+
+Yayın: `gtts-depo` çıktısının içeriği sunucuda `deploy/depo/`'ya konur; Caddy `https://<alan>/depo/`
+altında sunar (Zaman Servisine gitmez). İstemci ayarı (ilk kurulumda bir kez; sonra güncellemeler
+dağıtımın olağan güncellemesiyle gelir):
+
+```sh
+# Ubuntu
+sudo curl -fsSLo /usr/share/keyrings/gtts-archive-keyring.gpg https://gtts.example.com/depo/gtts-archive-keyring.gpg
+echo "deb [signed-by=/usr/share/keyrings/gtts-archive-keyring.gpg] https://gtts.example.com/depo/apt stable main" \
+  | sudo tee /etc/apt/sources.list.d/gtts.list
+sudo apt update && sudo apt install gtts-agent
+
+# CachyOS / Arch
+curl -fsSL https://gtts.example.com/depo/gtts.asc | sudo pacman-key --add -
+sudo pacman-key --lsign-key <parmak izi>
+printf '[gtts]\nSigLevel = Required\nServer = https://gtts.example.com/depo/pacman/$arch\n' | sudo tee -a /etc/pacman.conf
+sudo pacman -Sy gtts-agent
+```
+
+Anahtarın parmak izi istemciye depodan ayrı bir yoldan (kurulum belgesi, İT duyurusu) bildirilmelidir.
 
 Kurulum: paketi kurun, `/etc/gtts-agent/agent.env` içine `GTTS_SERVER_URL` ve `GTTS_CRM_ISSUER` yazın,
 `sudo gtts-agent register --sahiplik SIRKET` (ya da `KISISEL`) ile çalışan girişi yapsın, sonra
@@ -386,6 +426,7 @@ Yapılan:
 - Vekaletin CRM'den aktarımı (`/sync/employees` → `vekaletler`): CRM kimliğiyle ekleme/güncelleme, iptal (kayıt silinmez), her değişiklik ve süre bitişi `audit_log`'a; vekil süre boyunca verenin birimlerini görür
 - Kolon düzeyi görünürlük: İK için mesai görünümü, ekip arkadaşı için süresiz plan kartları, izin türü ve saha notu maskeleme
 - Linux paketleri (.deb, pacman), kurulum sonrası servisler; ajan `/etc/gtts-agent/agent.env`'i okur
+- İmzalı apt ve pacman deposu (`build-repo.sh`), Caddy'den `/depo/` altında yayın; CI'da Ubuntu ve Arch kaplarında kabul ve ret denemeleri
 - Kişisel cihazda "Güne başla" / "Günü kapat"
 - Kuyruk şifrelemesi (satır düzeyi XChaCha20-Poly1305) ve Linux anahtar deposu (systemd-creds)
 - Sertifika yenileme (`POST /agent/renew`; ajan bitişe 30 gün kala kendisi yeniler, önceki sertifika bir sonraki yenilemeye kadar geçerli)
@@ -412,7 +453,7 @@ Yapılan:
 Sıradaki:
 - Gerçek Windows makinesinde uçtan uca deneme (oturum, kilit, uyku olayları, tepsi, bildirim balonu, pencereler); MSI ve ikililerin kod imzalaması (4. aşama)
 - Ek deposu ve ClamAV'ın pilot sunucuda kurulumla denenmesi (kova, hesaplar, imha aracı)
-- Paketlerin imzalanması ve apt/pacman deposu (4. aşama)
+- Depo imza anahtarının üretilip `GTTS_DEPO_GPG_KEY` gizine konması (işletim)
 
 Sonraya bırakılan (macOS; Mac olmadan denenemiyor):
 - macOS (System keychain) anahtar deposu; token dosyasının da depoya taşınması
