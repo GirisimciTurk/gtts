@@ -31,7 +31,7 @@ const BATCH = 200;
 const BACKFILL_DAYS = 3;
 
 /** Bir çalışanın kapanmış son iş günü: yerel saat − (05:00 + bekleme payı) tarihinin bir gün öncesi. */
-const lastClosedDay = (now: string, tz: ReturnType<typeof sql>) =>
+export const lastClosedDay = (now: string, tz: ReturnType<typeof sql>) =>
   sql`(((${now}::timestamptz AT TIME ZONE ${tz}) - interval '5 hours' - make_interval(secs => ${CLOSE_GRACE_MS / 1000}))::date - 1)`;
 
 export interface RunResult {

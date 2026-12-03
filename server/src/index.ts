@@ -5,6 +5,7 @@ import { readFile } from "node:fs/promises";
 import { remoteJwks } from "./auth/user-token.js";
 import { loadDeviceCa } from "./auth/device-ca.js";
 import { scheduleDailyCompute } from "./jobs/daily-compute.js";
+import { scheduleHealthChecks } from "./jobs/system-health.js";
 import { FsStore, S3Store, type ObjectStore } from "./attachments/store.js";
 import { ClamdScanner, noScanner } from "./attachments/scanner.js";
 import { SmtpMailer } from "./jobs/email-digest.js";
@@ -58,7 +59,10 @@ if (ekypHookSecret !== null && ekypHookSecret.length < 32) throw new Error("EKYP
 const app = await buildApp(
   db,
   { logger: { level: config.LOG_LEVEL } },
-  { userAuth, agentAuth, attachments, reportDeliveryAllowPrivate: config.REPORT_DELIVERY_ALLOW_PRIVATE, ekypHookSecret },
+  {
+    userAuth, agentAuth, attachments, reportDeliveryAllowPrivate: config.REPORT_DELIVERY_ALLOW_PRIVATE, ekypHookSecret,
+    attachmentQuotaBytes: config.ATTACHMENT_QUOTA_GB * 1024 ** 3,
+  },
 );
 if (!userAuth) app.log.warn("CRM_JWKS_URL tanımlı değil: CRM uç noktaları 503 döner");
 if (!agentAuth) app.log.warn("Cihaz CA'sı ya da CLIENT_CERT_HEADER tanımlı değil: ajan uç noktaları 503 döner");
@@ -82,9 +86,21 @@ if (config.REPORT_DELIVERY_ALLOW_PRIVATE) app.log.warn("Rapor gönderimi özel a
 const stopJobs = config.JOBS_ENABLED
   ? scheduleDailyCompute(db, config.JOB_INTERVAL_SEC * 1000, app.log, store, mailer, httpSender({ allowPrivate: config.REPORT_DELIVERY_ALLOW_PRIVATE }))
   : async () => {};
+// Ofis alarmı 15 dakikalık sessizliği arar: dakikada bir denetlenir.
+const stopHealth = config.JOBS_ENABLED
+  ? scheduleHealthChecks(db, 60_000, app.log, {
+      quotaBytes: config.ATTACHMENT_QUOTA_GB * 1024 ** 3,
+      mailer,
+      recipients: config.ALARM_EMAIL,
+    })
+  : async () => {};
+if (config.JOBS_ENABLED && (!mailer || !config.ALARM_EMAIL.length)) {
+  app.log.warn("SMTP_HOST ya da ALARM_EMAIL tanımlı değil: sistem alarmları e-postayla gönderilmez (GET /admin/health'te görünür)");
+}
 
 const shutdown = async () => {
   await stopJobs();
+  await stopHealth();
   await app.close();
   await pool.end();
   process.exit(0);

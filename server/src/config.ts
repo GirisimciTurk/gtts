@@ -59,6 +59,17 @@ const Env = z.object({
   SMTP_PASSWORD_FILE: z.string().min(1).optional(),
   /** Gönderen, ör. "GTTS <gtts@sirket.com>". */
   SMTP_FROM: z.string().min(1).optional(),
+  /** Ek deposuna ayrılan alan (GB); kullanım %80'i geçince sistem yöneticisine alarm gider. */
+  ATTACHMENT_QUOTA_GB: z.coerce.number().positive().default(200),
+  /**
+   * Sistem alarmlarının (ofis sessizliği, depo doluluğu) gideceği e-posta adresleri, virgülle. SMTP de
+   * tanımlı olmalı; verilmezse alarmlar yalnızca GET /admin/health'te ve günlükte görünür.
+   */
+  ALARM_EMAIL: z
+    .string()
+    .optional()
+    .transform((v) => (v ?? "").split(",").map((s) => s.trim()).filter(Boolean))
+    .pipe(z.array(z.email())),
   /** EKYP webhook'unun HMAC paylaşılan anahtarı (dosyada). Verilmezse /hooks/ekyp 503 döner. */
   EKYP_HOOK_SECRET_FILE: z.string().min(1).optional(),
 })

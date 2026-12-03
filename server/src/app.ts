@@ -35,6 +35,7 @@ import { syncRoutes } from "./routes/sync.js";
 import { agentDayRoutes } from "./routes/agent-day.js";
 import { agentAppRoutes } from "./routes/agent-app.js";
 import { adminRoutes } from "./routes/admin.js";
+import { RequestStats } from "./metrics.js";
 import { reportRoutes } from "./routes/reports.js";
 import { apiClientRoutes, extRoutes } from "./routes/ext.js";
 import type { UserAuthOptions } from "./auth/user-token.js";
@@ -51,7 +52,14 @@ export interface AppDeps {
   reportDeliveryAllowPrivate?: boolean;
   /** EKYP webhook'unun HMAC paylaşılan anahtarı; yoksa /hooks/ekyp 503 döner. */
   ekypHookSecret?: string | null;
+  /** API hata oranı sayacı (GET /admin/health); verilmezse uygulama kendi sayacını kurar. */
+  requestStats?: RequestStats;
+  /** Ek deposuna ayrılan alan (bayt); varsayılan 200 GB. */
+  attachmentQuotaBytes?: number;
 }
+
+/** Şartname v2 → Operasyon: dosya deposu için 200 GB ayrılır. */
+export const DEFAULT_ATTACHMENT_QUOTA_BYTES = 200 * 1024 ** 3;
 
 /** İsteği yapanın dili: ajan ya da kullanıcı token'ındaki çalışanın tercihi, yoksa Accept-Language. */
 async function istekDili(db: Db, req: FastifyRequest): Promise<Preferences["dil"]> {
@@ -84,6 +92,11 @@ export async function buildApp(db: Db, opts: FastifyServerOptions = {}, deps: Ap
       return reply.code(500).send({ hata: "Sunucu hatası" });
     }
     return reply.code(status).send({ hata: err.message });
+  });
+
+  const requestStats = deps.requestStats ?? new RequestStats();
+  app.addHook("onResponse", async (_req, reply) => {
+    requestStats.record(reply.statusCode);
   });
 
   // Hata metinleri isteği yapanın diline çevrilir (src/i18n.ts): çalışanın Ayarlar'daki dili,
@@ -176,7 +189,10 @@ export async function buildApp(db: Db, opts: FastifyServerOptions = {}, deps: Ap
       await v1.register(notificationRoutes(db, deps.userAuth ?? null));
       await v1.register(attachmentRoutes(db, deps.userAuth ?? null, deps.attachments ?? null));
       await v1.register(syncRoutes(db, deps.userAuth ?? null));
-      await v1.register(adminRoutes(db, deps.userAuth ?? null));
+      await v1.register(adminRoutes(db, deps.userAuth ?? null, {
+        stats: requestStats,
+        quotaBytes: deps.attachmentQuotaBytes ?? DEFAULT_ATTACHMENT_QUOTA_BYTES,
+      }));
       await v1.register(reportRoutes(db, deps.userAuth ?? null));
       await v1.register(apiClientRoutes(db, deps.userAuth ?? null));
       await v1.register(ekypHookRoutes(db, deps.ekypHookSecret ?? null));

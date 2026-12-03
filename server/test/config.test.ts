@@ -14,4 +14,14 @@ describe("yapılandırma", () => {
     const c = loadConfig({ DATABASE_URL: "postgres://u@h/db", SMTP_HOST: "smtp.sirket.com", SMTP_FROM: "GTTS <gtts@sirket.com>", SMTP_TLS: "tls", SMTP_PORT: "465" });
     expect(c).toMatchObject({ SMTP_TLS: "tls", SMTP_PORT: 465 });
   });
+
+  it("alarm adresleri virgülle ayrılır ve doğrulanır; depo kotası varsayılan 200 GB", () => {
+    const base = { DATABASE_URL: "postgres://u@h/db" };
+    expect(loadConfig({ ...base, ALARM_EMAIL: "" })).toMatchObject({ ALARM_EMAIL: [], ATTACHMENT_QUOTA_GB: 200 });
+    expect(loadConfig({ ...base, ALARM_EMAIL: " bt@sirket.com, ops@sirket.com ,", ATTACHMENT_QUOTA_GB: "500" })).toMatchObject({
+      ALARM_EMAIL: ["bt@sirket.com", "ops@sirket.com"],
+      ATTACHMENT_QUOTA_GB: 500,
+    });
+    expect(() => loadConfig({ ...base, ALARM_EMAIL: "bt-sirket" })).toThrow(/ALARM_EMAIL/);
+  });
 });

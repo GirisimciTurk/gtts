@@ -43,3 +43,60 @@ export type AdminOffice = z.infer<typeof AdminOffice>;
 export const AdminOfficesResponse = z.object({ ofisler: z.array(AdminOffice) });
 export const AdminOfficeParams = z.object({ kod: z.string().min(1).max(50) });
 export const AdminOfficeUpsert = AdminOffice.omit({ kod: true });
+
+/** Sistem sağlığı alarmları (şartname v2 → Operasyon → İzleme). */
+export const SYSTEM_ALARM_TYPES = ["OFIS_SESSIZ", "DEPO_DOLULUK"] as const;
+export const SystemAlarm = z.object({
+  id: z.number().int(),
+  /** OFIS_SESSIZ: mesai içinde 15 dakikadır ofisten olay gelmiyor; DEPO_DOLULUK: ek deposu %80'i geçti. */
+  tur: z.enum(SYSTEM_ALARM_TYPES),
+  /** Ofis kodu ya da "ekler". */
+  hedef: z.string(),
+  baslangic: Timestamp,
+  /** Kapanış zamanı; açık alarmda null. */
+  bitis: Timestamp.nullable(),
+  /** Kişi verisi içermez: beklenen çalışan sayısı, son olay zamanı, doluluk oranı gibi. */
+  ayrinti: z.record(z.string(), z.union([z.string(), z.number(), z.null()])),
+});
+
+/** GET /admin/health — sistem yöneticisinin sağlık özeti. Kişi bazında veri yoktur; yalnızca sayılar. */
+export const AdminHealthResponse = z.object({
+  olcum_zamani: Timestamp,
+  alarmlar: z.object({
+    acik: z.array(SystemAlarm),
+    /** Son 30 günde kapanan alarmlar (en yeni önce, en fazla 50). */
+    kapanan: z.array(SystemAlarm),
+  }),
+  /** Bu sunucu örneğinin son 60 dakikası (süreç yeniden başlayınca sıfırlanır). */
+  api: z.object({
+    istek: z.number().int(),
+    sunucu_hatasi: z.number().int(),
+    /** 5xx yanıtların oranı; istek yoksa null. */
+    hata_orani: z.number().nullable(),
+  }),
+  /** Son 24 saat, çalışanın mesai saatleri içinde. */
+  ajan: z.object({
+    /** Oturum açıkken 15 dakikadan uzun süre olay gelmeyen aralık sayısı. */
+    heartbeat_kesintisi: z.number().int(),
+    kesinti_olan_cihaz: z.number().int(),
+    /** AGENT_STOP olayı sayısı. */
+    ajan_durdurma: z.number().int(),
+  }),
+  kuyruk: z.object({
+    /** Kapanmış ama henüz yeniden hesaplanmamış gün sayısı. */
+    bekleyen_gun: z.number().int(),
+    /** En eski bekleyen günün kuyrukta geçirdiği süre (sn); kuyruk boşsa null. */
+    en_eski_bekleme_sn: z.number().int().nullable(),
+  }),
+  imha: z.object({
+    /** Onaylanmış, imha görevlisinin uygulamasını bekleyen dosya imha emirleri. */
+    bekleyen_emir: z.number().int(),
+    en_eski_emir: Timestamp.nullable(),
+    son_tamamlanan: Timestamp.nullable(),
+  }),
+  depo: z.object({
+    kullanilan_bayt: z.number().int(),
+    kota_bayt: z.number().int(),
+    oran: z.number(),
+  }),
+});

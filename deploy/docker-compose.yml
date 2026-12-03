@@ -66,6 +66,9 @@ services:
       SMTP_USER: ${SMTP_USER:-}
       SMTP_PASSWORD_FILE: ${SMTP_HOST:+/run/gtts/smtp-password}
       SMTP_FROM: ${SMTP_FROM:-}
+      # Sistem alarmları (ofis sessizliği, depo doluluğu) ve ek deposu kotası.
+      ALARM_EMAIL: ${ALARM_EMAIL:-}
+      ATTACHMENT_QUOTA_GB: ${ATTACHMENT_QUOTA_GB:-200}
       # EKYP webhook'u (EKYP_HOOK boşsa /hooks/ekyp 503 döner).
       EKYP_HOOK_SECRET_FILE: ${EKYP_HOOK:+/run/gtts/ekyp-hook-secret}
     volumes:

@@ -13,6 +13,7 @@ import {
   AdminOffice,
   AdminOfficeParams,
   AdminOfficeUpsert,
+  AdminHealthResponse,
   AdminOfficesResponse,
   DisableDeviceRequest,
   ErrorResponse,
@@ -21,17 +22,111 @@ import { queryRows, type Db } from "../db/client.js";
 import { requireUser, type UserAuthOptions } from "../auth/user-token.js";
 import { HttpError } from "../http-error.js";
 import { audit } from "../audit.js";
+import type { RequestStats } from "../metrics.js";
+import { lastClosedDay } from "../jobs/daily-compute.js";
+import { storageUsage } from "../jobs/system-health.js";
+
+export interface AdminHealthDeps {
+  stats: RequestStats;
+  /** Ek deposuna ayrılan alan (bayt). */
+  quotaBytes: number;
+}
+
+interface AlarmRow {
+  id: string;
+  tur: "OFIS_SESSIZ" | "DEPO_DOLULUK";
+  hedef: string;
+  baslangic: Date;
+  bitis: Date | null;
+  ayrinti: Record<string, string | number | null>;
+}
+const alarm = (r: AlarmRow) => ({
+  id: Number(r.id), tur: r.tur, hedef: r.hedef, baslangic: r.baslangic.toISOString(), bitis: iso(r.bitis), ayrinti: r.ayrinti,
+});
+
+/** Oturum açıkken gelen olaylar: bunlardan sonra 15 dakikadan uzun sessizlik bir kesintidir. */
+const ACTIVE_EVENTS = ["LOGON", "UNLOCK", "WAKE", "IDLE_END", "HEARTBEAT"];
 
 const errors = { 400: ErrorResponse, 401: ErrorResponse, 403: ErrorResponse, 404: ErrorResponse, 503: ErrorResponse };
 const security = [{ crmKullanici: [] }];
 const iso = (d: Date | null) => d?.toISOString() ?? null;
 
-export const adminRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPluginAsyncZod =>
+export const adminRoutes = (db: Db, auth: UserAuthOptions | null, health: AdminHealthDeps): FastifyPluginAsyncZod =>
   async (app) => {
     app.addHook("preHandler", requireUser(db, auth));
     app.addHook("preHandler", async (req) => {
       if (!req.authUser?.roller.has("SISTEM_YONETICISI")) throw new HttpError(403, "Bu işlem için sistem yöneticisi rolü gerekli");
     });
+
+    app.get(
+      "/admin/health",
+      {
+        schema: {
+          tags: ["yönetim"],
+          summary: "Sistem sağlığı: alarmlar, API hata oranı, ajan kesintileri, kuyruk, imha ve depo",
+          description: "Kişi bazında veri dönmez; yalnızca sayılar ve ofis kodları.",
+          security,
+          response: { 200: AdminHealthResponse, ...errors },
+        },
+      },
+      async () => {
+        const now = new Date();
+        const n = now.toISOString();
+        const [acik, kapanan, [ajan], [kuyruk], [imha], kullanilan] = await Promise.all([
+          queryRows<AlarmRow>(db, sql`
+            SELECT id::text, tur, hedef, baslangic, bitis, ayrinti FROM system_alarms
+            WHERE bitis IS NULL ORDER BY baslangic DESC`),
+          queryRows<AlarmRow>(db, sql`
+            SELECT id::text, tur, hedef, baslangic, bitis, ayrinti FROM system_alarms
+            WHERE bitis IS NOT NULL AND bitis >= ${n}::timestamptz - interval '30 days'
+            ORDER BY bitis DESC LIMIT 50`),
+          queryRows<{ kesinti: number; cihaz: number; durdurma: number }>(db, sql`
+            WITH ev AS (
+              SELECT a.device_id, a.tip, a.cihaz_zamani AS t, e.saat_dilimi, e.mesai_baslangic, e.mesai_bitis, e.calisma_gunleri,
+                     lead(a.cihaz_zamani) OVER (PARTITION BY a.device_id ORDER BY a.cihaz_zamani, a.id) AS sonraki
+              FROM agent_events a JOIN employees e ON e.id = a.employee_id
+              WHERE a.sunucu_zamani >= ${n}::timestamptz - interval '25 hours'
+                AND a.cihaz_zamani >= ${n}::timestamptz - interval '25 hours'
+            ), mesaide AS (
+              SELECT * FROM ev
+              WHERE t >= ${n}::timestamptz - interval '24 hours'
+                AND mesai_baslangic IS NOT NULL AND mesai_bitis IS NOT NULL
+                AND (t AT TIME ZONE saat_dilimi)::time >= mesai_baslangic
+                AND (t AT TIME ZONE saat_dilimi)::time < mesai_bitis
+                AND extract(isodow FROM t AT TIME ZONE saat_dilimi)::int = ANY(calisma_gunleri)
+            )
+            SELECT count(*) FILTER (WHERE tip = ANY(${`{${ACTIVE_EVENTS.join(",")}}`}::text[])
+                                      AND coalesce(sonraki, ${n}::timestamptz) - t > interval '15 minutes')::int AS kesinti,
+                   count(DISTINCT device_id) FILTER (WHERE tip = ANY(${`{${ACTIVE_EVENTS.join(",")}}`}::text[])
+                                      AND coalesce(sonraki, ${n}::timestamptz) - t > interval '15 minutes')::int AS cihaz,
+                   count(*) FILTER (WHERE tip = 'AGENT_STOP')::int AS durdurma
+            FROM mesaide`),
+          queryRows<{ gun: number; en_eski: string | null }>(db, sql`
+            SELECT count(*)::int AS gun, extract(epoch FROM ${n}::timestamptz - min(q.eklenme))::bigint::text AS en_eski
+            FROM recompute_queue q JOIN employees e ON e.id = q.employee_id
+            WHERE q.is_gunu <= ${lastClosedDay(n, sql`e.saat_dilimi`)}`),
+          queryRows<{ bekleyen: number; en_eski: Date | null; son: Date | null }>(db, sql`
+            SELECT count(*) FILTER (WHERE durum = 'ONAYLANDI')::int AS bekleyen,
+                   min(onay_zamani) FILTER (WHERE durum = 'ONAYLANDI') AS en_eski,
+                   max(imha_zamani) FILTER (WHERE durum = 'TAMAMLANDI') AS son
+            FROM attachment_destructions`),
+          storageUsage(db),
+        ]);
+        return {
+          olcum_zamani: n,
+          alarmlar: { acik: acik.map(alarm), kapanan: kapanan.map(alarm) },
+          api: health.stats.snapshot(),
+          ajan: { heartbeat_kesintisi: ajan?.kesinti ?? 0, kesinti_olan_cihaz: ajan?.cihaz ?? 0, ajan_durdurma: ajan?.durdurma ?? 0 },
+          kuyruk: { bekleyen_gun: kuyruk?.gun ?? 0, en_eski_bekleme_sn: kuyruk?.en_eski == null ? null : Number(kuyruk.en_eski) },
+          imha: { bekleyen_emir: imha?.bekleyen ?? 0, en_eski_emir: iso(imha?.en_eski ?? null), son_tamamlanan: iso(imha?.son ?? null) },
+          depo: {
+            kullanilan_bayt: kullanilan,
+            kota_bayt: health.quotaBytes,
+            oran: health.quotaBytes > 0 ? Math.round((kullanilan / health.quotaBytes) * 1000) / 1000 : 0,
+          },
+        };
+      },
+    );
 
     app.get(
       "/admin/devices",
