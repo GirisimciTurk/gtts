@@ -128,10 +128,16 @@ jobs:
         run: xvfb-run -a cargo test -p gtts-tray -- --ignored
 
   # Windows Installer paketi (WiX 5) ve çalıştırıcıda gerçek kurulum / yükseltme / kaldırma denemesi.
+  # İkililer ve MSI Authenticode ile imzalanır: sertifika GTTS_WINDOWS_SIGN_PFX gizinden (base64 .pfx;
+  # parola GTTS_WINDOWS_SIGN_PASSWORD, zaman damgası sunucusu GTTS_SIGN_TIMESTAMP_URL değişkeni). Giz
+  # yoksa tek kullanımlık, kendinden imzalı bir deneme sertifikası üretilir ve çıktı
+  # "gtts-agent-msi-deneme" adıyla yüklenir (dağıtılmaz).
   msi:
     name: Windows paketi (MSI)
     if: github.event_name != 'pull_request'
     runs-on: windows-latest
+    env:
+      GTTS_SIGN_TIMESTAMP_URL: ${{ vars.GTTS_SIGN_TIMESTAMP_URL }}
     defaults:
       run:
         shell: pwsh
@@ -148,12 +154,44 @@ jobs:
           dotnet tool install --global wix --version 5.0.2
           "$env:USERPROFILE\.dotnet\tools" >> $env:GITHUB_PATH
           & "$env:USERPROFILE\.dotnet\tools\wix.exe" extension add -g WixToolset.Util.wixext/5.0.2
+      - name: İmza sertifikası
+        env:
+          PFX_B64: ${{ secrets.GTTS_WINDOWS_SIGN_PFX }}
+          PFX_PAROLA: ${{ secrets.GTTS_WINDOWS_SIGN_PASSWORD }}
+        run: |
+          $pfx = Join-Path $env:RUNNER_TEMP "gtts-imza.pfx"
+          if ($env:PFX_B64) {
+            [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:PFX_B64))
+            $parola = $env:PFX_PAROLA
+            "MSI_ADI=gtts-agent-msi" >> $env:GITHUB_ENV
+          } else {
+            Write-Host "::notice::GTTS_WINDOWS_SIGN_PFX gizi yok: kendinden imzalı deneme sertifikası kullanılır"
+            $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject "CN=GTTS (CI denemesi)" `
+              -CertStoreLocation Cert:\CurrentUser\My -KeyExportPolicy Exportable -NotAfter (Get-Date).AddDays(2)
+            $parola = [guid]::NewGuid().ToString()
+            Write-Host "::add-mask::$parola"
+            [IO.File]::WriteAllBytes($pfx, $cert.Export("Pfx", $parola))
+            # Deneme sertifikası bu makinede güvenilir sayılsın: kök ve güvenilir yayıncı deposuna.
+            foreach ($depo in "Root", "TrustedPublisher") {
+              $st = [Security.Cryptography.X509Certificates.X509Store]::new($depo, "LocalMachine")
+              $st.Open("ReadWrite"); $st.Add($cert); $st.Close()
+            }
+            "IMZA_GUVENILIR=1" >> $env:GITHUB_ENV
+            "MSI_ADI=gtts-agent-msi-deneme" >> $env:GITHUB_ENV
+          }
+          $c = [Security.Cryptography.X509Certificates.X509Certificate2]::new($pfx, $parola, "EphemeralKeySet")
+          Write-Host "Sertifika: $($c.Subject) ($($c.Thumbprint)), $($c.NotAfter)'e kadar"
+          "GTTS_SIGN_PFX=$pfx" >> $env:GITHUB_ENV
+          "GTTS_SIGN_PASSWORD=$parola" >> $env:GITHUB_ENV
+          "IMZA_PARMAK_IZI=$($c.Thumbprint)" >> $env:GITHUB_ENV
       - name: MSI (ikinci derleme yükseltme denemesi için; ürün kodu farklı)
         run: |
           packaging/windows/build-msi.ps1 -Out target/gtts-agent.msi
           packaging/windows/build-msi.ps1 -Out target/gtts-agent-yukseltme.msi
       - name: Kurulum, yükseltme ve kaldırma denemesi
-        run: packaging/windows/test-msi.ps1 -Msi target/gtts-agent.msi -UpgradeMsi target/gtts-agent-yukseltme.msi
+        run: |
+          packaging/windows/test-msi.ps1 -Msi target/gtts-agent.msi -UpgradeMsi target/gtts-agent-yukseltme.msi `
+            -SignerThumbprint $env:IMZA_PARMAK_IZI -TrustedSigner:($env:IMZA_GUVENILIR -eq "1")
       - name: msiexec günlükleri
         if: failure()
         uses: actions/upload-artifact@v7
@@ -162,7 +200,7 @@ jobs:
           path: ${{ runner.temp }}/gtts-msi/
       - uses: actions/upload-artifact@v7
         with:
-          name: gtts-agent-msi
+          name: ${{ env.MSI_ADI }}
           path: agent/target/gtts-agent.msi
           retention-days: 30
 

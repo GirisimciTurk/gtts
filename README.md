@@ -336,7 +336,19 @@ packaging\windows\build-msi.ps1            # → target\gtts-agent.msi
 ```
 
 CI her `main` gönderiminde MSI'ı derler, çalıştırıcıda kurar, yükseltir ve kaldırır
-(`packaging/windows/test-msi.ps1`; Actions → `gtts-agent-msi`). Pilotta paket imzasızdır.
+(`packaging/windows/test-msi.ps1`; Actions → `gtts-agent-msi`).
+
+**Kod imzalama** (`packaging/windows/sign.ps1`, signtool, SHA-256): `build-msi.ps1 -SignPfx imza.pfx`
+(parola `GTTS_SIGN_PASSWORD`) ya da `-SignThumbprint <parmak izi>` (sertifika deposunda; anahtarı HSM'de
+ya da akıllı kartta duran sertifika da olur) verilirse üç ikili MSI'a girmeden önce bir kopyada, MSI de
+derlendikten sonra imzalanır; `GTTS_SIGN_TIMESTAMP_URL` RFC 3161 zaman damgası ekler (sertifikanın süresi
+bitince de imza geçerli kalır). CI'da sertifika `GTTS_WINDOWS_SIGN_PFX` gizinden (base64 .pfx; parola
+`GTTS_WINDOWS_SIGN_PASSWORD`, zaman damgası sunucusu `GTTS_SIGN_TIMESTAMP_URL` değişkeni); giz yokken
+tek kullanımlık, kendinden imzalı bir deneme sertifikası üretilir, çalıştırıcıda güvenilir kılınır ve
+paket `gtts-agent-msi-deneme` adıyla yüklenir (dağıtılmaz). Deneme MSI'ın ve kurulan üç ikilinin aynı
+sertifikayla imzalı olduğunu denetler. Kamu sertifika otoriteleri kod imzalama anahtarını artık yalnızca
+HSM'de verdiği için .pfx yolu şirketin kendi CA'sı (ör. AD CS; kök ve "Güvenilir Yayımcılar" grup
+ilkesiyle dağıtılır) içindir; kamu sertifikası alınırsa `-SignThumbprint` kullanılır.
 
 Kurulum (yönetici; grup ilkesi ya da Intune ile sessiz kurulabilir):
 
@@ -426,6 +438,7 @@ Yapılan:
 - Vekaletin CRM'den aktarımı (`/sync/employees` → `vekaletler`): CRM kimliğiyle ekleme/güncelleme, iptal (kayıt silinmez), her değişiklik ve süre bitişi `audit_log`'a; vekil süre boyunca verenin birimlerini görür
 - Kolon düzeyi görünürlük: İK için mesai görünümü, ekip arkadaşı için süresiz plan kartları, izin türü ve saha notu maskeleme
 - Linux paketleri (.deb, pacman), kurulum sonrası servisler; ajan `/etc/gtts-agent/agent.env`'i okur
+- MSI ve ikililerin Authenticode imzası (`sign.ps1`; CI'da deneme sertifikasıyla imzalanıp kurulumda denetlenir)
 - İmzalı apt ve pacman deposu (`build-repo.sh`), Caddy'den `/depo/` altında yayın; CI'da Ubuntu ve Arch kaplarında kabul ve ret denemeleri
 - Kişisel cihazda "Güne başla" / "Günü kapat"
 - Kuyruk şifrelemesi (satır düzeyi XChaCha20-Poly1305) ve Linux anahtar deposu (systemd-creds)
@@ -451,7 +464,8 @@ Yapılan:
 - Bütün hatalar ortak `{ hata, ayrinti? }` biçiminde döner
 
 Sıradaki:
-- Gerçek Windows makinesinde uçtan uca deneme (oturum, kilit, uyku olayları, tepsi, bildirim balonu, pencereler); MSI ve ikililerin kod imzalaması (4. aşama)
+- Gerçek Windows makinesinde uçtan uca deneme (oturum, kilit, uyku olayları, tepsi, bildirim balonu, pencereler)
+- Kod imzalama sertifikasının (şirket CA'sı ya da kamu) alınıp `GTTS_WINDOWS_SIGN_PFX` gizine konması (işletim)
 - Ek deposu ve ClamAV'ın pilot sunucuda kurulumla denenmesi (kova, hesaplar, imha aracı)
 - Depo imza anahtarının üretilip `GTTS_DEPO_GPG_KEY` gizine konması (işletim)
 

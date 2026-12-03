@@ -3,21 +3,47 @@
 #   wix extension add -g WixToolset.Util.wixext/5.0.2
 #   cargo build --release -p gtts-agent -p gtts-tray -p gtts-ui      (agent klasöründe)
 #   powershell -File packaging\windows\build-msi.ps1 [-BinDir target\release] [-Out gtts-agent.msi]
+# İmza (isteğe bağlı; sign.ps1): -SignPfx (parola GTTS_SIGN_PASSWORD) ya da -SignThumbprint verilirse
+# ikililer MSI'a girmeden önce bir kopyada, MSI de derlendikten sonra imzalanır. Ortam değişkenleri:
+# GTTS_SIGN_PFX, GTTS_SIGN_THUMBPRINT, GTTS_SIGN_TIMESTAMP_URL.
 param(
     [string] $BinDir = (Join-Path $PSScriptRoot "..\..\target\release"),
-    [string] $Out = (Join-Path $PSScriptRoot "..\..\target\gtts-agent.msi")
+    [string] $Out = (Join-Path $PSScriptRoot "..\..\target\gtts-agent.msi"),
+    [string] $SignPfx = $env:GTTS_SIGN_PFX,
+    [string] $SignThumbprint = $env:GTTS_SIGN_THUMBPRINT,
+    [string] $TimestampUrl = $env:GTTS_SIGN_TIMESTAMP_URL
 )
 $ErrorActionPreference = "Stop"
+$sign = [bool] ($SignPfx -or $SignThumbprint)
+$signArgs = @{ TimestampUrl = $TimestampUrl }
+if ($SignPfx) { $signArgs.Pfx = $SignPfx } else { $signArgs.Thumbprint = $SignThumbprint }
+$exes = "gtts-agent.exe", "gtts-tray.exe", "gtts-ui.exe"
 
 # Sürüm: Cargo çalışma alanının sürümü (MSI x.y.z biçimi).
 $meta = cargo metadata --no-deps --format-version 1 --manifest-path (Join-Path $PSScriptRoot "..\..\Cargo.toml") | ConvertFrom-Json
 $version = ($meta.packages | Where-Object name -eq "gtts-agent").version -replace "[-+].*$", ""
 
-foreach ($f in "gtts-agent.exe", "gtts-tray.exe", "gtts-ui.exe") {
+foreach ($f in $exes) {
     if (-not (Test-Path (Join-Path $BinDir $f))) { throw "$f bulunamadı: $BinDir (önce cargo build --release)" }
 }
 
-wix build (Join-Path $PSScriptRoot "gtts-agent.wxs") -arch x64 -ext WixToolset.Util.wixext `
-    -d "BinDir=$((Resolve-Path $BinDir).Path)" -d "Version=$version" -o $Out
-if ($LASTEXITCODE -ne 0) { throw "wix build başarısız ($LASTEXITCODE)" }
-Write-Host "MSI: $Out (sürüm $version)"
+$stage = $null
+try {
+    if ($sign) {
+        # cargo'nun çıktısı değişmesin: imza bir kopyaya atılır, MSI kopyadan derlenir.
+        $stage = Join-Path ([IO.Path]::GetTempPath()) "gtts-imzali-$([guid]::NewGuid())"
+        New-Item -ItemType Directory $stage | Out-Null
+        foreach ($f in $exes) { Copy-Item (Join-Path $BinDir $f) $stage }
+        & (Join-Path $PSScriptRoot "sign.ps1") -Files ($exes | ForEach-Object { Join-Path $stage $_ }) @signArgs
+        $BinDir = $stage
+    }
+
+    wix build (Join-Path $PSScriptRoot "gtts-agent.wxs") -arch x64 -ext WixToolset.Util.wixext `
+        -d "BinDir=$((Resolve-Path $BinDir).Path)" -d "Version=$version" -o $Out
+    if ($LASTEXITCODE -ne 0) { throw "wix build başarısız ($LASTEXITCODE)" }
+
+    if ($sign) { & (Join-Path $PSScriptRoot "sign.ps1") -Files $Out @signArgs }
+} finally {
+    if ($stage) { Remove-Item -Recurse -Force $stage -ErrorAction SilentlyContinue }
+}
+Write-Host "MSI: $Out (sürüm $version$(if ($sign) { ', imzalı' } else { ', imzasız' }))"

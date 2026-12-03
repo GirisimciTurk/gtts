@@ -2,9 +2,13 @@
 # yalnızca deneme makinesinde çalıştırın.
 #   powershell -File test-msi.ps1 -Msi gtts-agent.msi -UpgradeMsi gtts-agent-2.msi
 # İkinci paket aynı kaynaktan ayrı bir derlemedir (farklı ürün kodu): yükseltmeyi dener.
+# -SignerThumbprint verilirse paketlerin ve kurulan ikililerin o sertifikayla imzalı olduğu denetlenir;
+# -TrustedSigner ayrıca imzanın bu makinede güvenilir (Valid) olmasını ister.
 param(
     [Parameter(Mandatory)] [string] $Msi,
-    [Parameter(Mandatory)] [string] $UpgradeMsi
+    [Parameter(Mandatory)] [string] $UpgradeMsi,
+    [string] $SignerThumbprint,
+    [switch] $TrustedSigner
 )
 $ErrorActionPreference = "Stop"
 $Msi = (Resolve-Path $Msi).Path
@@ -30,6 +34,14 @@ function Msiexec([string[]] $arguments, [string] $name) {
     return $p.ExitCode
 }
 
+function CheckSigned([string] $path) {
+    $sig = Get-AuthenticodeSignature $path
+    $name = Split-Path $path -Leaf
+    Check ($sig.Status -notin "NotSigned", "HashMismatch", "NotSupportedFileFormat", "Incompatible") "$name imzalı ($($sig.Status))"
+    Check ($sig.SignerCertificate.Thumbprint -eq $SignerThumbprint) "$name GTTS sertifikasıyla imzalı"
+    if ($TrustedSigner) { Check ($sig.Status -eq "Valid") "$name imzası güvenilir" }
+}
+
 function RegValue([string] $path, [string] $name) {
     (Get-ItemProperty -Path $path -Name $name -ErrorAction SilentlyContinue).$name
 }
@@ -42,6 +54,12 @@ function WaitFor([scriptblock] $cond, [int] $seconds = 60) {
 $server = "https://gtts.example.com/api/v1"
 $crm = "https://crm.example.com"
 
+if ($SignerThumbprint) {
+    Write-Host "0. İmza"
+    CheckSigned $Msi
+    CheckSigned $UpgradeMsi
+}
+
 Write-Host "1. Ayarsız ya da https olmayan adresle kurulmaz"
 Check ((Msiexec @("/i", "`"$Msi`"") "ayarsiz") -eq 1603) "ayarsız kurulum reddedildi (1603)"
 Check ((Msiexec @("/i", "`"$Msi`"", "SERVER_URL=ftp://x", "CRM_ISSUER=$crm") "https-degil") -eq 1603) "https olmayan adres reddedildi"
@@ -49,7 +67,10 @@ Check (-not (Get-Service $svc -ErrorAction SilentlyContinue)) "servis kurulmadı
 
 Write-Host "2. Kurulum"
 Check ((Msiexec @("/i", "`"$Msi`"", "SERVER_URL=$server", "CRM_ISSUER=$crm") "kurulum") -eq 0) "kurulum başarılı"
-foreach ($f in "gtts-agent.exe", "gtts-tray.exe", "gtts-ui.exe") { Check (Test-Path (Join-Path $bin $f)) "$f kuruldu" }
+foreach ($f in "gtts-agent.exe", "gtts-tray.exe", "gtts-ui.exe") {
+    Check (Test-Path (Join-Path $bin $f)) "$f kuruldu"
+    if ($SignerThumbprint) { CheckSigned (Join-Path $bin $f) }
+}
 $s = Get-Service $svc
 Check ($s.StartType -eq "Automatic") "servis otomatik başlar"
 Check ((RegValue "HKLM:\SYSTEM\CurrentControlSet\Services\$svc" "DelayedAutostart") -eq 1) "gecikmeli otomatik başlatma"
