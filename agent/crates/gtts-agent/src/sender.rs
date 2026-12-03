@@ -138,7 +138,16 @@ impl Sender {
     /// Ajan ayarlarını çeker ve kapıyı günceller.
     pub async fn refresh_settings(&self) -> Result<(), SendError> {
         let url = format!("{}/agent/config", self.server_url);
-        let res = self.send(|http| http.get(&url)).await?;
+        // Bağlantı durumu ayar isteğinden de güncellenir: açılışta kuyrukta olay yokken panel ilk
+        // gönderime kadar (~1 dk) yanlışlıkla "çevrimdışı" göstermesin.
+        let res = match self.send(|http| http.get(&url)).await {
+            Ok(r) => r,
+            Err(e) => {
+                self.connected.store(false, Ordering::Relaxed);
+                return Err(e);
+            }
+        };
+        self.connected.store(true, Ordering::Relaxed);
         let status = res.status();
         if status != StatusCode::OK {
             let text = res.text().await.unwrap_or_default();
