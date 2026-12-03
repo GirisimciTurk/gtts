@@ -66,6 +66,9 @@ export const EN: Record<string, string> = {
   "Görev size atanmış açık bir görev değil": "The task is not an open task assigned to you",
   "Bu görev kimliği başka bir kayıtta kullanılmış": "This task ID is already used by another record",
   "Proje ekibinizin proje listesinde değil": "The project is not in your team's project list",
+  // Günlük özetler ve zaman çizelgesi
+  "Aralık en fazla 62 gün olabilir": "The range can be at most 62 days",
+  "Bu çalışanın zaman çizelgesini görme yetkin yok": "You are not allowed to see this employee's timeline",
   // Görev ve proje listesi (CRM)
   "Görevi yalnızca kendine ya da yönettiğin birimlerdeki kişilere atayabilirsin":
     "You can assign tasks only to yourself or to people in the units you manage",
