@@ -185,10 +185,11 @@ impl AgentClient {
         let (read, mut write) = tokio::io::split(stream);
         let mut lines = BufReader::new(read).lines();
 
-        let mut first = vec![Request::Merhaba { surum: PROTOCOL_VERSION }];
-        if let Some(r @ Request::Bosta { .. }) = self.last_idle.lock().expect("kilit").clone() {
-            first.push(r);
+        let mut queued = Vec::new();
+        while let Ok(r) = outgoing.try_recv() {
+            queued.push(r);
         }
+        let first = opening(self.last_idle.lock().expect("kilit").clone(), queued);
         for r in first {
             write_line(&mut write, &r).await?;
         }
@@ -215,9 +216,66 @@ impl AgentClient {
     }
 }
 
+/// Bağlantı açılınca gönderilecekler: selamlama, gerekirse son boşta bildirimi (sistem süreci yeniden
+/// başlamış olabilir), sonra bağlantı yokken kuyruğa girenler sırasıyla. Son boşta bildirimi kuyrukta
+/// zaten varsa yeniden eklenmez: tepsi açılır açılmaz boşta algılayınca IDLE_START iki kez gidiyordu
+/// (Windows 11'de görüldü).
+fn opening(last_idle: Option<Request>, queued: Vec<Request>) -> Vec<Request> {
+    let mut first = vec![Request::Merhaba { surum: PROTOCOL_VERSION }];
+    if let Some(r @ Request::Bosta { .. }) = last_idle
+        && !queued.contains(&r)
+    {
+        first.push(r);
+    }
+    first.extend(queued);
+    first
+}
+
 async fn write_line(w: &mut (impl AsyncWriteExt + Unpin), req: &Request) -> anyhow::Result<()> {
     let mut line = serde_json::to_vec(req)?;
     line.push(b'\n');
     w.write_all(&line).await?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use chrono::{DateTime, FixedOffset};
+
+    use super::*;
+
+    fn t(s: &str) -> DateTime<FixedOffset> {
+        DateTime::parse_from_rfc3339(s).unwrap()
+    }
+
+    fn idle(at: &str) -> Request {
+        Request::Bosta { son_girdi: t(at) }
+    }
+
+    #[test]
+    fn bagliyken_kuyruktaki_bosta_bir_kez_gider() {
+        let b = idle("2026-12-03T13:19:38+00:00");
+        let out = opening(Some(b.clone()), vec![b.clone()]);
+        assert_eq!(out.iter().filter(|r| **r == b).count(), 1);
+        assert!(matches!(out[0], Request::Merhaba { .. }));
+    }
+
+    #[test]
+    fn yeniden_baglaninca_son_bosta_yeniden_gonderilir() {
+        let b = idle("2026-12-03T13:19:38+00:00");
+        let out = opening(Some(b.clone()), vec![]);
+        assert_eq!(out.len(), 2);
+        assert_eq!(out[1], b);
+    }
+
+    #[test]
+    fn kuyruk_sirasi_korunur_ve_donus_sonrasi_bosta_tekrarlanmaz() {
+        let (b1, b2) = (idle("2026-12-03T13:00:00+00:00"), idle("2026-12-03T13:30:00+00:00"));
+        let d = Request::Dondu { zaman: t("2026-12-03T13:10:00+00:00") };
+        let out = opening(Some(b2.clone()), vec![b1.clone(), d.clone(), b2.clone()]);
+        assert_eq!(&out[1..], &[b1, d, b2]);
+        // Son durum dönüşse bir şey eklenmez.
+        let out = opening(Some(Request::Dondu { zaman: t("2026-12-03T13:10:00+00:00") }), vec![]);
+        assert_eq!(out.len(), 1);
+    }
 }
