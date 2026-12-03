@@ -30,7 +30,7 @@ describe.skipIf(!url)("EKYP webhook'u", () => {
   const yarin = addDays(bugun, 1);
   const at = (tarih: string, hhmm: string) => zonedToUtc(tarih, hhmm, TZ).toISOString();
 
-  type Toplanti = { id: string; seri_id?: string; baslangic: string; bitis: string; duzenleyen: string; katilimcilar: { eposta: string; yanit?: string }[]; baslik?: string };
+  type Toplanti = { id: string; seri_id?: string; baslangic: string; bitis: string; duzenleyen?: string | null; katilimci_sayisi?: number; katilimcilar: { eposta: string; yanit?: string }[]; baslik?: string };
   const olay = (toplanti: Toplanti, tur = "OLUSTURULDU", degisiklik_zamani = new Date().toISOString()) => ({ olay_id: randomUUID(), tur, degisiklik_zamani, toplanti });
   const hook = (body: object, opts: { zaman?: number; imza?: string | null } = {}) => {
     const govde = JSON.stringify(body);
@@ -141,6 +141,13 @@ describe.skipIf(!url)("EKYP webhook'u", () => {
     expect(await takvim("EKYP-ESKI")).toEqual([]);
     expect((await pool.query(`SELECT calendar_event_id FROM time_entries WHERE employee_id = $1`, [id.ali])).rows).toEqual([{ calendar_event_id: null }]);
     expect(await kuyrukta(id.ali, dun)).toBe(1);
+  });
+
+  it("şirket dışı düzenleyen gönderilmeyebilir; toplam katılımcı sayısı EKYP'den gelir", async () => {
+    const res = await hook(olay({ id: "DIS", baslangic: at(yarin, "16:00"), bitis: at(yarin, "16:30"), duzenleyen: null, katilimci_sayisi: 7, katilimcilar: [{ eposta: "ali@sirket.test" }] }));
+    expect(res.json()).toEqual({ durum: "ISLENDI", eslesen: 1, eslesmeyen: 0 });
+    expect(await takvim("DIS")).toEqual([expect.objectContaining({ employee_id: id.ali, katilimci_sayisi: 7, yanit: "BEKLIYOR" })]);
+    await hook(olay({ id: "DIS", baslangic: at(yarin, "16:00"), bitis: at(yarin, "16:30"), katilimcilar: [] }, "IPTAL"));
   });
 
   it("24 saatten uzun ya da ters aralıklı toplantı reddedilir", async () => {

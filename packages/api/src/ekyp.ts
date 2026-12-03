@@ -30,12 +30,17 @@ export const EkypHookRequest = z.object({
     baslangic: Timestamp,
     /** En fazla 24 saat. */
     bitis: Timestamp,
-    /** Düzenleyenin şirket e-postası. */
-    duzenleyen: z.email().max(320),
-    /** Şirket e-postalarıyla; şirket dışı adresler yalnızca katılımcı sayısına girer. KATILMIYOR diyenin kaydına yazılmaz. */
+    /** Düzenleyenin şirket e-postası; düzenleyen şirket dışındansa gönderilmez. */
+    duzenleyen: z.email().max(320).nullish(),
+    /**
+     * Katılımcıların şirket e-postaları; şirket dışı adresler gönderilse de yalnızca katılımcı sayısına
+     * girer. KATILMIYOR diyenin kaydına yazılmaz.
+     */
     katilimcilar: z
       .array(z.object({ eposta: z.email().max(320), yanit: z.enum(EKYP_ANSWERS).default("BEKLIYOR") }))
       .max(500),
+    /** Toplam katılımcı sayısı (şirket dışı dahil, düzenleyenle); yoksa gönderilen adreslerden sayılır. */
+    katilimci_sayisi: z.number().int().min(0).max(100_000).optional(),
     cevrimici: z.boolean().optional(),
   }),
 });

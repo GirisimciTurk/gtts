@@ -87,8 +87,8 @@ async function apply(tx: Tx, body: EkypHookRequest) {
     if (k.yanit === "KATILMIYOR") yanitlar.delete(e);
     else yanitlar.set(e, k.yanit);
   }
-  yanitlar.set(t.duzenleyen.toLowerCase(), "DUZENLEYEN");
-  const katilimciSayisi = yanitlar.size;
+  if (t.duzenleyen) yanitlar.set(t.duzenleyen.toLowerCase(), "DUZENLEYEN");
+  const katilimciSayisi = t.katilimci_sayisi ?? yanitlar.size;
 
   const eslesen = (await tx.execute(sql`
     SELECT id, lower(eposta) AS eposta FROM employees
