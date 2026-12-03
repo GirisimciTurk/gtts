@@ -93,6 +93,10 @@ export const AdminHealthResponse = z.object({
     bekleyen_emir: z.number().int(),
     en_eski_emir: Timestamp.nullable(),
     son_tamamlanan: Timestamp.nullable(),
+    /** Ayrılışının üzerinden 6 yıl geçmiş, aylık kişi imhasını bekleyen çalışan sayısı. */
+    suresi_dolan_kisi: z.number().int(),
+    /** Son kişi imhasının zamanı. */
+    son_kisi_imhasi: Timestamp.nullable(),
   }),
   depo: z.object({
     kullanilan_bayt: z.number().int(),

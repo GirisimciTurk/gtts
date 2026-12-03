@@ -111,6 +111,9 @@ export const syncRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPluginA
 
           // 3) Personel kartları ve ekip üyelikleri.
           await each(tx, personel, empKey, async (sp, e) => {
+            // Saklama süresi dolup imha edilen kişi yeniden oluşturulmaz (person_destructions).
+            const imha = await one<{ id: string }>(sp, sql`SELECT id FROM person_destructions WHERE crm_personel_id = ${e.crm_personel_id}`);
+            if (imha) throw new SyncError("saklama süresi dolduğu için bu personelin verisi imha edildi; yeniden aktarılmaz");
             if (!validTimeZone(e.saat_dilimi)) throw new SyncError(`geçersiz saat dilimi: ${e.saat_dilimi}`);
             if ((e.mesai_baslangic === null) !== (e.mesai_bitis === null)) {
               throw new SyncError("mesai başlangıcı ve bitişi birlikte verilmeli");

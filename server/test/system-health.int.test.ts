@@ -161,7 +161,7 @@ describe.skipIf(!url)("sistem sağlığı", () => {
     expect(h.ajan).toEqual({ heartbeat_kesintisi: 1, kesinti_olan_cihaz: 1, ajan_durdurma: 1 });
     expect(h.api.istek).toBeGreaterThan(0);
     expect(h.depo).toEqual({ kullanilan_bayt: 0, kota_bayt: 1000, oran: 0 });
-    expect(h.imha).toEqual({ bekleyen_emir: 0, en_eski_emir: null, son_tamamlanan: null });
+    expect(h.imha).toEqual({ bekleyen_emir: 0, en_eski_emir: null, son_tamamlanan: null, suresi_dolan_kisi: 0, son_kisi_imhasi: null });
     expect(h.kuyruk.bekleyen_gun).toBeGreaterThanOrEqual(0);
     expect(JSON.stringify(h)).not.toMatch(/Ali|CRM-1|Ayşe/);
   });

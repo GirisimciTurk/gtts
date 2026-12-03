@@ -35,6 +35,7 @@ import { syncRoutes } from "./routes/sync.js";
 import { agentDayRoutes } from "./routes/agent-day.js";
 import { agentAppRoutes } from "./routes/agent-app.js";
 import { adminRoutes } from "./routes/admin.js";
+import { destructionRoutes } from "./routes/destructions.js";
 import { RequestStats } from "./metrics.js";
 import { reportRoutes } from "./routes/reports.js";
 import { apiClientRoutes, extRoutes } from "./routes/ext.js";
@@ -189,6 +190,7 @@ export async function buildApp(db: Db, opts: FastifyServerOptions = {}, deps: Ap
       await v1.register(notificationRoutes(db, deps.userAuth ?? null));
       await v1.register(attachmentRoutes(db, deps.userAuth ?? null, deps.attachments ?? null));
       await v1.register(syncRoutes(db, deps.userAuth ?? null));
+      await v1.register(destructionRoutes(db, deps.userAuth ?? null));
       await v1.register(adminRoutes(db, deps.userAuth ?? null, {
         stats: requestStats,
         quotaBytes: deps.attachmentQuotaBytes ?? DEFAULT_ATTACHMENT_QUOTA_BYTES,

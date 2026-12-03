@@ -1,0 +1,228 @@
+/**
+ * Kişi bazında imha (şartname v2 → İmha): ayrılışının üzerinden 6 yıl geçmiş çalışanın verisi silinir.
+ * Yalnızca imha hesabıyla çalışır (gtts_imha rolü + kilidi aşabilen depo anahtarı; araç:
+ * tools/person-destroy.ts). Uygulama sunucusu bu kodu çağırmaz.
+ *
+ * Her kişi için:
+ * 1. Eklerin dosyaları depodan bütün sürümleriyle silinir. Kilidi henüz bitmemiş bir dosya varsa ya da
+ *    bir dosya silinemezse kişiye dokunulmaz; bir sonraki çalıştırmada yeniden denenir.
+ * 2. Tek bir işlemde (transaction) PERSON_PLAN'daki satırlar silinir, çalışan satırı anonimleştirilir,
+ *    tutanak (person_destructions) ve denetim kaydı yazılır.
+ *
+ * Kalanlar (KEPT): kişinin başkalarının kaydında yaptığı işlemler (onaylayan, yükleyen, görev açan,
+ * vekalet, düzenlediği toplantı…). Bunlar o kişilerin saklama süresine tabidir; çalışan satırı bu yüzden
+ * silinmez, kimliği (uuid) kalır ama ad, e-posta, doğum tarihi ve CRM numarası silinir.
+ */
+import { randomUUID } from "node:crypto";
+import { sql, type SQL } from "drizzle-orm";
+import { queryRows, type Db } from "../db/client.js";
+import type { DestroyingStore } from "../attachments/store.js";
+
+/** Saklama süresi: ayrılıştan sonra 6 yıl. */
+export const RETENTION_YEARS = 6;
+
+/** Denetim kaydında imha aracının "yapan"ı: bir kişi değil, sistem. */
+export const SYSTEM_ACTOR = "00000000-0000-0000-0000-000000000000";
+
+interface Step {
+  tablo: string;
+  /** Kişinin satırlarını silen sorgu; kişi kimliği `p`. Sıra yabancı anahtarlara göre: önce çocuklar. */
+  sil: (p: string) => SQL;
+  /** Bu adımın kapsadığı kişi kolonları (kapsam testi için): "tablo.kolon". */
+  kolonlar: string[];
+}
+
+const mine = (tablo: string, kolon = "employee_id"): Step => ({
+  tablo,
+  sil: (p) => sql`DELETE FROM ${sql.identifier(tablo)} WHERE ${sql.identifier(kolon)} = ${p}`,
+  kolonlar: [`${tablo}.${kolon}`],
+});
+
+/**
+ * Silme planı. Kişinin kendisine ait (konusu olduğu) her satır burada; yeni bir tabloya kişi kolonu
+ * eklendiğinde ya buraya ya da KEPT'e yazılmalıdır (test/person-destroy.int.test.ts denetler).
+ */
+export const PERSON_PLAN: Step[] = [
+  mine("access_log", "hedef_employee"),
+  {
+    // Kişinin kayıtları hakkındaki denetim satırları (kişi, ekleri, izinleri, düzeltmeleri, saha
+    // günleri, cihazları). Kişinin başkaları için yaptığı işlemler (yapan) kalır.
+    tablo: "audit_log",
+    sil: (p) => sql`
+      DELETE FROM audit_log WHERE hedef = 'employee:' || ${p}
+        OR hedef IN (SELECT 'attachment:' || id FROM attachments WHERE employee_id = ${p})
+        OR hedef IN (SELECT 'leave_request:' || id FROM leave_requests WHERE employee_id = ${p})
+        OR hedef IN (SELECT 'correction:' || id FROM corrections WHERE employee_id = ${p})
+        OR hedef IN (SELECT 'field_day:' || id FROM field_days WHERE employee_id = ${p})
+        OR hedef IN (SELECT 'device:' || id FROM devices WHERE employee_id = ${p})`,
+    kolonlar: [],
+  },
+  {
+    tablo: "attachment_destructions",
+    sil: (p) => sql`DELETE FROM attachment_destructions WHERE attachment_id IN (SELECT id FROM attachments WHERE employee_id = ${p})`,
+    kolonlar: [],
+  },
+  {
+    tablo: "meeting_invites",
+    sil: (p) => sql`
+      DELETE FROM meeting_invites WHERE employee_id = ${p}
+        OR calendar_event_id IN (SELECT id FROM calendar_events WHERE employee_id = ${p})`,
+    kolonlar: ["meeting_invites.employee_id"],
+  },
+  mine("time_entries"),
+  mine("allocations"),
+  mine("classifications"),
+  mine("collection_overrides"),
+  mine("timer_events"),
+  mine("daily_summaries"),
+  mine("recompute_queue"),
+  {
+    tablo: "daily_plan_items",
+    sil: (p) => sql`DELETE FROM daily_plan_items WHERE plan_id IN (SELECT id FROM daily_plans WHERE employee_id = ${p})`,
+    kolonlar: [],
+  },
+  mine("daily_plans"),
+  mine("leave_balances"),
+  mine("leave_requests"),
+  mine("corrections"),
+  mine("field_days"),
+  mine("meeting_attendees"),
+  mine("calendar_events"),
+  mine("attachments"),
+  mine("notifications", "alici_id"),
+  mine("employee_preferences"),
+  mine("unit_memberships"),
+  {
+    // Kişiye atanmış görevler; başka bir çalışanın kaydı (zaman, plan, ek) görevi gösteriyorsa kalır.
+    tablo: "tasks",
+    sil: (p) => sql`
+      DELETE FROM tasks t WHERE t.atanan_id = ${p}
+        AND NOT EXISTS (SELECT 1 FROM time_entries x WHERE x.task_id = t.id)
+        AND NOT EXISTS (SELECT 1 FROM allocations x WHERE x.task_id = t.id)
+        AND NOT EXISTS (SELECT 1 FROM timer_events x WHERE x.task_id = t.id)
+        AND NOT EXISTS (SELECT 1 FROM daily_plan_items x WHERE x.task_id = t.id)
+        AND NOT EXISTS (SELECT 1 FROM attachments x WHERE x.kayit_turu = 'GOREV' AND x.kayit_id = t.id)`,
+    kolonlar: ["tasks.atanan_id"],
+  },
+  mine("agent_events"),
+  {
+    tablo: "agent_event_ids",
+    sil: (p) => sql`DELETE FROM agent_event_ids WHERE device_id IN (SELECT id FROM devices WHERE employee_id = ${p})`,
+    kolonlar: [],
+  },
+  mine("devices"),
+];
+
+/** Kalan kişi kolonları ve gerekçesi: kişinin başkalarının kaydında yaptığı işlemler. */
+export const KEPT: Record<string, string> = {
+  "access_log.goruntuleyen": "başkasının verisini görüntülemesi: görüntülenen kişinin denetim kaydı",
+  "audit_log.yapan": "başkaları için yaptığı işlem: o kişilerin denetim kaydı",
+  "attachments.yukleyen": "başkasının kaydına yüklediği ek: o kişinin kanıtı",
+  "attachment_destructions.talep_eden": "başkasının ekinin imha emri: tutanak",
+  "calendar_events.olusturan": "başkası için oluşturduğu toplantı kaydı",
+  "corrections.talep_eden": "başkası adına talep (yönetici)",
+  "corrections.onaylayan": "başkasının düzeltmesine verdiği karar",
+  "leave_requests.talep_eden": "başkası adına izin girişi (İK)",
+  "leave_requests.onaylayan": "başkasının iznine verdiği karar",
+  "field_days.onaylayan": "başkasının saha gününe verdiği karar",
+  "tasks.olusturan_id": "başkasına açtığı görev",
+  "delegations.veren_id": "vekalet: vekilin yetki kaydıyla birlikte saklanır",
+  "delegations.vekil_id": "vekalet: verenin yetki kaydıyla birlikte saklanır",
+  "meetings.duzenleyen_id": "düzenlediği toplantı: katılımcıların kaydı",
+  "holidays.onaylayan": "şirket tatil takvimi",
+  "holidays.degistiren": "şirket tatil takvimi",
+  "holiday_calendars.onaylayan": "şirket tatil takvimi",
+  "api_clients.olusturan": "API istemcisi tanımı (şirket kaydı)",
+  "offices.mudur_id": "organizasyon yapısı",
+  "org_units.yonetici_id": "organizasyon yapısı",
+  "person_destructions.employee_id": "imha tutanağı",
+};
+
+export interface DuePerson {
+  id: string;
+  crm_personel_id: string;
+  ayrilis: string;
+}
+
+/** Saklama süresi dolmuş, henüz imha edilmemiş çalışanlar (bugün, çalışanın saat diliminde). */
+export async function duePersons(db: Db, now: Date): Promise<DuePerson[]> {
+  return queryRows<DuePerson>(
+    db,
+    sql`SELECT id, crm_personel_id, ayrilis::text AS ayrilis FROM employees
+        WHERE ayrilis IS NOT NULL AND imha_zamani IS NULL
+          AND (ayrilis + make_interval(years => ${RETENTION_YEARS}))::date <= (${now.toISOString()}::timestamptz AT TIME ZONE saat_dilimi)::date
+        ORDER BY ayrilis, id`,
+  );
+}
+
+export interface PersonDestructionResult {
+  employee_id: string;
+  crm_personel_id: string;
+  /** Tutanak numarası; hata varsa yok. */
+  tutanak?: string;
+  silinen: Record<string, number>;
+  dosya_sayisi: number;
+  silinen_surum: number;
+  hata?: string;
+}
+
+export async function destroyPersons(db: Db, store: DestroyingStore, operator: string, now = new Date()): Promise<{
+  kisiler: PersonDestructionResult[];
+  kaldirilan_bolumler: string[];
+}> {
+  const kisiler: PersonDestructionResult[] = [];
+  for (const p of await duePersons(db, now)) kisiler.push(await destroyPerson(db, store, operator, p, now));
+  // Bir önceki aydan eski, boşalmış ham olay bölümleri.
+  const oncesi = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1)).toISOString().slice(0, 10);
+  const bolumler = await queryRows<{ ad: string }>(db, sql`SELECT gtts_drop_empty_event_partitions(${oncesi}::date) AS ad`);
+  return { kisiler, kaldirilan_bolumler: bolumler.map((b) => b.ad) };
+}
+
+async function destroyPerson(db: Db, store: DestroyingStore, operator: string, p: DuePerson, now: Date): Promise<PersonDestructionResult> {
+  const out: PersonDestructionResult = { employee_id: p.id, crm_personel_id: p.crm_personel_id, silinen: {}, dosya_sayisi: 0, silinen_surum: 0 };
+  const files = await queryRows<{ id: string; depo_anahtari: string; kilit_bitis: Date }>(
+    db,
+    sql`SELECT id, depo_anahtari, kilit_bitis FROM attachments WHERE employee_id = ${p.id} AND durum <> 'IMHA' ORDER BY id`,
+  );
+  const locked = files.filter((f) => f.kilit_bitis > now);
+  if (locked.length) {
+    out.hata = `${locked.length} dosyanın kilidi henüz bitmedi (en geç ${locked.map((f) => f.kilit_bitis.toISOString()).sort().at(-1)})`;
+    return out;
+  }
+  for (const f of files) {
+    try {
+      out.silinen_surum += await store.destroy(f.depo_anahtari);
+    } catch (err) {
+      const code = (err as { code?: string }).code ?? (err as { name?: string }).name;
+      // Nesne zaten yoksa silinmiş sayılır; başka hatada kişi bekler.
+      if (code !== "ENOENT" && code !== "NoSuchKey") {
+        out.hata = `ek ${f.id} silinemedi: ${String((err as Error).message ?? err)}`;
+        return out;
+      }
+    }
+    out.dosya_sayisi++;
+  }
+
+  const id = randomUUID();
+  await db.transaction(async (tx) => {
+    for (const step of PERSON_PLAN) {
+      const r = await tx.execute(step.sil(p.id));
+      out.silinen[step.tablo] = (out.silinen[step.tablo] ?? 0) + (r.rowCount ?? 0);
+    }
+    await tx.execute(sql`
+      UPDATE employees SET crm_personel_id = ${`IMHA-${p.id}`}, ad_soyad = NULL, eposta = NULL, dogum_tarihi = NULL,
+        ise_giris = NULL, mesai_baslangic = NULL, mesai_bitis = NULL, aktif = false, ik_rolu_goruldu = NULL,
+        son_ozet_tarihi = NULL, imha_zamani = ${now.toISOString()}::timestamptz
+      WHERE id = ${p.id}`);
+    await tx.execute(sql`
+      INSERT INTO person_destructions (id, employee_id, crm_personel_id, ayrilis, imha_zamani, imha_hesabi, silinen, dosya_sayisi, silinen_surum)
+      VALUES (${id}, ${p.id}, ${p.crm_personel_id}, ${p.ayrilis}::date, ${now.toISOString()}::timestamptz, ${operator},
+              ${JSON.stringify(out.silinen)}::jsonb, ${out.dosya_sayisi}, ${out.silinen_surum})`);
+    await tx.execute(sql`
+      INSERT INTO audit_log (yapan, islem, hedef, ayrinti)
+      VALUES (${SYSTEM_ACTOR}, 'KISI_IMHA', ${`person_destruction:${id}`},
+              ${JSON.stringify({ imha_hesabi: operator, ayrilis: p.ayrilis, dosya_sayisi: out.dosya_sayisi })}::jsonb)`);
+  });
+  out.tutanak = id;
+  return out;
+}

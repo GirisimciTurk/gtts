@@ -25,6 +25,7 @@ import { audit } from "../audit.js";
 import type { RequestStats } from "../metrics.js";
 import { lastClosedDay } from "../jobs/daily-compute.js";
 import { storageUsage } from "../jobs/system-health.js";
+import { RETENTION_YEARS } from "../destruction/person.js";
 
 export interface AdminHealthDeps {
   stats: RequestStats;
@@ -72,7 +73,7 @@ export const adminRoutes = (db: Db, auth: UserAuthOptions | null, health: AdminH
       async () => {
         const now = new Date();
         const n = now.toISOString();
-        const [acik, kapanan, [ajan], [kuyruk], [imha], kullanilan] = await Promise.all([
+        const [acik, kapanan, [ajan], [kuyruk], [imha], kullanilan, [kisi]] = await Promise.all([
           queryRows<AlarmRow>(db, sql`
             SELECT id::text, tur, hedef, baslangic, bitis, ayrinti FROM system_alarms
             WHERE bitis IS NULL ORDER BY baslangic DESC`),
@@ -111,6 +112,11 @@ export const adminRoutes = (db: Db, auth: UserAuthOptions | null, health: AdminH
                    max(imha_zamani) FILTER (WHERE durum = 'TAMAMLANDI') AS son
             FROM attachment_destructions`),
           storageUsage(db),
+          queryRows<{ bekleyen: number; son: Date | null }>(db, sql`
+            SELECT (SELECT count(*)::int FROM employees
+                    WHERE ayrilis IS NOT NULL AND imha_zamani IS NULL
+                      AND (ayrilis + make_interval(years => ${RETENTION_YEARS}))::date <= (${n}::timestamptz AT TIME ZONE saat_dilimi)::date) AS bekleyen,
+                   (SELECT max(imha_zamani) FROM person_destructions) AS son`),
         ]);
         return {
           olcum_zamani: n,
@@ -118,7 +124,8 @@ export const adminRoutes = (db: Db, auth: UserAuthOptions | null, health: AdminH
           api: health.stats.snapshot(),
           ajan: { heartbeat_kesintisi: ajan?.kesinti ?? 0, kesinti_olan_cihaz: ajan?.cihaz ?? 0, ajan_durdurma: ajan?.durdurma ?? 0 },
           kuyruk: { bekleyen_gun: kuyruk?.gun ?? 0, en_eski_bekleme_sn: kuyruk?.en_eski == null ? null : Number(kuyruk.en_eski) },
-          imha: { bekleyen_emir: imha?.bekleyen ?? 0, en_eski_emir: iso(imha?.en_eski ?? null), son_tamamlanan: iso(imha?.son ?? null) },
+          imha: { bekleyen_emir: imha?.bekleyen ?? 0, en_eski_emir: iso(imha?.en_eski ?? null), son_tamamlanan: iso(imha?.son ?? null),
+            suresi_dolan_kisi: kisi?.bekleyen ?? 0, son_kisi_imhasi: iso(kisi?.son ?? null) },
           depo: {
             kullanilan_bayt: kullanilan,
             kota_bayt: health.quotaBytes,

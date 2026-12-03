@@ -121,6 +121,7 @@ export const EN: Record<string, string> = {
   "Kendi bakiyeni düzeltemezsin": "You cannot adjust your own balance",
   "Başkasının izin bakiyesini yalnızca İK görür": "Only HR can see another person's leave balance",
   "İzin türlerini yalnızca İK yönetir": "Only HR manages leave types",
+  "İmha tutanaklarını yalnızca İK görür": "Only HR can see destruction records",
   "Bu adla etkin bir izin türü var": "An active leave type with this name exists",
 
   // Tatil takvimi ve yönetim

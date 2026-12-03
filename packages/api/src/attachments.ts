@@ -89,3 +89,20 @@ export const AttachmentDestruction = z.object({
 });
 
 export const AttachmentDestructionsResponse = z.object({ imhalar: z.array(AttachmentDestruction) });
+
+/** Kişi bazında imha tutanağı (şartname v2 → İmha): saklama süresi dolan çalışanın verisi silindi. */
+export const PersonDestruction = z.object({
+  id: z.uuid(),
+  /** Kişi kimliği: CRM personel numarası (ad ve e-posta artık tutulmaz). */
+  crm_personel_id: z.string(),
+  ayrilis: z.iso.date(),
+  imha_zamani: z.iso.datetime({ offset: true }),
+  /** İmha aracını çalıştıran görevli. */
+  imha_hesabi: z.string(),
+  /** Tablo adı → silinen satır sayısı. */
+  silinen: z.record(z.string(), z.number().int()),
+  dosya_sayisi: z.number().int(),
+  silinen_surum: z.number().int(),
+});
+/** GET /person-destructions — İK. `bekleyen`: saklama süresi dolmuş, henüz imha edilmemiş çalışan sayısı. */
+export const PersonDestructionsResponse = z.object({ imhalar: z.array(PersonDestruction), bekleyen: z.number().int() });

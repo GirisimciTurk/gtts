@@ -1,0 +1,227 @@
+/**
+ * Kişi bazında imha (şartname v2 → İmha). İmha gtts_imha rolüyle çalıştırılır: yetkiler ve satır
+ * güvenliği gerçekten bu rolle denenir. TEST_DATABASE_URL yoksa atlanır.
+ */
+import { randomUUID } from "node:crypto";
+import { mkdtemp, rm, stat } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import pg from "pg";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { buildApp } from "../src/app.js";
+import { createDb } from "../src/db/client.js";
+import { migrate } from "../src/db/migrate.js";
+import { FsStore } from "../src/attachments/store.js";
+import { destroyPersons, duePersons, KEPT, PERSON_PLAN } from "../src/destruction/person.js";
+import { createTestAuth, type TestAuth } from "./helpers/auth.js";
+
+const url = process.env.TEST_DATABASE_URL;
+const NOW = new Date("2026-12-03T09:00:00Z");
+
+describe.skipIf(!url)("kişi bazında imha", () => {
+  let pool: pg.Pool;
+  let imhaPool: pg.Pool;
+  let app: Awaited<ReturnType<typeof buildApp>>;
+  let auth: TestAuth;
+  let dir: string;
+  let store: FsStore;
+  const giden = randomUUID(); // 2020-11-01'de ayrıldı: süresi doldu
+  const yeni = randomUUID(); // 2021-06-01'de ayrıldı: süresi dolmadı
+  const mudur = randomUUID(); // çalışıyor
+  const cihaz = randomUUID();
+  const gorevGiden = randomUUID(); // müdürün gidene açtığı görev: silinir
+  const gorevMudur = randomUUID(); // gidenin müdüre açtığı görev: kalır
+  const izinGiden = randomUUID();
+  const izinMudur = randomUUID(); // gidenin onayladığı izin: kalır
+  const ekGiden = randomUUID();
+  const ekMudur = randomUUID(); // gidenin müdürün kaydına yüklediği ek: kalır
+
+  const q = (text: string, values: unknown[] = []) => pool.query(text, values);
+  const count = async (text: string, values: unknown[] = []) => Number((await q(`SELECT count(*) AS n FROM ${text}`, values)).rows[0].n);
+
+  beforeAll(async () => {
+    const c = new pg.Client({ connectionString: url });
+    await c.connect();
+    await c.query("DROP SCHEMA public CASCADE; CREATE SCHEMA public;");
+    await c.end();
+    await migrate(url!, () => {});
+    pool = new pg.Pool({ connectionString: url });
+    imhaPool = new pg.Pool({ connectionString: url, options: "-c role=gtts_imha" });
+    dir = await mkdtemp(join(tmpdir(), "gtts-imha-"));
+    store = new FsStore(dir);
+
+    await q(
+      `INSERT INTO employees (id, crm_personel_id, ad_soyad, eposta, dogum_tarihi, ise_giris, ayrilis, aktif) VALUES
+        ($1, 'CRM-GIDEN', 'Giden Kişi', 'giden@sirket.com', '1990-01-01', '2018-01-01', '2020-11-01', false),
+        ($2, 'CRM-YENI', 'Yeni Giden', 'yeni@sirket.com', NULL, NULL, '2021-06-01', false),
+        ($3, 'CRM-MUDUR', 'Müdür', 'mudur@sirket.com', NULL, NULL, NULL, true),
+        ($4, 'CRM-IK', 'İK', 'ik@sirket.com', NULL, NULL, NULL, true)`,
+      [giden, yeni, mudur, randomUUID()],
+    );
+    const birim = randomUUID();
+    await q(`INSERT INTO org_units (id, ad, tur) VALUES ($1, 'Satış', 'EKIP')`, [birim]);
+    await q(`INSERT INTO unit_memberships (employee_id, unit_id, baslangic) VALUES ($1, $2, '2018-01-01'), ($3, $2, '2018-01-01')`, [giden, birim, mudur]);
+    await q(`INSERT INTO devices (id, employee_id, platform, sahiplik, sertifika_parmakizi) VALUES ($1, $2, 'linux', 'SIRKET', 'pz-1')`, [cihaz, giden]);
+    // Ham olaylar eski bir aylık bölümde: imhadan sonra bölüm boşalır ve kaldırılır.
+    await q(`SELECT gtts_ensure_month_partition('2020-10-01')`);
+    const olay = randomUUID();
+    await q(
+      `INSERT INTO agent_events (event_uuid, employee_id, device_id, tip, cihaz_zamani, sunucu_zamani) VALUES ($1, $2, $3, 'LOGON', '2020-10-15T06:00:00Z', '2020-10-15T06:00:01Z')`,
+      [olay, giden, cihaz],
+    );
+    await q(`INSERT INTO agent_event_ids (device_id, event_uuid) VALUES ($1, $2)`, [cihaz, olay]);
+    await q(`INSERT INTO daily_summaries (employee_id, is_gunu) VALUES ($1, '2020-10-15'), ($2, '2020-10-15')`, [giden, mudur]);
+    await q(`INSERT INTO tasks (id, atanan_id, olusturan_id, baslik) VALUES ($1, $2, $3, 'Teklif'), ($4, $3, $2, 'Rapor')`, [gorevGiden, giden, mudur, gorevMudur]);
+    await q(
+      `INSERT INTO time_entries (employee_id, is_gunu, baslangic, bitis, kategori, task_id) VALUES ($1, '2020-10-15', '2020-10-15T06:00:00Z', '2020-10-15T07:00:00Z', 'GOREV', $2)`,
+      [giden, gorevGiden],
+    );
+    const plan = randomUUID();
+    await q(`INSERT INTO daily_plans (id, employee_id, is_gunu) VALUES ($1, $2, '2020-10-15')`, [plan, giden]);
+    await q(`INSERT INTO daily_plan_items (plan_id, task_id, planli) VALUES ($1, $2, true)`, [plan, gorevGiden]);
+    await q(
+      `INSERT INTO leave_requests (id, employee_id, leave_type_id, baslangic, bitis, durum, talep_eden, onaylayan) VALUES
+        ($1, $2, 1, '2020-08-03T06:00:00Z', '2020-08-04T06:00:00Z', 'ONAYLANDI', $2, $3),
+        ($4, $3, 1, '2020-09-07T06:00:00Z', '2020-09-08T06:00:00Z', 'ONAYLANDI', $3, $2)`,
+      [izinGiden, giden, mudur, izinMudur],
+    );
+    await q(`INSERT INTO access_log (goruntuleyen, hedef_employee, kapsam) VALUES ($1, $2, 'ZAMAN_CIZELGESI'), ($2, $1, 'ZAMAN_CIZELGESI')`, [mudur, giden]);
+    await q(
+      `INSERT INTO audit_log (yapan, islem, hedef) VALUES ($1::uuid, 'IZIN_BAKIYE_DUZELTME', 'employee:' || $2::text),
+         ($1::uuid, 'IZIN_TALEP', 'leave_request:' || $3::text), ($2::uuid, 'IZIN_TALEP', 'leave_request:' || $4::text)`,
+      [mudur, giden, izinGiden, izinMudur],
+    );
+    await q(`INSERT INTO notifications (alici_id, tur, anahtar, baslik, govde) VALUES ($1, 'ISTISNA', 'k1', 'b', 'g')`, [giden]);
+    await q(`INSERT INTO employee_preferences (employee_id, dil, bolge, saat_sistemi, para_birimi, hafta_baslangici) VALUES ($1, 'tr', 'tr-TR', 24, 'TRY', 1)`, [giden]);
+    // Ekler: dosyası depoda, kilidi ayrılış + 6 yıl.
+    for (const [id, sahip, yukleyen] of [[ekGiden, giden, giden], [ekMudur, mudur, giden]] as const) {
+      await store.put(`ekler/${id}`, Buffer.from(`dosya ${id}`), new Date("2026-11-01"));
+      await q(
+        `INSERT INTO attachments (id, kayit_turu, kayit_id, employee_id, yukleyen, dosya_adi, mime, boyut_bayt, sha256, depo_anahtari, kilit_bitis)
+         VALUES ($1, 'GOREV', $2, $3, $4, 'a.pdf', 'application/pdf', 10, repeat('a', 64), $5, '2026-11-01T00:00:00Z')`,
+        [id, randomUUID(), sahip, yukleyen, `ekler/${id}`],
+      );
+    }
+    auth = await createTestAuth();
+    app = await buildApp(createDb(pool), { logger: false }, { userAuth: auth.userAuth });
+  });
+
+  afterAll(async () => {
+    await app?.close();
+    await imhaPool?.end();
+    await pool?.end();
+    if (dir) await rm(dir, { recursive: true, force: true });
+  });
+
+  it("kapsam: kişiye bağlı her kolon ya silme planında ya da gerekçesiyle kalanlarda; imha rolünün yetkisi ve politikası var", async () => {
+    const cols = (
+      await q(`
+        SELECT DISTINCT c.conrelid::regclass::text || '.' || a.attname AS k
+        FROM pg_constraint c JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = ANY(c.conkey)
+        WHERE c.contype = 'f' AND c.confrelid = 'employees'::regclass
+          AND NOT EXISTS (SELECT 1 FROM pg_inherits i WHERE i.inhrelid = c.conrelid)
+        UNION
+        SELECT table_name || '.' || column_name FROM information_schema.columns
+        WHERE table_schema = 'public' AND data_type = 'uuid'
+          AND column_name IN ('employee_id', 'hedef_employee', 'alici_id', 'goruntuleyen', 'yapan', 'yukleyen', 'onaylayan', 'talep_eden', 'olusturan', 'olusturan_id', 'atanan_id')
+          AND table_name NOT IN (SELECT relname FROM pg_class WHERE relkind = 'v' OR relispartition)`)
+    ).rows.map((r) => r.k as string);
+    const covered = new Set([...PERSON_PLAN.flatMap((s) => s.kolonlar), ...Object.keys(KEPT)]);
+    expect(cols.filter((k) => !covered.has(k)), "silme planına ya da KEPT'e eklenmeli").toEqual([]);
+
+    for (const { tablo } of PERSON_PLAN) {
+      const { rows } = await q(`SELECT has_table_privilege('gtts_imha', $1, 'DELETE') AS ok`, [tablo]);
+      expect(rows[0].ok, `${tablo}: gtts_imha DELETE`).toBe(true);
+    }
+    const eksik = await q(`
+      SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+      WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p') AND c.relrowsecurity AND NOT c.relispartition
+        AND NOT EXISTS (SELECT 1 FROM pg_policy p JOIN pg_roles r ON r.oid = ANY(p.polroles)
+                        WHERE p.polrelid = c.oid AND r.rolname = 'gtts_imha')`);
+    expect(eksik.rows.map((r) => r.relname), "imha politikası eksik").toEqual([]);
+  });
+
+  it("yalnızca saklama süresi dolan kişi listelenir", async () => {
+    const due = await duePersons(createDb(imhaPool), NOW);
+    expect(due).toEqual([{ id: giden, crm_personel_id: "CRM-GIDEN", ayrilis: "2020-11-01" }]);
+  });
+
+  it("kilidi bitmemiş dosyası olan kişiye dokunulmaz", async () => {
+    const { kisiler } = await destroyPersons(createDb(imhaPool), store, "görevli", new Date("2026-10-31T20:00:00Z"));
+    // İstanbul saatiyle 31 Ekim 23:00: süre henüz dolmadı, kimse yok.
+    expect(kisiler).toEqual([]);
+    await q(`UPDATE attachments SET kilit_bitis = '2027-01-01' WHERE id = $1`, [ekGiden]);
+    const r = await destroyPersons(createDb(imhaPool), store, "görevli", NOW);
+    expect(r.kisiler[0]).toMatchObject({ employee_id: giden, hata: expect.stringContaining("kilidi henüz bitmedi") });
+    expect(await count(`employees WHERE id = $1 AND imha_zamani IS NULL AND ad_soyad = 'Giden Kişi'`, [giden])).toBe(1);
+    await q(`UPDATE attachments SET kilit_bitis = '2026-11-01' WHERE id = $1`, [ekGiden]);
+  });
+
+  it("kişinin verisi ve dosyaları silinir, başkalarının kaydındaki işlemleri kalır, satır anonimleşir, tutanak yazılır", async () => {
+    const { kisiler, kaldirilan_bolumler } = await destroyPersons(createDb(imhaPool), store, "Test Görevlisi", NOW);
+    expect(kisiler).toHaveLength(1);
+    const k = kisiler[0]!;
+    expect(k.hata).toBeUndefined();
+    expect(k).toMatchObject({ crm_personel_id: "CRM-GIDEN", dosya_sayisi: 1, silinen_surum: 1 });
+    expect(k.silinen).toMatchObject({
+      agent_events: 1, agent_event_ids: 1, devices: 1, daily_summaries: 1, time_entries: 1, daily_plans: 1, daily_plan_items: 1,
+      tasks: 1, leave_requests: 1, access_log: 1, audit_log: 2, notifications: 1, employee_preferences: 1, unit_memberships: 1, attachments: 1,
+    });
+    expect(kaldirilan_bolumler).toContain("agent_events_2020_10");
+
+    // Silinenler.
+    for (const t of ["agent_events", "devices", "daily_plans", "notifications", "employee_preferences", "unit_memberships", "time_entries"]) {
+      expect(await count(`${t} WHERE ${t === "notifications" ? "alici_id" : "employee_id"} = $1`, [giden]), t).toBe(0);
+    }
+    await expect(stat(join(dir, "ekler", ekGiden))).rejects.toThrow();
+    // Kalanlar: başkasının kaydı.
+    expect(await count(`daily_summaries WHERE employee_id = $1`, [mudur])).toBe(1);
+    expect(await count(`tasks WHERE id = $1 AND olusturan_id = $2`, [gorevMudur, giden])).toBe(1);
+    expect(await count(`leave_requests WHERE id = $1 AND onaylayan = $2`, [izinMudur, giden])).toBe(1);
+    expect(await count(`access_log WHERE goruntuleyen = $1`, [giden])).toBe(1);
+    expect(await count(`audit_log WHERE yapan = $1`, [giden])).toBe(1);
+    expect(await count(`attachments WHERE id = $1`, [ekMudur])).toBe(1);
+    expect((await stat(join(dir, "ekler", ekMudur))).isFile()).toBe(true);
+    expect(await count(`pg_class WHERE relname = 'agent_events_2020_10'`)).toBe(0);
+
+    // Çalışan satırı: kimlik kalır, kişisel alanlar boş.
+    const { rows: [e] } = await q(`SELECT crm_personel_id, ad_soyad, eposta, dogum_tarihi, ise_giris, ayrilis::text, imha_zamani FROM employees WHERE id = $1`, [giden]);
+    expect(e).toMatchObject({ crm_personel_id: `IMHA-${giden}`, ad_soyad: null, eposta: null, dogum_tarihi: null, ise_giris: null, ayrilis: "2020-11-01" });
+    expect(e.imha_zamani).toEqual(NOW);
+    expect(await count(`audit_log WHERE islem = 'KISI_IMHA' AND hedef = $1`, [`person_destruction:${k.tutanak}`])).toBe(1);
+
+    // Süresi dolmayan kişiye dokunulmadı; ikinci çalıştırma bir şey yapmaz.
+    expect(await count(`employees WHERE id = $1 AND ad_soyad = 'Yeni Giden'`, [yeni])).toBe(1);
+    expect((await destroyPersons(createDb(imhaPool), store, "Test Görevlisi", NOW)).kisiler).toEqual([]);
+  });
+
+  it("İK tutanakları görür; CRM aynı kişiyi yeniden gönderirse reddedilir", async () => {
+    const get = async (roller: string[]) =>
+      app.inject({ method: "GET", url: "/api/v1/person-destructions", headers: { authorization: `Bearer ${await auth.userToken("CRM-IK", { roller })}` } });
+    expect((await get([])).statusCode).toBe(403);
+    const res = await get(["IK"]);
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toMatchObject({
+      bekleyen: 0,
+      imhalar: [{ crm_personel_id: "CRM-GIDEN", ayrilis: "2020-11-01", imha_hesabi: "Test Görevlisi", dosya_sayisi: 1, silinen: { agent_events: 1 } }],
+    });
+    expect(JSON.stringify(res.json())).not.toMatch(/Giden Kişi|giden@/);
+
+    const sync = await app.inject({
+      method: "POST",
+      url: "/api/v1/sync/employees",
+      headers: { authorization: `Bearer ${await auth.serviceToken()}` },
+      payload: {
+        birimler: [],
+        personel: [{
+          crm_personel_id: "CRM-GIDEN", ad_soyad: "Giden Kişi", eposta: "giden@sirket.com", ofis_kodu: null, ulke: "TR",
+          saat_dilimi: "Europe/Istanbul", mesai_baslangic: null, mesai_bitis: null, calisma_gunleri: [1, 2, 3, 4, 5],
+          ise_giris: null, dogum_tarihi: null, ayrilis: "2020-11-01", aktif: false, ekip: null,
+        }],
+        vekaletler: [],
+      },
+    });
+    expect(sync.json().hatalar).toEqual([{ kayit: "personel:CRM-GIDEN", hata: expect.stringContaining("imha edildi") }]);
+    expect(await count(`employees WHERE ad_soyad = 'Giden Kişi'`)).toBe(0);
+  });
+});
