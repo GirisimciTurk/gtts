@@ -32,6 +32,11 @@ foreach ($f in $exes) {
     # Kültürden bağımsız: Türkçe Windows'ta -match "VCRUNTIME"i "vcruntime" ile eşlemez (I → ı).
     $vc = Get-PeImports $p | Where-Object { [regex]::IsMatch($_, '^(vcruntime|msvcp)\d', 'IgnoreCase, CultureInvariant') }
     if ($vc) { throw "$f Visual C++ çalışma zamanına bağlı ($($vc -join ', ')); agent klasöründe derleyin (.cargo/config.toml, crt-static)" }
+    # comctl32 kullanan ikili Common Controls v6 manifesti olmadan açılamaz (0xC0000139; gtts-tray/build.rs).
+    $usesComctl = Get-PeImports $p | Where-Object { [string]::Equals($_, "comctl32.dll", [StringComparison]::OrdinalIgnoreCase) }
+    if ($usesComctl -and -not [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes((Resolve-Path $p).Path)).Contains("Microsoft.Windows.Common-Controls")) {
+        throw "$f comctl32 kullanıyor ama Common Controls v6 manifesti gömülü değil"
+    }
 }
 
 $stage = $null
