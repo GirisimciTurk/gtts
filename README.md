@@ -93,7 +93,8 @@ printf %s 'SMTP-PAROLASI' > secrets/smtp-password     # .env'de SMTP_HOST verild
 openssl rand -hex 32 > secrets/ekyp-hook-secret   # .env'de EKYP_HOOK verildiyse; EKYP ekibine ayrı yoldan verilir
 docker compose up -d rustfs && docker compose run --rm bucket-init   # kova, nesne kilidi açık
 # Uygulama anahtarı (yazar, okur, kilidi uzatır; silemez) → secrets/s3-access-key, s3-secret-key
-# (aşağıdaki "Ek deposu hesapları"), sonra:
+# (aşağıdaki "Ek deposu hesapları"); yedek klasörü, ofisin okuma hesabı ve .env'de BACKUP_AGE_RECIPIENTS
+# (aşağıdaki "Yedekleme"), sonra:
 docker compose up -d
 ```
 
@@ -144,6 +145,46 @@ docker compose run --rm --no-deps -e IMHA_DATABASE_URL=… -e ATTACHMENT_STORE=s
 `secrets/ozel-ek-anahtari` kaybolursa sağlık raporu ekleri okunamaz. Ek kovası nesne kilidi açık
 oluşturulmalıdır (sonradan açılamaz); `bucket-init` kova varsa kilidin açık olduğunu denetler.
 Zaman Servisinin portu dışarı açılmaz; `X-Client-Cert` başlığına yalnızca Caddy üzerinden güvenilir.
+
+### Yedekleme
+
+Şartname: veritabanının ve dosya deposunun günlük şifreli yedeği ofisteki bir cihaza (NAS ya da ofis
+sunucusu) alınır, geri yükleme ayda bir denenir.
+
+- **Sunucu** (`backup` servisi, `server/src/backup/backup.ts`): her gün 03:30'da (İstanbul) tablo sahibi
+  olarak `pg_dump` alır, ek deposunun yeni nesnelerini kopyalar; hepsini [age](https://age-encryption.org)
+  ile ofisin açık anahtarına şifreleyip `/var/backups/gtts`'e yazar. Çözme anahtarı sunucuda yoktur.
+  Dökümler 14 gün tutulur. Depodan kalkan (imha edilen) ekin kopyası 14 gün `silinen/` altında durur, sonra
+  silinir; bir hata depoyu boşaltırsa ekler bu sürede geri getirilebilir. Her çalışma `backup_runs`'a
+  yazılır. 26 saat başarılı yedek yoksa ya da son deneme başarısızsa `YEDEK` alarmı açılır
+  (`GET /admin/health`, alarm e-postası).
+- **Ofis cihazı** (`deploy/ofis/yedek-cek.sh`, her gün 06:00): yedekleri sunucudaki salt okunur
+  `gtts-yedek` hesabıyla rsync ile çeker. Veritabanı dökümlerini 30 gün tutar; sunucu ele geçirilip
+  yedekler silinse de ofisteki dökümler kalır. İmha edilen veri yedeklerde en fazla 30 gün kalır.
+- **Aylık geri yükleme denemesi** (`deploy/ofis/yedek-dogrula.sh`, yalnızca Docker gerekir): en yeni
+  dökümü geçici bir PostgreSQL'e geri yükler, sayıları yazar, her etkin ekin dosyasının yedekte
+  olduğunu denetler ve örnek eklerin şifresini çözer. Çıktı aylık deneme kaydına eklenir. Betik CI'da
+  her gönderimde gerçek bir yedekle çalıştırılır (`server/test/backup.int.test.ts`).
+
+Kurulum:
+
+```sh
+# Ofiste: yedek anahtarı (gizli anahtar ofiste kalır; parola yöneticisine ve kâğıda da yedekleyin).
+docker run --rm alpine sh -c 'apk add -q age && age-keygen' > gtts-yedek.key   # "# public key: age1…"
+ssh-keygen -t ed25519 -N '' -f ~/.ssh/gtts_yedek                              # çekme hesabının SSH anahtarı
+# Sunucuda: .env'de BACKUP_AGE_RECIPIENTS=age1… (yukarıdaki açık anahtar), sonra
+sudo deploy/yedek-erisimi.sh gtts_yedek.pub     # /var/backups/gtts ve salt okunur gtts-yedek hesabı
+docker compose up -d backup && docker compose logs backup   # ilk yedek hemen alınır
+# Ofiste: zamanlanmış görevler
+#   0 6 * * *  /opt/gtts/yedek-cek.sh gtts.sirket.com /volume1/gtts-yedek
+#   ayda bir:  /opt/gtts/yedek-dogrula.sh /volume1/gtts-yedek /guvenli/yer/gtts-yedek.key
+```
+
+Felaket durumunda: yeni sunucuda `postgres` servisi boş veritabanıyla açılır (`postgres-init` rolleri
+kurar), döküm `age -d -i gtts-yedek.key db/gtts-….dump.age | docker compose exec -T postgres pg_restore
+-U gtts_owner -d gtts` ile, ekler `ekler/` altındaki dosyalar çözülüp aynı anahtarlarla kovaya
+yazılarak geri getirilir. `secrets/` (cihaz CA'sı, özel ek anahtarı) yedekte değildir; kurulumda ayrıca
+güvenli bir yere alınır.
 
 ## Veritabanı kuralları
 
@@ -446,7 +487,7 @@ Yapılan:
 - Günlük istisnalar (`GET /exceptions`): geç gelme / erken çıkma (10 dk tolerans, yalnızca beklenen saatler), tahmini çıkış, 60 dk'yı aşan açıklanmamış süre, plan yok, farklı ağ, ajan durdurma, günlük 11 saat, yıllık fazla çalışma (220/270 saat, TR); İK yalnızca geç gelme, erken çıkma ve yasal sınırlar
 - CRM'den saha bildirimi (`POST /field-days`): ajanla aynı kurallar (ortak `src/field-days.ts`); açılış denetim kaydına (`SAHA_TALEP`)
 - Onay yönlendirmesi (doğrudan yönetici; kendi biriminin yöneticisiyse üst birim; etkin vekalette vekil; yönetici izinli ve vekilsizse üst kademe) ve saha onayı: `GET /field-days` (liste ya da `bekleyen=true` kuyruk), `POST /field-days/{id}/decision` (ret gerekçeli, denetim kaydı, gün yeniden hesaplanır)
-- Sistem sağlığı (`GET /admin/health`, yalnızca sistem yöneticisi; kişi verisi yok): açık ve son 30 günde kapanan alarmlar, bu sunucu örneğinin son 60 dakikasındaki istek ve 5xx sayısı, son 24 saatte mesai içindeki ajan kesintileri (oturum açıkken 15 dakikadan uzun olay gelmemesi) ve AGENT_STOP sayısı, kapanmış ama hesaplanmamış gün kuyruğu, bekleyen dosya imha emirleri ve ek deposu doluluğu. Sağlık işi dakikada bir koşar (`server/src/jobs/system-health.ts`, advisory lock ile tek örnek): bir ofiste (yalnızca OFIS türü) mesai içinde, son 15 dakika boyunca çalışması beklenen (izinli, raporlu, tatilde, sahada ya da öğle arasında olmayan) en az bir çalışan varken o ofisin çalışanlarından hiç olay gelmezse `OFIS_SESSIZ`, ek deposu `ATTACHMENT_QUOTA_GB`'nin (varsayılan 200) %80'ini geçerse `DEPO_DOLULUK` alarmı açılır (%75'in altında kapanır). Alarmlar `system_alarms`'a yazılır, açılınca ve kapanınca `ALARM_EMAIL` adreslerine (SMTP gerekir) e-posta gider; kapananlar bir yıl tutulur
+- Sistem sağlığı (`GET /admin/health`, yalnızca sistem yöneticisi; kişi verisi yok): açık ve son 30 günde kapanan alarmlar, bu sunucu örneğinin son 60 dakikasındaki istek ve 5xx sayısı, son 24 saatte mesai içindeki ajan kesintileri (oturum açıkken 15 dakikadan uzun olay gelmemesi) ve AGENT_STOP sayısı, kapanmış ama hesaplanmamış gün kuyruğu, bekleyen dosya imha emirleri ve ek deposu doluluğu. Sağlık işi dakikada bir koşar (`server/src/jobs/system-health.ts`, advisory lock ile tek örnek): bir ofiste (yalnızca OFIS türü) mesai içinde, son 15 dakika boyunca çalışması beklenen (izinli, raporlu, tatilde, sahada ya da öğle arasında olmayan) en az bir çalışan varken o ofisin çalışanlarından hiç olay gelmezse `OFIS_SESSIZ`, ek deposu `ATTACHMENT_QUOTA_GB`'nin (varsayılan 200) %80'ini geçerse `DEPO_DOLULUK` alarmı açılır (%75'in altında kapanır), 26 saat başarılı günlük yedek yoksa ya da son yedek başarısızsa `YEDEK` alarmı açılır (bkz. Yedekleme; son yedek zamanı da `GET /admin/health`'te). Alarmlar `system_alarms`'a yazılır, açılınca ve kapanınca `ALARM_EMAIL` adreslerine (SMTP gerekir) e-posta gider; kapananlar bir yıl tutulur
 - EKYP toplantı webhook'u (`POST /hooks/ekyp`; EKYP tarafı `ekyptr-backend`'de, dakikada bir uzlaştırarak gönderir): EKYP toplantının son hâlini gönderir (`olay_id`, `tur` OLUSTURULDU/DEGISTI/IPTAL, `degisiklik_zamani`, toplantı kimliği, isteğe bağlı `seri_id`, başlangıç, bitiş, katılımcıların şirket e-postaları ve yanıtları; düzenleyen şirket dışındaysa gönderilmez; isteğe bağlı toplam `katilimci_sayisi`). İmza: `X-EKYP-Timestamp` (Unix saniye) ve `X-EKYP-Signature: sha256=<hex>` = HMAC-SHA256(paylaşılan anahtar, `<zaman>.<ham gövde>`), ±5 dakika; anahtar `EKYP_HOOK_SECRET_FILE` (en az 32 karakter), yoksa uç 503 döner. Aynı `olay_id` bir kez işlenir (30 gün tutulur), daha eski `degisiklik_zamani` yok sayılır. Düzenleyen ve reddetmeyen katılımcılar e-postayla (büyük-küçük harf fark etmez) aktif çalışanlara eşlenir ve her biri için `calendar_events`'e `kaynak = 'ekyp'` satırı yazılır: hesaplamada TOPLANTI, o sırada mola penceresi açılmaz; eşleşmeyen adresler yalnızca katılımcı sayısına girer. Başlık, açıklama ve ekler alınmaz. Değişiklikte saat güncellenir, çekilenin ve iptalde herkesin kaydı silinir (kapanmış günün çizelgesindeki bağ kaldırılır), değişen günler yeniden hesaplanır. Toplantı en fazla 24 saat. Ajan EKYP toplantılarını görür ve proje ya da müşteri etiketi verir (`GET /agent/meetings/ekyp`, `PUT /agent/meetings/ekyp/{id}/label`); tekrarlayan toplantıda etiket serinin sonraki toplantılarına da yazılır, yeni gelen toplantı serideki son etiketi alır
 - Günlük özetler (`GET /summaries?from=&to=&ekip=&employee_id=`; en fazla 62 gün, kapanmış günler): her kişi-gün için en geniş izinli görünüm: kendisi ve o tarihte yönetici zinciri bütün süreler (`TAM`, tablo RLS'i), İK mesai toplamları (`MESAI`, `mesai_ozetleri`), ekip arkadaşı ve ofis müdürü yalnızca geliş-çıkış, ofis ve gün durumu (`GELIS_CIKIS`, `gelis_cikis_ozetleri` görünümü); raporlu gün kendisi ve İK dışında `IZIN` görünür
 - Dakika düzeyinde zaman çizelgesi (`GET /employees/{id}/timeline/{tarih}?gerekce=`): yalnızca o tarihte yönetici zinciri (vekalet dahil); gerekçe zorunlu (10–500 karakter) ve her çağrı `access_log`'a (`ZAMAN_CIZELGESI:<tarih>`) yazılır, çalışan `GET /me/access-log`'da görür. Gün Benim günüm'deki gibi hesaplanır (kapanmadıysa o ana kadar); çizelgedeki görevlerin başlıklarıyla

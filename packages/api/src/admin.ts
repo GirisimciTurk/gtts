@@ -45,12 +45,15 @@ export const AdminOfficeParams = z.object({ kod: z.string().min(1).max(50) });
 export const AdminOfficeUpsert = AdminOffice.omit({ kod: true });
 
 /** Sistem sağlığı alarmları (şartname v2 → Operasyon → İzleme). */
-export const SYSTEM_ALARM_TYPES = ["OFIS_SESSIZ", "DEPO_DOLULUK"] as const;
+export const SYSTEM_ALARM_TYPES = ["OFIS_SESSIZ", "DEPO_DOLULUK", "YEDEK"] as const;
 export const SystemAlarm = z.object({
   id: z.number().int(),
-  /** OFIS_SESSIZ: mesai içinde 15 dakikadır ofisten olay gelmiyor; DEPO_DOLULUK: ek deposu %80'i geçti. */
+  /**
+   * OFIS_SESSIZ: mesai içinde 15 dakikadır ofisten olay gelmiyor; DEPO_DOLULUK: ek deposu %80'i geçti;
+   * YEDEK: 26 saattir başarılı günlük yedek yok ya da son yedek başarısız.
+   */
   tur: z.enum(SYSTEM_ALARM_TYPES),
-  /** Ofis kodu ya da "ekler". */
+  /** Ofis kodu, "ekler" ya da "gunluk". */
   hedef: z.string(),
   baslangic: Timestamp,
   /** Kapanış zamanı; açık alarmda null. */
@@ -97,6 +100,12 @@ export const AdminHealthResponse = z.object({
     suresi_dolan_kisi: z.number().int(),
     /** Son kişi imhasının zamanı. */
     son_kisi_imhasi: Timestamp.nullable(),
+  }),
+  /** Günlük şifreli yedek (README → Yedekleme). */
+  yedek: z.object({
+    son_basarili: Timestamp.nullable(),
+    son_deneme: Timestamp.nullable(),
+    son_durum: z.enum(["BASARILI", "HATALI"]).nullable(),
   }),
   depo: z.object({
     kullanilan_bayt: z.number().int(),

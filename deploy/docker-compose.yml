@@ -1,5 +1,5 @@
 # GTTS — tek sunucu kurulumu (şartname v2 → Operasyon)
-# Pilot: AB'deki 4 GB RAM'li VPS. Bellek sınırları toplamı ~3,3 GB; 2 GB swap açık olmalı.
+# Pilot: AB'deki 4 GB RAM'li VPS. Sürekli çalışan servislerin bellek sınırları toplamı ~3,6 GB; 2 GB swap açık olmalı.
 # 4. aşamadan önce sunucu 8 GB'a yükseltilince sınırlar gevşetilir.
 #
 # Kullanım:  cp .env.example .env  →  değerleri doldur  →  docker compose up -d
@@ -69,6 +69,8 @@ services:
       # Sistem alarmları (ofis sessizliği, depo doluluğu) ve ek deposu kotası.
       ALARM_EMAIL: ${ALARM_EMAIL:-}
       ATTACHMENT_QUOTA_GB: ${ATTACHMENT_QUOTA_GB:-200}
+      # Günlük yedek servisi kurulu: 26 saat başarılı yedek yoksa YEDEK alarmı.
+      BACKUP_EXPECTED: "true"
       # EKYP webhook'u (EKYP_HOOK boşsa /hooks/ekyp 503 döner).
       EKYP_HOOK_SECRET_FILE: ${EKYP_HOOK:+/run/gtts/ekyp-hook-secret}
     volumes:
@@ -95,6 +97,31 @@ services:
     depends_on: [rustfs]
     restart: "no"
     mem_limit: 128m
+
+  # Günlük şifreli yedek (README → Yedekleme): veritabanı dökümü ve ek deposunun aynası, ofisin age açık
+  # anahtarına şifreli, BACKUP_HOST_DIR'e. Ofisteki cihaz oradan rsync ile çeker (deploy/ofis/yedek-cek.sh).
+  backup:
+    build: { context: .., dockerfile: deploy/server.Dockerfile }
+    command: ["node", "server/dist/tools/backup.js"]
+    restart: unless-stopped
+    environment:
+      BACKUP_DATABASE_URL: postgres://gtts_owner:${POSTGRES_OWNER_PASSWORD}@postgres:5432/gtts
+      BACKUP_DIR: /yedek
+      BACKUP_AGE_RECIPIENTS: ${BACKUP_AGE_RECIPIENTS:?ofisteki yedek anahtarının age açık anahtarı gerekli (README → Yedekleme)}
+      BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-14}
+      BACKUP_TIME: ${BACKUP_TIME:-03:30}
+      # Uygulama anahtarı: okuma yeter, silemez.
+      ATTACHMENT_STORE: s3
+      S3_ENDPOINT: http://rustfs:9000
+      S3_BUCKET: gtts-ekler
+      S3_ACCESS_KEY_FILE: /run/gtts/s3-access-key
+      S3_SECRET_KEY_FILE: /run/gtts/s3-secret-key
+    volumes:
+      - ./secrets:/run/gtts:ro
+      - ${BACKUP_HOST_DIR:-/var/backups/gtts}:/yedek
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    mem_limit: 256m
 
   caddy:
     image: caddy:2-alpine

@@ -36,6 +36,12 @@ describe.skipIf(!endpoint)("S3 ek deposu (nesne kilidi)", () => {
     expect((await store.get(key)).toString()).toBe("kanıt");
   });
 
+  it("nesneleri listeler (yedek aynası)", async () => {
+    const keys = [];
+    for await (const k of store.list()) keys.push(k);
+    expect(keys).toContain(key);
+  });
+
   it("kilit süresi uzatılabilir", async () => {
     const uzun = new Date(kilit.getTime() + 365 * 24 * 3600 * 1000);
     await store.extendRetention(key, uzun);

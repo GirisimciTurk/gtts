@@ -24,7 +24,7 @@ import { HttpError } from "../http-error.js";
 import { audit } from "../audit.js";
 import type { RequestStats } from "../metrics.js";
 import { lastClosedDay } from "../jobs/daily-compute.js";
-import { storageUsage } from "../jobs/system-health.js";
+import { backupStatus, storageUsage } from "../jobs/system-health.js";
 import { RETENTION_YEARS } from "../destruction/person.js";
 
 export interface AdminHealthDeps {
@@ -73,7 +73,7 @@ export const adminRoutes = (db: Db, auth: UserAuthOptions | null, health: AdminH
       async () => {
         const now = new Date();
         const n = now.toISOString();
-        const [acik, kapanan, [ajan], [kuyruk], [imha], kullanilan, [kisi]] = await Promise.all([
+        const [acik, kapanan, [ajan], [kuyruk], [imha], kullanilan, [kisi], yedek] = await Promise.all([
           queryRows<AlarmRow>(db, sql`
             SELECT id::text, tur, hedef, baslangic, bitis, ayrinti FROM system_alarms
             WHERE bitis IS NULL ORDER BY baslangic DESC`),
@@ -117,6 +117,7 @@ export const adminRoutes = (db: Db, auth: UserAuthOptions | null, health: AdminH
                     WHERE ayrilis IS NOT NULL AND imha_zamani IS NULL
                       AND (ayrilis + make_interval(years => ${RETENTION_YEARS}))::date <= (${n}::timestamptz AT TIME ZONE saat_dilimi)::date) AS bekleyen,
                    (SELECT max(imha_zamani) FROM person_destructions) AS son`),
+          backupStatus(db),
         ]);
         return {
           olcum_zamani: n,
@@ -126,6 +127,11 @@ export const adminRoutes = (db: Db, auth: UserAuthOptions | null, health: AdminH
           kuyruk: { bekleyen_gun: kuyruk?.gun ?? 0, en_eski_bekleme_sn: kuyruk?.en_eski == null ? null : Number(kuyruk.en_eski) },
           imha: { bekleyen_emir: imha?.bekleyen ?? 0, en_eski_emir: iso(imha?.en_eski ?? null), son_tamamlanan: iso(imha?.son ?? null),
             suresi_dolan_kisi: kisi?.bekleyen ?? 0, son_kisi_imhasi: iso(kisi?.son ?? null) },
+          yedek: {
+            son_basarili: iso(yedek.son_basarili),
+            son_deneme: iso(yedek.son_deneme),
+            son_durum: yedek.son_durum as "BASARILI" | "HATALI" | null,
+          },
           depo: {
             kullanilan_bayt: kullanilan,
             kota_bayt: health.quotaBytes,

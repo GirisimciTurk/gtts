@@ -9,6 +9,9 @@
  *   ofisin öğle arasında olmayan aktif çalışan. Yalnızca OFIS türündeki ofisler izlenir.
  * - Depo uyarısı: ek deposunun kullanımı ayrılan alanın %80'ini geçince DEPO_DOLULUK açılır, %75'in
  *   altına inince kapanır (eşikte gidip gelen alarm yağmuru olmasın).
+ * - Yedek alarmı (yedek bekleniyorsa): son başarılı yedek 26 saatten eskiyse ya da son yedek denemesi
+ *   başarısızsa YEDEK açılır; başarılı yedekle kapanır. Hiç yedek yoksa sunucu açıldıktan 2 saat sonra açılır
+ *   (yeni kurulumda ilk yedek alınırken alarm gitmesin).
  *
  * Alarm açılınca ve kapanınca, SMTP ve ALARM_EMAIL tanımlıysa e-posta gider. Alarmlar kişi verisi
  * taşımaz: ofis kodu ve sayılar.
@@ -28,7 +31,10 @@ export const STORAGE_ALARM_RATIO = 0.8;
 export const STORAGE_CLEAR_RATIO = 0.75;
 const CLOSED_RETENTION_DAYS = 365;
 
-export type AlarmType = "OFIS_SESSIZ" | "DEPO_DOLULUK";
+export const BACKUP_MAX_AGE_MS = 26 * 3600 * 1000;
+const FIRST_BACKUP_GRACE_MS = 2 * 3600 * 1000;
+
+export type AlarmType = "OFIS_SESSIZ" | "DEPO_DOLULUK" | "YEDEK";
 type Detail = Record<string, string | number | null>;
 
 export interface HealthOptions {
@@ -37,6 +43,19 @@ export interface HealthOptions {
   mailer?: Mailer | null;
   /** Alarm e-postalarının alıcıları (sistem yöneticisi). */
   recipients?: readonly string[];
+  /** Günlük yedek bekleniyor mu (yedek servisi kurulu); verilirse sunucunun açılış zamanı. */
+  backupExpectedSince?: Date | null;
+}
+
+/** Son yedek durumu (sağlık işi ve GET /admin/health). */
+export async function backupStatus(db: Db): Promise<{ son_basarili: Date | null; son_deneme: Date | null; son_durum: string | null; son_hata: string | null }> {
+  const [r] = await queryRows<{ son_basarili: Date | null; son_deneme: Date | null; son_durum: string | null; son_hata: string | null }>(
+    db,
+    sql`SELECT (SELECT max(bitis) FROM backup_runs WHERE durum = 'BASARILI') AS son_basarili,
+               s.bitis AS son_deneme, s.durum AS son_durum, s.hata AS son_hata
+        FROM (SELECT 1) x LEFT JOIN LATERAL (SELECT bitis, durum, hata FROM backup_runs ORDER BY bitis DESC, id DESC LIMIT 1) s ON true`,
+  );
+  return r!;
 }
 
 export interface HealthRunResult {
@@ -144,6 +163,24 @@ async function runLocked(db: Db, opts: HealthOptions, now: Date, log: FastifyBas
     });
   }
 
+  if (opts.backupExpectedSince) {
+    const b = await backupStatus(db);
+    const late = b.son_basarili
+      ? now.getTime() - new Date(b.son_basarili).getTime() > BACKUP_MAX_AGE_MS
+      : now.getTime() - opts.backupExpectedSince.getTime() > FIRST_BACKUP_GRACE_MS;
+    if (late || b.son_durum === "HATALI") {
+      desired.set("YEDEK|gunluk", {
+        tur: "YEDEK",
+        hedef: "gunluk",
+        ayrinti: {
+          son_basarili: b.son_basarili ? new Date(b.son_basarili).toISOString() : null,
+          son_durum: b.son_durum,
+          hata: b.son_durum === "HATALI" ? (b.son_hata ?? "").slice(0, 300) : null,
+        },
+      });
+    }
+  }
+
   const result: HealthRunResult = { calisti: true, acilan: [], kapanan: [] };
   for (const a of desired.values()) {
     if (isOpen(a.tur, a.hedef)) continue;
@@ -196,6 +233,14 @@ export function alarmMail(tur: AlarmType, hedef: string, ayrinti: Detail, acildi
           text: `${hedef} ofisinde mesai içinde ${ayrinti.beklenen_calisan ?? "?"} çalışan bekleniyor, ancak 15 dakikadır hiçbir ajandan olay gelmedi.\nSon olay: ${ayrinti.son_olay ?? "son 24 saatte yok"}\nOfisin ağ bağlantısını ve Zaman Servisine erişimi kontrol edin.\n\nAlarm zamanı: ${zaman}`,
         }
       : { subject: `GTTS alarmı kapandı: ${hedef} ofisi`, text: `${hedef} ofisi için açılan sessizlik alarmı kapandı.\n\nZaman: ${zaman}` };
+  }
+  if (tur === "YEDEK") {
+    return acildi
+      ? {
+          subject: "GTTS alarmı: günlük yedek alınamıyor",
+          text: `Son başarılı yedek: ${ayrinti.son_basarili ?? "yok"}.${ayrinti.hata ? `\nSon denemenin hatası: ${ayrinti.hata}` : ""}\nYedek servisinin günlüğüne bakın: docker compose logs backup\n\nAlarm zamanı: ${zaman}`,
+        }
+      : { subject: "GTTS alarmı kapandı: günlük yedek", text: `Günlük yedek yeniden alındı.\n\nZaman: ${zaman}` };
   }
   return acildi
     ? {

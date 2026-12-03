@@ -92,6 +92,7 @@ const stopHealth = config.JOBS_ENABLED
       quotaBytes: config.ATTACHMENT_QUOTA_GB * 1024 ** 3,
       mailer,
       recipients: config.ALARM_EMAIL,
+      backupExpectedSince: config.BACKUP_EXPECTED ? new Date() : null,
     })
   : async () => {};
 if (config.JOBS_ENABLED && (!mailer || !config.ALARM_EMAIL.length)) {

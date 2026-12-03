@@ -3,11 +3,12 @@
  * modunda: kilit süresi boyunca uygulama hesabı nesneyi değiştiremez ya da silemez. Geliştirme ve
  * testlerde yerel klasör: dosyalar yalnızca bir kez yazılır ve salt okunur bırakılır.
  */
-import { dirname, resolve } from "node:path";
-import { mkdir, readFile, writeFile, chmod, unlink } from "node:fs/promises";
+import { dirname, relative, resolve, sep } from "node:path";
+import { mkdir, readdir, readFile, writeFile, chmod, unlink } from "node:fs/promises";
 import {
   DeleteObjectCommand,
   GetObjectCommand,
+  ListObjectsV2Command,
   ListObjectVersionsCommand,
   PutObjectCommand,
   PutObjectRetentionCommand,
@@ -22,12 +23,18 @@ export interface ObjectStore {
   extendRetention(key: string, retainUntil: Date): Promise<void>;
 }
 
+/** Bütün nesnelerin anahtarları (yedekleme). Sırası belirsizdir. */
+export interface ListingStore {
+  list(): AsyncIterable<string>;
+  get(key: string): Promise<Buffer>;
+}
+
 /** Yalnızca imha hesabıyla: nesnenin bütün sürümlerini kilidi aşarak siler; silinen sürüm sayısını döner. */
 export interface DestroyingStore extends ObjectStore {
   destroy(key: string): Promise<number>;
 }
 
-export class FsStore implements DestroyingStore {
+export class FsStore implements DestroyingStore, ListingStore {
   constructor(private readonly root: string) {}
 
   private path(key: string): string {
@@ -49,6 +56,20 @@ export class FsStore implements DestroyingStore {
 
   async extendRetention(): Promise<void> {}
 
+  async *list(): AsyncIterable<string> {
+    const root = resolve(this.root);
+    let entries;
+    try {
+      entries = await readdir(root, { recursive: true, withFileTypes: true });
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === "ENOENT") return;
+      throw err;
+    }
+    for (const e of entries) {
+      if (e.isFile()) yield relative(root, resolve(e.parentPath, e.name)).split(sep).join("/");
+    }
+  }
+
   async destroy(key: string): Promise<number> {
     const p = this.path(key);
     await chmod(p, 0o644);
@@ -65,7 +86,7 @@ export interface S3Options {
   secretAccessKey: string;
 }
 
-export class S3Store implements DestroyingStore {
+export class S3Store implements DestroyingStore, ListingStore {
   private readonly client: S3Client;
 
   constructor(private readonly o: S3Options) {
@@ -94,6 +115,15 @@ export class S3Store implements DestroyingStore {
   async get(key: string): Promise<Buffer> {
     const res = await this.client.send(new GetObjectCommand({ Bucket: this.o.bucket, Key: key }));
     return Buffer.from(await res.Body!.transformToByteArray());
+  }
+
+  async *list(): AsyncIterable<string> {
+    let token: string | undefined;
+    do {
+      const res = await this.client.send(new ListObjectsV2Command({ Bucket: this.o.bucket, ContinuationToken: token }));
+      for (const o of res.Contents ?? []) if (o.Key) yield o.Key;
+      token = res.IsTruncated ? res.NextContinuationToken : undefined;
+    } while (token);
   }
 
   async extendRetention(key: string, retainUntil: Date): Promise<void> {

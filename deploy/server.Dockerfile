@@ -14,6 +14,8 @@ RUN pnpm --filter @gtts/api build && pnpm --filter @gtts/server build \
 FROM node:24-alpine
 WORKDIR /app
 ENV NODE_ENV=production
+# pg_dump: günlük yedek servisi (veritabanıyla aynı ana sürüm).
+RUN apk add --no-cache postgresql16-client
 COPY --from=build /out/node_modules server/node_modules
 COPY --from=build /out/package.json server/package.json
 COPY --from=build /app/server/dist server/dist

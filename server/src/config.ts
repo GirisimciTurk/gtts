@@ -62,7 +62,7 @@ const Env = z.object({
   /** Ek deposuna ayrılan alan (GB); kullanım %80'i geçince sistem yöneticisine alarm gider. */
   ATTACHMENT_QUOTA_GB: z.coerce.number().positive().default(200),
   /**
-   * Sistem alarmlarının (ofis sessizliği, depo doluluğu) gideceği e-posta adresleri, virgülle. SMTP de
+   * Sistem alarmlarının (ofis sessizliği, depo doluluğu, yedek) gideceği e-posta adresleri, virgülle. SMTP de
    * tanımlı olmalı; verilmezse alarmlar yalnızca GET /admin/health'te ve günlükte görünür.
    */
   ALARM_EMAIL: z
@@ -70,6 +70,14 @@ const Env = z.object({
     .optional()
     .transform((v) => (v ?? "").split(",").map((s) => s.trim()).filter(Boolean))
     .pipe(z.array(z.email())),
+  /**
+   * Günlük yedek servisi kurulu mu (compose'daki backup servisi). true ise 26 saat başarılı yedek
+   * alınmazsa YEDEK alarmı açılır.
+   */
+  BACKUP_EXPECTED: z
+    .enum(["true", "false"])
+    .default("false")
+    .transform((v) => v === "true"),
   /** EKYP webhook'unun HMAC paylaşılan anahtarı (dosyada). Verilmezse /hooks/ekyp 503 döner. */
   EKYP_HOOK_SECRET_FILE: z.string().min(1).optional(),
 })
