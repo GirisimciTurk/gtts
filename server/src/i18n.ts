@@ -66,6 +66,18 @@ export const EN: Record<string, string> = {
   "Görev size atanmış açık bir görev değil": "The task is not an open task assigned to you",
   "Bu görev kimliği başka bir kayıtta kullanılmış": "This task ID is already used by another record",
   "Proje ekibinizin proje listesinde değil": "The project is not in your team's project list",
+  // Görev ve proje listesi (CRM)
+  "Görevi yalnızca kendine ya da yönettiğin birimlerdeki kişilere atayabilirsin":
+    "You can assign tasks only to yourself or to people in the units you manage",
+  "Proje atanan kişinin ekibinin proje listesinde değil": "The project is not in the assignee's team project list",
+  "Geçersiz sayfa imleci": "Invalid page cursor",
+  "Görev bulunamadı": "Task not found",
+  "Bu görevi düzenleme yetkin yok": "You are not allowed to edit this task",
+  "Bu ekibin proje listesini görme yetkin yok": "You are not allowed to see this team's project list",
+  "Proje listesini yalnızca ekibin yönetici zinciri yönetir": "Only the team's management chain manages the project list",
+  "Bu proje kimliği başka bir kayıtta kullanılmış": "This project ID is already used by another record",
+  "Bu ekipte aynı adla bir proje var": "This team already has a project with this name",
+  "En az bir alan gerekli": "At least one field is required",
 
   // Düzeltme talepleri
   "Gelecekteki bir gün düzeltilemez": "A future day cannot be corrected",

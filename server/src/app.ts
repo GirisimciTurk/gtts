@@ -16,6 +16,7 @@ import { healthRoutes, SERVICE_VERSION } from "./routes/health.js";
 import { meRoutes } from "./routes/me.js";
 import { presenceRoutes } from "./routes/presence.js";
 import { planRoutes } from "./routes/plans.js";
+import { taskRoutes } from "./routes/tasks.js";
 import { approvalRoutes } from "./routes/approvals.js";
 import { exceptionRoutes } from "./routes/exceptions.js";
 import { leaveRoutes } from "./routes/leave.js";
@@ -155,6 +156,7 @@ export async function buildApp(db: Db, opts: FastifyServerOptions = {}, deps: Ap
       await v1.register(meRoutes(db, deps.userAuth ?? null));
       await v1.register(presenceRoutes(db, deps.userAuth ?? null));
       await v1.register(planRoutes(db, deps.userAuth ?? null));
+      await v1.register(taskRoutes(db, deps.userAuth ?? null));
       await v1.register(approvalRoutes(db, deps.userAuth ?? null));
       await v1.register(exceptionRoutes(db, deps.userAuth ?? null));
       await v1.register(leaveRoutes(db, deps.userAuth ?? null));
