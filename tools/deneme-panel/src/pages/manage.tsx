@@ -163,11 +163,12 @@ export function PersonnelPage({ yetki }: { yetki: Yetkim }) {
                           <>
                             <div className="tabular">
                               {p.mesai_baslangic}–{p.mesai_bitis}
+                              {p.esnek_mesai && <span className="ml-1.5 text-xs text-ink-2">esnek</span>}
                             </div>
                             <div className="text-xs text-ink-2">{gunlerKisa(p.calisma_gunleri)}</div>
                           </>
                         ) : (
-                          <span className="text-ink-2">Esnek</span>
+                          <span className="text-ink-2">Saat tanımsız</span>
                         )}
                       </Td>
                       <Td className="whitespace-nowrap">
@@ -445,7 +446,7 @@ function CardTab({ kisi, units, offices, yetki, edit, onChanged }: {
 
 function HoursTab({ kisi, mesai, mola, onChanged }: { kisi: ManagedEmployee; mesai: boolean; mola: boolean; onChanged: (k?: ManagedEmployee) => void }) {
   const [f, setF] = useState({
-    esnek: kisi.mesai_baslangic === null,
+    esnek: kisi.esnek_mesai,
     mesai_baslangic: kisi.mesai_baslangic ?? "09:00",
     mesai_bitis: kisi.mesai_bitis ?? "18:00",
     calisma_gunleri: kisi.calisma_gunleri,
@@ -458,9 +459,10 @@ function HoursTab({ kisi, mesai, mola, onChanged }: { kisi: ManagedEmployee; mes
     e.preventDefault();
     const body: Record<string, unknown> = {};
     if (mesai) {
-      const bas = f.esnek ? null : f.mesai_baslangic;
-      const bit = f.esnek ? null : f.mesai_bitis;
+      const bas = f.mesai_baslangic;
+      const bit = f.mesai_bitis;
       if (bas !== kisi.mesai_baslangic || bit !== kisi.mesai_bitis) Object.assign(body, { mesai_baslangic: bas, mesai_bitis: bit });
+      if (f.esnek !== kisi.esnek_mesai) body.esnek_mesai = f.esnek;
       if ([...f.calisma_gunleri].sort().join() !== [...kisi.calisma_gunleri].sort().join()) body.calisma_gunleri = f.calisma_gunleri;
       if (f.saat_dilimi !== kisi.saat_dilimi) body.saat_dilimi = f.saat_dilimi;
     }
@@ -478,14 +480,11 @@ function HoursTab({ kisi, mesai, mola, onChanged }: { kisi: ManagedEmployee; mes
         <ReadOnlyNote show={!mesai} />
         <label className="flex items-center gap-2 text-sm">
           <input type="checkbox" checked={f.esnek} disabled={!mesai} onChange={(e) => set({ esnek: e.target.checked })} />
-          Esnek çalışma (sabit giriş-çıkış saati yok; geç gelme ve erken çıkma uyarısı üretilmez)
+          Esnek mesai (geç gelme ve erken çıkma uyarısı üretilmez)
         </label>
-        {!f.esnek && <HoursFields v={f} set={set} disabled={!mesai} />}
-        {f.esnek && (
-          <Field label="Çalışma günleri">
-            <ChipToggle options={GUNLER} value={f.calisma_gunleri} disabled={!mesai} onChange={(g) => set({ calisma_gunleri: g })} />
-          </Field>
-        )}
+        <HoursFields v={f} set={set} disabled={!mesai} />
+        {f.esnek && <p className="-mt-2 text-xs text-ink-2">Esnek mesaide saatler yalnızca beklenen süreyi belirler (ör. 09:00–18:00 günde 9 saat).</p>}
+        <p className="text-xs text-ink-2">Belirli günler için farklı saat ya da vardiya izni Vardiyalar ekranından atanır.</p>
         <Field label="Saat dilimi">
           <Input value={f.saat_dilimi} disabled={!mesai} onChange={(e) => set({ saat_dilimi: e.target.value })} />
         </Field>

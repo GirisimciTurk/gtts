@@ -4,6 +4,7 @@
  * Türetilmiş tablolar her zaman ham olaylardan ve çalışan girdilerinden yeniden üretilebilir.
  */
 import { sql } from "drizzle-orm";
+import { employeeForDay } from "./shifts.js";
 import type { AgentEventType } from "@gtts/api";
 import { queryRows, type Db } from "../db/client.js";
 import type { RawEvent } from "./activity.js";
@@ -29,6 +30,8 @@ export interface EmployeeRow {
   ogleBaslangic: string | null;
   ogleBitis: string | null;
   ofisSaatDilimi: string | null;
+  /** Esnek mesai: geç gelme ve erken çıkma istisnası üretilmez. */
+  esnek?: boolean;
 }
 
 export function isDayClosed(window: Interval, now: Date): boolean {
@@ -44,7 +47,7 @@ export async function loadEmployee(db: Db, employeeId: string): Promise<Employee
                e.mesai_baslangic::text AS "mesaiBaslangic", e.mesai_bitis::text AS "mesaiBitis",
                e.calisma_gunleri AS "calismaGunleri", e.ulke, e.office_id AS "officeId",
                o.ogle_baslangic::text AS "ogleBaslangic", o.ogle_bitis::text AS "ogleBitis",
-               o.saat_dilimi AS "ofisSaatDilimi"
+               o.saat_dilimi AS "ofisSaatDilimi", e.esnek_mesai AS esnek
         FROM employees e LEFT JOIN offices o ON o.id = e.office_id
         WHERE e.id = ${employeeId}`,
   );
@@ -67,7 +70,7 @@ export async function loadDayCalendar(
 ): Promise<{ calendar: DayCalendar; fieldIntervals: Interval[] }> {
   const ws = window.baslangic.toISOString();
   const we = window.bitis.toISOString();
-  const [fieldDays, holidays, leaves] = await Promise.all([
+  const [fieldDays, holidays, leaves, gunluk] = await Promise.all([
     rows<{ baslangic: Date; bitis: Date }>(
       db,
       sql`SELECT lower(r) AS baslangic, upper(r) AS bitis
@@ -90,12 +93,13 @@ export async function loadDayCalendar(
             AND (r.durum = 'ONAYLANDI' OR (r.durum = 'BEKLIYOR' AND t.ozel_nitelikli))
             AND r.baslangic < ${we} AND r.bitis > ${ws}`,
     ),
+    employeeForDay(db, emp, isGunu),
   ]);
   const fieldIntervals = fieldDays.map((f) => ({ baslangic: f.baslangic, bitis: f.bitis }));
   const calendar = dayCalendar(
     isGunu,
     window,
-    emp,
+    gunluk,
     holidays,
     leaves.map((l) => ({ aralik: { baslangic: l.baslangic, bitis: l.bitis }, birim: l.birim, ozelNitelikli: l.ozelNitelikli })),
     fieldIntervals,
@@ -246,7 +250,7 @@ export async function personalWindows(db: Db, emp: EmployeeRow, from: string, to
   for (let d = from; d <= to; d = addDays(d, 1)) {
     const day = businessDayWindow(d, emp.saatDilimi);
     const { calendar } = await loadDayCalendar(db, emp, d, day);
-    out.push(...applyOverrides(personalWindow(d, emp, calendar), day, overrides.filter((o) => o.is_gunu === d)));
+    out.push(...applyOverrides(personalWindow(d, await employeeForDay(db, emp, d), calendar), day, overrides.filter((o) => o.is_gunu === d)));
   }
   return out;
 }

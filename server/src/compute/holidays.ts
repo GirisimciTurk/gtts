@@ -10,6 +10,7 @@
  */
 import { randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
+import { loadShifts, withShift } from "./shifts.js";
 import type { Db } from "../db/client.js";
 import { audit } from "../audit.js";
 import { HALF_DAY_HOLIDAY_START } from "./calendar.js";
@@ -183,10 +184,12 @@ export async function workdayShares(db: Executor, emp: EmployeeRow, ilk: string,
   );
   const byDay = new Map<string, "TAM" | "OGLEDEN_SONRA">();
   for (const h of holidays) if (byDay.get(h.tarih) !== "TAM") byDay.set(h.tarih, h.kapsam);
+  const vardiya = await loadShifts(db, emp.id, ilk, son);
   const out = new Map<string, number>();
   for (let d = ilk; d <= son; d = addDays(d, 1)) {
     const h = byDay.get(d);
-    out.set(d, !emp.calismaGunleri.includes(isoWeekday(d)) || h === "TAM" ? 0 : h === "OGLEDEN_SONRA" ? 0.5 : 1);
+    const gunluk = withShift(emp, d, vardiya.get(d));
+    out.set(d, !gunluk.calismaGunleri.includes(isoWeekday(d)) || h === "TAM" ? 0 : h === "OGLEDEN_SONRA" ? 0.5 : 1);
   }
   return out;
 }

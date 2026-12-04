@@ -66,5 +66,6 @@ export async function employeeDayExceptions(db: Db, employeeId: string, tarih: s
     yillikFazlaSn: yillik,
     molaSn: t.molaSn,
     molaHakkiSn: molaHakkiDk === null ? null : molaHakkiDk * 60,
+    esnek: emp.esnek ?? false,
   });
 }

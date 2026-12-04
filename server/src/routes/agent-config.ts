@@ -1,4 +1,5 @@
 import { sql } from "drizzle-orm";
+import { employeeForDay } from "../compute/shifts.js";
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
 import { AgentConfigResponse, ErrorResponse } from "@gtts/api";
 import { queryRows, type Db } from "../db/client.js";
@@ -56,14 +57,15 @@ export const agentConfigRoutes = (db: Db, auth: AgentAuthOptions | null): Fastif
         const now = new Date();
         const bugun = businessDayOf(now, emp.saatDilimi);
         const kisisel = device.sahiplik === "KISISEL";
+        const gunluk = await employeeForDay(db, emp, bugun); // bugünün vardiyası varsa onun saatleri
         const pencereler = kisisel ? await personalWindows(db, emp, addDays(bugun, -1), addDays(bugun, WINDOW_DAYS_AHEAD)) : null;
 
         return {
           bosta_esigi_sn: await idleThreshold(db, emp.id, bugun),
           heartbeat_sn: HEARTBEAT_SN,
           saat_dilimi: emp.saatDilimi,
-          mesai: emp.mesaiBaslangic && emp.mesaiBitis ? { baslangic: hhmm(emp.mesaiBaslangic)!, bitis: hhmm(emp.mesaiBitis)! } : null,
-          calisma_gunleri: emp.calismaGunleri,
+          mesai: gunluk.mesaiBaslangic && gunluk.mesaiBitis ? { baslangic: hhmm(gunluk.mesaiBaslangic)!, bitis: hhmm(gunluk.mesaiBitis)! } : null,
+          calisma_gunleri: gunluk.calismaGunleri,
           ogle_arasi: emp.ogleBaslangic && emp.ogleBitis ? { baslangic: hhmm(emp.ogleBaslangic)!, bitis: hhmm(emp.ogleBitis)! } : null,
           sahiplik: device.sahiplik,
           toplama_pencereleri:

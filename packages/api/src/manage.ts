@@ -81,6 +81,8 @@ export const ManagedEmployee = z.object({
   mesai_baslangic: LocalTime.nullable(),
   mesai_bitis: LocalTime.nullable(),
   calisma_gunleri: z.array(z.number().int()),
+  /** Esnek mesai: beklenen süre aynı, geç gelme ve erken çıkma aranmaz. */
+  esnek_mesai: z.boolean(),
   /** Kişiye özel günlük mola hakkı (dk); null: birimden gelir. */
   gunluk_mola_dk: z.number().int().nullable(),
   /** Uygulanan mola hakkı (kişi ya da birim zinciri); null: kural yok. */
@@ -108,6 +110,7 @@ export const EmployeeCreate = z.object({
   mesai_baslangic: LocalTime.nullable().default("09:00"),
   mesai_bitis: LocalTime.nullable().default("18:00"),
   calisma_gunleri: z.array(z.number().int().min(1).max(7)).min(1).max(7).default([1, 2, 3, 4, 5]),
+  esnek_mesai: z.boolean().default(false),
   /** Varsayılan bugün (kişinin saat dilimiyle). */
   ise_giris: z.iso.date().optional(),
   gunluk_mola_dk: z.number().int().min(0).max(480).nullable().default(null),
@@ -149,6 +152,7 @@ export const EmployeeUpdate = z
     mesai_baslangic: LocalTime.nullable(),
     mesai_bitis: LocalTime.nullable(),
     calisma_gunleri: z.array(z.number().int().min(1).max(7)).min(1).max(7),
+    esnek_mesai: z.boolean(),
     gunluk_mola_dk: z.number().int().min(0).max(480).nullable(),
   })
   .partial()

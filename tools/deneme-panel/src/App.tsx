@@ -7,6 +7,7 @@ import {
   UserCog,
   CalendarDays,
   CalendarRange,
+  CalendarClock,
   ClipboardList,
   FileSpreadsheet,
   ScrollText,
@@ -35,6 +36,7 @@ import { AccessLogPage, MyDayPage, MyWeekPage } from "./pages/me";
 import { ApprovalsPage, LeavePage, PayrollPage, showApprovals } from "./pages/hr";
 import { AuditPage, showAudit } from "./pages/audit";
 import { CalendarPage, showCalendar } from "./pages/calendar";
+import { ShiftsPage, showShifts } from "./pages/shifts";
 import { ExceptionsPage, NotificationsPage, PlansPage, PresencePage, SummariesPage } from "./pages/team";
 
 interface Route {
@@ -79,6 +81,7 @@ const ROUTES: Route[] = [
     render: () => <PayrollPage />,
   },
   { id: "yetkiler", ad: "Yetkiler", icon: <KeyRound size={16} />, grup: "Yönetim", goster: (y) => canAny(y, "YETKI_VER"), render: (_m, y) => <PermissionsPage yetki={y} /> },
+  { id: "vardiyalar", ad: "Vardiyalar", icon: <CalendarClock size={16} />, grup: "Yönetim", goster: showShifts, render: (_m, y) => <ShiftsPage yetki={y} /> },
   { id: "tatiller", ad: "Tatiller ve izin türleri", icon: <CalendarRange size={16} />, grup: "Yönetim", goster: showCalendar, render: () => <CalendarPage /> },
   { id: "denetim", ad: "Denetim kaydı", icon: <ScrollText size={16} />, grup: "Yönetim", goster: showAudit, render: () => <AuditPage /> },
   { id: "cihazlar", ad: "Cihazlar", icon: <MonitorSmartphone size={16} />, grup: "Sistem", goster: sistem, render: () => <DevicesPage /> },

@@ -92,6 +92,7 @@ interface EmpRow {
   mesai_baslangic: string | null;
   mesai_bitis: string | null;
   calisma_gunleri: number[];
+  esnek_mesai: boolean;
   gunluk_mola_dk: number | null;
   etkin_mola_dk: number | null;
   ise_giris: string | null;
@@ -107,7 +108,7 @@ function employeeQuery(where: ReturnType<typeof sql>) {
     SELECT e.id, e.crm_personel_id, e.ad_soyad, e.eposta, m.unit_id AS birim_id, u.ad AS birim_ad, o.kod AS ofis_kodu,
            e.ulke, e.saat_dilimi, to_char(e.mesai_baslangic, 'HH24:MI') AS mesai_baslangic,
            to_char(e.mesai_bitis, 'HH24:MI') AS mesai_bitis, e.calisma_gunleri::int[] AS calisma_gunleri,
-           e.gunluk_mola_dk::int AS gunluk_mola_dk,
+           e.esnek_mesai, e.gunluk_mola_dk::int AS gunluk_mola_dk,
            coalesce(e.gunluk_mola_dk, (
              WITH RECURSIVE z AS (
                SELECT id, ust_birim_id, gunluk_mola_dk, 0 AS d FROM org_units WHERE id = m.unit_id
@@ -136,6 +137,7 @@ const toEmployee = (r: EmpRow): ManagedEmployee => ({
   mesai_baslangic: r.mesai_baslangic,
   mesai_bitis: r.mesai_bitis,
   calisma_gunleri: r.calisma_gunleri,
+  esnek_mesai: r.esnek_mesai,
   gunluk_mola_dk: r.gunluk_mola_dk,
   etkin_mola_dk: r.etkin_mola_dk,
   ise_giris: r.ise_giris,
@@ -195,10 +197,10 @@ async function insertHire(tx: Tx, u: AuthUser, b: EmployeeCreate): Promise<{ id:
   } while (await one(tx, sql`SELECT 1 FROM employees WHERE crm_personel_id = ${no}`));
   await tx.execute(sql`
     INSERT INTO employees (id, crm_personel_id, ad_soyad, eposta, office_id, ulke, saat_dilimi, mesai_baslangic,
-      mesai_bitis, calisma_gunleri, ise_giris, gunluk_mola_dk, aktif)
+      mesai_bitis, calisma_gunleri, esnek_mesai, ise_giris, gunluk_mola_dk, aktif)
     VALUES (${id}, ${no}, ${b.ad_soyad}, ${eposta}, ${ofis}, ${b.ulke}, ${b.saat_dilimi}, ${b.mesai_baslangic}::time,
-      ${b.mesai_bitis}::time, ${sql.param([...new Set(b.calisma_gunleri)].sort())}::smallint[], ${ise}::date,
-      ${b.gunluk_mola_dk}, true)`);
+      ${b.mesai_bitis}::time, ${sql.param([...new Set(b.calisma_gunleri)].sort())}::smallint[], ${b.esnek_mesai},
+      ${ise}::date, ${b.gunluk_mola_dk}, true)`);
   await tx.execute(sql`INSERT INTO unit_memberships (employee_id, unit_id, baslangic) VALUES (${id}, ${b.birim_id}, ${ise}::date)`);
   await audit(tx, u.employeeId, "PERSONEL_EKLE", `employee:${id}`, { ...b, eposta, ise_giris: ise, personel_no: no });
   return { id, no };
@@ -445,7 +447,7 @@ export const manageRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPlugi
         if (!t) throw new HttpError(404, "Çalışan bulunamadı");
         if (!t.aktif) throw new HttpError(409, "Ayrılmış personelin kartı değiştirilemez");
         const kart = b.ad_soyad !== undefined || b.eposta !== undefined || b.birim_id !== undefined || b.ofis_kodu !== undefined;
-        const mesai = b.mesai_baslangic !== undefined || b.mesai_bitis !== undefined || b.calisma_gunleri !== undefined || b.ulke !== undefined || b.saat_dilimi !== undefined;
+        const mesai = b.mesai_baslangic !== undefined || b.mesai_bitis !== undefined || b.calisma_gunleri !== undefined || b.esnek_mesai !== undefined || b.ulke !== undefined || b.saat_dilimi !== undefined;
         if (kart) requireTarget(u, t, "PERSONEL_DUZENLE", { self: true });
         if (mesai) requireTarget(u, t, "MESAI_DUZENLE", { self: true });
         if (b.gunluk_mola_dk !== undefined) requireTarget(u, t, "MOLA_DUZENLE", { self: true });
@@ -479,6 +481,7 @@ export const manageRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPlugi
           if (b.mesai_baslangic !== undefined) set.push(sql`mesai_baslangic = ${b.mesai_baslangic}::time`);
           if (b.mesai_bitis !== undefined) set.push(sql`mesai_bitis = ${b.mesai_bitis}::time`);
           if (b.calisma_gunleri !== undefined) set.push(sql`calisma_gunleri = ${sql.param([...new Set(b.calisma_gunleri)].sort())}::smallint[]`);
+          if (b.esnek_mesai !== undefined) set.push(sql`esnek_mesai = ${b.esnek_mesai}`);
           if (b.gunluk_mola_dk !== undefined) set.push(sql`gunluk_mola_dk = ${b.gunluk_mola_dk}`);
           if (set.length) await tx.execute(sql`UPDATE employees SET ${sql.join(set, sql`, `)} WHERE id = ${t.id}`);
           if (yeniBirim) await moveToUnit(tx, t.id, yeniBirim, bugunOf(tz));

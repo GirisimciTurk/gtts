@@ -39,6 +39,8 @@ export interface ExceptionInput {
   molaHakkiSn: number | null;
   /** Takvim yılında tarihe kadar fazla çalışma (haftalık 45 saati aşan); null: kural uygulanmaz. */
   yillikFazlaSn: number | null;
+  /** Esnek mesai: geç gelme ve erken çıkma aranmaz (beklenen süre aynı kalır). */
+  esnek?: boolean;
 }
 
 export interface DayException {
@@ -62,14 +64,14 @@ export function dayExceptions(i: ExceptionInput): DayException[] {
   const first = i.expected[0];
   const last = i.expected[i.expected.length - 1];
 
-  if (first) {
+  if (first && !i.esnek) {
     const limit = first.baslangic.getTime() + LATE_TOLERANCE_MS;
     if (i.gelis ? i.gelis.getTime() > limit : i.now.getTime() > limit && !i.closed) {
       out.push(ex("GEC_GELME", { beklenen: first.baslangic, gerceklesen: i.gelis }));
     }
   }
   const dayOver = i.closed || !i.devamEdiyor;
-  if (last && i.cikis && dayOver && !i.tahminiCikis && i.cikis.getTime() < last.bitis.getTime() - LATE_TOLERANCE_MS) {
+  if (last && !i.esnek && i.cikis && dayOver && !i.tahminiCikis && i.cikis.getTime() < last.bitis.getTime() - LATE_TOLERANCE_MS) {
     out.push(ex("ERKEN_CIKMA", { beklenen: last.bitis, gerceklesen: i.cikis }));
   }
   if (i.closed && i.tahminiCikis && i.cikis) out.push(ex("CIKIS_TAHMINI", { gerceklesen: i.cikis }));
