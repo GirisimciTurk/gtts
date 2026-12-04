@@ -1,8 +1,10 @@
-import type { AdminHealthResponse, AdminOfficesResponse, AdminDevicesResponse } from "@gtts/api";
+import type { AdminHealthResponse, AdminOfficesResponse, AdminDevicesResponse, ManagedEmployeesResponse } from "@gtts/api";
 import type { z } from "zod";
-import { Building2, CircleCheck, Laptop, Monitor, OctagonAlert, TriangleAlert } from "lucide-react";
-import { useApi } from "../api";
-import { Async, Avatar, Badge, Card, Empty, Meter, PageHeader, RefreshButton, Stat, Table, Td } from "../components/ui";
+import { Building2, CircleCheck, Laptop, Monitor, OctagonAlert, Pencil, Plus, Save, TriangleAlert } from "lucide-react";
+import { useState, type FormEvent } from "react";
+import { send, useApi } from "../api";
+import { Feedback, useAction } from "../components/action";
+import { Async, Avatar, Badge, Button, Card, Drawer, Empty, Field, Input, Meter, PageHeader, RefreshButton, Segmented, Select, Stat, Table, Td } from "../components/ui";
 import { goreli, sure, zamanDamgasi } from "../format";
 
 type Devices = z.infer<typeof AdminDevicesResponse>;
@@ -73,11 +75,143 @@ export function DevicesPage() {
   );
 }
 
+type Office = Offices["ofisler"][number];
+type Employees = z.infer<typeof ManagedEmployeesResponse>;
+
+const MAC = /^[0-9a-f]{2}([:-][0-9a-f]{2}){5}$/i;
+
+/** Ofis ekleme ve düzenleme (PUT /admin/offices/:kod; kod eklendikten sonra değişmez). */
+function OfficeForm({ ofis, onDone }: { ofis: Office | null; onDone: () => void }) {
+  const people = useApi<Employees>("manage/employees");
+  const [f, setF] = useState({
+    kod: ofis?.kod ?? "",
+    ad: ofis?.ad ?? "",
+    tur: ofis?.tur ?? ("OFIS" as Office["tur"]),
+    saat_dilimi: ofis?.saat_dilimi ?? "Europe/Istanbul",
+    ogle: !!ofis?.ogle_baslangic || !ofis,
+    ogle_baslangic: ofis?.ogle_baslangic ?? "12:30",
+    ogle_bitis: ofis?.ogle_bitis ?? "13:30",
+    maclar: (ofis?.ag_gecidi_maclari ?? []).join("\n"),
+    mudur: ofis?.mudur_crm_personel_id ?? "",
+  });
+  const a = useAction();
+  const maclar = f.maclar.split(/[\s,;]+/).map((m) => m.trim()).filter(Boolean);
+  const hataliMac = maclar.find((m) => !MAC.test(m));
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (hataliMac) return;
+    const body = {
+      ad: f.ad.trim(),
+      tur: f.tur,
+      saat_dilimi: f.saat_dilimi.trim(),
+      ogle_baslangic: f.ogle ? f.ogle_baslangic : null,
+      ogle_bitis: f.ogle ? f.ogle_bitis : null,
+      ag_gecidi_maclari: maclar.map((m) => m.replaceAll("-", ":").toLowerCase()),
+      mudur_crm_personel_id: f.mudur || null,
+    };
+    const ok = await a.run(() => send("PUT", `admin/offices/${encodeURIComponent(f.kod.trim())}`, body), ofis ? "Ofis kaydedildi" : "Ofis eklendi");
+    if (ok) setTimeout(onDone, 800);
+  };
+
+  return (
+    <form onSubmit={submit} className="space-y-4">
+      <div className="grid grid-cols-[1fr_2fr] gap-3">
+        <Field label="Kod" hint={ofis ? "Kod değişmez." : "Personel kartında bu kodla seçilir (ör. IST)."}>
+          <Input required maxLength={50} disabled={!!ofis} value={f.kod} onChange={(e) => setF({ ...f, kod: e.target.value.toUpperCase() })} />
+        </Field>
+        <Field label="Ad">
+          <Input required maxLength={200} value={f.ad} placeholder="İstanbul ofisi" onChange={(e) => setF({ ...f, ad: e.target.value })} />
+        </Field>
+      </div>
+      <div className="grid grid-cols-2 gap-3">
+        <Field label="Tür">
+          <Segmented
+            value={f.tur}
+            onChange={(v) => setF({ ...f, tur: v })}
+            options={[
+              { value: "OFIS", label: "Ofis" },
+              { value: "YURT_DISI", label: "Yurt dışı" },
+            ]}
+          />
+        </Field>
+        <Field label="Saat dilimi" hint="IANA adı, ör. Europe/Istanbul, America/New_York.">
+          <Input required maxLength={100} value={f.saat_dilimi} onChange={(e) => setF({ ...f, saat_dilimi: e.target.value })} />
+        </Field>
+      </div>
+      <Field label="Öğle arası" hint="Bu saatlerdeki boşta kalma kendiliğinden mola sayılır.">
+        <div className="space-y-2">
+          <label className="flex items-center gap-2 text-sm">
+            <input type="checkbox" checked={f.ogle} onChange={(e) => setF({ ...f, ogle: e.target.checked })} /> Ofisin öğle arası var
+          </label>
+          {f.ogle && (
+            <div className="grid grid-cols-2 gap-3">
+              <Input type="time" required value={f.ogle_baslangic} onChange={(e) => setF({ ...f, ogle_baslangic: e.target.value })} />
+              <Input type="time" required value={f.ogle_bitis} onChange={(e) => setF({ ...f, ogle_bitis: e.target.value })} />
+            </div>
+          )}
+        </div>
+      </Field>
+      <Field
+        label="Ağ geçidi MAC adresleri"
+        hint={
+          hataliMac ? (
+            <span className="text-critical-ink">Geçersiz adres: {hataliMac}</span>
+          ) : (
+            <>
+              Ofis ağındaki bilgisayarın varsayılan ağ geçidinin donanım adresi; her satıra bir tane. Bilgisayar bu ağdayken ofiste sayılır.
+              Bulmak için ofisteki bir bilgisayarda — Windows: <code>arp -a</code> çıktısında ağ geçidi IP'sinin satırı; Linux:{" "}
+              <code>ip neigh show $(ip route show default | cut -d" " -f3)</code>
+            </>
+          )
+        }
+      >
+        <textarea
+          rows={3}
+          value={f.maclar}
+          placeholder="aa:bb:cc:dd:ee:ff"
+          onChange={(e) => setF({ ...f, maclar: e.target.value })}
+          className="w-full rounded-lg border border-hairline bg-surface px-3 py-2 font-mono text-sm outline-none focus:border-accent"
+        />
+      </Field>
+      <Field label="Ofis müdürü (isteğe bağlı)">
+        <Select
+          value={f.mudur}
+          onChange={(v) => setF({ ...f, mudur: v })}
+          placeholder="Yok"
+          options={[{ value: "", label: "Yok" }, ...(people.data?.personel ?? []).map((k) => ({ value: k.crm_personel_id, label: k.ad_soyad ?? k.crm_personel_id }))]}
+        />
+      </Field>
+      <Feedback a={a} />
+      <Button type="submit" variant="primary" disabled={a.busy || !!a.done || !!hataliMac}>
+        <Save size={15} /> {ofis ? "Kaydet" : "Ofisi ekle"}
+      </Button>
+    </form>
+  );
+}
+
 export function OfficesPage() {
   const state = useApi<Offices>("admin/offices");
+  const [duzenle, setDuzenle] = useState<Office | "yeni" | null>(null);
+  const kapat = () => {
+    setDuzenle(null);
+    state.reload();
+  };
   return (
     <>
-      <PageHeader title="Ofisler" description="Personel kartındaki ofis kodu buradaki kodla eşlenir. Ağ geçidi adresleri ofis doğrulamasında kullanılır." />
+      <PageHeader title="Ofisler" description="Personel kartındaki ofis kodu buradaki kodla eşlenir. Ağ geçidi adresleri ofis doğrulamasında kullanılır.">
+        <Button variant="primary" onClick={() => setDuzenle("yeni")}>
+          <Plus size={15} /> Ofis ekle
+        </Button>
+      </PageHeader>
+      <Drawer
+        open={duzenle !== null}
+        onClose={() => setDuzenle(null)}
+        title={duzenle === "yeni" ? "Yeni ofis" : duzenle ? duzenle.ad : ""}
+        subtitle={duzenle && duzenle !== "yeni" ? duzenle.kod : undefined}
+      >
+        {duzenle !== null && <OfficeForm key={duzenle === "yeni" ? "yeni" : duzenle.kod} ofis={duzenle === "yeni" ? null : duzenle} onDone={kapat} />}
+      </Drawer>
       <Async state={state}>
         {(o) =>
           o.ofisler.length === 0 ? (
@@ -98,6 +232,13 @@ export function OfficesPage() {
                         {f.kod} · {f.tur === "OFIS" ? "Ofis" : "Yurt dışı"} · {f.saat_dilimi}
                       </div>
                     </div>
+                    <button
+                      aria-label={`${f.ad} ofisini düzenle`}
+                      onClick={() => setDuzenle(f)}
+                      className="grid h-8 w-8 place-items-center rounded-lg text-ink-2 hover:bg-ink/5 hover:text-ink"
+                    >
+                      <Pencil size={15} />
+                    </button>
                   </div>
                   <dl className="mt-4 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-sm">
                     <dt className="text-ink-2">Öğle arası</dt>
