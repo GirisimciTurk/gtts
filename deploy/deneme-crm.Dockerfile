@@ -7,6 +7,8 @@ COPY packages/api/package.json packages/api/
 COPY tools/dev-crm/package.json tools/dev-crm/
 RUN pnpm install --frozen-lockfile --filter @gtts/dev-crm...
 COPY tools/dev-crm tools/dev-crm
+# Adlandırılmış birim ilk oluşturulurken bu sahipliği alır (imza anahtarı, yenileme token'ları).
+RUN mkdir /data && chown node:node /data
 USER node
 WORKDIR /app/tools/dev-crm
 EXPOSE 9000
