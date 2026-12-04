@@ -1,0 +1,244 @@
+import {
+  Activity,
+  Bell,
+  CalendarDays,
+  CalendarRange,
+  ClipboardList,
+  Eye,
+  HeartPulse,
+  Building2,
+  LogOut,
+  Menu,
+  MonitorSmartphone,
+  Palmtree,
+  Sun,
+  Table2,
+  TriangleAlert,
+  X,
+} from "lucide-react";
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { ApiError, getMe, login, logout, type Me } from "./api";
+import { Avatar, Button, cx, Skeleton } from "./components/ui";
+import { DevicesPage, HealthPage, OfficesPage } from "./pages/admin";
+import { AccessLogPage, LeavePage, MyDayPage, MyWeekPage } from "./pages/me";
+import { ExceptionsPage, NotificationsPage, PlansPage, PresencePage, SummariesPage } from "./pages/team";
+
+interface Route {
+  id: string;
+  ad: string;
+  icon: ReactNode;
+  grup: "Ben" | "Ekip" | "Yönetim";
+  yonetici?: boolean;
+  render: (me: Me) => ReactNode;
+}
+
+const ROUTES: Route[] = [
+  { id: "bugun", ad: "Bugünüm", icon: <Sun size={16} />, grup: "Ben", render: () => <MyDayPage /> },
+  { id: "hafta", ad: "Haftam", icon: <CalendarDays size={16} />, grup: "Ben", render: () => <MyWeekPage /> },
+  { id: "izin", ad: "İzin bakiyem", icon: <Palmtree size={16} />, grup: "Ben", render: () => <LeavePage /> },
+  { id: "erisim", ad: "Verimi kim gördü", icon: <Eye size={16} />, grup: "Ben", render: () => <AccessLogPage /> },
+  { id: "canli", ad: "Canlı durum", icon: <Activity size={16} />, grup: "Ekip", render: (me) => <PresencePage me={me} /> },
+  { id: "planlar", ad: "Ekip planları", icon: <ClipboardList size={16} />, grup: "Ekip", render: () => <PlansPage /> },
+  { id: "ozetler", ad: "Günlük özetler", icon: <Table2 size={16} />, grup: "Ekip", render: () => <SummariesPage /> },
+  { id: "istisnalar", ad: "İstisnalar", icon: <TriangleAlert size={16} />, grup: "Ekip", render: () => <ExceptionsPage /> },
+  { id: "bildirimler", ad: "Bildirimler", icon: <Bell size={16} />, grup: "Ekip", render: () => <NotificationsPage /> },
+  { id: "cihazlar", ad: "Cihazlar", icon: <MonitorSmartphone size={16} />, grup: "Yönetim", yonetici: true, render: () => <DevicesPage /> },
+  { id: "ofisler", ad: "Ofisler", icon: <Building2 size={16} />, grup: "Yönetim", yonetici: true, render: () => <OfficesPage /> },
+  { id: "saglik", ad: "Sistem sağlığı", icon: <HeartPulse size={16} />, grup: "Yönetim", yonetici: true, render: () => <HealthPage /> },
+];
+
+const ROL = { SISTEM_YONETICISI: "Sistem yöneticisi", IK: "İK", MUHASEBE: "Muhasebe" } as Record<string, string>;
+
+function useHash(): [string, (id: string) => void] {
+  const read = () => window.location.hash.replace(/^#\/?/, "");
+  const [hash, setHash] = useState(read);
+  useEffect(() => {
+    const on = () => setHash(read());
+    window.addEventListener("hashchange", on);
+    return () => window.removeEventListener("hashchange", on);
+  }, []);
+  return [hash, (id) => (window.location.hash = `/${id}`)];
+}
+
+function Logo() {
+  return (
+    <div className="flex items-center gap-2.5">
+      <div className="grid h-8 w-8 place-items-center rounded-lg bg-accent text-white">
+        <CalendarRange size={17} />
+      </div>
+      <div className="leading-tight">
+        <div className="text-sm font-semibold">GTTS</div>
+        <div className="text-[11px] text-ink-2">Deneme paneli</div>
+      </div>
+    </div>
+  );
+}
+
+function LoginPage({ onDone }: { onDone: () => void }) {
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      await login(email, password);
+      onDone();
+    } catch (err) {
+      setError(err instanceof ApiError && err.status === 401 ? "E-posta ya da şifre hatalı." : "Giriş yapılamadı.");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="grid min-h-screen place-items-center px-4">
+      <div className="w-full max-w-sm">
+        <div className="mb-8 flex justify-center">
+          <Logo />
+        </div>
+        <form onSubmit={submit} className="space-y-4 rounded-2xl bg-surface p-7 ring-1 ring-black/5 shadow-sm dark:ring-white/10">
+          <div>
+            <h1 className="text-lg font-semibold">Giriş yap</h1>
+            <p className="mt-1 text-sm text-ink-2">Ajan girişindeki şirket e-postan ve şifren.</p>
+          </div>
+          <label className="block space-y-1.5">
+            <span className="text-sm font-medium">E-posta</span>
+            <input
+              type="email"
+              required
+              autoFocus
+              autoComplete="username"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              className="h-10 w-full rounded-lg bg-page px-3 text-sm ring-1 ring-black/10 outline-none focus:ring-2 focus:ring-accent dark:ring-white/15"
+            />
+          </label>
+          <label className="block space-y-1.5">
+            <span className="text-sm font-medium">Şifre</span>
+            <input
+              type="password"
+              required
+              autoComplete="current-password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              className="h-10 w-full rounded-lg bg-page px-3 text-sm ring-1 ring-black/10 outline-none focus:ring-2 focus:ring-accent dark:ring-white/15"
+            />
+          </label>
+          {error && <div className="rounded-lg bg-critical/10 px-3 py-2 text-sm text-critical-ink">{error}</div>}
+          <Button type="submit" variant="primary" disabled={busy}>
+            {busy ? "Giriş yapılıyor…" : "Giriş yap"}
+          </Button>
+        </form>
+        <p className="mt-6 text-center text-xs text-ink-2">Gerçek CRM ekranları gelene kadar Zaman Servisini denemek içindir.</p>
+      </div>
+    </div>
+  );
+}
+
+function Shell({ me }: { me: Me }) {
+  const yonetici = me.roller.includes("SISTEM_YONETICISI");
+  const routes = ROUTES.filter((r) => !r.yonetici || yonetici);
+  const [hash, go] = useHash();
+  const route = routes.find((r) => r.id === hash) ?? routes[0]!;
+  const [menu, setMenu] = useState(false);
+  const gruplar = ["Ben", "Ekip", "Yönetim"] as const;
+
+  const nav = (
+    <nav className="space-y-6">
+      {gruplar.map((g) => {
+        const items = routes.filter((r) => r.grup === g);
+        if (items.length === 0) return null;
+        return (
+          <div key={g}>
+            <div className="mb-1.5 px-3 text-[11px] font-semibold tracking-wide text-ink-2 uppercase">{g}</div>
+            <ul className="space-y-0.5">
+              {items.map((r) => (
+                <li key={r.id}>
+                  <button
+                    onClick={() => {
+                      go(r.id);
+                      setMenu(false);
+                    }}
+                    className={cx(
+                      "flex h-9 w-full items-center gap-2.5 rounded-lg px-3 text-sm transition-colors",
+                      r.id === route.id ? "bg-accent/10 font-medium text-accent" : "text-ink-2 hover:bg-ink/5 hover:text-ink",
+                    )}
+                  >
+                    {r.icon}
+                    {r.ad}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        );
+      })}
+    </nav>
+  );
+
+  const user = (
+    <div className="flex items-center gap-3">
+      <Avatar name={me.ad_soyad} size={34} />
+      <div className="min-w-0 flex-1 leading-tight">
+        <div className="truncate text-sm font-medium">{me.ad_soyad}</div>
+        <div className="truncate text-[11px] text-ink-2">{me.roller.map((r) => ROL[r] ?? r).join(" · ") || "Çalışan"}</div>
+      </div>
+      <button
+        aria-label="Çıkış"
+        title="Çıkış"
+        className="grid h-8 w-8 place-items-center rounded-lg text-ink-2 hover:bg-ink/5 hover:text-ink"
+        onClick={() => logout().then(() => window.location.reload())}
+      >
+        <LogOut size={16} />
+      </button>
+    </div>
+  );
+
+  return (
+    <div className="min-h-screen lg:grid lg:grid-cols-[15.5rem_1fr]">
+      <aside className="sticky top-0 hidden h-screen flex-col border-r border-hairline bg-surface px-3 py-5 lg:flex">
+        <div className="px-3">
+          <Logo />
+        </div>
+        <div className="mt-8 flex-1 overflow-y-auto">{nav}</div>
+        <div className="border-t border-hairline px-2 pt-4">{user}</div>
+      </aside>
+
+      <header className="sticky top-0 z-30 flex items-center justify-between border-b border-hairline bg-surface/90 px-4 py-3 backdrop-blur lg:hidden">
+        <Logo />
+        <button aria-label="Menü" className="grid h-9 w-9 place-items-center rounded-lg hover:bg-ink/5" onClick={() => setMenu((m) => !m)}>
+          {menu ? <X size={18} /> : <Menu size={18} />}
+        </button>
+      </header>
+      {menu && (
+        <div className="fixed inset-x-0 top-[57px] bottom-0 z-20 flex flex-col bg-surface px-3 py-5 lg:hidden">
+          <div className="flex-1 overflow-y-auto">{nav}</div>
+          <div className="border-t border-hairline px-2 pt-4">{user}</div>
+        </div>
+      )}
+
+      <main className="mx-auto w-full max-w-6xl px-4 py-8 sm:px-8">{route.render(me)}</main>
+    </div>
+  );
+}
+
+export function App() {
+  const [me, setMe] = useState<Me | null | "giris">(null);
+  const load = () =>
+    getMe()
+      .then(setMe)
+      .catch(() => setMe("giris"));
+  useEffect(() => {
+    void load();
+  }, []);
+  if (me === null)
+    return (
+      <div className="grid min-h-screen place-items-center">
+        <Skeleton className="h-10 w-40" />
+      </div>
+    );
+  if (me === "giris") return <LoginPage onDone={() => void load()} />;
+  return <Shell me={me} />;
+}

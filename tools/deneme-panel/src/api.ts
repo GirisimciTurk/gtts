@@ -1,0 +1,80 @@
+import { useCallback, useEffect, useState } from "react";
+
+/** Deneme CRM'inin panel uçları; panel /panel/ altında sunulduğu için adresler göreli. */
+export interface Me {
+  crm_personel_id: string;
+  ad_soyad: string;
+  roller: string[];
+  /** crm_personel_id → ad soyad (deneme CRM'inin organizasyon dosyasından). */
+  kisiler: Record<string, string>;
+}
+
+export class ApiError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(path, { credentials: "same-origin", ...init });
+  const text = await res.text();
+  const body = text ? (JSON.parse(text) as unknown) : null;
+  if (!res.ok) {
+    const hata = (body as { hata?: string } | null)?.hata ?? res.statusText;
+    throw new ApiError(res.status, hata);
+  }
+  return body as T;
+}
+
+export const getMe = () => request<Me>("ben");
+
+export async function login(email: string, password: string): Promise<void> {
+  await request("giris", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ email, password }),
+  });
+}
+
+export async function logout(): Promise<void> {
+  await request("cikis", { method: "POST" });
+}
+
+/** Zaman Servisine GET (deneme CRM'i oturumdaki kişinin token'ıyla iletir). */
+export const api = <T,>(path: string) => request<T>(`api/${path}`);
+
+export interface Loaded<T> {
+  data: T | null;
+  error: ApiError | null;
+  loading: boolean;
+  reload: () => void;
+}
+
+export function useApi<T>(path: string | null): Loaded<T> {
+  const [state, setState] = useState<{ data: T | null; error: ApiError | null; loading: boolean }>({
+    data: null,
+    error: null,
+    loading: path !== null,
+  });
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    if (path === null) return;
+    let alive = true;
+    setState((s) => ({ ...s, loading: true, error: null }));
+    api<T>(path)
+      .then((data) => alive && setState({ data, error: null, loading: false }))
+      .catch((e: unknown) => {
+        if (!alive) return;
+        if (e instanceof ApiError && e.status === 401 && e.message === "Oturum yok") window.location.reload();
+        setState({ data: null, error: e instanceof ApiError ? e : new ApiError(0, String(e)), loading: false });
+      });
+    return () => {
+      alive = false;
+    };
+  }, [path, tick]);
+  const reload = useCallback(() => setTick((t) => t + 1), []);
+  return { ...state, reload };
+}

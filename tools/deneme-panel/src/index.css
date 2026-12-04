@@ -1,0 +1,83 @@
+@import "tailwindcss";
+
+/*
+ * Renk rolleri (dataviz referans paleti). Açık ve koyu değerler ayrı seçilmiştir; grafik gövdesi
+ * yalnızca rollere başvurur. Kategori renkleri sabit sıradadır (görev 1, toplantı 2, …).
+ */
+:root {
+  color-scheme: light;
+  --page: #f6f7f9;
+  --surface: #ffffff;
+  --ink: #191919;
+  --ink-2: #666666;
+  --hairline: #e7e7e7;
+  --axis: #c2c2c2;
+  --ring: rgba(11, 11, 11, 0.1);
+  --accent: #2370cd;
+  --cat-gorev: #257de0;
+  --cat-toplanti: #f47230;
+  --cat-gorevsiz: #00b894;
+  --cat-mola: #f2a600;
+  --cat-saha: #ee7fac;
+  --cat-diger: #008a17;
+  --cat-aciklanmamis: #a8a8a8;
+  --good: #0aac23;
+  --good-ink: #006c10;
+  --warning: #fbb315;
+  --warning-ink: #8a5a00;
+  --serious: #f18a59;
+  --critical: #dc3c3d;
+  --critical-ink: #b42324;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --page: #0b0b0b;
+    --surface: #191919;
+    --ink: #efefef;
+    --ink-2: #9c9c9c;
+    --hairline: #303030;
+    --axis: #474747;
+    --ring: rgba(255, 255, 255, 0.1);
+    --accent: #519ced;
+    --cat-gorev: #338ced;
+    --cat-toplanti: #e76624;
+    --cat-gorevsiz: #00a888;
+    --cat-mola: #d28e05;
+    --cat-saha: #e24d8b;
+    --cat-diger: #0aac23;
+    --cat-aciklanmamis: #6b6b6b;
+    --good-ink: #53c556;
+    --warning-ink: #fbb315;
+    --critical-ink: #f07070;
+  }
+}
+
+@theme inline {
+  --color-page: var(--page);
+  --color-surface: var(--surface);
+  --color-ink: var(--ink);
+  --color-ink-2: var(--ink-2);
+  --color-hairline: var(--hairline);
+  --color-axis: var(--axis);
+  --color-accent: var(--accent);
+  --color-good: var(--good);
+  --color-good-ink: var(--good-ink);
+  --color-warning: var(--warning);
+  --color-warning-ink: var(--warning-ink);
+  --color-serious: var(--serious);
+  --color-critical: var(--critical);
+  --color-critical-ink: var(--critical-ink);
+  --font-sans: system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+body {
+  background: var(--page);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+.tabular {
+  font-variant-numeric: tabular-nums;
+}

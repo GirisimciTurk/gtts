@@ -1,0 +1,29 @@
+{
+  "name": "@gtts/deneme-panel",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Deneme paneli (React + Vite + Tailwind): gerçek CRM ekranları gelene kadar Zaman Servisini tarayıcıda denemek için; deneme CRM'i sunar",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "echo \"@gtts/deneme-panel: test yok\""
+  },
+  "dependencies": {
+    "lucide-react": "^1.87.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@gtts/api": "workspace:*",
+    "@tailwindcss/vite": "^4.3.5",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.1",
+    "zod": "^4.6.7"
+  }
+}

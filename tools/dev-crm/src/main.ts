@@ -19,7 +19,7 @@
  *   GET  /device, POST /device               kullanıcının kodu girip onayladığı sayfa
  *   POST /oauth/token                        device_code, refresh_token ve client_credentials (crm-sync) grant'leri
  *   POST /dev/token                          {"sub","roller"} → CRM ekranı token'ı (yalnızca geliştirme)
- *   GET  /panel, POST /panel/giris, GET /panel/api/...   deneme paneli (DEV_CRM_API_URL varsa)
+ *   /panel/...                               deneme paneli (DEV_CRM_API_URL varsa; panel.ts, tools/deneme-panel)
  *
  * mTLS vekili (https://localhost:8443 → http://localhost:8080):
  *   İstemci sertifikasını cihaz CA'sına göre doğrular (verify_if_given) ve sunucuya
@@ -233,6 +233,7 @@ async function main() {
     ? panelHandler({
         issuer: ISSUER,
         apiUrl: API_URL,
+        staticDir: process.env.DEV_CRM_PANEL_DIR ?? path.join(ROOT, "tools/deneme-panel/dist"),
         users: USERS,
         names: new Map((DATA?.personel ?? []).map((p) => [p.crm_personel_id, p.ad_soyad])),
         checkPassword,

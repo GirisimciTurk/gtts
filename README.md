@@ -18,6 +18,7 @@ zamanını gönderir, bütün hesaplama Zaman Servisinde yapılır.
 | `server/migrations` | Elle yazılmış SQL migration'ları (şemanın kaynağı) |
 | `agent` | Masaüstü ajanı: Rust workspace. `gtts-agent` sistem servisi, `gtts-tray` kullanıcı süreci (tepsi, boşta algılama), `gtts-ui` pencereler (Tauri, gerektiğinde), `gtts-agent-core` ortak çekirdek |
 | `deploy` | Docker Compose (Caddy, PostgreSQL, Redis, RustFS, ClamAV, Zaman Servisi) |
+| `tools/deneme-panel` | Deneme paneli (React + Vite + Tailwind); deneme CRM'i `/panel/` altında sunar. Geliştirme: deneme CRM'i :9100'de çalışırken `pnpm --filter @gtts/deneme-panel dev` |
 | `tools/dev-crm` | Sahte CRM (cihaz akışı, token, JWKS): geliştirmede Caddy yerine yerel mTLS vekiliyle; sunucuda gerçek CRM bağlanana kadar deneme ortamı (aşağıda) |
 
 ## Geliştirme
@@ -190,7 +191,7 @@ güvenli bir yere alınır.
 
 Ürünü CRM olmadan uçtan uca denemek için sunucuda **deneme CRM'i** (`tools/dev-crm`, compose profili
 `deneme`) çalıştırılır: ajan girişi (cihaz akışı), token ve JWKS, organizasyon dosyasından personel ve ofis
-aktarımı, `https://<alan>/deneme-crm/panel` altında salt okunur **deneme paneli** (Benim günüm, Haftam,
+aktarımı, `https://<alan>/deneme-crm/panel/` altında salt okunur **deneme paneli** (`tools/deneme-panel`, React + Vite + Tailwind; Bugünüm, Haftam,
 Canlı durum, Ekip planları, Günlük özetler, İstisnalar, Bildirimler; sistem yöneticisine Cihazlar,
 Ofisler, Sistem sağlığı). Panel, oturumdaki kişi adına 10 dakikalık token üretip yalnızca GET isteklerini
 Zaman Servisine iletir; yetkiyi Zaman Servisi uygular. Herkes için tek şifre vardır; çalışanlardan gerçek
