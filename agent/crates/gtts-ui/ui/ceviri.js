@@ -38,6 +38,8 @@ export const EN = {
   "henüz yok": "not yet",
   "gün devam ediyor": "day in progress",
   "(tahmini)": "(estimated)",
+  "kalan {s}": "{s} left",
+  "{s} aşıldı": "{s} over",
   "yanıt bekliyor": "awaiting reply",
   "Bugün planlı toplantı yok.": "No meetings planned for today.",
   "Gün özeti alınamadı.": "Could not load the day summary.",

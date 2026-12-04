@@ -10,7 +10,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { buildApp } from "../src/app.js";
 import { createDb } from "../src/db/client.js";
 import { migrate } from "../src/db/migrate.js";
-import { breakAllowance } from "../src/compute/day-exceptions.js";
+import { breakAllowance } from "../src/compute/break-allowance.js";
 import { createTestAuth, type TestAuth } from "./helpers/auth.js";
 
 const url = process.env.TEST_DATABASE_URL;

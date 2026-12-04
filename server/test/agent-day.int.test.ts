@@ -103,6 +103,10 @@ describe.skipIf(!url)("plan, rapor ve saha", () => {
       expect(a.json()).toMatchObject({ ozet: { tarih: bugun, gelis: null }, plan_girildi: true, gun_kapandi: false });
       expect((await call(ayse, "GET", "/agent/day/bugun/summary")).json()).toMatchObject({ plan_girildi: false, gun_kapandi: false });
       expect((await call(ali, "GET", `/agent/day/${addDays(bugun, 1)}/summary`)).statusCode).toBe(400);
+      expect(a.json().mola_hakki_sn).toBeNull();
+      await pool.query(`UPDATE employees SET gunluk_mola_dk = 45 WHERE id = $1`, [id.ali]);
+      expect((await call(ali, "GET", "/agent/day/bugun/summary")).json().mola_hakki_sn).toBe(45 * 60);
+      await pool.query(`UPDATE employees SET gunluk_mola_dk = NULL WHERE id = $1`, [id.ali]);
     });
   });
 

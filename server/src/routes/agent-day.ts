@@ -6,6 +6,7 @@
  * (daily_plans.onaylandi); sonraki değişiklikler düzeltme talebiyle yapılır.
  */
 import { randomUUID } from "node:crypto";
+import { breakAllowance } from "../compute/break-allowance.js";
 import { sql } from "drizzle-orm";
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
 import {
@@ -225,8 +226,13 @@ export const agentDayRoutes = (db: Db, auth: AgentAuthOptions | null): FastifyPl
         const emp = await employee(req.authDevice!.employeeId);
         const now = new Date();
         const tarih = resolveDate(emp, req.params.tarih, now);
-        const [{ ozet }, plan] = await Promise.all([currentDay(db, emp, tarih, now), planRow(db, emp.id, tarih)]);
-        return { ozet, plan_girildi: plan?.plan_zamani != null, gun_kapandi: plan?.onaylandi ?? false };
+        const [{ ozet }, plan, hakDk] = await Promise.all([currentDay(db, emp, tarih, now), planRow(db, emp.id, tarih), breakAllowance(db, emp.id, tarih)]);
+        return {
+          ozet,
+          plan_girildi: plan?.plan_zamani != null,
+          gun_kapandi: plan?.onaylandi ?? false,
+          mola_hakki_sn: hakDk === null ? null : hakDk * 60,
+        };
       },
     );
 

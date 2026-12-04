@@ -81,7 +81,16 @@ async function yenileBugun() {
     $("gelis").textContent = o.gelis ? saatMetni(o.gelis) : t("henüz yok");
     $("cikis").textContent = o.devam_ediyor ? t("gün devam ediyor") : o.cikis ? saatMetni(o.cikis) + (o.tahmini_cikis ? ` ${t("(tahmini)")}` : "") : "—";
     $("toplanti").textContent = sure(o.toplanti_sn);
-    $("mola").textContent = sure(o.mola_sn);
+    // Mola hakkı tanımlıysa kalan (ya da aşılan) süre de görünür; tanımlı değilse yalnızca kullanılan.
+    const hak = r.govde.mola_hakki_sn;
+    const kalan = hak == null ? null : hak - o.mola_sn;
+    $("mola").replaceChildren(
+      sure(o.mola_sn),
+      ...(kalan == null
+        ? []
+        : [" ", el("span", { class: kalan >= 0 ? "etiket gri" : "etiket uyari" },
+            kalan >= 0 ? t("kalan {s}", { s: sure(kalan) }) : t("{s} aşıldı", { s: sure(-kalan) }))]),
+    );
     $("aciklanmamis").textContent = sure(o.aciklanmamis_sn);
     $("plan-uyari").hidden = !(!r.govde.plan_girildi && !r.govde.gun_kapandi && o.gun_durumu === "NORMAL" && o.gelis);
   }

@@ -193,5 +193,7 @@ export const AgentDaySummaryResponse = z.object({
   plan_girildi: z.boolean(),
   /** Akşam raporu onaylandı (gün kapandı) mı. */
   gun_kapandi: z.boolean(),
+  /** Günlük mola hakkı (sn): kişide ya da ekibinde tanımlı değilse null (sınır yok). Kalan = hak − ozet.mola_sn. */
+  mola_hakki_sn: z.number().int().nullable(),
 });
 export type AgentDaySummaryResponse = z.infer<typeof AgentDaySummaryResponse>;
