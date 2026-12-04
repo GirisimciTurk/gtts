@@ -141,6 +141,39 @@ impl StateDir {
         write_atomic(&self.path("tokens.json"), &serde_json::to_vec(tokens)?, true)
     }
 
+    /// Uzaktan silme: bu bilgisayardaki GTTS kimliğini siler. Önce `device.json` (kayıt işareti) gider;
+    /// silme yarıda kalsa bile ajan kayıtsız sayılır ve yeniden başlamaz. Sonra sertifika, token'lar,
+    /// ayarlar, anahtarlar (düz dosya ya da DPAPI) ve gönderilmemiş olay kuyruğu. Linux'ta systemd kimlik
+    /// bilgisi deposundaki şifreli anahtarlar (/etc/credstore.encrypted) sertleştirilmiş servisten
+    /// silinemez; sertifika olmadan işe yaramazlar, yeniden kayıtta üzerlerine yazılır.
+    pub fn wipe(&self) -> Vec<String> {
+        let mut kalan = Vec::new();
+        let names = [
+            "device.json",
+            "tokens.json",
+            "device-cert.pem",
+            "config.json",
+            "device-key.pem",
+            "device-key.pem.dpapi",
+            "queue.key",
+            "queue.key.dpapi",
+            "queue.db",
+            "queue.db-wal",
+            "queue.db-shm",
+        ];
+        for name in names {
+            match std::fs::remove_file(self.path(name)) {
+                Ok(()) => {}
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => {
+                    tracing::warn!(dosya = name, error = %e, "silinemedi");
+                    kalan.push(name.to_owned());
+                }
+            }
+        }
+        kalan
+    }
+
     pub fn load_settings(&self) -> anyhow::Result<Option<AgentSettings>> {
         self.read_json("config.json")
     }
@@ -173,7 +206,7 @@ mod tests {
 
         assert!(state.is_registered());
         assert_eq!(state.load_device().unwrap(), info);
-        assert_eq!(state.load_tokens().unwrap(), Some(tokens));
+        assert_eq!(state.load_tokens().unwrap(), Some(tokens.clone()));
         assert_eq!(state.identity_pem().unwrap(), b"CERTKEY");
 
         #[cfg(unix)]
@@ -182,5 +215,29 @@ mod tests {
             let mode = std::fs::metadata(dir.path().join("gtts/device-key.pem")).unwrap().permissions().mode();
             assert_eq!(mode & 0o777, 0o600);
         }
+    }
+
+    #[test]
+    fn uzaktan_silmede_kimlik_ve_kuyruk_silinir() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = StateDir::new(dir.path().join("gtts"));
+        let info = DeviceInfo {
+            device_id: Uuid::new_v4(),
+            sahiplik: "SIRKET".into(),
+            ofis_id: None,
+            sertifika_bitis: Utc::now(),
+            kayit_zamani: Utc::now(),
+        };
+        let tokens = Tokens { refresh_token: "r".into(), access_token: None, access_expires: None };
+        state.save_registration(&info, "KEY", "CERT", &tokens).unwrap();
+        std::fs::write(dir.path().join("gtts/queue.db"), b"q").unwrap();
+        std::fs::write(dir.path().join("gtts/baska.txt"), b"x").unwrap();
+
+        assert!(state.wipe().is_empty());
+        assert!(!state.is_registered());
+        assert_eq!(state.load_tokens().unwrap(), None);
+        assert!(state.identity_pem().is_err());
+        assert!(!dir.path().join("gtts/queue.db").exists());
+        assert!(dir.path().join("gtts/baska.txt").exists(), "yalnızca GTTS kimlik dosyaları silinir");
     }
 }

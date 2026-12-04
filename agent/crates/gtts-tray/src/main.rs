@@ -43,7 +43,10 @@ mod tray {
 use std::sync::Arc;
 
 use chrono::Local;
-use gtts_agent_core::{event::WindowKind, ipc::Request};
+use gtts_agent_core::{
+    event::WindowKind,
+    ipc::{CloseReason, Request},
+};
 use tokio::sync::{mpsc, watch};
 
 use gtts_agent_core::client::{self, AgentClient};
@@ -105,14 +108,24 @@ pub enum TrayCommand {
     StartDay,
     /// Saha bildirimi penceresi.
     FieldDay,
+    /// "Çıkış": tepsi ve açık pencereler kapanır; ajan servisi arka planda çalışmayı sürdürür.
+    Quit,
 }
 
 /// Pencere süreci "ertele" ile kapanırsa bu kodla çıkar (sabah planı: 30 dk sonra bir kez daha).
 pub const EXIT_POSTPONE: i32 = 10;
 pub const POSTPONE: std::time::Duration = std::time::Duration::from_secs(30 * 60);
 
+/// Tepsi bu kodla çıkarsa (Çıkış ya da ajanın kapat talebi) systemd kullanıcı birimi yeniden başlatmaz
+/// (`RestartPreventExitStatus=75`); tepsi bir sonraki oturum açılışında gelir.
+pub const EXIT_CLOSED: i32 = 75;
+/// Kapanış bildirimi okunabilsin diye çıkmadan önce beklenen süre (Windows'ta balon simgeyle kalkar).
+const CLOSE_NOTICE: std::time::Duration = std::time::Duration::from_secs(6);
+
 /// Açık pencereler: aynı pencere iki kez açılmaz.
 static OPEN: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+/// Kapanışta açık pencere süreçlerini sonlandırır (bkz. `run_window`).
+static SHUTDOWN: tokio::sync::Notify = tokio::sync::Notify::const_new();
 
 /// Pencere sürecini başlatır (`gtts-ui`, tepsiyle aynı klasörde); kapanınca çıkış kodunu ve
 /// pencerenin verdiği sonucu (standart çıktıdaki JSON) döner. Pencere zaten açıksa None.
@@ -128,11 +141,16 @@ async fn run_window(name: &str, data: Option<serde_json::Value>) -> Option<(Opti
     let result = match exe {
         Some(exe) => {
             let mut cmd = tokio::process::Command::new(&exe);
-            cmd.arg(name).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::null());
+            // Tepsi kapanırken pencere de kapanır: bekleyen çıktı future'ı düşünce süreç sonlandırılır.
+            cmd.arg(name).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::null()).kill_on_drop(true);
             if let Some(d) = data {
                 cmd.arg(d.to_string());
             }
-            match cmd.output().await {
+            let output = tokio::select! {
+                out = cmd.output() => out,
+                () = SHUTDOWN.notified() => Err(std::io::Error::other("tepsi kapanıyor")),
+            };
+            match output {
                 Ok(out) => {
                     let value = String::from_utf8_lossy(&out.stdout)
                         .lines()
@@ -167,6 +185,35 @@ fn open_plan(tarih: String) {
             run_window("plan", Some(serde_json::json!({ "tarih": tarih, "ertelenebilir": false }))).await;
         }
     });
+}
+
+/// Tepsiyi kapatır: açık pencereler sonlandırılır, varsa bildirim gösterilir, süreç `EXIT_CLOSED` ile biter.
+/// Ajan servisi (sistem süreci) etkilenmez.
+async fn close_app(tray: Option<&tray::Tray>, notice: Option<(&str, &str)>) -> ! {
+    SHUTDOWN.notify_waiters();
+    match notice {
+        Some((baslik, govde)) => {
+            tray::notify(tray, baslik, govde).await;
+            tokio::time::sleep(CLOSE_NOTICE).await;
+        }
+        // Pencere süreçlerinin sonlandırılmasına fırsat.
+        None => tokio::time::sleep(std::time::Duration::from_millis(300)).await,
+    }
+    std::process::exit(EXIT_CLOSED)
+}
+
+/// Ajanın kapat talebinin bildirimi.
+fn close_notice(neden: CloseReason) -> (&'static str, &'static str) {
+    match neden {
+        CloseReason::DevreDisi => (
+            ui_common::tr("GTTS bu bilgisayarda durduruldu"),
+            ui_common::tr("Yönetici bu cihazı devre dışı bıraktı; kayıt yapılmıyor. Yeniden etkinleştirilirse GTTS kendiliğinden devam eder."),
+        ),
+        CloseReason::Silindi => (
+            ui_common::tr("GTTS bu bilgisayardan kaldırıldı"),
+            ui_common::tr("Yönetici bu cihazın kaydını sildi; bu bilgisayardaki GTTS kimliği silindi ve kayıt durdu."),
+        ),
+    }
 }
 
 /// Paneldeki kısayolun ("ac") tepsi komutu.
@@ -220,10 +267,31 @@ async fn main() {
         return;
     }
 
+    // Cihaz uzaktan silindiyse (ajan servisi işaret bıraktı) tepsi açılmaz.
+    #[cfg(windows)]
+    if tray_windows::device_removed() {
+        tracing::info!("bu bilgisayarın GTTS kaydı yönetici tarafından silindi; tepsi açılmıyor");
+        return;
+    }
+
     let client = AgentClient::spawn(client::socket_path());
     let (cmd_tx, mut cmd_rx) = mpsc::unbounded_channel::<TrayCommand>();
 
     let tray = tray::spawn(cmd_tx.clone()).await;
+
+    // Ajanın kapat talebi: cihaz uzaktan devre dışı bırakıldı ya da silindi.
+    let mut close = client.close.clone();
+    let close_tray = tray.clone();
+    tokio::spawn(async move {
+        // Ref await boyunca tutulmaz (Send değil): değer hemen kopyalanır.
+        let talep = match close.wait_for(Option::is_some).await {
+            Ok(t) => t.clone(),
+            Err(_) => return,
+        };
+        let Some((neden, mesaj)) = talep else { return };
+        tracing::warn!(?neden, mesaj, "ajan servisi kapat talebi gönderdi; tepsi kapanıyor");
+        close_app(close_tray.as_ref(), Some(close_notice(neden))).await;
+    });
 
     // Durum → tepsi; boşta eşiği → algılayıcı.
     let (threshold_tx, threshold_rx) = watch::channel(DEFAULT_IDLE_THRESHOLD_SN);
@@ -394,6 +462,10 @@ async fn main() {
             TrayCommand::Plan => open_plan("bugun".into()),
             TrayCommand::Report => open_window("rapor", Some(serde_json::json!({ "tarih": "bugun" }))),
             TrayCommand::FieldDay => open_window("saha", None),
+            TrayCommand::Quit => {
+                tracing::info!("çıkış: tepsi kapanıyor; ajan servisi arka planda çalışmayı sürdürüyor");
+                close_app(tray.as_ref(), None).await;
+            }
             TrayCommand::StartDay => match client.api("POST", "/agent/day/bugun/start", None).await {
                 Ok((200, _)) => tracing::info!("güne başlandı"),
                 Ok((durum, govde)) => tracing::warn!(durum, %govde, "güne başlanamadı"),

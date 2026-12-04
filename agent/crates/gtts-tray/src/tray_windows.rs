@@ -85,6 +85,11 @@ fn read_hklm(subkey: &str, name: &str) -> Option<String> {
     Some(String::from_utf16_lossy(&buf[..end])).filter(|v| !v.is_empty())
 }
 
+/// Ajan servisi cihaz uzaktan silinince buraya silinme zamanını yazar (agent: service.rs SILINDI_ANAHTARI).
+pub fn device_removed() -> bool {
+    read_hklm("SOFTWARE\\GTTS\\Silindi", "Zaman").is_some()
+}
+
 /// Bekleyen giriş: (doğrulama adresi, kod).
 #[derive(Clone, PartialEq)]
 struct Kayit {
@@ -241,6 +246,7 @@ fn command(id: &str) -> Option<TrayCommand> {
         "saha" => TrayCommand::FieldDay,
         "izin" => TrayCommand::OpenWindow("izin"),
         "hakkinda" => TrayCommand::OpenWindow("hakkinda"),
+        "cikis" => TrayCommand::Quit,
         _ => return None,
     })
 }
@@ -270,6 +276,7 @@ fn menu(status: Option<&Status>, meeting_open: bool, kayit: Option<&Kayit>) -> M
         &MenuItem::with_id("izin", tr("İzin talebi…"), connected, None),
         &PredefinedMenuItem::separator(),
         &MenuItem::with_id("hakkinda", tr("GTTS hakkında"), true, None),
+        &MenuItem::with_id("cikis", tr("Çıkış"), true, None),
     ]);
     menu
 }

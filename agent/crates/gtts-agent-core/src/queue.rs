@@ -208,6 +208,13 @@ impl Queue {
         Ok(self.conn.execute("DELETE FROM kuyruk WHERE gun < ?1", [cutoff])?)
     }
 
+    /// Bütün kuyruğu boşaltır ve dosyayı küçültür (uzaktan silme: dosya açıkken silinemeyebilir).
+    pub fn clear(&self) -> Result<usize, QueueError> {
+        let n = self.conn.execute("DELETE FROM kuyruk", [])?;
+        self.conn.execute_batch("VACUUM; PRAGMA wal_checkpoint(TRUNCATE);")?;
+        Ok(n)
+    }
+
     pub fn len(&self) -> Result<usize, QueueError> {
         Ok(self.conn.query_row("SELECT count(*) FROM kuyruk", [], |r| r.get::<_, i64>(0))? as usize)
     }

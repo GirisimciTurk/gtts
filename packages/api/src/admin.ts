@@ -20,12 +20,25 @@ export const AdminDevice = z.object({
   kayit_zamani: Timestamp,
   sertifika_bitis: Timestamp.nullable(),
   aktif: z.boolean(),
+  /** ETKIN | DEVRE_DISI (yeniden etkinleştirilebilir) | SILINDI (kalıcı; cihazdaki GTTS kimliği silinir). */
+  durum: z.enum(["ETKIN", "DEVRE_DISI", "SILINDI"]),
   devre_disi_zamani: Timestamp.nullable(),
   devre_disi_gerekce: z.string().nullable(),
+  silinme_zamani: Timestamp.nullable(),
+  silinme_gerekce: z.string().nullable(),
+  /**
+   * Devre dışı bırakma ya da silme komutunun cihaza ulaştığı an (ajan bir sonraki bağlantısında öğrenir);
+   * null ise cihaz komuttan sonra henüz bağlanmadı.
+   */
+  komut_iletildi: Timestamp.nullable(),
+  /** Cihazın kimliği doğrulanmış son bağlantısı (dakika duyarlığında). */
+  son_baglanti: Timestamp.nullable(),
 });
 export const AdminDevicesResponse = z.object({ cihazlar: z.array(AdminDevice) });
 export const AdminDeviceParams = z.object({ id: z.uuid() });
 export const DisableDeviceRequest = z.object({ gerekce: z.string().trim().min(3).max(300) });
+/** POST /admin/devices/{id}/delete — cihazı kalıcı olarak siler (geri alınamaz). */
+export const DeleteDeviceRequest = z.object({ gerekce: z.string().trim().min(3).max(300) });
 
 export const AdminOffice = z.object({
   kod: z.string().min(1).max(50),

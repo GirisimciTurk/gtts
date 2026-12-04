@@ -3,9 +3,15 @@ import { z } from "zod";
 /** Tüm hata yanıtlarının ortak biçimi. */
 export const ErrorResponse = z.object({
   hata: z.string(),
+  /** Makinenin okuyacağı neden; ör. ajana CIHAZ_DEVRE_DISI (403) ve CIHAZ_SILINDI (410). */
+  kod: z.string().optional(),
   ayrinti: z.unknown().optional(),
 });
 export type ErrorResponse = z.infer<typeof ErrorResponse>;
+
+/** Ajanın uzaktan komut olarak yorumladığı ret kodları (bkz. server auth/agent-auth.ts). */
+export const DEVICE_DISABLED_CODE = "CIHAZ_DEVRE_DISI";
+export const DEVICE_DELETED_CODE = "CIHAZ_SILINDI";
 
 export const HealthResponse = z.object({
   durum: z.enum(["ok", "bozuk"]),

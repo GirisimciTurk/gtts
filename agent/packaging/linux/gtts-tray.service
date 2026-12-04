@@ -1,6 +1,6 @@
 # GTTS ajanı — kullanıcı süreci (tepsi simgesi, boşta algılama).
 # Kurulum: /usr/lib/systemd/user/gtts-tray.service; paket "systemctl --global enable gtts-tray" çalıştırır.
-# Kapatılırsa ajan servisi bunu HEARTBEAT kesintisiyle görür; systemd yeniden başlatır.
+# Çökerse systemd yeniden başlatır.
 
 [Unit]
 Description=GTTS çalışma süresi ajanı (tepsi)
@@ -12,6 +12,9 @@ Type=simple
 ExecStart=/usr/bin/gtts-tray
 Restart=always
 RestartSec=5
+# 75: tepsi kendi isteğiyle kapandı (menüde "Çıkış" ya da cihaz uzaktan devre dışı bırakıldı / silindi);
+# yeniden başlatılmaz, bir sonraki oturum açılışında gelir. Ajan servisi bundan etkilenmez.
+RestartPreventExitStatus=75
 Environment=RUST_LOG=info
 MemoryMax=48M
 

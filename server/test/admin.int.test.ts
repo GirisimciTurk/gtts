@@ -86,6 +86,56 @@ describe.skipIf(!url)("yenileme ve yönetim", () => {
     expect(rows[0]).toMatchObject({ yapan: admin, ayrinti: { gerekce: "Bilgisayar değişti" } });
   });
 
+  it("uzaktan komut: ret kodu cihaza token'sız da ulaşır, ulaştığı an ve son bağlantı listede görünür", async () => {
+    const cihaz = async (d = dev) => (await asAdmin("GET", "/admin/devices")).json().cihazlar.find((c: { id: string }) => c.id === d.deviceId);
+    expect((await heartbeat(dev)).statusCode).toBe(202);
+    expect(await cihaz()).toMatchObject({ durum: "ETKIN", komut_iletildi: null, son_baglanti: expect.any(String) });
+
+    await asAdmin("POST", `/admin/devices/${dev.deviceId}/disable`, { gerekce: "Kayıp bilgisayar" });
+    expect(await cihaz()).toMatchObject({ durum: "DEVRE_DISI", aktif: false, komut_iletildi: null });
+    // Oturumu bitmiş ajan (token yok) da komutu alır: yalnızca sertifika gerekir.
+    const { authorization: _, ...tokensuz } = dev.headers;
+    const res = await heartbeat(dev, tokensuz);
+    expect(res.statusCode).toBe(403);
+    expect(res.json()).toMatchObject({ kod: "CIHAZ_DEVRE_DISI" });
+    expect((await cihaz()).komut_iletildi).toEqual(expect.any(String));
+
+    // Yeniden etkinleştirme komut durumunu sıfırlar.
+    await asAdmin("POST", `/admin/devices/${dev.deviceId}/enable`);
+    expect(await cihaz()).toMatchObject({ durum: "ETKIN", komut_iletildi: null });
+    expect((await heartbeat(dev)).statusCode).toBe(202);
+  });
+
+  it("silinen cihaz 410 alır, geri getirilemez; geçmiş olaylar kalır", async () => {
+    const ikinci = await registerDevice(app, auth, "CRM-1", { cihaz_adi: "dizustu-02" });
+    expect((await heartbeat(ikinci)).statusCode).toBe(202);
+    expect((await asAdmin("POST", `/admin/devices/${ikinci.deviceId}/delete`, { gerekce: "x" })).statusCode).toBe(400);
+    expect((await asAdmin("POST", `/admin/devices/${ikinci.deviceId}/delete`, { gerekce: "Çalışan ayrıldı" })).statusCode).toBe(204);
+
+    const res = await heartbeat(ikinci);
+    expect(res.statusCode).toBe(410);
+    expect(res.json()).toMatchObject({ kod: "CIHAZ_SILINDI" });
+    const liste = (await asAdmin("GET", "/admin/devices")).json().cihazlar;
+    expect(liste.at(-1)).toMatchObject({
+      id: ikinci.deviceId,
+      durum: "SILINDI",
+      aktif: false,
+      silinme_gerekce: "Çalışan ayrıldı",
+      komut_iletildi: expect.any(String),
+    });
+
+    for (const islem of ["enable", "disable"]) {
+      expect((await asAdmin("POST", `/admin/devices/${ikinci.deviceId}/${islem}`, { gerekce: "geri al" })).statusCode).toBe(409);
+    }
+    expect((await asAdmin("POST", `/admin/devices/${ikinci.deviceId}/delete`, { gerekce: "yine" })).statusCode).toBe(409);
+    expect((await asAdmin("POST", `/admin/devices/${randomUUID()}/delete`, { gerekce: "yok" })).statusCode).toBe(404);
+
+    const { rows } = await pool.query(`SELECT count(*)::int AS n FROM agent_events WHERE device_id = $1`, [ikinci.deviceId]);
+    expect(rows[0].n).toBe(1);
+    const denetim = await pool.query(`SELECT ayrinti FROM audit_log WHERE islem = 'CIHAZ_SILINDI' AND hedef = $1`, [`device:${ikinci.deviceId}`]);
+    expect(denetim.rows).toEqual([{ ayrinti: { gerekce: "Çalışan ayrıldı" } }]);
+  });
+
   it("ofis kod ile eklenir ve güncellenir; MAC küçük harfe çevrilir", async () => {
     const ofis = { ad: "İstanbul", tur: "OFIS", ag_gecidi_maclari: ["A4:5E:60:11:22:33"], ogle_baslangic: "12:00", ogle_bitis: "14:00", saat_dilimi: "Europe/Istanbul", mudur_crm_personel_id: "CRM-1" };
     const put = await asAdmin("PUT", "/admin/offices/IST", ofis);

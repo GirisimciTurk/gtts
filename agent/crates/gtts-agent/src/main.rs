@@ -23,12 +23,26 @@ use anyhow::{Context, bail};
 use gtts_agent_core::{
     HEARTBEAT_INTERVAL, QUEUE_RETENTION_DAYS,
     event::{AgentEvent, EventType},
+    ipc::{CloseReason, Message},
     queue::Queue,
     register::Ownership,
 };
 use tokio::sync::mpsc;
 
 const SETTINGS_REFRESH: std::time::Duration = std::time::Duration::from_secs(60 * 60);
+/// Devre dışı cihaz bu aralıkla yeniden etkinleştirilmiş mi diye bakar.
+const DISABLED_PROBE: std::time::Duration = std::time::Duration::from_secs(5 * 60);
+/// Kapat talebinin bağlı tepsilere ulaşması için silmeden önce beklenen süre.
+const CLOSE_DELIVERY: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// Ajanın neden durduğu.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RunEnd {
+    /// Servis durduruldu (SIGTERM, servis yöneticisi).
+    Stopped,
+    /// Yönetici cihazı uzaktan sildi; bu bilgisayardaki GTTS kimliği silindi.
+    Deleted,
+}
 
 const USAGE: &str = "Kullanım:
   gtts-agent                          ajanı çalıştırır (önce kayıt gerekir)
@@ -72,7 +86,7 @@ async fn cli(args: Vec<String>) -> anyhow::Result<()> {
     let config = config::Config::from_env().context("yapılandırma okunamadı")?;
 
     match args.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
-        [] => run(config).await,
+        [] => run(config).await.map(|_| ()),
         ["register", "--sahiplik", s] => register::run(&config, s.parse::<Ownership>().map_err(anyhow::Error::msg)?).await,
         ["-h" | "--help"] => {
             println!("{USAGE}");
@@ -82,7 +96,7 @@ async fn cli(args: Vec<String>) -> anyhow::Result<()> {
     }
 }
 
-pub async fn run(config: config::Config) -> anyhow::Result<()> {
+pub async fn run(config: config::Config) -> anyhow::Result<RunEnd> {
     let state = Arc::new(identity::StateDir::new(&config.state_dir));
     let device = state.load_device()?;
     let tokens = state.load_tokens()?.context("tokens.json yok; `gtts-agent register` ile yeniden giriş yapın")?;
@@ -120,14 +134,23 @@ pub async fn run(config: config::Config) -> anyhow::Result<()> {
     ));
     tracing::info!(sunucu = %config.server_url, cihaz = %device.device_id, sahiplik = %device.sahiplik, "ajan başladı");
 
-    // Ayarlar (boşta eşiği, kişisel cihaz toplama pencereleri): açılışta ve saatte bir.
+    // Ayarlar (boşta eşiği, kişisel cihaz toplama pencereleri): açılışta ve saatte bir. Cihaz uzaktan devre
+    // dışı bırakıldıysa 5 dakikada bir: yeniden etkinleştirilince yanıt başarılı olur ve kayıt sürer.
     let settings_sender = sender.clone();
     tokio::spawn(async move {
-        let mut tick = tokio::time::interval(SETTINGS_REFRESH);
+        let mut tick = tokio::time::interval(DISABLED_PROBE);
+        let mut last: Option<tokio::time::Instant> = None;
         loop {
             tick.tick().await;
-            if let Err(e) = settings_sender.refresh_settings().await {
-                tracing::warn!(error = %e, "ajan ayarları alınamadı; son bilinen ayarlar geçerli");
+            let disabled = matches!(settings_sender.remote_now(), sender::Remote::Disabled(_));
+            if !disabled && last.is_some_and(|t| t.elapsed() < SETTINGS_REFRESH) {
+                continue;
+            }
+            last = Some(tokio::time::Instant::now());
+            match settings_sender.refresh_settings().await {
+                Ok(()) => {}
+                Err(sender::SendError::Disabled(_) | sender::SendError::Deleted(_)) => {}
+                Err(e) => tracing::warn!(error = %e, "ajan ayarları alınamadı; son bilinen ayarlar geçerli"),
             }
         }
     });
@@ -137,7 +160,7 @@ pub async fn run(config: config::Config) -> anyhow::Result<()> {
     // Tepsinin bildirdiği boşta durumu: boştayken HEARTBEAT gönderilmez.
     let idle = Arc::new(std::sync::atomic::AtomicBool::new(false));
 
-    {
+    let ipc = {
         let ipc = Arc::new(ipc_server::IpcState {
             sender: sender.clone(),
             gate: gate.clone(),
@@ -152,19 +175,21 @@ pub async fn run(config: config::Config) -> anyhow::Result<()> {
             tracing::warn!(error = format!("{e:#}"), "tepsi kanalı açılamadı; boşta algılama ve tepsi menüsü çalışmayacak");
         }
         // Durum değişikliklerini (toplama penceresi, sunucu bağlantısı) bağlı tepsilere bildir.
+        let watcher = ipc.clone();
         tokio::spawn(async move {
             let mut last = None;
             let mut tick = tokio::time::interval(std::time::Duration::from_secs(30));
             loop {
                 tick.tick().await;
-                let status = ipc.status();
+                let status = watcher.status();
                 if last.as_ref() != Some(&status) {
-                    let _ = ipc.notify.send(gtts_agent_core::ipc::Message::Durum(status.clone()));
+                    let _ = watcher.notify.send(Message::Durum(status.clone()));
                     last = Some(status);
                 }
             }
         });
-    }
+        ipc
+    };
 
     // HEARTBEAT: kullanıcı başındayken 5 dakikada bir. Ekran kilitliyken, uykudayken ya da boştayken
     // (tepsi bildirir) gönderilmez; aksi halde sunucu o süreyi aktif sayardı. Durum 30 sn'de bir
@@ -212,16 +237,54 @@ pub async fn run(config: config::Config) -> anyhow::Result<()> {
 
     let mut flush = tokio::time::interval(config.flush_interval);
     let mut purge = tokio::time::interval(std::time::Duration::from_secs(6 * 60 * 60));
+    let mut remote = sender.remote();
 
     loop {
         tokio::select! {
             _ = flush.tick() => {
                 match sender.flush(&queue).await {
                     Ok(()) => {}
+                    Err(sender::SendError::Disabled(_) | sender::SendError::Deleted(_)) => {}
                     Err(e @ (sender::SendError::Rejected(..) | sender::SendError::Token(oauth::TokenError::SessionEnded))) => {
                         tracing::error!(error = %e, "gönderim reddedildi; olaylar kuyrukta bekliyor");
                     }
                     Err(e) => tracing::warn!(error = %e, "gönderim başarısız; olaylar kuyrukta bekliyor"),
+                }
+            }
+            Ok(()) = remote.changed() => {
+                let now = remote.borrow_and_update().clone();
+                match now {
+                    sender::Remote::Disabled(mesaj) => {
+                        tracing::warn!(mesaj, "cihaz yönetici tarafından devre dışı bırakıldı; kayıt durdu, masaüstü uygulamaları kapatılıyor");
+                        gate.set_disabled(true);
+                        let _ = notify.send(Message::Kapat { neden: CloseReason::DevreDisi, mesaj });
+                        let _ = notify.send(Message::Durum(ipc.status()));
+                    }
+                    sender::Remote::Normal => {
+                        tracing::info!("cihaz yeniden etkinleştirildi; kayıt sürüyor");
+                        gate.set_disabled(false);
+                        let _ = notify.send(Message::Durum(ipc.status()));
+                        // Kapatılan tepsi açık oturumlarda yeniden başlatılır (Linux'ta bir sonraki oturum açılışında).
+                        #[cfg(windows)]
+                        platform::tray_launch::ensure_tray_in_sessions();
+                    }
+                    sender::Remote::Deleted(mesaj) => {
+                        tracing::warn!(mesaj, "cihaz yönetici tarafından silindi; masaüstü uygulamaları kapatılıyor ve GTTS kimliği siliniyor");
+                        gate.set_disabled(true);
+                        let _ = notify.send(Message::Kapat { neden: CloseReason::Silindi, mesaj });
+                        tokio::time::sleep(CLOSE_DELIVERY).await;
+                        match queue.lock().expect("kuyruk kilidi").clear() {
+                            Ok(n) => tracing::info!(silinen = n, "gönderilmemiş olaylar silindi"),
+                            Err(e) => tracing::error!(error = %e, "kuyruk boşaltılamadı"),
+                        }
+                        let kalan = state.wipe();
+                        if kalan.is_empty() {
+                            tracing::warn!("bu bilgisayardaki GTTS kimliği ve gönderilmemiş kayıtlar silindi; ajan duruyor");
+                        } else {
+                            tracing::error!(?kalan, "bazı dosyalar silinemedi; cihaz yine de kayıtsız sayılır");
+                        }
+                        return Ok(RunEnd::Deleted);
+                    }
                 }
             }
             _ = purge.tick() => {
@@ -241,7 +304,7 @@ pub async fn run(config: config::Config) -> anyhow::Result<()> {
                     let _ = queue.lock().expect("kuyruk kilidi").push(&AgentEvent::now(EventType::AgentStop));
                 }
                 let _ = sender.flush(&queue).await;
-                return Ok(());
+                return Ok(RunEnd::Stopped);
             }
         }
     }

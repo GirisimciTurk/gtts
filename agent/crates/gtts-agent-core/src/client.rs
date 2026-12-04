@@ -15,7 +15,7 @@ use std::{
 use anyhow::anyhow;
 use crate::{
     event::{ClassifyInterval, WindowKind},
-    ipc::{Message, PROTOCOL_VERSION, Request, Status},
+    ipc::{CloseReason, Message, PROTOCOL_VERSION, Request, Status},
 };
 use tokio::{
     io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
@@ -35,6 +35,9 @@ pub struct AgentClient {
     pub classify: broadcast::Sender<Vec<ClassifyInterval>>,
     /// Sabah planı / akşam raporu pencereleri.
     pub windows: broadcast::Sender<(WindowKind, String)>,
+    /// Ajanın kapat talebi (cihaz uzaktan devre dışı bırakıldı ya da silindi); gelene kadar None.
+    pub close: watch::Receiver<Option<(CloseReason, String)>>,
+    close_tx: watch::Sender<Option<(CloseReason, String)>>,
     /// Bağlantı yenilenince tekrar gönderilecek son boşta bildirimi (sistem süreci yeniden başlamış olabilir).
     last_idle: Mutex<Option<Request>>,
 }
@@ -51,6 +54,7 @@ impl AgentClient {
         let (status_tx, status) = watch::channel(None);
         let (classify, _) = broadcast::channel(8);
         let (windows, _) = broadcast::channel(8);
+        let (close_tx, close) = watch::channel(None);
         let client = Arc::new(Self {
             outgoing,
             pending: Mutex::new(HashMap::new()),
@@ -58,6 +62,8 @@ impl AgentClient {
             status,
             classify,
             windows,
+            close,
+            close_tx,
             last_idle: Mutex::new(None),
         });
         let c = client.clone();
@@ -208,6 +214,10 @@ impl AgentClient {
                         Ok(Message::Siniflandir { araliklar }) => { let _ = self.classify.send(araliklar); }
                         Ok(Message::Pencere { pencere, tarih }) => { let _ = self.windows.send((pencere, tarih)); }
                         Ok(Message::Hata { mesaj }) => tracing::warn!(mesaj, "ajan servisi hata bildirdi"),
+                        Ok(Message::Kapat { neden, mesaj }) => {
+                            tracing::warn!(?neden, mesaj, "ajan servisi masaüstü uygulamalarının kapanmasını istedi");
+                            let _ = self.close_tx.send(Some((neden, mesaj)));
+                        }
                         Err(e) => tracing::warn!(error = %e, "ajan servisinden okunamayan mesaj"),
                     }
                 }

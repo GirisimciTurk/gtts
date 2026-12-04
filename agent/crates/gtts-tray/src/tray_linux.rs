@@ -177,6 +177,14 @@ impl ksni::Tray for GttsTray {
                 ..Default::default()
             }
             .into(),
+            StandardItem {
+                label: tr("Çıkış").into(),
+                activate: Box::new(|t: &mut Self| {
+                    let _ = t.cmd.send(TrayCommand::Quit);
+                }),
+                ..Default::default()
+            }
+            .into(),
         ]);
         items
     }

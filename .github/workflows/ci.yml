@@ -321,3 +321,76 @@ jobs:
           merge-multiple: true
       - name: Ubuntu 24.04 kabında apt denemesi
         run: docker run --rm -v "$PWD/depo:/depo:ro" -v "$PWD/agent/packaging/linux:/b:ro" ubuntu:24.04 /b/test-repo.sh /depo
+
+  # Sürekli güncel sürüm: main'e her push'ta, bütün derleme ve kurulum denemeleri geçince GitHub'daki
+  # "son-surum" sürümü (Release) bu commit'e taşınır ve dosyaları sabit adlarla değiştirilir. Bağlantılar
+  # hep son derlemeyi verir: https://github.com/GirisimciTurk/gtts/releases/latest/download/<dosya>
+  # (depo özel: indirmek için GitHub'da oturum açık olmalı). İmza gizleri yoksa paketler deneme imzalıdır.
+  surum:
+    name: Sürüm (GitHub Release)
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [msi, depo-apt]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: surum
+      cancel-in-progress: false
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      ETIKET: son-surum
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: gtts-agent-msi*
+          path: msi
+      - uses: actions/download-artifact@v8
+        with:
+          name: gtts-agent-deb
+          path: deb
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: gtts-depo*
+          path: depo
+          merge-multiple: true
+      - name: Dosyalar
+        run: |
+          set -euo pipefail
+          mkdir surum
+          cp msi/gtts-agent-msi-deneme-ortami/gtts-agent.msi surum/gtts-agent-windows-deneme-ortami.msi
+          if [ -d msi/gtts-agent-msi ]; then
+            cp msi/gtts-agent-msi/gtts-agent.msi surum/gtts-agent-windows.msi
+            imza="şirket sertifikasıyla imzalı"
+          else
+            cp msi/gtts-agent-msi-deneme/gtts-agent.msi surum/gtts-agent-windows.msi
+            imza="deneme sertifikasıyla imzalı (Windows kurulumda uyarı gösterir)"
+          fi
+          cp deb/*.deb surum/gtts-agent-linux-amd64.deb
+          cp "$(find depo -name 'gtts-agent-*.pkg.tar.zst' | sort | tail -1)" surum/gtts-agent-linux-x86_64.pkg.tar.zst
+          (cd surum && sha256sum * > SHA256SUMS)
+          ls -l surum
+          cat > notlar.md <<NOT
+          Sürekli güncel sürüm: main'deki her değişiklikten sonra, bütün denemeler geçince kendiliğinden yenilenir.
+
+          - Commit: \`${GITHUB_SHA::7}\` ($(date -u '+%Y-%m-%d %H:%M') UTC)
+          - Windows paketleri: $imza
+
+          | Dosya | Ne için |
+          |---|---|
+          | \`gtts-agent-windows-deneme-ortami.msi\` | Windows, deneme ortamı: çift tıklayıp kurun, tepsideki giriş sayfasından şirket hesabıyla giriş yapın |
+          | \`gtts-agent-windows.msi\` | Windows, adressiz: \`msiexec /i gtts-agent-windows.msi SERVER_URL=… CRM_ISSUER=…\` |
+          | \`gtts-agent-linux-amd64.deb\` | Ubuntu: \`sudo apt install ./gtts-agent-linux-amd64.deb\`, sonra \`sudo gtts-agent register --sahiplik SIRKET\` |
+          | \`gtts-agent-linux-x86_64.pkg.tar.zst\` | CachyOS/Arch: \`sudo pacman -U gtts-agent-linux-x86_64.pkg.tar.zst\`, sonra \`sudo gtts-agent register --sahiplik SIRKET\` |
+          | \`SHA256SUMS\` | Dosyaların özetleri |
+          NOT
+      - name: Sürümü yayınla
+        run: |
+          set -euo pipefail
+          if gh release view "$ETIKET" >/dev/null 2>&1; then
+            gh api -X PATCH "repos/$GH_REPO/git/refs/tags/$ETIKET" -f sha="$GITHUB_SHA" -F force=true >/dev/null
+            gh release edit "$ETIKET" --title "GTTS ajanı (son sürüm)" --notes-file notlar.md --latest
+          else
+            gh release create "$ETIKET" --target "$GITHUB_SHA" --title "GTTS ajanı (son sürüm)" --notes-file notlar.md --latest
+          fi
+          gh release upload "$ETIKET" surum/* --clobber

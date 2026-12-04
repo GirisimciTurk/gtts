@@ -21,6 +21,11 @@ const REGISTRATION_RETRY: Duration = Duration::from_secs(60);
 /// Servisin bekleyen giriş kodunu tepsiye bildirdiği anahtar: HKLM'de, kullanıcılar okur, yalnızca
 /// yöneticiler ve servis yazar. Değerler: Adres (doğrulama sayfası, kod ekli), Kod.
 pub const KAYIT_ANAHTARI: &str = "SOFTWARE\\GTTS\\Kayit";
+/// Yönetici cihazı uzaktan sildiğinde servis buraya silinme zamanını (`Zaman`) yazar. Varken servis
+/// kendiliğinden kayda girmez ve tepsi açılmaz: silinen bilgisayar yeniden başlayınca giriş sayfası
+/// açılmasın. Komut satırından kayıt (`gtts-agent register`) ya da kaldırıp yeniden kurma (MSI bütün
+/// `SOFTWARE\GTTS` anahtarını siler) işareti kaldırır.
+pub const SILINDI_ANAHTARI: &str = "SOFTWARE\\GTTS\\Silindi";
 
 define_windows_service!(ffi_service_main, service_main);
 
@@ -82,6 +87,13 @@ fn run_service() -> anyhow::Result<()> {
         // MSI servisi kurulumda başlatır; cihaz henüz kaydedilmemişse servis girişi kendisi başlatır, kodu
         // tepsiye bildirir ve kayıt bitince devam eder (yeniden başlatma döngüsüne girmez).
         let state = crate::identity::StateDir::new(&config.state_dir);
+        if !registered(&state) && crate::config::registry::read_hklm_string(SILINDI_ANAHTARI, "Zaman").is_some() {
+            tracing::warn!(
+                "bu bilgisayarın GTTS kaydı yönetici tarafından silindi; yeniden kayıt için yönetici olarak \
+                 `gtts-agent register --sahiplik SIRKET` çalıştırın ya da GTTS'yi kaldırıp yeniden kurun"
+            );
+            return Ok(());
+        }
         if !registered(&state) {
             crate::platform::tray_launch::ensure_tray_in_sessions();
             if !register_until_done(&config, &state, &stop_wait).await {
@@ -93,7 +105,13 @@ fn run_service() -> anyhow::Result<()> {
         crate::config::registry::delete_hklm_key(KAYIT_ANAHTARI);
         // Kurulum/yükseltme tepsiyi kapatır; açık oturumlarda yeniden başlatılır (platform/tray_launch.rs).
         crate::platform::tray_launch::ensure_tray_in_sessions();
-        crate::run(config).await
+        if crate::run(config).await? == crate::RunEnd::Deleted {
+            // Servis temiz durur (çıkış kodu 0): kurtarma eylemi yeniden başlatmaz.
+            if let Err(e) = crate::config::registry::write_hklm_string(SILINDI_ANAHTARI, "Zaman", &chrono::Utc::now().to_rfc3339()) {
+                tracing::warn!(error = %e, "silinme işareti yazılamadı");
+            }
+        }
+        Ok(())
     });
     handle.set_service_status(status(ServiceState::Stopped, ServiceControlAccept::empty(), u32::from(result.is_err())))?;
     result

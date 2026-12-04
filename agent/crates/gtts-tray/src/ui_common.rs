@@ -50,6 +50,15 @@ fn translate(english: bool, metin: &'static str) -> &'static str {
         "Saha bildirimi…" => "Field report…",
         "İzin talebi…" => "Leave request…",
         "GTTS hakkında" => "About GTTS",
+        "Çıkış" => "Quit",
+        "GTTS bu bilgisayarda durduruldu" => "GTTS has been stopped on this computer",
+        "Yönetici bu cihazı devre dışı bıraktı; kayıt yapılmıyor. Yeniden etkinleştirilirse GTTS kendiliğinden devam eder." => {
+            "An administrator disabled this device; nothing is being recorded. GTTS resumes by itself if it is re-enabled."
+        }
+        "GTTS bu bilgisayardan kaldırıldı" => "GTTS has been removed from this computer",
+        "Yönetici bu cihazın kaydını sildi; bu bilgisayardaki GTTS kimliği silindi ve kayıt durdu." => {
+            "An administrator deleted this device; the GTTS identity on this computer was erased and recording stopped."
+        }
         "GTTS: bu bilgisayar kayıtlı değil" => "GTTS: this computer is not registered",
         "Bu bilgisayarı kaydet… (kod {kod})" => "Register this computer… (code {kod})",
         "GTTS: bu bilgisayarı kaydedin" => "GTTS: register this computer",

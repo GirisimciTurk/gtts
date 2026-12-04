@@ -2,7 +2,10 @@
 //! toplanır, HEARTBEAT gönderilir ve ağ geçidi MAC adresi okunur. Şirket cihazında kapı hep açıktır.
 //! Ayarlar diske de yazılır; ajan çevrimdışı başlasa bile son bilinen pencereler geçerlidir.
 
-use std::sync::{Arc, RwLock};
+use std::sync::{
+    Arc, RwLock,
+    atomic::{AtomicBool, Ordering},
+};
 
 use chrono::Utc;
 use gtts_agent_core::{
@@ -16,6 +19,8 @@ pub struct Gate {
     registered: Ownership,
     settings: RwLock<Option<AgentSettings>>,
     state: Arc<StateDir>,
+    /// Yönetici cihazı uzaktan devre dışı bıraktı: hiçbir olay toplanmaz.
+    disabled: AtomicBool,
 }
 
 impl Gate {
@@ -24,11 +29,17 @@ impl Gate {
             tracing::warn!(error = %e, "kayıtlı ayarlar okunamadı");
             None
         });
-        Self { registered, settings: RwLock::new(cached), state }
+        Self { registered, settings: RwLock::new(cached), state, disabled: AtomicBool::new(false) }
     }
 
     pub fn is_open(&self) -> bool {
-        collecting(self.registered, self.settings.read().expect("ayar kilidi").as_ref(), Utc::now())
+        !self.disabled.load(Ordering::Relaxed)
+            && collecting(self.registered, self.settings.read().expect("ayar kilidi").as_ref(), Utc::now())
+    }
+
+    /// Uzaktan devre dışı bırakma / yeniden etkinleştirme.
+    pub fn set_disabled(&self, on: bool) {
+        self.disabled.store(on, Ordering::Relaxed);
     }
 
     /// Boşta eşiği (sn); ayar yoksa varsayılan 15 dakika.

@@ -336,6 +336,22 @@ Sahte CRM'de servis token'ı: `curl localhost:9000/oauth/token -d grant_type=cli
    anında geçersiz kılar.
 4. **Token yenileme:** erişim token'ı bitmeden 60 sn önce yenileme token'ıyla yenilenir; CRM yenileme
    token'ını reddederse (çalışan ayrıldı) olaylar kuyrukta bekler ve yeniden kayıt gerekir.
+5. **Uzaktan denetim (panel → Sistem → Cihazlar):** sistem yöneticisi cihazı devre dışı bırakır ya da
+   siler (gerekçe zorunlu, `audit_log`'a `CIHAZ_DEVRE_DISI` / `CIHAZ_ETKIN` / `CIHAZ_SILINDI`). Sunucu bu
+   cihaza yalnızca sertifikasına bakarak (token beklemeden; oturumu bitmiş ajan da alır) 403 +
+   `kod: CIHAZ_DEVRE_DISI` ya da 410 + `kod: CIHAZ_SILINDI` döner ve komutun ulaştığı anı
+   (`devices.komut_iletildi`) yazar; panel "cihaza iletildi" / "cihazın bağlanması bekleniyor" gösterir.
+   - **Devre dışı:** ajan olay toplamayı durdurur, tepsiye `KAPAT` gönderir (tepsi bildirim gösterir, açık
+     pencereleri kapatır ve 75 koduyla çıkar; tepsi her bağlandığında yeniden alır) ve 5 dakikada bir
+     yeniden etkinleştirilmiş mi diye bakar. Etkinleşince kayda devam eder; Windows'ta tepsiyi açık
+     oturumlarda yeniden başlatır, Linux'ta tepsi bir sonraki oturum açılışında gelir.
+   - **Silme (geri alınamaz):** ajan tepsiyi kapatır, gönderilmemiş kuyruğu boşaltır, durum klasöründeki
+     GTTS kimliğini siler (önce `device.json`) ve durur. Linux'ta birimin `ConditionPathExists` koşulu
+     yeniden başlamasını engeller; Windows'ta servis `HKLM\SOFTWARE\GTTS\Silindi` işaretini bırakır,
+     açılışta kayda girmez ve tepsi açılmaz. Yeniden kullanmak için yönetici olarak
+     `gtts-agent register --sahiplik …` (işareti kaldırır) ya da kaldırıp yeniden kurun. Sunucudaki geçmiş
+     kayıtlar silinmez; yeniden kaydedilen bilgisayar yeni bir cihaz olur. Linux'ta systemd kimlik
+     bilgisi deposundaki şifreli anahtarlar sertleştirilmiş servisten silinemez (sertifikasız işe yaramaz).
 
 CRM'in ajan için sağlaması gerekenler: `gtts-ajan` istemcisi, cihaz akışı ve `refresh_token` grant'i,
 erişim token'ında `azp: "gtts-ajan"`, en fazla 1 saat ömür, aynı JWKS. Örnek uygulama: `tools/dev-crm`.
@@ -373,6 +389,11 @@ akşam raporu. Plan ve raporun ne zaman açılacağına sunucu karar verir: `/ag
 `pencereler` (PLAN: günün ilk LOGON/UNLOCK/WAKE'i ve plan yok; RAPOR: mesai sonrası 15 dk'dan uzun
 kilitten dönüş ve rapor onaylanmamış; tatil/izin günlerinde gelmez). Tepsi menüsünden de açılır
 (`/agent/day/bugun/...`). "Ertele" ile kapanan plan penceresi (çıkış kodu 10) 30 dk sonra bir kez daha açılır.
+
+**Çıkış:** tepsi menüsündeki "Çıkış" tepsiyi ve açık pencereleri kapatır (çıkış kodu 75; Linux kullanıcı
+birimi `RestartPreventExitStatus=75` ile yeniden başlatmaz). Ajan servisi arka planda oturum, kilit ve uyku
+olaylarını kaydetmeyi sürdürür; boşta algılama tepside olduğu için tepsi bir sonraki oturum açılışında
+gelene kadar çalışmaz.
 
 **Boşta algılama:** Wayland'de `ext-idle-notify-v1` (COSMIC, KDE, wlroots; uyku engellemelerine uyar),
 GNOME'da Mutter IdleMonitor (15 sn'de bir; oturum yöneticisinin boşta engellemesine bakılır), diğer X11
@@ -434,6 +455,22 @@ Kurulum: paketi kurun, `/etc/gtts-agent/agent.env` içine `GTTS_SERVER_URL` ve `
 `sudo systemctl start gtts-agent`. Ajan servisi cihaz kaydedilene kadar başlamaz; tepsi her kullanıcı
 oturumunda (`systemctl --global enable gtts-tray`) açılır. Ajan ayarları ortamda yoksa
 `/etc/gtts-agent/agent.env`'den okur (`GTTS_CONFIG_FILE` ile değiştirilir).
+
+## Hazır paketler (GitHub sürümü)
+
+main'e her push'ta, CI'daki bütün derleme ve kurulum denemeleri geçince `son-surum` sürümü (GitHub
+Release) o commit'e taşınır ve dosyaları sabit adlarla yenilenir; bağlantılar hep son derlemeyi verir
+(depo özel olduğu için GitHub'da oturum açık olmalı):
+
+| Dosya | Ne için |
+| --- | --- |
+| [`gtts-agent-windows-deneme-ortami.msi`](https://github.com/GirisimciTurk/gtts/releases/latest/download/gtts-agent-windows-deneme-ortami.msi) | Windows, deneme ortamının adresleri gömülü: çift tıklayıp kurun |
+| [`gtts-agent-windows.msi`](https://github.com/GirisimciTurk/gtts/releases/latest/download/gtts-agent-windows.msi) | Windows, adressiz (`SERVER_URL`, `CRM_ISSUER` kurulumda verilir) |
+| [`gtts-agent-linux-amd64.deb`](https://github.com/GirisimciTurk/gtts/releases/latest/download/gtts-agent-linux-amd64.deb) | Ubuntu |
+| [`gtts-agent-linux-x86_64.pkg.tar.zst`](https://github.com/GirisimciTurk/gtts/releases/latest/download/gtts-agent-linux-x86_64.pkg.tar.zst) | CachyOS / Arch |
+
+İmza gizleri (`GTTS_WINDOWS_SIGN_PFX`, `GTTS_DEPO_GPG_KEY`) tanımlanana kadar paketler deneme imzalıdır.
+Deneme ortamı sunucusunda da (oturum gerekmez): `https://<alan>/depo/windows/gtts-agent.msi`.
 
 ## Windows paketi
 
@@ -567,7 +604,7 @@ Yapılan:
 - Sertifika yenileme (`POST /agent/renew`; ajan bitişe 30 gün kala kendisi yeniler, önceki sertifika bir sonraki yenilemeye kadar geçerli)
 - Windows sistem servisi: servis denetim iletilerinden oturum/kilit/uyku olayları (WTS), named pipe tepsi kanalı (SYSTEM/yönetici/etkileşimli kullanıcı, session 0 reddi), DPAPI anahtar deposu, ağ geçidi MAC (GetIpForwardTable2/GetIpNetTable2), MSI paketi (WiX 5; CI'da kurulum, yükseltme ve kaldırma denenir; ayarlar HKLM\SOFTWARE\GTTS'ten, servis kayıt yapılana kadar bekler); tepsi (tray-icon, kendi Win32 mesaj döngüsü, menü Linux'la aynı) ve boşta algılama (GetLastInputInfo, ES_DISPLAY_REQUIRED varken boşta sayılmaz), her oturumda HKLM Run ile başlar. Windows hedefine çapraz derlenip CI'da test edilir; gerçek Windows makinesinde denenmedi
 - Pencereler: saha bildirimi (bildirim, durum, gerçekleşen saatler), toplantı katılımcısı seçimi, gelen toplantı önerileri (5 dk'da bir yoklanır)
-- Yönetim (sistem yöneticisi): `GET /admin/devices`, cihaz devre dışı/etkin, `GET/PUT /admin/offices/{kod}`; `audit_log`
+- Yönetim (sistem yöneticisi): `GET /admin/devices` (durum, son bağlantı, komutun cihaza ulaştığı an), cihazı uzaktan devre dışı bırakma / etkinleştirme / silme (`POST /admin/devices/{id}/disable|enable|delete`; bkz. "Ajan kimliği" 5), `GET/PUT /admin/offices/{kod}`; `audit_log`
 - Aylık bordro çıktısı (`GET /crm-reports/payroll?ay=&ofis=&format=json|csv|xlsx&gorunum=ozet|gunluk`; yalnızca İK ve muhasebe): kişi başına çalışılan gün, net çalışma, beklenen, haftalık 45 saati aşan süre (Pazartesi–Pazar; hafta bittiği ayın çıktısına yazılır; yalnızca TR), tatilde çalışma, izinli / raporlu / devamsız gün, açıklanmamış süre (bilgi); günlük görünümde geliş-çıkış çalışanın yerel saatiyle. Kaynak kapanmış günlerin özetleri; `kesin` ay bitip kuyruk boşalınca true. CSV Excel uyumlu (UTF-8 BOM, `;`), başlıklar ve sayılar isteyenin dil ve bölge tercihine göre; XLSX iki sayfalı (özet, günlük; dondurulmuş kalın başlık, biçimli sayı hücreleri), bağımlılıksız yazıcı `server/src/reports/xlsx.ts` (Node zlib); her çıktı `audit_log`'a (`BORDRO_CIKTISI`)
 - Birimlere harcanan zaman (`GET /crm-reports/time-by?boyut=musteri|proje|departman|is_turu&from=&to=&birim=&format=json|csv|xlsx`; yalnızca yöneticiler, yalnızca yönettikleri birimler ve alt birimleri, vekaletler dahil; şirket toplamını kök birimi yöneten genel müdür görür): kırılım başına saat, kişi sayısı ve dönemsel eğilim (aralık ≤ 62 gün ise haftalık, değilse aylık seri; en fazla 366 gün). Kaynak kapanmış günlerin `time_entries` aralıkları, mola hariç; her aralık yazıldığı tarihteki birime aittir (ekip değişince geçmiş kaymaz). Müşteri: görevin, toplantının ya da (dağıtılmamış saha aralığında) onaylı saha gününün CRM müşterisi; proje: görevin ya da toplantının; departman: ekibin bağlı olduğu departman. Etiketsiz süre `anahtar: null` satırında. CSV/XLSX bordroyla aynı kurallarla; her çıktı `audit_log`'a (`ZAMAN_RAPORU`)
 - Müşteri kartında zaman (`GET /crm-reports/customers/{musteri}?birim=`; aynı yetki ve kapsam): bu ay (izleyenin saat dilimiyle) ve toplam süre, kişi sayısı, ilk/son tarih, en çok zaman alan 10 görev (atanan, durum, bu ayki süre), göreve bağlı olmayan süre (etiketli toplantı, dağıtılmamış saha) ve son 20 onaylı saha ziyareti (ziyaret günü kapsamdaki bir birimde olan çalışanlardan). `sirket_geneli: true` yalnızca kök birimi yönetene (genel müdür); her açılış `audit_log`'a (`MUSTERI_ZAMANI`)

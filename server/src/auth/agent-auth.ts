@@ -13,6 +13,7 @@
  */
 import { sql } from "drizzle-orm";
 import type { FastifyReply, FastifyRequest } from "fastify";
+import { DEVICE_DELETED_CODE, DEVICE_DISABLED_CODE } from "@gtts/api";
 import { queryRows, type Db } from "../db/client.js";
 import { verifyDeviceCertificate, type DeviceCa } from "./device-ca.js";
 import { bearer, verifyCrmToken, type UserAuthOptions } from "./user-token.js";
@@ -90,9 +91,12 @@ export function requireDevice(db: Db, opts: AgentAuthOptions | null) {
     const cert = await verifyDeviceCertificate(opts.ca, new Uint8Array(der));
     if (!cert) return reply.code(401).send({ hata: "Cihaz sertifikası geçersiz" });
 
-    const [device] = await queryRows<AuthDevice & { aktif: boolean; parmakizi: string; onceki: string | null; crm: string; calisanAktif: boolean }>(
+    const [device] = await queryRows<
+      AuthDevice & { aktif: boolean; silindi: boolean; parmakizi: string; onceki: string | null; crm: string; calisanAktif: boolean }
+    >(
       db,
       sql`SELECT d.id, d.employee_id AS "employeeId", d.office_id AS "officeId", d.sahiplik, d.aktif,
+                 d.silinme_zamani IS NOT NULL AS silindi,
                  d.sertifika_parmakizi AS parmakizi, d.onceki_parmakizi AS onceki,
                  e.crm_personel_id AS crm, e.aktif AS "calisanAktif"
           FROM devices d JOIN employees e ON e.id = d.employee_id
@@ -103,12 +107,30 @@ export function requireDevice(db: Db, opts: AgentAuthOptions | null) {
     if (!device || (device.parmakizi !== cert.fingerprint && device.onceki !== cert.fingerprint)) {
       return reply.code(401).send({ hata: "Cihaz kayıtlı değil" });
     }
-    if (!device.aktif || !device.calisanAktif) return reply.code(403).send({ hata: "Cihaz devre dışı" });
+    // Uzaktan komutlar: sertifika cihaza ait olduğunu kanıtlar; token beklenmez (oturumu kapanmış ajan da
+    // komutu alır). Komutun ulaştığı an panelde gösterilir.
+    if (device.silindi) {
+      await commandDelivered(db, device.id);
+      return reply.code(410).send({ hata: "Cihaz yönetici tarafından silindi", kod: DEVICE_DELETED_CODE });
+    }
+    if (!device.aktif) {
+      await commandDelivered(db, device.id);
+      return reply.code(403).send({ hata: "Cihaz yönetici tarafından devre dışı bırakıldı", kod: DEVICE_DISABLED_CODE });
+    }
+    if (!device.calisanAktif) return reply.code(403).send({ hata: "Çalışanın kaydı kapalı", kod: DEVICE_DISABLED_CODE });
 
     const sub = await agentToken(opts, req);
     if (!sub) return reply.code(401).send({ hata: "Geçerli bir ajan token'ı gerekli" });
     if (sub !== device.crm) return reply.code(403).send({ hata: "Token cihazın sahibine ait değil" });
 
+    await db.execute(sql`
+      UPDATE devices SET son_baglanti = now()
+      WHERE id = ${device.id} AND (son_baglanti IS NULL OR son_baglanti < now() - interval '1 minute')`);
     req.authDevice = { id: device.id, employeeId: device.employeeId, officeId: device.officeId, sahiplik: device.sahiplik, fingerprint: cert.fingerprint };
   };
+}
+
+/** Devre dışı bırakma / silme komutunun cihaza ilk ulaştığı anı yazar. */
+async function commandDelivered(db: Db, deviceId: string) {
+  await db.execute(sql`UPDATE devices SET komut_iletildi = now() WHERE id = ${deviceId} AND komut_iletildi IS NULL`);
 }

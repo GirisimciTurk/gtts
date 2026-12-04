@@ -44,6 +44,9 @@ pub async fn run(config: &Config, sahiplik: Ownership) -> anyhow::Result<()> {
     println!("Giriş yapıldı. Cihaz kaydediliyor…");
     let info = complete(config, &state, sahiplik, tokens).await?;
     println!("Cihaz kaydedildi: {} ({}).", info.device_id, sahiplik.as_str());
+    // Uzaktan silinmiş bilgisayar yeniden kaydedildi: servis yeniden başlayabilir.
+    #[cfg(windows)]
+    crate::config::registry::delete_hklm_key(crate::service::SILINDI_ANAHTARI);
     if info.ofis_id.is_none() {
         println!("Not: personel kartınızda ofis tanımlı değil; ofis eşlemesi yapılamayacak.");
     }

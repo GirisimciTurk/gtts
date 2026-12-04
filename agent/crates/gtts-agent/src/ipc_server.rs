@@ -17,14 +17,20 @@ use std::sync::{
 use anyhow::Context;
 use gtts_agent_core::{
     event::{AgentEvent, EventType},
-    ipc::{ATTACHMENT_CHUNK, ATTACHMENT_MAX, Message, PROTOCOL_VERSION, Request, Status, api_path_allowed, attachment_query_allowed},
+    ipc::{
+        ATTACHMENT_CHUNK, ATTACHMENT_MAX, CloseReason, Message, PROTOCOL_VERSION, Request, Status, api_path_allowed,
+        attachment_query_allowed,
+    },
 };
 use tokio::{
     io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt, BufReader},
     sync::{broadcast, mpsc},
 };
 
-use crate::{gate::Gate, sender::Sender};
+use crate::{
+    gate::Gate,
+    sender::{Remote, Sender},
+};
 
 /// Bir mesajın en fazla boyutu (bayt); daha uzun satır bağlantıyı kapatır.
 const MAX_LINE: usize = 256 * 1024;
@@ -60,6 +66,15 @@ impl IpcState {
             toplaniyor: self.gate.is_open(),
             bosta_esigi_sn: self.gate.idle_threshold_sn(),
             sunucuya_bagli: self.sender.is_connected(),
+        }
+    }
+
+    /// Cihaz uzaktan devre dışı bırakıldıysa ya da silindiyse tepsiye gidecek kapat talebi.
+    pub fn close_request(&self) -> Option<Message> {
+        match self.sender.remote_now() {
+            Remote::Normal => None,
+            Remote::Disabled(mesaj) => Some(Message::Kapat { neden: CloseReason::DevreDisi, mesaj }),
+            Remote::Deleted(mesaj) => Some(Message::Kapat { neden: CloseReason::Silindi, mesaj }),
         }
     }
 }
@@ -163,6 +178,10 @@ async fn serve<S: AsyncRead + AsyncWrite + Send + 'static>(stream: S, state: Arc
     let mut uploads = std::collections::HashMap::<u64, Upload>::new();
 
     send(&mut write, &Message::Durum(state.status())).await?;
+    // Devre dışı cihazda tepsi her bağlandığında (oturum açılışı, yeniden başlatma) kapanır.
+    if let Some(kapat) = state.close_request() {
+        send(&mut write, &kapat).await?;
+    }
     loop {
         tokio::select! {
             line = lines.next_line() => {

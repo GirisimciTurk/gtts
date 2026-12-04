@@ -65,6 +65,19 @@ pub enum Message {
     Pencere { pencere: WindowKind, tarih: String },
     /// İstek reddedildi (ör. izin verilmeyen yol, eski sürüm).
     Hata { mesaj: String },
+    /// Masaüstü uygulamaları (tepsi ve açık pencereler) kapanmalı: yönetici cihazı uzaktan devre dışı
+    /// bıraktı ya da sildi. Devre dışı cihazda tepsi bağlandığı her seferde bunu yeniden alır.
+    Kapat { neden: CloseReason, mesaj: String },
+}
+
+/// Masaüstü uygulamalarının kapatılma nedeni.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum CloseReason {
+    /// Cihaz devre dışı: kayıt durdu; yeniden etkinleştirilince ajan devam eder.
+    DevreDisi,
+    /// Cihaz silindi: bu bilgisayardaki GTTS kimliği silindi, ajan durdu.
+    Silindi,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

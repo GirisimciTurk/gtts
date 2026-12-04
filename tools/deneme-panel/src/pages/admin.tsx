@@ -1,10 +1,10 @@
 import type { AdminHealthResponse, AdminOfficesResponse, AdminDevicesResponse, ManagedEmployeesResponse, MyNetworkResponse, OfficeNetworkSuggestions } from "@gtts/api";
 import type { z } from "zod";
-import { Building2, CircleCheck, Laptop, Monitor, OctagonAlert, Pencil, Plus, Save, TriangleAlert } from "lucide-react";
-import { useState, type FormEvent } from "react";
+import { Building2, CircleCheck, Clock, Laptop, Monitor, OctagonAlert, PauseCircle, Pencil, PlayCircle, Plus, Save, Settings2, Trash2, TriangleAlert } from "lucide-react";
+import { useState, type FormEvent, type ReactNode } from "react";
 import { send, useApi } from "../api";
 import { Feedback, useAction } from "../components/action";
-import { Async, Avatar, Badge, Button, Card, Drawer, Empty, Field, Input, Meter, PageHeader, RefreshButton, Segmented, Select, Stat, Table, Td } from "../components/ui";
+import { Async, Avatar, Badge, Button, Card, Drawer, Empty, Field, Input, Meter, Notice, PageHeader, RefreshButton, Segmented, Select, Stat, Table, Td } from "../components/ui";
 import { goreli, sure, zamanDamgasi } from "../format";
 
 type Devices = z.infer<typeof AdminDevicesResponse>;
@@ -13,65 +13,250 @@ type Health = z.infer<typeof AdminHealthResponse>;
 
 const PLATFORM = { windows: "Windows", linux: "Linux", macos: "macOS" } as const;
 
+type Device = Devices["cihazlar"][number];
+type DeviceFilter = "ETKIN" | "DEVRE_DISI" | "SILINDI" | "HEPSI";
+
+const DURUM = {
+  ETKIN: { ad: "Etkin", tone: "good", icon: <CircleCheck size={12} /> },
+  DEVRE_DISI: { ad: "Devre dışı", tone: "warning", icon: <PauseCircle size={12} /> },
+  SILINDI: { ad: "Silindi", tone: "critical", icon: <Trash2 size={12} /> },
+} as const;
+
+/** Devre dışı bırakma / silme komutu cihaza ulaştı mı (ajan bir sonraki bağlantısında öğrenir). */
+function CommandState({ c }: { c: Device }) {
+  if (c.durum === "ETKIN") return null;
+  return c.komut_iletildi ? (
+    <div className="text-xs text-ink-2">
+      {c.durum === "SILINDI" ? "Cihazdaki kimlik silindi" : "Cihaza iletildi"} · {goreli(c.komut_iletildi)}
+    </div>
+  ) : (
+    <div className="flex items-center gap-1 text-xs text-ink-2">
+      <Clock size={11} /> Cihazın bağlanması bekleniyor
+    </div>
+  );
+}
+
 export function DevicesPage() {
   const state = useApi<Devices>("admin/devices");
+  const [filtre, setFiltre] = useState<DeviceFilter>("ETKIN");
+  const [secili, setSecili] = useState<string | null>(null);
+  const cihazlar = state.data?.cihazlar ?? [];
+  const sayi = (d: Device["durum"]) => cihazlar.filter((c) => c.durum === d).length;
+  const gorunen = cihazlar.filter((c) => filtre === "HEPSI" || c.durum === filtre);
+  const acik = cihazlar.find((c) => c.id === secili) ?? null;
   return (
     <>
-      <PageHeader title="Cihazlar" description="Kayıtlı ajanlar. Devre dışı bırakılan cihazın sertifikası anında geçersiz olur.">
+      <PageHeader
+        title="Cihazlar"
+        description="Kayıtlı ajanlar. Cihazı uzaktan devre dışı bırakabilir ya da silebilirsiniz: sertifikası hemen geçersiz olur, cihazdaki uygulama bir sonraki bağlantısında (birkaç dakika içinde) kapanır."
+      >
         <RefreshButton onClick={state.reload} loading={state.loading} />
       </PageHeader>
       <Async state={state}>
         {(d) => (
           <Card>
             {d.cihazlar.length === 0 ? (
-              <Empty title="Kayıtlı cihaz yok">Ajan kurulup `gtts-agent register` ile kayıt olunca burada görünür.</Empty>
+              <Empty title="Kayıtlı cihaz yok">Ajan kurulup kayıt olunca burada görünür.</Empty>
             ) : (
-              <Table head={["Cihaz", "Sahibi", "Sahiplik", "Ofis", "Kayıt", "Sertifika bitişi", "Durum"]}>
-                {d.cihazlar.map((c) => {
-                  const ad = c.sahip.ad_soyad ?? c.sahip.crm_personel_id;
-                  return (
-                    <tr key={c.id}>
-                      <Td>
-                        <div className="flex items-center gap-2.5">
-                          <div className="grid h-8 w-8 place-items-center rounded-lg bg-ink/5 text-ink-2">
-                            {c.platform === "windows" ? <Monitor size={15} /> : <Laptop size={15} />}
-                          </div>
-                          <div>
-                            <div className="font-medium">{c.cihaz_adi ?? "—"}</div>
-                            <div className="text-xs text-ink-2">{PLATFORM[c.platform]}</div>
-                          </div>
-                        </div>
-                      </Td>
-                      <Td>
-                        <div className="flex items-center gap-2 whitespace-nowrap">
-                          <Avatar name={ad} size={26} />
-                          {ad}
-                        </div>
-                      </Td>
-                      <Td>{c.sahiplik === "SIRKET" ? "Şirket" : "Kişisel"}</Td>
-                      <Td>{c.ofis_kodu ?? "—"}</Td>
-                      <Td className="whitespace-nowrap text-ink-2">{zamanDamgasi(c.kayit_zamani)}</Td>
-                      <Td className="whitespace-nowrap text-ink-2">{zamanDamgasi(c.sertifika_bitis)}</Td>
-                      <Td>
-                        {c.aktif ? (
-                          <Badge tone="good" icon={<CircleCheck size={12} />}>
-                            Etkin
-                          </Badge>
-                        ) : (
-                          <Badge tone="critical" icon={<OctagonAlert size={12} />}>
-                            Devre dışı
-                          </Badge>
-                        )}
-                      </Td>
-                    </tr>
-                  );
-                })}
-              </Table>
+              <div className="space-y-4">
+                <Segmented
+                  value={filtre}
+                  onChange={setFiltre}
+                  options={[
+                    { value: "ETKIN", label: `Etkin (${sayi("ETKIN")})` },
+                    { value: "DEVRE_DISI", label: `Devre dışı (${sayi("DEVRE_DISI")})` },
+                    { value: "SILINDI", label: `Silinen (${sayi("SILINDI")})` },
+                    { value: "HEPSI", label: "Tümü" },
+                  ]}
+                />
+                {gorunen.length === 0 ? (
+                  <Empty title="Bu durumda cihaz yok" />
+                ) : (
+                  <Table head={["Cihaz", "Sahibi", "Ofis", "Son bağlantı", "Durum", ""]}>
+                    {gorunen.map((c) => {
+                      const ad = c.sahip.ad_soyad ?? c.sahip.crm_personel_id;
+                      const durum = DURUM[c.durum];
+                      return (
+                        <tr key={c.id}>
+                          <Td>
+                            <div className="flex items-center gap-2.5">
+                              <div className="grid h-8 w-8 place-items-center rounded-lg bg-ink/5 text-ink-2">
+                                {c.platform === "windows" ? <Monitor size={15} /> : <Laptop size={15} />}
+                              </div>
+                              <div>
+                                <div className="font-medium">{c.cihaz_adi ?? "—"}</div>
+                                <div className="text-xs text-ink-2">
+                                  {PLATFORM[c.platform]} · {c.sahiplik === "SIRKET" ? "Şirket" : "Kişisel"}
+                                </div>
+                              </div>
+                            </div>
+                          </Td>
+                          <Td>
+                            <div className="flex items-center gap-2 whitespace-nowrap">
+                              <Avatar name={ad} size={26} />
+                              {ad}
+                            </div>
+                          </Td>
+                          <Td>{c.ofis_kodu ?? "—"}</Td>
+                          <Td className="whitespace-nowrap text-ink-2">{c.son_baglanti ? goreli(c.son_baglanti) : "—"}</Td>
+                          <Td>
+                            <div className="space-y-0.5">
+                              <Badge tone={durum.tone} icon={durum.icon}>
+                                {durum.ad}
+                              </Badge>
+                              <CommandState c={c} />
+                            </div>
+                          </Td>
+                          <Td className="text-right">
+                            <Button variant="ghost" onClick={() => setSecili(c.id)}>
+                              <Settings2 size={14} /> Yönet
+                            </Button>
+                          </Td>
+                        </tr>
+                      );
+                    })}
+                  </Table>
+                )}
+              </div>
             )}
           </Card>
         )}
       </Async>
+      <Drawer
+        open={!!acik}
+        onClose={() => setSecili(null)}
+        title={acik ? (acik.cihaz_adi ?? "Cihaz") : ""}
+        subtitle={acik ? `${PLATFORM[acik.platform]} · ${acik.sahip.ad_soyad ?? acik.sahip.crm_personel_id}` : undefined}
+      >
+        {acik && <DeviceManage key={acik.id} c={acik} onChanged={state.reload} />}
+      </Drawer>
     </>
+  );
+}
+
+function DeviceManage({ c, onChanged }: { c: Device; onChanged: () => void }) {
+  const a = useAction();
+  const [gerekce, setGerekce] = useState("");
+  const [silOnay, setSilOnay] = useState(false);
+  const [mod, setMod] = useState<"devre" | "sil" | null>(null);
+  const yol = `admin/devices/${c.id}`;
+  const gerekceGecerli = gerekce.trim().length >= 3;
+  const yap = async (fn: () => Promise<unknown>, ok: string) => {
+    if (await a.run(fn, ok)) {
+      setMod(null);
+      setGerekce("");
+      setSilOnay(false);
+      onChanged();
+    }
+  };
+  const satir = (k: string, v: ReactNode) => (
+    <div className="flex justify-between gap-4 py-1.5 text-sm">
+      <dt className="text-ink-2">{k}</dt>
+      <dd className="text-right">{v}</dd>
+    </div>
+  );
+  return (
+    <div className="space-y-5">
+      <dl className="divide-y divide-hairline">
+        {satir("Durum", <Badge tone={DURUM[c.durum].tone} icon={DURUM[c.durum].icon}>{DURUM[c.durum].ad}</Badge>)}
+        {satir("Sahiplik", c.sahiplik === "SIRKET" ? "Şirket cihazı" : "Kişisel cihaz")}
+        {satir("Ofis", c.ofis_kodu ?? "—")}
+        {satir("Kayıt", zamanDamgasi(c.kayit_zamani))}
+        {satir("Sertifika bitişi", zamanDamgasi(c.sertifika_bitis))}
+        {satir("Son bağlantı", c.son_baglanti ? zamanDamgasi(c.son_baglanti) : "—")}
+        {c.durum !== "ETKIN" && satir("Devre dışı", `${zamanDamgasi(c.devre_disi_zamani)}${c.devre_disi_gerekce ? ` · ${c.devre_disi_gerekce}` : ""}`)}
+        {c.durum === "SILINDI" && satir("Silindi", `${zamanDamgasi(c.silinme_zamani)}${c.silinme_gerekce ? ` · ${c.silinme_gerekce}` : ""}`)}
+        {c.durum !== "ETKIN" && satir("Komut", c.komut_iletildi ? `Cihaza iletildi · ${zamanDamgasi(c.komut_iletildi)}` : "Cihazın bağlanması bekleniyor")}
+      </dl>
+
+      <Feedback a={a} />
+
+      {c.durum === "SILINDI" ? (
+        <Notice tone="info">
+          Silinen cihaz geri getirilemez. Geçmiş kayıtlar sunucuda saklama süresi boyunca kalır. Bilgisayar yeniden kaydedilirse
+          yeni bir cihaz olarak görünür.
+        </Notice>
+      ) : (
+        <div className="space-y-3">
+          {c.durum === "ETKIN" && mod !== "devre" && (
+            <ActionRow
+              title="Devre dışı bırak"
+              text="Kayıt durur; çalışanın bilgisayarındaki GTTS tepsisi ve pencereleri kapanır. İstediğiniz zaman yeniden etkinleştirebilirsiniz."
+              button={<Button onClick={() => (a.clear(), setMod("devre"))}><PauseCircle size={14} /> Devre dışı bırak</Button>}
+            />
+          )}
+          {c.durum === "DEVRE_DISI" && (
+            <ActionRow
+              title="Yeniden etkinleştir"
+              text="Ajan en geç 5 dakika içinde fark eder ve kayda devam eder. Windows'ta tepsi kendiliğinden açılır; Linux'ta bir sonraki oturum açılışında."
+              button={
+                <Button variant="primary" disabled={a.busy} onClick={() => yap(() => send("POST", `${yol}/enable`), "Cihaz yeniden etkinleştirildi")}>
+                  <PlayCircle size={14} /> Etkinleştir
+                </Button>
+              }
+            />
+          )}
+          {mod === "devre" && (
+            <form
+              className="space-y-3 rounded-lg border border-hairline p-4"
+              onSubmit={(e: FormEvent) => {
+                e.preventDefault();
+                if (gerekceGecerli) void yap(() => send("POST", `${yol}/disable`, { gerekce: gerekce.trim() }), "Cihaz devre dışı bırakıldı");
+              }}
+            >
+              <Field label="Gerekçe" hint="Denetim kaydına yazılır (en az 3 karakter).">
+                <Input autoFocus maxLength={300} value={gerekce} placeholder="ör. Bilgisayar kayboldu" onChange={(e) => setGerekce(e.target.value)} />
+              </Field>
+              <div className="flex justify-end gap-2">
+                <Button variant="ghost" onClick={() => setMod(null)}>Vazgeç</Button>
+                <Button type="submit" variant="primary" disabled={!gerekceGecerli || a.busy}>Devre dışı bırak</Button>
+              </div>
+            </form>
+          )}
+          {mod !== "sil" ? (
+            <ActionRow
+              title="Cihazı sil"
+              text="Geri alınamaz. Cihazın bilgisayarındaki GTTS kimliği (anahtar, oturum, gönderilmemiş kayıtlar) silinir ve uygulama kapanır. Sunucudaki geçmiş kayıtlar silinmez."
+              button={<Button variant="danger" onClick={() => (a.clear(), setMod("sil"))}><Trash2 size={14} /> Sil</Button>}
+            />
+          ) : (
+            <form
+              className="space-y-3 rounded-lg border border-critical/40 p-4"
+              onSubmit={(e: FormEvent) => {
+                e.preventDefault();
+                if (gerekceGecerli && silOnay) void yap(() => send("POST", `${yol}/delete`, { gerekce: gerekce.trim() }), "Cihaz silindi");
+              }}
+            >
+              <Field label="Gerekçe" hint="Denetim kaydına yazılır (en az 3 karakter).">
+                <Input autoFocus maxLength={300} value={gerekce} placeholder="ör. Çalışan ayrıldı, bilgisayar iade edildi" onChange={(e) => setGerekce(e.target.value)} />
+              </Field>
+              <label className="flex items-start gap-2 text-sm">
+                <input type="checkbox" className="mt-0.5" checked={silOnay} onChange={(e) => setSilOnay(e.target.checked)} />
+                <span>
+                  <b>{c.cihaz_adi ?? "Bu cihaz"}</b> kalıcı olarak silinsin; bu işlem geri alınamaz.
+                </span>
+              </label>
+              <div className="flex justify-end gap-2">
+                <Button variant="ghost" onClick={() => setMod(null)}>Vazgeç</Button>
+                <Button type="submit" variant="danger" disabled={!gerekceGecerli || !silOnay || a.busy}>Kalıcı olarak sil</Button>
+              </div>
+            </form>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ActionRow({ title, text, button }: { title: string; text: string; button: ReactNode }) {
+  return (
+    <div className="flex items-start justify-between gap-4 rounded-lg border border-hairline p-4">
+      <div className="min-w-0">
+        <div className="text-sm font-medium">{title}</div>
+        <p className="mt-0.5 text-xs text-ink-2">{text}</p>
+      </div>
+      <div className="shrink-0">{button}</div>
+    </div>
   );
 }
 

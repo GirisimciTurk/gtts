@@ -15,6 +15,7 @@ import {
   AdminOfficeUpsert,
   AdminHealthResponse,
   AdminOfficesResponse,
+  DeleteDeviceRequest,
   DisableDeviceRequest,
   ErrorResponse,
   MyNetworkResponse,
@@ -152,18 +153,20 @@ export const adminRoutes = (db: Db, auth: UserAuthOptions | null, health: AdminH
 
     app.get(
       "/admin/devices",
-      { schema: { tags: ["yönetim"], summary: "Kayıtlı cihazlar", security, response: { 200: AdminDevicesResponse, ...errors } } },
+      { schema: { tags: ["yönetim"], summary: "Kayıtlı cihazlar (silinenler dahil)", security, response: { 200: AdminDevicesResponse, ...errors } } },
       async () => {
         const rows = await queryRows<{
           id: string; crm_personel_id: string; ad_soyad: string | null; platform: "windows" | "macos" | "linux";
           sahiplik: "SIRKET" | "KISISEL"; cihaz_adi: string | null; ofis_kodu: string | null; kayit_zamani: Date;
           sertifika_bitis: Date | null; aktif: boolean; devre_disi_zamani: Date | null; devre_disi_gerekce: string | null;
+          silinme_zamani: Date | null; silinme_gerekce: string | null; komut_iletildi: Date | null; son_baglanti: Date | null;
         }>(
           db,
           sql`SELECT d.id, e.crm_personel_id, e.ad_soyad, d.platform, d.sahiplik, d.cihaz_adi, o.kod AS ofis_kodu,
-                     d.kayit_zamani, d.sertifika_bitis, d.aktif, d.devre_disi_zamani, d.devre_disi_gerekce
+                     d.kayit_zamani, d.sertifika_bitis, d.aktif, d.devre_disi_zamani, d.devre_disi_gerekce,
+                     d.silinme_zamani, d.silinme_gerekce, d.komut_iletildi, d.son_baglanti
               FROM devices d JOIN employees e ON e.id = d.employee_id LEFT JOIN offices o ON o.id = d.office_id
-              ORDER BY d.aktif DESC, e.ad_soyad NULLS LAST, d.kayit_zamani DESC`,
+              ORDER BY d.silinme_zamani IS NOT NULL, d.aktif DESC, e.ad_soyad NULLS LAST, d.kayit_zamani DESC`,
         );
         return {
           cihazlar: rows.map((r) => ({
@@ -176,30 +179,45 @@ export const adminRoutes = (db: Db, auth: UserAuthOptions | null, health: AdminH
             kayit_zamani: r.kayit_zamani.toISOString(),
             sertifika_bitis: iso(r.sertifika_bitis),
             aktif: r.aktif,
+            durum: r.silinme_zamani ? ("SILINDI" as const) : r.aktif ? ("ETKIN" as const) : ("DEVRE_DISI" as const),
             devre_disi_zamani: iso(r.devre_disi_zamani),
             devre_disi_gerekce: r.devre_disi_gerekce,
+            silinme_zamani: iso(r.silinme_zamani),
+            silinme_gerekce: r.silinme_gerekce,
+            komut_iletildi: iso(r.komut_iletildi),
+            son_baglanti: iso(r.son_baglanti),
           })),
         };
       },
     );
+
+    /** Cihaz yoksa 404, silinmişse 409 (silinen cihaz değiştirilemez). */
+    const liveDevice = async (id: string) => {
+      const [d] = await queryRows<{ silindi: boolean }>(db, sql`SELECT silinme_zamani IS NOT NULL AS silindi FROM devices WHERE id = ${id}`);
+      if (!d) throw new HttpError(404, "Cihaz bulunamadı");
+      if (d.silindi) throw new HttpError(409, "Cihaz silinmiş; değiştirilemez");
+    };
 
     app.post(
       "/admin/devices/:id/disable",
       {
         schema: {
           tags: ["yönetim"],
-          summary: "Cihazı devre dışı bırakır; sertifikası anında geçersiz olur",
+          summary: "Cihazı uzaktan devre dışı bırakır",
+          description:
+            "Sertifikası anında geçersiz olur. Ajan bir sonraki bağlantısında (en geç birkaç dakika) olay toplamayı durdurur, " +
+            "masaüstü uygulamalarını kapatır ve yeniden etkinleştirilmeyi bekler.",
           security,
           params: AdminDeviceParams,
           body: DisableDeviceRequest,
-          response: { 204: z.null(), ...errors },
+          response: { 204: z.null(), ...errors, 409: ErrorResponse },
         },
       },
       async (req, reply) => {
-        const res = await db.execute(sql`
-          UPDATE devices SET aktif = false, devre_disi_zamani = now(), devre_disi_gerekce = ${req.body.gerekce}
+        await liveDevice(req.params.id);
+        await db.execute(sql`
+          UPDATE devices SET aktif = false, devre_disi_zamani = now(), devre_disi_gerekce = ${req.body.gerekce}, komut_iletildi = NULL
           WHERE id = ${req.params.id}`);
-        if (!res.rowCount) throw new HttpError(404, "Cihaz bulunamadı");
         await audit(db, req.authUser!.employeeId, "CIHAZ_DEVRE_DISI", `device:${req.params.id}`, { gerekce: req.body.gerekce });
         return reply.code(204).send(null);
       },
@@ -208,13 +226,48 @@ export const adminRoutes = (db: Db, auth: UserAuthOptions | null, health: AdminH
     app.post(
       "/admin/devices/:id/enable",
       {
-        schema: { tags: ["yönetim"], summary: "Devre dışı cihazı yeniden etkinleştirir", security, params: AdminDeviceParams, response: { 204: z.null(), ...errors } },
+        schema: {
+          tags: ["yönetim"],
+          summary: "Devre dışı cihazı yeniden etkinleştirir",
+          description: "Ajan 5 dakika içinde fark eder ve toplamaya devam eder. Silinen cihaz etkinleştirilemez (409).",
+          security,
+          params: AdminDeviceParams,
+          response: { 204: z.null(), ...errors, 409: ErrorResponse },
+        },
       },
       async (req, reply) => {
-        const res = await db.execute(sql`
-          UPDATE devices SET aktif = true, devre_disi_zamani = NULL, devre_disi_gerekce = NULL WHERE id = ${req.params.id}`);
-        if (!res.rowCount) throw new HttpError(404, "Cihaz bulunamadı");
+        await liveDevice(req.params.id);
+        await db.execute(sql`
+          UPDATE devices SET aktif = true, devre_disi_zamani = NULL, devre_disi_gerekce = NULL, komut_iletildi = NULL
+          WHERE id = ${req.params.id}`);
         await audit(db, req.authUser!.employeeId, "CIHAZ_ETKIN", `device:${req.params.id}`, {});
+        return reply.code(204).send(null);
+      },
+    );
+
+    app.post(
+      "/admin/devices/:id/delete",
+      {
+        schema: {
+          tags: ["yönetim"],
+          summary: "Cihazı uzaktan siler (geri alınamaz)",
+          description:
+            "Sertifikası kalıcı olarak geçersiz olur. Ajan bir sonraki bağlantısında masaüstü uygulamalarını kapatır, " +
+            "bilgisayardaki GTTS kimliğini (anahtar, sertifika, oturum, gönderilmemiş olaylar) siler ve durur. " +
+            "Sunucudaki geçmiş kayıtlar silinmez. Bilgisayar yeniden kaydedilirse yeni bir cihaz olur.",
+          security,
+          params: AdminDeviceParams,
+          body: DeleteDeviceRequest,
+          response: { 204: z.null(), ...errors, 409: ErrorResponse },
+        },
+      },
+      async (req, reply) => {
+        await liveDevice(req.params.id);
+        await db.execute(sql`
+          UPDATE devices SET aktif = false, devre_disi_zamani = coalesce(devre_disi_zamani, now()),
+                 silinme_zamani = now(), silinme_gerekce = ${req.body.gerekce}, komut_iletildi = NULL
+          WHERE id = ${req.params.id}`);
+        await audit(db, req.authUser!.employeeId, "CIHAZ_SILINDI", `device:${req.params.id}`, { gerekce: req.body.gerekce });
         return reply.code(204).send(null);
       },
     );
