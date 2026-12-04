@@ -23,6 +23,7 @@ import { loadDayCalendars, loadEmployees } from "../compute/recompute.js";
 import { subtract } from "../compute/intervals.js";
 import { businessDayOf, businessDayWindow, localRange, type Interval } from "../compute/tz.js";
 import type { Mailer } from "./email-digest.js";
+import type { Pingable } from "../attachments/scanner.js";
 
 /** Advisory lock anahtarı ("GTTS" + iş no). */
 const LOCK_KEY = 0x47545453_02;
@@ -34,7 +35,10 @@ const CLOSED_RETENTION_DAYS = 365;
 export const BACKUP_MAX_AGE_MS = 26 * 3600 * 1000;
 const FIRST_BACKUP_GRACE_MS = 2 * 3600 * 1000;
 
-export type AlarmType = "OFIS_SESSIZ" | "DEPO_DOLULUK" | "YEDEK";
+/** Virüs tarayıcısı bu kadar süredir yanıt vermiyorsa alarm (açılışta imza yüklemesi ~1 dk sürer). */
+export const SCANNER_DOWN_MS = 5 * 60 * 1000;
+
+export type AlarmType = "OFIS_SESSIZ" | "DEPO_DOLULUK" | "YEDEK" | "VIRUS_TARAYICI";
 type Detail = Record<string, string | number | null>;
 
 export interface HealthOptions {
@@ -45,6 +49,33 @@ export interface HealthOptions {
   recipients?: readonly string[];
   /** Günlük yedek bekleniyor mu (yedek servisi kurulu); verilirse sunucunun açılış zamanı. */
   backupExpectedSince?: Date | null;
+  /** Ek yüklemelerini tarayan ClamAV; verilirse her çalışmada yoklanır. */
+  scanner?: ScannerWatch | null;
+}
+
+/**
+ * Virüs tarayıcısının izlenmesi. Tarayıcı yanıt vermezse ek yüklemeleri reddedilir (kapalı başarısızlık);
+ * kapsayıcı ayakta görünse de clamd ölmüş olabilir (ör. imza güncellemesinde bellek sınırı).
+ */
+export class ScannerWatch {
+  private sonYanit: Date;
+  /** `baslangic`: sunucunun açılışı; tarayıcı o andan beri hiç yanıt vermediyse süre oradan sayılır. */
+  constructor(
+    private readonly scanner: Pingable,
+    baslangic: Date,
+  ) {
+    this.sonYanit = baslangic;
+  }
+
+  async yokla(now: Date): Promise<{ yanit: true } | { yanit: false; sonYanit: Date; hata: string }> {
+    try {
+      await this.scanner.ping();
+      this.sonYanit = now;
+      return { yanit: true };
+    } catch (err) {
+      return { yanit: false, sonYanit: this.sonYanit, hata: err instanceof Error ? err.message : String(err) };
+    }
+  }
 }
 
 /** Son yedek durumu (sağlık işi ve GET /admin/health). */
@@ -171,6 +202,17 @@ async function runLocked(db: Db, opts: HealthOptions, now: Date, log: FastifyBas
     });
   }
 
+  if (opts.scanner) {
+    const s = await opts.scanner.yokla(now);
+    if (!s.yanit && (isOpen("VIRUS_TARAYICI", "clamav") || now.getTime() - s.sonYanit.getTime() >= SCANNER_DOWN_MS)) {
+      desired.set("VIRUS_TARAYICI|clamav", {
+        tur: "VIRUS_TARAYICI",
+        hedef: "clamav",
+        ayrinti: { son_yanit: s.sonYanit.toISOString(), hata: s.hata.slice(0, 300) },
+      });
+    }
+  }
+
   if (opts.backupExpectedSince) {
     const b = await backupStatus(db);
     const late = b.son_basarili
@@ -241,6 +283,14 @@ export function alarmMail(tur: AlarmType, hedef: string, ayrinti: Detail, acildi
           text: `${hedef} ofisinde mesai içinde ${ayrinti.beklenen_calisan ?? "?"} çalışan bekleniyor, ancak 15 dakikadır hiçbir ajandan olay gelmedi.\nSon olay: ${ayrinti.son_olay ?? "son 24 saatte yok"}\nOfisin ağ bağlantısını ve Zaman Servisine erişimi kontrol edin.\n\nAlarm zamanı: ${zaman}`,
         }
       : { subject: `GTTS alarmı kapandı: ${hedef} ofisi`, text: `${hedef} ofisi için açılan sessizlik alarmı kapandı.\n\nZaman: ${zaman}` };
+  }
+  if (tur === "VIRUS_TARAYICI") {
+    return acildi
+      ? {
+          subject: "GTTS alarmı: virüs tarayıcısı (ClamAV) yanıt vermiyor",
+          text: `Virüs tarayıcısı ${ayrinti.son_yanit ?? "?"} zamanından beri yanıt vermiyor; bu sürede ek yüklemeleri reddedilir.${ayrinti.hata ? `\nHata: ${ayrinti.hata}` : ""}\nGünlüğe bakın ve yeniden başlatın: docker compose logs clamav; docker compose restart clamav\n\nAlarm zamanı: ${zaman}`,
+        }
+      : { subject: "GTTS alarmı kapandı: virüs tarayıcısı", text: `Virüs tarayıcısı yeniden yanıt veriyor; ek yüklemeleri taranıyor.\n\nZaman: ${zaman}` };
   }
   if (tur === "YEDEK") {
     return acildi

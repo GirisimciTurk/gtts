@@ -495,12 +495,14 @@ const ALARM = {
   OFIS_SESSIZ: "Ofisten olay gelmiyor",
   DEPO_DOLULUK: "Ek deposu doluyor",
   YEDEK: "Günlük yedek alınamadı",
+  VIRUS_TARAYICI: "Virüs tarayıcısı yanıt vermiyor",
 } as const;
 
 const AYRINTI: Record<string, string> = {
   son_olay: "son olay",
   beklenen_calisan: "beklenen çalışan",
   oran: "doluluk",
+  son_yanit: "son yanıt",
 };
 
 function ayrintiDegeri(v: string | number | null): string {

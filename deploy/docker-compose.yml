@@ -171,8 +171,11 @@ services:
     restart: unless-stopped
     volumes:
       - clamavdb:/var/lib/clamav
-    # İmza veritabanı belleğe yüklenirken ~1 GB kullanır.
-    mem_limit: 1280m
+    # clamd imza veritabanını ~1 GB ile tutar. Günlük imza güncellemesinde freshclam yeni veritabanını
+    # denemek için, ardından clamd yeniden yüklerken ikinci bir kopya açar: anlık ~2,2 GB. 1280m sınırında
+    # güncelleme clamd'yi öldürüyordu (4 Aralık 2026) ve kapsayıcı ayakta göründüğü için tarama sessizce
+    # duruyordu; sağlık denetimi artık bunu alarmla bildirir (VIRUS_TARAYICI). Sınır yalnızca tavandır.
+    mem_limit: 3g
 
   # Deneme CRM'i (README → Deneme ortamı): gerçek CRM bağlanana kadar ürünü denemek için giriş, cihaz onayı,
   # personel aktarımı ve salt okunur deneme paneli. Yalnızca COMPOSE_PROFILES=deneme ile çalışır.

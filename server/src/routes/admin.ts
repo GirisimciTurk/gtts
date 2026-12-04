@@ -27,7 +27,7 @@ import { HttpError } from "../http-error.js";
 import { audit } from "../audit.js";
 import type { RequestStats } from "../metrics.js";
 import { lastClosedDay } from "../jobs/daily-compute.js";
-import { backupStatus, storageUsage } from "../jobs/system-health.js";
+import { backupStatus, storageUsage, type AlarmType } from "../jobs/system-health.js";
 import { RETENTION_YEARS } from "../destruction/person.js";
 import { currentNetwork } from "../agent/current-network.js";
 
@@ -45,7 +45,7 @@ export interface AdminHealthDeps {
 
 interface AlarmRow {
   id: string;
-  tur: "OFIS_SESSIZ" | "DEPO_DOLULUK";
+  tur: AlarmType;
   hedef: string;
   baslangic: Date;
   bitis: Date | null;

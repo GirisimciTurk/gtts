@@ -29221,7 +29221,8 @@
                                 "enum": [
                                   "OFIS_SESSIZ",
                                   "DEPO_DOLULUK",
-                                  "YEDEK"
+                                  "YEDEK",
+                                  "VIRUS_TARAYICI"
                                 ]
                               },
                               "hedef": {
@@ -29284,7 +29285,8 @@
                                 "enum": [
                                   "OFIS_SESSIZ",
                                   "DEPO_DOLULUK",
-                                  "YEDEK"
+                                  "YEDEK",
+                                  "VIRUS_TARAYICI"
                                 ]
                               },
                               "hedef": {

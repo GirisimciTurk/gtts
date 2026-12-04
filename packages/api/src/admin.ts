@@ -71,15 +71,16 @@ export const OfficeNetworkSuggestions = z.object({
 });
 
 /** Sistem sağlığı alarmları (şartname v2 → Operasyon → İzleme). */
-export const SYSTEM_ALARM_TYPES = ["OFIS_SESSIZ", "DEPO_DOLULUK", "YEDEK"] as const;
+export const SYSTEM_ALARM_TYPES = ["OFIS_SESSIZ", "DEPO_DOLULUK", "YEDEK", "VIRUS_TARAYICI"] as const;
 export const SystemAlarm = z.object({
   id: z.number().int(),
   /**
    * OFIS_SESSIZ: mesai içinde 15 dakikadır ofisten olay gelmiyor; DEPO_DOLULUK: ek deposu %80'i geçti;
-   * YEDEK: 26 saattir başarılı günlük yedek yok ya da son yedek başarısız.
+   * YEDEK: 26 saattir başarılı günlük yedek yok ya da son yedek başarısız; VIRUS_TARAYICI: ClamAV 5 dakikadır
+   * yanıt vermiyor (ek yüklemeleri reddedilir).
    */
   tur: z.enum(SYSTEM_ALARM_TYPES),
-  /** Ofis kodu, "ekler" ya da "gunluk". */
+  /** Ofis kodu, "ekler", "gunluk" ya da "clamav". */
   hedef: z.string(),
   baslangic: Timestamp,
   /** Kapanış zamanı; açık alarmda null. */

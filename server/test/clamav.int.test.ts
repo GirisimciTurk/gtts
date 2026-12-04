@@ -15,6 +15,11 @@ const eicar = () => Buffer.from(["X5O!P%@AP[4\\PZX54(P^)7CC)7}$", "EICAR-STANDAR
 describe.skipIf(!host)("ClamAV taraması (gerçek clamd)", () => {
   const scanner = new ClamdScanner(host!, port, 60_000);
 
+  it("PING'e PONG döner; kapalı adreste hata verir", async () => {
+    await expect(scanner.ping()).resolves.toBeUndefined();
+    await expect(new ClamdScanner("127.0.0.1", 1, 1_000).ping()).rejects.toThrow();
+  });
+
   it("temiz dosya geçer", async () => {
     expect(await scanner.scan(Buffer.from("%PDF-1.7\nkanıt\n"))).toEqual({ temiz: true });
   });

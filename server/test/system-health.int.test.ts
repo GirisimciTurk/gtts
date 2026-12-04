@@ -7,7 +7,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { buildApp } from "../src/app.js";
 import { createDb, type Db } from "../src/db/client.js";
 import { migrate } from "../src/db/migrate.js";
-import { runHealthChecks } from "../src/jobs/system-health.js";
+import { runHealthChecks, ScannerWatch } from "../src/jobs/system-health.js";
 import type { MailMessage, Mailer } from "../src/jobs/email-digest.js";
 import { createTestAuth, type TestAuth } from "./helpers/auth.js";
 
@@ -138,6 +138,34 @@ describe.skipIf(!url)("sistem sağlığı", () => {
     expect((await runHealthChecks(db, opts(), at("20:03"))).kapanan).toEqual([]);
     await pool.query(`UPDATE attachments SET boyut_bayt = 700 WHERE boyut_bayt = 760`);
     expect((await runHealthChecks(db, opts(), at("20:04"))).kapanan).toEqual([{ tur: "DEPO_DOLULUK", hedef: "ekler" }]);
+  });
+
+  it("virüs tarayıcısı 5 dakika yanıt vermezse alarm açılır, yanıt verince kapanır", async () => {
+    let ayakta = true;
+    const scanner = new ScannerWatch(
+      {
+        ping: async () => {
+          if (!ayakta) throw new Error("connect ECONNREFUSED");
+        },
+      },
+      at("06:00"),
+    );
+    const o = () => ({ ...opts(), scanner });
+    expect((await runHealthChecks(db, o(), at("06:01"))).acilan).toEqual([]);
+    ayakta = false;
+    // Son yanıt 06:01; 4 dakika sonra henüz alarm yok (clamd yeniden yüklenirken kısa kesinti olur).
+    expect((await runHealthChecks(db, o(), at("06:05"))).acilan).toEqual([]);
+    expect((await runHealthChecks(db, o(), at("06:06"))).acilan).toEqual([{ tur: "VIRUS_TARAYICI", hedef: "clamav" }]);
+    expect(mailer.sent.at(-1)!.subject).toContain("ClamAV");
+    expect(mailer.sent.at(-1)!.text).toContain("ECONNREFUSED");
+    expect((await runHealthChecks(db, o(), at("06:07"))).acilan).toEqual([]);
+    ayakta = true;
+    expect((await runHealthChecks(db, o(), at("06:08"))).kapanan).toEqual([{ tur: "VIRUS_TARAYICI", hedef: "clamav" }]);
+
+    // Açılıştan beri hiç yanıt yoksa süre açılıştan sayılır.
+    const hicYok = new ScannerWatch({ ping: () => Promise.reject(new Error("yok")) }, at("07:00"));
+    expect((await runHealthChecks(db, { ...opts(), scanner: hicYok }, at("07:04"))).acilan).toEqual([]);
+    expect((await runHealthChecks(db, { ...opts(), scanner: hicYok }, at("07:05"))).acilan).toEqual([{ tur: "VIRUS_TARAYICI", hedef: "clamav" }]);
   });
 
   it("GET /admin/health yalnızca sistem yöneticisine açıktır ve kişi verisi döndürmez", async () => {

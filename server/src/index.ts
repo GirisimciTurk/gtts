@@ -5,7 +5,7 @@ import { readFile } from "node:fs/promises";
 import { remoteJwks } from "./auth/user-token.js";
 import { loadDeviceCa } from "./auth/device-ca.js";
 import { scheduleDailyCompute } from "./jobs/daily-compute.js";
-import { scheduleHealthChecks } from "./jobs/system-health.js";
+import { scheduleHealthChecks, ScannerWatch } from "./jobs/system-health.js";
 import { FsStore, S3Store, type ObjectStore } from "./attachments/store.js";
 import { ClamdScanner, noScanner } from "./attachments/scanner.js";
 import { SmtpMailer } from "./jobs/email-digest.js";
@@ -93,6 +93,7 @@ const stopHealth = config.JOBS_ENABLED
       mailer,
       recipients: config.ALARM_EMAIL,
       backupExpectedSince: config.BACKUP_EXPECTED ? new Date() : null,
+      scanner: attachments?.scanner instanceof ClamdScanner ? new ScannerWatch(attachments.scanner, new Date()) : null,
     })
   : async () => {};
 if (config.JOBS_ENABLED && (!mailer || !config.ALARM_EMAIL.length)) {
