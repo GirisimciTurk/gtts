@@ -111,6 +111,14 @@ fn sonuc(app: tauri::AppHandle, veri: Value) {
 }
 
 fn main() {
+    // WebKitGTK'nin DMA-BUF çizim yolu bazı Wayland bileşiklerinde (ör. COSMIC, AMD + NVIDIA) beyaz açılış
+    // ekranı ve yavaş tepki veriyor; paylaşılan bellek yolu bu küçük pencereler için yeterli ve akıcı.
+    // Kullanıcı ortamda ayarladıysa ona dokunulmaz.
+    #[cfg(target_os = "linux")]
+    if std::env::var_os("WEBKIT_DISABLE_DMABUF_RENDERER").is_none() {
+        // SAFETY: iş parçacıkları başlamadan, main'in ilk satırında.
+        unsafe { std::env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1") };
+    }
     let mut args = std::env::args().skip(1);
     let name = args.next().unwrap_or_else(|| "hakkinda".into());
     let data = args.next().map_or(Value::Null, |a| serde_json::from_str(&a).unwrap_or(Value::Null));
