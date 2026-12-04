@@ -7,7 +7,7 @@
   Ayarlar HKLM\SOFTWARE\GTTS altına yazılır; yükseltmede verilmezse kayıtlı değerler korunur.
   Derlemede -ServerUrl/-CrmIssuer verilen paket (deneme ortamı) çift tıklamayla, parametresiz kurulur.
   Servis kurulumda başlar; cihaz kayıtlı değilse CRM girişini kendisi başlatır ve tepsi giriş sayfasını
-  tarayıcıda açar. Komut satırından da kaydedilebilir: gtts-agent.exe register --sahiplik SIRKET|KISISEL
+  tarayıcıda açar. Komut satırından kayıt için bkz. README (gtts-agent.exe register).
   Kaldırınca C:\ProgramData\GTTS (cihaz kimliği, anahtarlar, gönderilmemiş olaylar) kalır.
 -->
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs" xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util">
