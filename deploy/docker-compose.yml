@@ -183,7 +183,8 @@ services:
     environment:
       DEV_DIR: /data
       DEV_CRM_HOST: 0.0.0.0
-      DEV_CRM_ISSUER: https://${GTTS_DOMAIN}/deneme-crm
+      # Ek HTTPS portu kullanılıyorsa (README → Deneme ortamı) GTTS_DENEME_ADRES=<alan>:<port>.
+      DEV_CRM_ISSUER: https://${GTTS_DENEME_ADRES:-${GTTS_DOMAIN}}/deneme-crm
       DEV_CRM_PROXY: "0"
       DEV_CRM_DEV_TOKEN: "0"
       DEV_CRM_DATA_FILE: /run/gtts/deneme-crm.json

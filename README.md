@@ -210,6 +210,18 @@ docker compose up -d --build
 docker compose logs deneme-crm    # "aktarım: …" satırı: personel ve ofisler Zaman Servisinde
 ```
 
+**443 engelliyse** (2026-12-04: Turkcell ağından pilot sunucunun IPv4 adresine 443'te TLS bağlantısı yolda
+sıfırlanıyor; 80 ve 8443 açık): sunucuda `deploy/docker-compose.override.yml` ile Caddy'ye ek port verilir
+ve deneme adresleri o porttan üretilir:
+
+```sh
+printf 'services:\n  caddy:\n    ports: ["8443:443"]\n' > docker-compose.override.yml
+# .env: GTTS_DENEME_ADRES=<alan>:8443 ve CRM_ISSUER=https://<alan>:8443/deneme-crm
+docker compose up -d
+```
+
+Ajan ve tarayıcı `https://<alan>:8443/...` kullanır. Kalıcı çözüm engellenmeyen bir IP adresidir.
+
 Organizasyon dosyası değişince `docker compose restart deneme-crm` yeniden aktarır (kaldırılan kişi
 silinmez; `aktif: false` yapın). Ajan `GTTS_CRM_ISSUER=https://<alan>/deneme-crm` ile kurulur. Gerçek
 CRM bağlanınca: `.env`'den `COMPOSE_PROFILES` satırı silinir, `CRM_*` gerçek CRM'e çevrilir,
