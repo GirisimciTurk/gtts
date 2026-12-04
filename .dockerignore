@@ -1,0 +1,7 @@
+# Docker bağlamı: imajlar bağımlılıkları kendileri kurar.
+**/node_modules
+**/dist
+agent/target
+.dev
+deploy/secrets
+deploy/depo

@@ -1,25 +1,35 @@
 /**
- * YALNIZCA GELİŞTİRME İÇİN. Gerçek CRM'in GTTS'e sunacağı uçların sahte bir uygulaması ve
- * Caddy'nin yerine geçen yerel bir mTLS vekili. Üretimde kullanılmaz.
+ * Gerçek CRM'in GTTS'e sunacağı uçların sahte bir uygulaması. İki kipte çalışır:
  *
- * CRM (http://localhost:9000):
+ * Geliştirme (varsayılan): http://localhost:9000, kullanıcılar DEV_CRM_USERS'tan, yanında Caddy'nin
+ * yerine geçen yerel bir mTLS vekili.
+ *
+ * Deneme sunucusu (README → Deneme ortamı): gerçek CRM bağlanana kadar pilot sunucuda ürünü denemek
+ * için. DEV_CRM_ISSUER (ör. https://gtts.sirket.com/deneme-crm, Caddy önekini siler),
+ * DEV_CRM_HOST=0.0.0.0, DEV_CRM_PROXY=0, DEV_CRM_DEV_TOKEN=0, kullanıcılar ve organizasyon
+ * DEV_CRM_DATA_FILE'dan (deploy/deneme/deneme-crm.example.json), şifre DEV_CRM_PASSWORD_FILE'dan.
+ * DEV_CRM_API_URL verilirse açılışta ofisleri, birimleri ve personeli Zaman Servisine aktarır ve
+ * /panel altında salt okunur bir deneme paneli sunar (Benim günüm, Canlı durum, Özetler…).
+ * Gerçek CRM bağlanınca kaldırılır.
+ *
+ * Uçlar:
  *   GET  /.well-known/openid-configuration
  *   GET  /jwks                               imza anahtarları
  *   POST /oauth/device_authorization         RFC 8628 cihaz akışı başlatma
  *   GET  /device, POST /device               kullanıcının kodu girip onayladığı sayfa
  *   POST /oauth/token                        device_code, refresh_token ve client_credentials (crm-sync) grant'leri
- *   POST /dev/token                          {"sub","roller"} → CRM ekranı token'ı (curl ile denemek için)
+ *   POST /dev/token                          {"sub","roller"} → CRM ekranı token'ı (yalnızca geliştirme)
+ *   GET  /panel, POST /panel/giris, GET /panel/api/...   deneme paneli (DEV_CRM_API_URL varsa)
  *
  * mTLS vekili (https://localhost:8443 → http://localhost:8080):
  *   İstemci sertifikasını cihaz CA'sına göre doğrular (verify_if_given) ve sunucuya
  *   X-Client-Cert başlığıyla base64 DER olarak iletir; Caddyfile'daki davranışın aynısı.
  *
- * Kullanıcılar: DEV_CRM_USERS="ali@sirket.test=CRM-1,ayse@sirket.test=CRM-2", şifre: DEV_CRM_PASSWORD (gtts).
- * Anahtarlar ve sertifikalar .dev/ klasöründe tutulur (git'e girmez).
+ * Anahtarlar, yenileme token'ları ve sertifikalar DEV_DIR'de (varsayılan .dev/, git'e girmez) tutulur.
  */
 import "reflect-metadata";
-import { randomBytes } from "node:crypto";
-import { existsSync } from "node:fs";
+import { randomBytes, timingSafeEqual } from "node:crypto";
+import { existsSync, readFileSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import http from "node:http";
 import https from "node:https";
@@ -28,25 +38,44 @@ import type { TLSSocket } from "node:tls";
 import { fileURLToPath } from "node:url";
 import * as x509 from "@peculiar/x509";
 import { SignJWT, exportJWK, generateKeyPair, importJWK, type JWK } from "jose";
+import { pushToTimeService, type CrmData } from "./data.js";
+import { panelHandler } from "./panel.js";
 
 x509.cryptoProvider.set(globalThis.crypto);
 
 const ROOT = fileURLToPath(new URL("../../../", import.meta.url));
 const DEV_DIR = process.env.DEV_DIR ?? path.join(ROOT, ".dev");
 const CRM_PORT = Number(process.env.DEV_CRM_PORT ?? 9000);
+const CRM_HOST = process.env.DEV_CRM_HOST ?? "127.0.0.1";
 const PROXY_PORT = Number(process.env.DEV_PROXY_PORT ?? 8443);
+const PROXY_ENABLED = process.env.DEV_CRM_PROXY !== "0";
+const DEV_TOKEN_ENABLED = process.env.DEV_CRM_DEV_TOKEN !== "0";
 const UPSTREAM = new URL(process.env.DEV_UPSTREAM ?? "http://localhost:8080");
-const ISSUER = `http://localhost:${CRM_PORT}`;
+const ISSUER = (process.env.DEV_CRM_ISSUER ?? `http://localhost:${CRM_PORT}`).replace(/\/$/, "");
 const AUDIENCE = "gtts-zaman-servisi";
 const AGENT_CLIENT = "gtts-ajan";
-const PASSWORD = process.env.DEV_CRM_PASSWORD ?? "gtts";
+const PASSWORD = process.env.DEV_CRM_PASSWORD_FILE
+  ? readFileSync(process.env.DEV_CRM_PASSWORD_FILE, "utf8").trim()
+  : (process.env.DEV_CRM_PASSWORD ?? "gtts");
 /** CRM servis hesabı (client credentials): /sync/employees için. */
 const SYNC_CLIENT = "crm-sync";
-const SYNC_SECRET = process.env.DEV_CRM_SYNC_SECRET ?? "gelistirme";
-const USERS = new Map(
-  (process.env.DEV_CRM_USERS ?? "ali@sirket.test=CRM-1,ayse@sirket.test=CRM-2")
-    .split(",")
-    .map((p) => p.split("=").map((s) => s.trim()) as [string, string]),
+/** Deneme sunucusunda (DEV_CRM_DATA_FILE) dışarıdan servis token'ı alınamaz; aktarımı kendisi yapar. */
+const SYNC_SECRET: string | null = process.env.DEV_CRM_SYNC_SECRET_FILE
+  ? readFileSync(process.env.DEV_CRM_SYNC_SECRET_FILE, "utf8").trim()
+  : (process.env.DEV_CRM_SYNC_SECRET ?? (process.env.DEV_CRM_DATA_FILE ? null : "gelistirme"));
+/** Zaman Servisi (ör. http://server:8080/api/v1): açılışta aktarım ve deneme paneli için. */
+const API_URL = process.env.DEV_CRM_API_URL?.replace(/\/$/, "");
+const DATA: CrmData | null = process.env.DEV_CRM_DATA_FILE
+  ? (JSON.parse(readFileSync(process.env.DEV_CRM_DATA_FILE, "utf8")) as CrmData)
+  : null;
+/** e-posta → personel numarası ve roller */
+const USERS = new Map<string, { sub: string; roller: string[] }>(
+  DATA
+    ? DATA.personel.filter((p) => p.aktif).map((p) => [p.eposta.toLowerCase(), { sub: p.crm_personel_id, roller: p.roller ?? [] }])
+    : (process.env.DEV_CRM_USERS ?? "ali@sirket.test=CRM-1,ayse@sirket.test=CRM-2")
+        .split(",")
+        .map((p) => p.split("=").map((s) => s.trim()))
+        .map(([email, sub]) => [email!, { sub: sub!, roller: [] }]),
 );
 
 const file = (name: string) => path.join(DEV_DIR, name);
@@ -129,6 +158,18 @@ interface DeviceGrant {
 const grants = new Map<string, DeviceGrant>(); // device_code → grant
 const refreshTokens = new Map<string, string>(); // refresh_token → sub
 
+/** Yenileme token'ları diskte tutulur: yeniden başlatmada ajanların yeniden kayıt olması gerekmesin. */
+async function loadRefreshTokens() {
+  const p = file("refresh-tokens.json");
+  if (!existsSync(p)) return;
+  for (const [t, sub] of Object.entries(JSON.parse(await readFile(p, "utf8")) as Record<string, string>)) refreshTokens.set(t, sub);
+}
+let saving = Promise.resolve();
+function saveRefreshTokens() {
+  const body = JSON.stringify(Object.fromEntries(refreshTokens));
+  saving = saving.then(() => writeFile(file("refresh-tokens.json"), body, { mode: 0o600 })).catch((e) => console.error(e));
+}
+
 function userCode() {
   const alphabet = "BCDFGHJKLMNPQRSTVWXZ";
   const pick = () => alphabet[randomBytes(1)[0]! % alphabet.length];
@@ -152,11 +193,19 @@ function html(res: http.ServerResponse, body: string) {
   );
 }
 
+/** Sabit zamanlı karşılaştırma. */
+function checkPassword(given: string | null | undefined): boolean {
+  const a = Buffer.from(given ?? "");
+  const b = Buffer.from(PASSWORD);
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
 
 async function main() {
   await mkdir(DEV_DIR, { recursive: true });
   const signer = await signingKey();
+  await loadRefreshTokens();
 
   const issue = (sub: string, claims: Record<string, unknown>, ttl: string) =>
     new SignJWT(claims)
@@ -171,6 +220,7 @@ async function main() {
   const tokenResponse = async (sub: string) => {
     const refresh = rand();
     refreshTokens.set(refresh, sub);
+    saveRefreshTokens();
     return {
       access_token: await issue(sub, { azp: AGENT_CLIENT }, "1h"),
       token_type: "Bearer",
@@ -178,6 +228,17 @@ async function main() {
       refresh_token: refresh,
     };
   };
+
+  const panel = API_URL
+    ? panelHandler({
+        issuer: ISSUER,
+        apiUrl: API_URL,
+        users: USERS,
+        names: new Map((DATA?.personel ?? []).map((p) => [p.crm_personel_id, p.ad_soyad])),
+        checkPassword,
+        issue: (sub, roller) => issue(sub, { roller }, "10m"),
+      })
+    : null;
 
   const crm = http.createServer(async (req, res) => {
     const url = new URL(req.url ?? "/", ISSUER);
@@ -214,7 +275,7 @@ async function main() {
           const code = esc(url.searchParams.get("user_code") ?? "");
           return html(
             res,
-            `<h2>GTTS ajanı girişi</h2><p>Geliştirme CRM'i. Kullanıcılar: ${esc([...USERS.keys()].join(", "))}</p>
+            `<h2>GTTS ajanı girişi</h2>${DATA ? "<p>Deneme CRM'i: gerçek CRM bağlanana kadar kullanılır.</p>" : `<p>Geliştirme CRM'i. Kullanıcılar: ${esc([...USERS.keys()].join(", "))}</p>`}
              <form method="post">
                <p><label>Kod<br><input name="user_code" value="${code}" required></label></p>
                <p><label>Şirket e-postası<br><input name="email" type="email" required></label></p>
@@ -225,9 +286,12 @@ async function main() {
         }
         const form = new URLSearchParams(await readBody(req));
         const grant = [...grants.values()].find((g) => g.userCode === form.get("user_code")?.trim().toUpperCase());
-        const sub = USERS.get(form.get("email")?.trim().toLowerCase() ?? "");
+        const sub = USERS.get(form.get("email")?.trim().toLowerCase() ?? "")?.sub;
         if (!grant || grant.expires < Date.now()) return html(res, "<p>Kod geçersiz ya da süresi dolmuş.</p>");
-        if (!sub || form.get("password") !== PASSWORD) return html(res, "<p>E-posta ya da şifre hatalı.</p>");
+        if (!sub || !checkPassword(form.get("password"))) {
+          await new Promise((r) => setTimeout(r, 1000));
+          return html(res, "<p>E-posta ya da şifre hatalı.</p>");
+        }
         grant.sub = sub;
         return html(res, `<p>Cihaz onaylandı (${esc(sub)}). Bu pencereyi kapatabilirsiniz.</p>`);
       }
@@ -249,10 +313,14 @@ async function main() {
           const sub = refreshTokens.get(old);
           if (!sub) return json(res, 400, { error: "invalid_grant" });
           refreshTokens.delete(old); // döndürmeli refresh token
+          if (![...USERS.values()].some((u) => u.sub === sub)) {
+            saveRefreshTokens();
+            return json(res, 400, { error: "invalid_grant" }); // çalışan ayrıldı
+          }
           return json(res, 200, await tokenResponse(sub));
         }
         if (grantType === "client_credentials") {
-          if (form.get("client_id") !== SYNC_CLIENT || form.get("client_secret") !== SYNC_SECRET) {
+          if (SYNC_SECRET === null || form.get("client_id") !== SYNC_CLIENT || form.get("client_secret") !== SYNC_SECRET) {
             return json(res, 401, { error: "invalid_client" });
           }
           return json(res, 200, {
@@ -264,17 +332,30 @@ async function main() {
         return json(res, 400, { error: "unsupported_grant_type" });
       }
 
-      if (req.method === "POST" && url.pathname === "/dev/token") {
+      if (DEV_TOKEN_ENABLED && req.method === "POST" && url.pathname === "/dev/token") {
         const body = JSON.parse((await readBody(req)) || "{}") as { sub?: string; roller?: string[] };
         if (!body.sub) return json(res, 400, { error: "sub gerekli" });
         return json(res, 200, { access_token: await issue(body.sub, { roller: body.roller ?? [] }, "10m") });
       }
+      if (panel && (url.pathname === "/panel" || url.pathname.startsWith("/panel/"))) return await panel(req, res, url);
       json(res, 404, { error: "not_found" });
     } catch (err) {
       console.error(err);
       json(res, 500, { error: "server_error" });
     }
   });
+
+  crm.listen(CRM_PORT, CRM_HOST);
+  console.log(`sahte CRM:  ${ISSUER}  (${USERS.size} kullanıcı${DATA ? "" : `: ${[...USERS.keys()].join(", ")}, şifre: ${PASSWORD}`})`);
+
+  if (API_URL && DATA) {
+    const serviceToken = () => issue(SYNC_CLIENT, { azp: SYNC_CLIENT }, "10m");
+    const admin = DATA.personel.find((p) => p.aktif && p.roller?.includes("SISTEM_YONETICISI"));
+    const adminToken = admin ? () => issue(admin.crm_personel_id, { roller: admin.roller }, "10m") : null;
+    void pushToTimeService(API_URL, DATA, serviceToken, adminToken);
+  }
+
+  if (!PROXY_ENABLED) return;
 
   // ───────────── mTLS vekili ─────────────
 
@@ -311,9 +392,7 @@ async function main() {
     },
   );
 
-  crm.listen(CRM_PORT, "127.0.0.1");
   proxy.listen(PROXY_PORT, "127.0.0.1");
-  console.log(`sahte CRM:  ${ISSUER}  (kullanıcılar: ${[...USERS.keys()].join(", ")}, şifre: ${PASSWORD})`);
   console.log(`mTLS vekili: https://localhost:${PROXY_PORT} → ${UPSTREAM.origin}  (ajan için TLS CA: ${file("tls-ca.pem")})`);
 }
 

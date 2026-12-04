@@ -135,6 +135,8 @@ services:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - ./secrets/device-ca.pem:/etc/caddy/device-ca.pem:ro
       - ./depo:/srv/depo:ro
+      # Ek site parçaları (ör. deneme CRM'i: deneme/deneme-crm.caddy); boşsa etkisiz.
+      - ./caddy-ek:/etc/caddy/ek:ro
       - caddydata:/data
       - caddyconfig:/config
     depends_on: [server]
@@ -172,7 +174,31 @@ services:
     # İmza veritabanı belleğe yüklenirken ~1 GB kullanır.
     mem_limit: 1280m
 
+  # Deneme CRM'i (README → Deneme ortamı): gerçek CRM bağlanana kadar ürünü denemek için giriş, cihaz onayı,
+  # personel aktarımı ve salt okunur deneme paneli. Yalnızca COMPOSE_PROFILES=deneme ile çalışır.
+  deneme-crm:
+    profiles: ["deneme"]
+    build: { context: .., dockerfile: deploy/deneme-crm.Dockerfile }
+    restart: unless-stopped
+    environment:
+      DEV_DIR: /data
+      DEV_CRM_HOST: 0.0.0.0
+      DEV_CRM_ISSUER: https://${GTTS_DOMAIN}/deneme-crm
+      DEV_CRM_PROXY: "0"
+      DEV_CRM_DEV_TOKEN: "0"
+      DEV_CRM_DATA_FILE: /run/gtts/deneme-crm.json
+      DEV_CRM_PASSWORD_FILE: /run/gtts/deneme-crm-sifre
+      DEV_CRM_API_URL: http://server:8080/api/v1
+    volumes:
+      - ./secrets/deneme-crm.json:/run/gtts/deneme-crm.json:ro
+      - ./secrets/deneme-crm-sifre:/run/gtts/deneme-crm-sifre:ro
+      - denemecrm:/data
+    expose: ["9000"]
+    depends_on: [server]
+    mem_limit: 160m
+
 volumes:
+  denemecrm:
   caddydata:
   caddyconfig:
   pgdata:

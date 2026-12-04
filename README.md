@@ -18,7 +18,7 @@ zamanını gönderir, bütün hesaplama Zaman Servisinde yapılır.
 | `server/migrations` | Elle yazılmış SQL migration'ları (şemanın kaynağı) |
 | `agent` | Masaüstü ajanı: Rust workspace. `gtts-agent` sistem servisi, `gtts-tray` kullanıcı süreci (tepsi, boşta algılama), `gtts-ui` pencereler (Tauri, gerektiğinde), `gtts-agent-core` ortak çekirdek |
 | `deploy` | Docker Compose (Caddy, PostgreSQL, Redis, RustFS, ClamAV, Zaman Servisi) |
-| `tools/dev-crm` | Yalnızca geliştirme: sahte CRM (cihaz akışı, token, JWKS) ve Caddy yerine yerel mTLS vekili |
+| `tools/dev-crm` | Sahte CRM (cihaz akışı, token, JWKS): geliştirmede Caddy yerine yerel mTLS vekiliyle; sunucuda gerçek CRM bağlanana kadar deneme ortamı (aşağıda) |
 
 ## Geliştirme
 
@@ -185,6 +185,37 @@ kurar), döküm `age -d -i gtts-yedek.key db/gtts-….dump.age | docker compose 
 -U gtts_owner -d gtts` ile, ekler `ekler/` altındaki dosyalar çözülüp aynı anahtarlarla kovaya
 yazılarak geri getirilir. `secrets/` (cihaz CA'sı, özel ek anahtarı) yedekte değildir; kurulumda ayrıca
 güvenli bir yere alınır.
+
+### Deneme ortamı (gerçek CRM bağlanana kadar)
+
+Ürünü CRM olmadan uçtan uca denemek için sunucuda **deneme CRM'i** (`tools/dev-crm`, compose profili
+`deneme`) çalıştırılır: ajan girişi (cihaz akışı), token ve JWKS, organizasyon dosyasından personel ve ofis
+aktarımı, `https://<alan>/deneme-crm/panel` altında salt okunur **deneme paneli** (Benim günüm, Haftam,
+Canlı durum, Ekip planları, Günlük özetler, İstisnalar, Bildirimler; sistem yöneticisine Cihazlar,
+Ofisler, Sistem sağlığı). Panel, oturumdaki kişi adına 10 dakikalık token üretip yalnızca GET isteklerini
+Zaman Servisine iletir; yetkiyi Zaman Servisi uygular. Herkes için tek şifre vardır; çalışanlardan gerçek
+veri toplanmaz.
+
+```sh
+cd deploy
+cp deneme/deneme-crm.example.json secrets/deneme-crm.json   # ofisler, birimler, personel (+ roller); düzenleyin
+openssl rand -base64 12 > secrets/deneme-crm-sifre
+sudo chown 1000:1000 secrets/deneme-crm.json secrets/deneme-crm-sifre
+mkdir -p caddy-ek && cp deneme/deneme-crm.caddy caddy-ek/
+# .env:
+#   COMPOSE_PROFILES=deneme
+#   CRM_ISSUER=https://<alan>/deneme-crm
+#   CRM_JWKS_URL=http://deneme-crm:9000/jwks
+docker compose up -d --build
+docker compose logs deneme-crm    # "aktarım: …" satırı: personel ve ofisler Zaman Servisinde
+```
+
+Organizasyon dosyası değişince `docker compose restart deneme-crm` yeniden aktarır (kaldırılan kişi
+silinmez; `aktif: false` yapın). Ajan `GTTS_CRM_ISSUER=https://<alan>/deneme-crm` ile kurulur. Gerçek
+CRM bağlanınca: `.env`'den `COMPOSE_PROFILES` satırı silinir, `CRM_*` gerçek CRM'e çevrilir,
+`caddy-ek/deneme-crm.caddy` kaldırılır ve ajanlar yeniden kayıt olur (deneme CRM'inin token'ları geçersiz
+olur). Alan adı değişince de ajanlarda `GTTS_SERVER_URL` / `GTTS_CRM_ISSUER` güncellenip yeniden kayıt
+yapılır.
 
 ## Veritabanı kuralları
 

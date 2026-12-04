@@ -25,3 +25,6 @@ agent/crates/gtts-ui/gen/
 
 # Paket deposu (build-repo.sh çıktısı; sunucuya ayrıca konur)
 deploy/depo/
+
+# Sunucuya özel Caddy parçaları (deploy/deneme/*.caddy buraya kopyalanır)
+deploy/caddy-ek/

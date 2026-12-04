@@ -1,0 +1,39 @@
+{
+  "ofisler": [
+    {
+      "kod": "IST",
+      "ad": "İstanbul ofisi",
+      "tur": "OFIS",
+      "ag_gecidi_maclari": [],
+      "ogle_baslangic": "12:30",
+      "ogle_bitis": "13:30",
+      "saat_dilimi": "Europe/Istanbul",
+      "mudur_crm_personel_id": "D-1"
+    }
+  ],
+  "birimler": [
+    { "crm_birim_id": "B-SIRKET", "ad": "Şirket", "tur": "SIRKET", "ust_birim_id": null, "yonetici_crm_personel_id": "D-1" },
+    { "crm_birim_id": "B-YAZILIM", "ad": "Yazılım", "tur": "DEPARTMAN", "ust_birim_id": "B-SIRKET", "yonetici_crm_personel_id": "D-1" },
+    { "crm_birim_id": "B-PLATFORM", "ad": "Platform ekibi", "tur": "EKIP", "ust_birim_id": "B-YAZILIM", "yonetici_crm_personel_id": "D-2" }
+  ],
+  "personel": [
+    {
+      "crm_personel_id": "D-1", "ad_soyad": "Deneme Müdür", "eposta": "mudur@deneme.test", "roller": ["SISTEM_YONETICISI", "IK"],
+      "ofis_kodu": "IST", "ulke": "TR", "saat_dilimi": "Europe/Istanbul", "mesai_baslangic": "09:00", "mesai_bitis": "18:00",
+      "calisma_gunleri": [1, 2, 3, 4, 5], "ise_giris": "2024-01-01", "dogum_tarihi": null, "ayrilis": null, "aktif": true,
+      "ekip": { "crm_birim_id": "B-YAZILIM", "baslangic": "2024-01-01" }
+    },
+    {
+      "crm_personel_id": "D-2", "ad_soyad": "Deneme Ekip Lideri", "eposta": "lider@deneme.test",
+      "ofis_kodu": "IST", "ulke": "TR", "saat_dilimi": "Europe/Istanbul", "mesai_baslangic": "09:00", "mesai_bitis": "18:00",
+      "calisma_gunleri": [1, 2, 3, 4, 5], "ise_giris": "2024-01-01", "dogum_tarihi": null, "ayrilis": null, "aktif": true,
+      "ekip": { "crm_birim_id": "B-PLATFORM", "baslangic": "2024-01-01" }
+    },
+    {
+      "crm_personel_id": "D-3", "ad_soyad": "Deneme Çalışan", "eposta": "calisan@deneme.test",
+      "ofis_kodu": "IST", "ulke": "TR", "saat_dilimi": "Europe/Istanbul", "mesai_baslangic": "09:00", "mesai_bitis": "18:00",
+      "calisma_gunleri": [1, 2, 3, 4, 5], "ise_giris": "2024-01-01", "dogum_tarihi": null, "ayrilis": null, "aktif": true,
+      "ekip": { "crm_birim_id": "B-PLATFORM", "baslangic": "2024-01-01" }
+    }
+  ]
+}

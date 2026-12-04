@@ -1,0 +1,5 @@
+# Deneme CRM'i (README → Deneme ortamı). Etkinleştirmek için deploy/caddy-ek/ klasörüne kopyalayın.
+# Önek silinir: deneme CRM'i kendi adreslerini DEV_CRM_ISSUER (https://<alan>/deneme-crm) ile üretir.
+handle_path /deneme-crm/* {
+	reverse_proxy deneme-crm:9000
+}

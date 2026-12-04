@@ -22,6 +22,9 @@
 		file_server
 	}
 
+	# Ek parçalar (deploy/caddy-ek/*.caddy), ör. deneme CRM'i.
+	import /etc/caddy/ek/*.caddy
+
 	handle {
 		reverse_proxy server:8080 {
 			header_up X-Client-Cert {http.request.tls.client.certificate_der_base64}
