@@ -41,7 +41,10 @@ RestrictNamespaces=yes
 LockPersonality=yes
 MemoryDenyWriteExecute=yes
 SystemCallArchitectures=native
-MemoryMax=64M
+# Boşta ~10 MB; sınır sızıntıya karşı korumadır ve 25 MB'lık ek yüklemesine yer bırakır.
+MemoryMax=128M
+# Tepsinin sunucu çağrıları ajandan geçer: ajan swap'a atılmaz, tıklama diskten sayfa okumayı beklemez.
+MemorySwapMax=0
 
 [Install]
 WantedBy=multi-user.target

@@ -16,7 +16,14 @@ RestartSec=5
 # yeniden başlatılmaz, bir sonraki oturum açılışında gelir. Ajan servisi bundan etkilenmez.
 RestartPreventExitStatus=75
 Environment=RUST_LOG=info
-MemoryMax=48M
+# Pencereler (gtts-ui ve WebKit süreçleri) tepsinin alt süreçleridir ve bu birimin bellek sınırını
+# paylaşır: tepsi tek başına ~5 MB, her açık pencere ~105 MB (anonim). Sınır yalnızca sızıntıya karşı
+# korumadır. Eskiden 48M idi: açık pencere sürekli 48 MB'a sıkıştırılıp swap'a atılıyor, her
+# tıklamada sayfalar geri okunuyordu (takılma ve gecikmenin asıl nedeni).
+MemoryMax=1G
+# Tepsi ve pencereler swap'a atılmaz: uzun süre dokunulmayan pencereye ya da tepsi menüsüne
+# tıklanınca sayfaların diskten geri okunması beklenmez. Bellek sıkışınca çekirdek başka yerden alır.
+MemorySwapMax=0
 
 [Install]
 WantedBy=graphical-session.target

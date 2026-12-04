@@ -3,8 +3,10 @@
 //! uyar. COSMIC, KDE (KWin) ve wlroots tabanlı bileşimciler destekler; GNOME desteklemez.
 //!
 //! Wayland bağlantısı kendi iş parçacığında çalışır; eşik değişince bildirim yeniden kurulur.
+//! İş parçacığı yalnızca bileşimciden olay geldiğinde ya da eşik değiştiğinde/tepsi kapanırken
+//! (eventfd ile) uyanır; boşta beklerken hiç uyanmaz.
 
-use std::os::fd::AsRawFd;
+use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 
 use chrono::{Local, TimeDelta};
 use tokio::sync::{mpsc, watch};
@@ -20,8 +22,6 @@ use wayland_protocols::ext::idle_notify::v1::client::{
 
 use super::IdleChange;
 
-/// Eşik değişikliğinin ve kapanmanın fark edilmesi için en uzun bekleme (ms).
-const POLL_MS: i32 = 1000;
 
 struct State {
     tx: mpsc::UnboundedSender<IdleChange>,
@@ -66,9 +66,35 @@ pub fn spawn(threshold_sn: watch::Receiver<u32>, tx: mpsc::UnboundedSender<IdleC
     let qh = queue.handle();
     let seat: WlSeat = globals.bind(&qh, 1..=9, ())?;
     let notifier: ExtIdleNotifierV1 = globals.bind(&qh, 1..=2, ())?;
+
+    // Eşik değişince ya da tepsi kapanırken iş parçacığını uyandıran eventfd.
+    // SAFETY: eventfd yeni bir dosya tanımlayıcısı döner (ya da -1); sahipliği OwnedFd'ye geçer.
+    let raw = unsafe { libc::eventfd(0, libc::EFD_CLOEXEC | libc::EFD_NONBLOCK) };
+    if raw < 0 {
+        return Err(std::io::Error::last_os_error().into());
+    }
+    let wake = unsafe { OwnedFd::from_raw_fd(raw) };
+    let waker = wake.try_clone()?;
+    let mut changes = threshold_sn.clone();
+    let closing = tx.clone();
+    tokio::spawn(async move {
+        loop {
+            let done = tokio::select! {
+                r = changes.changed() => r.is_err(),
+                () = closing.closed() => true,
+            };
+            let one: u64 = 1;
+            // SAFETY: 8 baytlık değer eventfd'ye yazılır.
+            unsafe { libc::write(waker.as_raw_fd(), (&raw const one).cast(), 8) };
+            if done {
+                break;
+            }
+        }
+    });
+
     std::thread::Builder::new()
         .name("gtts-idle-wayland".into())
-        .spawn(move || run(queue, qh, seat, notifier, threshold_sn, tx))?;
+        .spawn(move || run(queue, qh, seat, notifier, threshold_sn, tx, wake))?;
     Ok(())
 }
 
@@ -79,6 +105,7 @@ fn run(
     notifier: ExtIdleNotifierV1,
     threshold_sn: watch::Receiver<u32>,
     tx: mpsc::UnboundedSender<IdleChange>,
+    wake: OwnedFd,
 ) {
     let mut current = (*threshold_sn.borrow()).max(1);
     let mut state = State { tx, timeout_ms: current * 1000, idle: false };
@@ -89,10 +116,19 @@ fn run(
             return tracing::warn!("Wayland bağlantısı koptu; boşta algılama durdu");
         }
         if let Some(guard) = queue.prepare_read() {
-            let mut pfd = libc::pollfd { fd: guard.connection_fd().as_raw_fd(), events: libc::POLLIN, revents: 0 };
-            // SAFETY: tek bir geçerli pollfd ve uzunluğu veriliyor.
-            let ready = unsafe { libc::poll(&mut pfd, 1, POLL_MS) };
-            if ready > 0 {
+            let mut pfd = [
+                libc::pollfd { fd: guard.connection_fd().as_raw_fd(), events: libc::POLLIN, revents: 0 },
+                libc::pollfd { fd: wake.as_raw_fd(), events: libc::POLLIN, revents: 0 },
+            ];
+            // SAFETY: iki geçerli pollfd ve uzunluk; süre sınırı yok (olay ya da uyandırma beklenir).
+            let ready = unsafe { libc::poll(pfd.as_mut_ptr(), 2, -1) };
+            if pfd[1].revents & libc::POLLIN != 0 {
+                let mut sayac = 0u64;
+                // SAFETY: eventfd sayacı 8 baytlık değere okunur (sıfırlanır).
+                unsafe { libc::read(wake.as_raw_fd(), (&raw mut sayac).cast(), 8) };
+            }
+            // Kopan bağlantıda (HUP/ERR) okuma hata verir ve döngü biter; boşa dönmez.
+            if ready > 0 && pfd[0].revents & (libc::POLLIN | libc::POLLHUP | libc::POLLERR) != 0 {
                 if guard.read().is_err() {
                     return tracing::warn!("Wayland bağlantısı koptu; boşta algılama durdu");
                 }

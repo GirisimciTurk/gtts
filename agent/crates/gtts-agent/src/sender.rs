@@ -176,9 +176,12 @@ impl Sender {
     /// Eki çok parçalı gövdeyle yükler (`/agent/attachments?{query}`).
     pub async fn upload(&self, query: &str, file_name: &str, data: Vec<u8>) -> Result<(u16, serde_json::Value), SendError> {
         let url = format!("{}/agent/attachments?{query}", self.server_url);
+        // Yeniden denemede dosya kopyalanmaz (Bytes paylaşımlıdır): 25 MB'lık ek bellekte bir kez durur.
+        let data = bytes::Bytes::from(data);
         let res = self
             .send(|http| {
-                let part = reqwest::multipart::Part::bytes(data.clone()).file_name(file_name.to_owned());
+                let len = data.len() as u64;
+                let part = reqwest::multipart::Part::stream_with_length(reqwest::Body::from(data.clone()), len).file_name(file_name.to_owned());
                 http.post(&url).multipart(reqwest::multipart::Form::new().part("dosya", part))
             })
             .await?;
