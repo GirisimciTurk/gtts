@@ -25,6 +25,7 @@ export const NOTIFY_TYPES: ReadonlySet<ExceptionType> = new Set([
   "PLAN_YOK",
   "FARKLI_AG",
   "AJAN_DURDURMA",
+  "MOLA_ASIMI",
   "GUNLUK_SINIR",
   "YILLIK_TAVAN",
 ]);
@@ -62,6 +63,8 @@ export function exceptionText(e: DayException, ad: string, tz: string): { baslik
       return { baslik: `Farklı ağ: ${ad}`, govde: `${e.deger ?? 0} olay ofis ağı dışından geldi; bugün saha günü değil` };
     case "AJAN_DURDURMA":
       return { baslik: `Ajan durduruldu: ${ad}`, govde: "Çalışma süresi ajanı bugün durduruldu" };
+    case "MOLA_ASIMI":
+      return { baslik: `Mola hakkı aşıldı: ${ad}`, govde: `Bugünkü mola ${sure(e.deger ?? 0)} (hak ${sure(e.esik ?? 0)})` };
     case "GUNLUK_SINIR":
       return { baslik: `Günlük 11 saat aşıldı: ${ad}`, govde: `Bugünkü net çalışma ${sure(e.deger ?? 0)}` };
     case "YILLIK_TAVAN":

@@ -173,6 +173,16 @@ describe.skipIf(!url)("POST /sync/employees", () => {
     expect(me.statusCode).toBe(401);
   });
 
+  it("giriş için personel listesi yalnızca servis hesabına", async () => {
+    const r = await app.inject({ method: "GET", url: "/api/v1/sync/people", headers: { authorization: `Bearer ${await auth.serviceToken()}` } });
+    expect(r.statusCode).toBe(200);
+    const kisiler = r.json().kisiler as { crm_personel_id: string; eposta: string | null; aktif: boolean }[];
+    expect(kisiler.length).toBeGreaterThan(0);
+    expect(Object.keys(kisiler[0]!).sort()).toEqual(["ad_soyad", "aktif", "crm_personel_id", "eposta"]);
+    const kisi = await app.inject({ method: "GET", url: "/api/v1/sync/people", headers: { authorization: `Bearer ${await auth.userToken(kisiler[0]!.crm_personel_id)}` } });
+    expect(kisi.statusCode).toBe(401);
+  });
+
   it("senkronize edilen hiyerarşi görünürlükte kullanılır", async () => {
     const token = await auth.userToken("P-MUDUR");
     const res = await app.inject({ method: "GET", url: "/api/v1/presence/live", headers: { authorization: `Bearer ${token}` } });

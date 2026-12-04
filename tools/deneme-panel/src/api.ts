@@ -46,6 +46,14 @@ export async function logout(): Promise<void> {
 /** Zaman Servisine GET (deneme CRM'i oturumdaki kişinin token'ıyla iletir). */
 export const api = <T,>(path: string) => request<T>(`api/${path}`);
 
+/** Zaman Servisine yazma isteği; deneme CRM'i `x-gtts-panel` başlığını ister. */
+export const send = <T,>(method: "POST" | "PATCH" | "PUT" | "DELETE", path: string, body?: unknown) =>
+  request<T>(`api/${path}`, {
+    method,
+    headers: { "x-gtts-panel": "1", ...(body === undefined ? {} : { "content-type": "application/json" }) },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+
 export interface Loaded<T> {
   data: T | null;
   error: ApiError | null;

@@ -8,8 +8,9 @@
  * için. DEV_CRM_ISSUER (ör. https://gtts.sirket.com/deneme-crm, Caddy önekini siler),
  * DEV_CRM_HOST=0.0.0.0, DEV_CRM_PROXY=0, DEV_CRM_DEV_TOKEN=0, kullanıcılar ve organizasyon
  * DEV_CRM_DATA_FILE'dan (deploy/deneme/deneme-crm.example.json), şifre DEV_CRM_PASSWORD_FILE'dan.
- * DEV_CRM_API_URL verilirse açılışta ofisleri, birimleri ve personeli Zaman Servisine aktarır ve
- * /panel altında salt okunur bir deneme paneli sunar (Benim günüm, Canlı durum, Özetler…).
+ * DEV_CRM_API_URL verilirse ilk açılışta (bir kez) ofisleri, birimleri ve personeli Zaman Servisine
+ * aktarır; sonra personel GTTS'te yönetilir ve giriş için kişi listesi GTTS'ten (GET /sync/people)
+ * alınır. /panel altında deneme panelini sunar (Bugünüm, Ekip, Yönetim…).
  * Gerçek CRM bağlanınca kaldırılır.
  *
  * Uçlar:
@@ -38,6 +39,7 @@ import type { TLSSocket } from "node:tls";
 import { fileURLToPath } from "node:url";
 import * as x509 from "@peculiar/x509";
 import { SignJWT, exportJWK, generateKeyPair, importJWK, type JWK } from "jose";
+import type { SyncPeopleResponse } from "@gtts/api";
 import { pushToTimeService, type CrmData } from "./data.js";
 import { panelHandler } from "./panel.js";
 
@@ -77,6 +79,10 @@ const USERS = new Map<string, { sub: string; roller: string[] }>(
         .map((p) => p.split("=").map((s) => s.trim()))
         .map(([email, sub]) => [email!, { sub: sub!, roller: [] }]),
 );
+/** personel numarası → ad (deneme paneli) */
+const NAMES = new Map<string, string>((DATA?.personel ?? []).map((p) => [p.crm_personel_id, p.ad_soyad]));
+/** Dosyadaki token rolleri (IK, MUHASEBE, SISTEM_YONETICISI); GTTS'te işe alınanlarda yok. */
+const FILE_ROLES = new Map<string, string[]>((DATA?.personel ?? []).map((p) => [p.crm_personel_id, p.roller ?? []]));
 
 const file = (name: string) => path.join(DEV_DIR, name);
 const rand = (n = 32) => randomBytes(n).toString("base64url");
@@ -229,13 +235,35 @@ async function main() {
     };
   };
 
+  // Deneme kipinde personel GTTS'te yönetilir (2026-12-04 kararı): dosya yalnızca ilk kurulumda bir kez
+  // aktarılır; giriş için kişi listesi GTTS'ten (GET /sync/people) 30 sn'de bir ve bilinmeyen e-postada yenilenir.
+  const serviceToken = () => issue(SYNC_CLIENT, { azp: SYNC_CLIENT }, "10m");
+  let lastRefresh = 0;
+  const refreshUsers = async () => {
+    if (!API_URL || !DATA) return;
+    lastRefresh = Date.now();
+    const res = await fetch(`${API_URL}/sync/people`, { headers: { authorization: `Bearer ${await serviceToken()}` } });
+    if (!res.ok) throw new Error(`GET /sync/people → ${res.status}`);
+    const { kisiler } = (await res.json()) as SyncPeopleResponse;
+    USERS.clear();
+    for (const k of kisiler) {
+      if (k.ad_soyad) NAMES.set(k.crm_personel_id, k.ad_soyad);
+      if (k.aktif && k.eposta) USERS.set(k.eposta.toLowerCase(), { sub: k.crm_personel_id, roller: FILE_ROLES.get(k.crm_personel_id) ?? [] });
+    }
+  };
+  const findUser = async (email: string | null | undefined) => {
+    const key = email?.trim().toLowerCase() ?? "";
+    if (!USERS.has(key) && API_URL && DATA && Date.now() - lastRefresh > 5_000) await refreshUsers().catch(() => {});
+    return USERS.get(key);
+  };
+
   const panel = API_URL
     ? panelHandler({
         issuer: ISSUER,
         apiUrl: API_URL,
         staticDir: process.env.DEV_CRM_PANEL_DIR ?? path.join(ROOT, "tools/deneme-panel/dist"),
-        users: USERS,
-        names: new Map((DATA?.personel ?? []).map((p) => [p.crm_personel_id, p.ad_soyad])),
+        findUser,
+        names: NAMES,
         checkPassword,
         issue: (sub, roller) => issue(sub, { roller }, "10m"),
       })
@@ -287,7 +315,7 @@ async function main() {
         }
         const form = new URLSearchParams(await readBody(req));
         const grant = [...grants.values()].find((g) => g.userCode === form.get("user_code")?.trim().toUpperCase());
-        const sub = USERS.get(form.get("email")?.trim().toLowerCase() ?? "")?.sub;
+        const sub = (await findUser(form.get("email")))?.sub;
         if (!grant || grant.expires < Date.now()) return html(res, "<p>Kod geçersiz ya da süresi dolmuş.</p>");
         if (!sub || !checkPassword(form.get("password"))) {
           await new Promise((r) => setTimeout(r, 1000));
@@ -350,10 +378,22 @@ async function main() {
   console.log(`sahte CRM:  ${ISSUER}  (${USERS.size} kullanıcı${DATA ? "" : `: ${[...USERS.keys()].join(", ")}, şifre: ${PASSWORD}`})`);
 
   if (API_URL && DATA) {
-    const serviceToken = () => issue(SYNC_CLIENT, { azp: SYNC_CLIENT }, "10m");
-    const admin = DATA.personel.find((p) => p.aktif && p.roller?.includes("SISTEM_YONETICISI"));
-    const adminToken = admin ? () => issue(admin.crm_personel_id, { roller: admin.roller }, "10m") : null;
-    void pushToTimeService(API_URL, DATA, serviceToken, adminToken);
+    const data = DATA;
+    const marker = file("ilk-aktarim-tamam");
+    void (async () => {
+      if (!existsSync(marker)) {
+        const admin = data.personel.find((p) => p.aktif && p.roller?.includes("SISTEM_YONETICISI"));
+        const adminToken = admin ? () => issue(admin.crm_personel_id, { roller: admin.roller }, "10m") : null;
+        await pushToTimeService(API_URL, data, serviceToken, adminToken);
+        await writeFile(marker, new Date().toISOString());
+      } else {
+        console.log("ilk aktarım daha önce yapıldı; personel GTTS'te yönetiliyor");
+      }
+      for (;;) {
+        await refreshUsers().catch((err) => console.error("kişi listesi alınamadı:", err instanceof Error ? err.message : err));
+        await new Promise((r) => setTimeout(r, 30_000));
+      }
+    })();
   }
 
   if (!PROXY_ENABLED) return;

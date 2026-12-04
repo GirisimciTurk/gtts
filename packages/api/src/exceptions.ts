@@ -30,6 +30,8 @@ export const EXCEPTION_TYPES = [
   "AJAN_DURDURMA",
   /** Günlük net çalışma 11 saati aştı. */
   "GUNLUK_SINIR",
+  /** Günlük mola hakkı aşıldı (kişide ya da ekibinden yukarı ilk birimde tanımlıysa); deger mola, esik hak (sn). */
+  "MOLA_ASIMI",
   /** Yıllık fazla çalışma 220 saate (ön uyarı) ya da 270 saate ulaştı. */
   "YILLIK_TAVAN",
 ] as const;

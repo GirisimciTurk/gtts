@@ -92,6 +92,8 @@ export const PERSON_PLAN: Step[] = [
   mine("notifications", "alici_id"),
   mine("employee_preferences"),
   mine("unit_memberships"),
+  mine("permission_assignments"),
+  mine("permission_revokes"),
   {
     // Kişiye atanmış görevler; başka bir çalışanın kaydı (zaman, plan, ek) görevi gösteriyorsa kalır.
     tablo: "tasks",
@@ -133,6 +135,7 @@ export const KEPT: Record<string, string> = {
   "holidays.degistiren": "şirket tatil takvimi",
   "holiday_calendars.onaylayan": "şirket tatil takvimi",
   "api_clients.olusturan": "API istemcisi tanımı (şirket kaydı)",
+  "permission_assignments.veren_id": "başkasına verdiği yetki: o kişinin yetki kaydı",
   "offices.mudur_id": "organizasyon yapısı",
   "org_units.yonetici_id": "organizasyon yapısı",
   "person_destructions.employee_id": "imha tutanağı",

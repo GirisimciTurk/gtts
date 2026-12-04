@@ -1,6 +1,10 @@
 import {
   Activity,
   Bell,
+  BriefcaseBusiness,
+  KeyRound,
+  Network,
+  UserCog,
   CalendarDays,
   CalendarRange,
   ClipboardList,
@@ -17,7 +21,9 @@ import {
   X,
 } from "lucide-react";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
-import { ApiError, getMe, login, logout, type Me } from "./api";
+import { ApiError, getMe, login, logout, useApi, type Me } from "./api";
+import { can, canAny, type Yetkim } from "./manage";
+import { PermissionsPage, PersonnelPage, TasksPage, UnitsPage } from "./pages/manage";
 import { Avatar, Button, cx, Skeleton } from "./components/ui";
 import { DevicesPage, HealthPage, OfficesPage } from "./pages/admin";
 import { AccessLogPage, LeavePage, MyDayPage, MyWeekPage } from "./pages/me";
@@ -27,10 +33,13 @@ interface Route {
   id: string;
   ad: string;
   icon: ReactNode;
-  grup: "Ben" | "Ekip" | "Yönetim";
-  yonetici?: boolean;
-  render: (me: Me) => ReactNode;
+  grup: "Ben" | "Ekip" | "Yönetim" | "Sistem";
+  /** Menüde görünme koşulu (etkin yetkiler); yoksa herkese. */
+  goster?: (y: Yetkim) => boolean;
+  render: (me: Me, y: Yetkim) => ReactNode;
 }
+
+const sistem = (y: Yetkim) => can(y, "SISTEM_YONETIMI");
 
 const ROUTES: Route[] = [
   { id: "bugun", ad: "Bugünüm", icon: <Sun size={16} />, grup: "Ben", render: () => <MyDayPage /> },
@@ -42,12 +51,30 @@ const ROUTES: Route[] = [
   { id: "ozetler", ad: "Günlük özetler", icon: <Table2 size={16} />, grup: "Ekip", render: () => <SummariesPage /> },
   { id: "istisnalar", ad: "İstisnalar", icon: <TriangleAlert size={16} />, grup: "Ekip", render: () => <ExceptionsPage /> },
   { id: "bildirimler", ad: "Bildirimler", icon: <Bell size={16} />, grup: "Ekip", render: () => <NotificationsPage /> },
-  { id: "cihazlar", ad: "Cihazlar", icon: <MonitorSmartphone size={16} />, grup: "Yönetim", yonetici: true, render: () => <DevicesPage /> },
-  { id: "ofisler", ad: "Ofisler", icon: <Building2 size={16} />, grup: "Yönetim", yonetici: true, render: () => <OfficesPage /> },
-  { id: "saglik", ad: "Sistem sağlığı", icon: <HeartPulse size={16} />, grup: "Yönetim", yonetici: true, render: () => <HealthPage /> },
+  { id: "gorevler", ad: "Görevler", icon: <BriefcaseBusiness size={16} />, grup: "Ekip", render: (_m, y) => <TasksPage yetki={y} /> },
+  { id: "personel", ad: "Personel", icon: <UserCog size={16} />, grup: "Yönetim", goster: (y) => canAny(y, "PERSONEL_GORUNTULE"), render: (_m, y) => <PersonnelPage yetki={y} /> },
+  {
+    id: "birimler",
+    ad: "Birimler ve mola",
+    icon: <Network size={16} />,
+    grup: "Yönetim",
+    goster: (y) => (["PERSONEL_GORUNTULE", "BIRIM_YONET", "YETKI_VER", "PERSONEL_EKLE"] as const).some((p) => canAny(y, p)),
+    render: (_m, y) => <UnitsPage yetki={y} />,
+  },
+  { id: "yetkiler", ad: "Yetkiler", icon: <KeyRound size={16} />, grup: "Yönetim", goster: (y) => canAny(y, "YETKI_VER"), render: (_m, y) => <PermissionsPage yetki={y} /> },
+  { id: "cihazlar", ad: "Cihazlar", icon: <MonitorSmartphone size={16} />, grup: "Sistem", goster: sistem, render: () => <DevicesPage /> },
+  { id: "ofisler", ad: "Ofisler", icon: <Building2 size={16} />, grup: "Sistem", goster: sistem, render: () => <OfficesPage /> },
+  { id: "saglik", ad: "Sistem sağlığı", icon: <HeartPulse size={16} />, grup: "Sistem", goster: sistem, render: () => <HealthPage /> },
 ];
 
-const ROL = { SISTEM_YONETICISI: "Sistem yöneticisi", IK: "İK", MUHASEBE: "Muhasebe" } as Record<string, string>;
+function unvan(y: Yetkim | null): string {
+  if (!y) return "";
+  if (y.genel_mudur) return "Genel müdür";
+  const r = [can(y, "IK") && "İK", can(y, "MUHASEBE") && "Muhasebe", can(y, "SISTEM_YONETIMI") && "Sistem yöneticisi"].filter(Boolean);
+  if (r.length) return r.join(" · ");
+  if (y.yetkiler.some((s) => s.kaynaklar.includes("YONETICI"))) return "Yönetici";
+  return y.yetkiler.length ? "Yetkili" : "Çalışan";
+}
 
 function useHash(): [string, (id: string) => void] {
   const read = () => window.location.hash.replace(/^#\/?/, "");
@@ -138,12 +165,13 @@ function LoginPage({ onDone }: { onDone: () => void }) {
 }
 
 function Shell({ me }: { me: Me }) {
-  const yonetici = me.roller.includes("SISTEM_YONETICISI");
-  const routes = ROUTES.filter((r) => !r.yonetici || yonetici);
+  const yetkiState = useApi<Yetkim>("manage/me");
+  const yetki: Yetkim = yetkiState.data ?? { employee_id: "", genel_mudur: false, yetkiler: [] };
+  const routes = ROUTES.filter((r) => !r.goster || r.goster(yetki));
   const [hash, go] = useHash();
   const route = routes.find((r) => r.id === hash) ?? routes[0]!;
   const [menu, setMenu] = useState(false);
-  const gruplar = ["Ben", "Ekip", "Yönetim"] as const;
+  const gruplar = ["Ben", "Ekip", "Yönetim", "Sistem"] as const;
 
   const nav = (
     <nav className="space-y-6">
@@ -183,7 +211,7 @@ function Shell({ me }: { me: Me }) {
       <Avatar name={me.ad_soyad} size={34} />
       <div className="min-w-0 flex-1 leading-tight">
         <div className="truncate text-sm font-medium">{me.ad_soyad}</div>
-        <div className="truncate text-[11px] text-ink-2">{me.roller.map((r) => ROL[r] ?? r).join(" · ") || "Çalışan"}</div>
+        <div className="truncate text-[11px] text-ink-2">{unvan(yetkiState.data)}</div>
       </div>
       <button
         aria-label="Çıkış"
@@ -219,7 +247,7 @@ function Shell({ me }: { me: Me }) {
         </div>
       )}
 
-      <main className="mx-auto w-full max-w-6xl px-4 py-8 sm:px-8">{route.render(me)}</main>
+      <main className="mx-auto w-full max-w-6xl px-4 py-8 sm:px-8">{yetkiState.loading && !yetkiState.data ? <Skeleton className="h-40 w-full" /> : route.render(me, yetki)}</main>
     </div>
   );
 }

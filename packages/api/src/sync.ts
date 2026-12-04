@@ -76,3 +76,15 @@ export const SyncResponse = z.object({
   hatalar: z.array(z.object({ kayit: z.string(), hata: z.string() })),
 });
 export type SyncResponse = z.infer<typeof SyncResponse>;
+
+/**
+ * GET /sync/people — giriş kimliği sağlayıcısının (CRM) GTTS'teki personeli öğrenmesi (servis hesabı).
+ * 2026-12-04 kararıyla personel GTTS'te yönetilir; CRM girişte e-postayı personel numarasına bu
+ * listeyle eşler. Yalnızca giriş için gereken alanlar döner.
+ */
+export const SyncPeopleResponse = z.object({
+  kisiler: z.array(
+    z.object({ crm_personel_id: z.string(), eposta: z.string().nullable(), ad_soyad: z.string().nullable(), aktif: z.boolean() }),
+  ),
+});
+export type SyncPeopleResponse = z.infer<typeof SyncPeopleResponse>;

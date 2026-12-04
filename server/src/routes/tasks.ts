@@ -4,7 +4,7 @@
  * Okuma izleyen bağlamında (RLS): görevi atanan, açan, atananın ekip arkadaşları ve yönetici zinciri
  * görür; İK görmez. Yazma uygulama rolüyle, yetki burada denetlenir:
  * - herkes kendine görev açar; başkasına atama, yeniden atama ve düzenleme atananın yönetici zinciriyle
- *   (vekalet dahil) sınırlıdır; atanan kendi görevini düzenler ve tamamlar;
+ *   (vekalet dahil) ya da atananın birimini kapsayan GOREV_ATA yetkisiyle sınırlıdır; atanan kendi görevini düzenler ve tamamlar;
  * - proje, atanan kişinin bugünkü ekibinin etkin proje listesinden seçilir;
  * - proje listesini ekibin yönetici zinciri (ekip lideri ve üstü) yönetir.
  * Atama denetim kaydına (`GOREV_ATAMA`) yazılır ve atanan kişiye `GOREV` bildirimi gider.
@@ -34,6 +34,7 @@ import { audit } from "../audit.js";
 import { businessDayOf } from "../compute/tz.js";
 import { loadPreferences } from "../preferences.js";
 import { managedUnits, subtree } from "../reports/time-by.js";
+import { covers, unitOn } from "../auth/permissions.js";
 
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 type Writer = Pick<Tx, "execute">;
@@ -115,6 +116,13 @@ const today = (u: AuthUser) => businessDayOf(new Date(), u.saatDilimi);
 async function manages(db: Db, me: string, hedef: string, gun: string): Promise<boolean> {
   const [r] = await queryRows<{ ok: boolean }>(db, sql`SELECT gtts_yonetir(${me}::uuid, ${hedef}::uuid, ${gun}::date) AS ok`);
   return r?.ok ?? false;
+}
+
+/** Yönetici zinciri (vekalet dahil) ya da kişinin o günkü birimini kapsayan GOREV_ATA yetkisi. */
+async function canAssign(db: Db, user: AuthUser, hedef: string, gun: string): Promise<boolean> {
+  if (await manages(db, user.employeeId, hedef, gun)) return true;
+  const birim = await unitOn(db, hedef, gun);
+  return covers(user.yetki, "GOREV_ATA", birim);
 }
 
 /** Proje, kişinin o günkü ekiplerinden birinin etkin projesi mi. */
@@ -244,7 +252,7 @@ export const taskRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPluginA
         }
         const [emp] = await queryRows<{ id: string }>(db, sql`SELECT id FROM employees WHERE id = ${atanan} AND aktif`);
         if (!emp) throw new HttpError(404, "Çalışan bulunamadı");
-        if (atanan !== me && !(await manages(db, me, atanan, gun))) throw new HttpError(403, ATAMA_YETKISI);
+        if (atanan !== me && !(await canAssign(db, user, atanan, gun))) throw new HttpError(403, ATAMA_YETKISI);
         if (b.proje_id && !(await projectInTeam(db, b.proje_id, atanan, gun))) throw new HttpError(400, PROJE_EKIPTE_DEGIL);
 
         const now = new Date();
@@ -299,7 +307,7 @@ export const taskRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPluginA
         if (reassigned) {
           const [emp] = await queryRows<{ id: string }>(db, sql`SELECT id FROM employees WHERE id = ${atanan} AND aktif`);
           if (!emp) throw new HttpError(404, "Çalışan bulunamadı");
-          if (atanan !== me && !(await manages(db, me, atanan, gun))) throw new HttpError(403, ATAMA_YETKISI);
+          if (atanan !== me && !(await canAssign(db, user, atanan, gun))) throw new HttpError(403, ATAMA_YETKISI);
         }
         const proje = b.proje_id !== undefined ? b.proje_id : task.proje_id;
         if (proje && (b.proje_id !== undefined || reassigned) && !(await projectInTeam(db, proje, atanan, gun))) {

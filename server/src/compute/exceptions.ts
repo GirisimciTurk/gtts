@@ -33,6 +33,10 @@ export interface ExceptionInput {
   sahaGunu: boolean;
   farkliAgOlay: number;
   ajanDurdurma: number;
+  /** Mola süresi (sn). */
+  molaSn: number;
+  /** Günlük mola hakkı (sn); null: kural uygulanmaz. */
+  molaHakkiSn: number | null;
   /** Takvim yılında tarihe kadar fazla çalışma (haftalık 45 saati aşan); null: kural uygulanmaz. */
   yillikFazlaSn: number | null;
 }
@@ -73,6 +77,7 @@ export function dayExceptions(i: ExceptionInput): DayException[] {
   if (first && !i.planGirildi && i.now >= i.planDeadline) out.push(ex("PLAN_YOK"));
   if (i.farkliAgOlay > 0 && !i.sahaGunu) out.push(ex("FARKLI_AG", { deger: i.farkliAgOlay }));
   if (i.ajanDurdurma > 0) out.push(ex("AJAN_DURDURMA", { deger: i.ajanDurdurma }));
+  if (i.molaHakkiSn !== null && i.molaSn > i.molaHakkiSn) out.push(ex("MOLA_ASIMI", { deger: i.molaSn, esik: i.molaHakkiSn }));
   if (i.gunlukSinirAsildi) out.push(ex("GUNLUK_SINIR", { deger: i.netCalismaSn }));
   if (i.yillikFazlaSn !== null && i.yillikFazlaSn >= YEARLY_WARN_SN) {
     out.push(ex("YILLIK_TAVAN", { deger: i.yillikFazlaSn, esik: i.yillikFazlaSn >= YEARLY_LIMIT_SN ? YEARLY_LIMIT_SN : YEARLY_WARN_SN }));

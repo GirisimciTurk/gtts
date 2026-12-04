@@ -1,5 +1,5 @@
-import { ChevronLeft, ChevronRight, Inbox, Lock, RefreshCw, TriangleAlert } from "lucide-react";
-import type { ReactNode } from "react";
+import { ChevronLeft, ChevronRight, Inbox, Lock, RefreshCw, TriangleAlert, X } from "lucide-react";
+import { useEffect, type ReactNode } from "react";
 import type { ApiError, Loaded } from "../api";
 import { basHarfler, bugun, gunEkle, tarihUzun } from "../format";
 
@@ -67,7 +67,7 @@ export function Badge({ tone, icon, children }: { tone: Tone; icon?: ReactNode; 
 export function Button({ children, onClick, variant = "secondary", type = "button", disabled }: {
   children: ReactNode;
   onClick?: () => void;
-  variant?: "primary" | "secondary" | "ghost";
+  variant?: "primary" | "secondary" | "ghost" | "danger";
   type?: "button" | "submit";
   disabled?: boolean;
 }) {
@@ -81,6 +81,7 @@ export function Button({ children, onClick, variant = "secondary", type = "butto
         variant === "primary" && "bg-accent text-white hover:opacity-90",
         variant === "secondary" && "bg-surface ring-1 ring-black/10 hover:bg-ink/5 dark:ring-white/15",
         variant === "ghost" && "text-ink-2 hover:bg-ink/5 hover:text-ink",
+        variant === "danger" && "bg-critical text-white hover:opacity-90",
       )}
     >
       {children}
@@ -228,6 +229,145 @@ export function Meter({ value, tone = "accent" }: { value: number; tone?: "accen
   return (
     <div className={cx("h-1.5 w-full overflow-hidden rounded-full", track)}>
       <div className={cx("h-full rounded-full", color)} style={{ width: `${Math.min(100, Math.max(0, value * 100))}%` }} />
+    </div>
+  );
+}
+
+// ---- Formlar ----
+
+const CONTROL =
+  "h-9 w-full rounded-lg bg-page px-3 text-sm ring-1 ring-black/10 outline-none focus:ring-2 focus:ring-accent disabled:opacity-60 dark:ring-white/15";
+
+export function Field({ label, hint, children, className }: { label: string; hint?: ReactNode; children: ReactNode; className?: string }) {
+  return (
+    <label className={cx("block space-y-1.5", className)}>
+      <span className="text-sm font-medium">{label}</span>
+      {children}
+      {hint && <span className="block text-xs text-ink-2">{hint}</span>}
+    </label>
+  );
+}
+
+export function Input(props: React.InputHTMLAttributes<HTMLInputElement>) {
+  return <input {...props} className={cx(CONTROL, props.className)} />;
+}
+
+export function Select({ value, onChange, options, disabled, placeholder }: {
+  value: string;
+  onChange: (v: string) => void;
+  options: { value: string; label: string }[];
+  disabled?: boolean;
+  placeholder?: string;
+}) {
+  return (
+    <select value={value} onChange={(e) => onChange(e.target.value)} disabled={disabled} className={cx(CONTROL, "pr-8")}>
+      {placeholder !== undefined && <option value="">{placeholder}</option>}
+      {options.map((o) => (
+        <option key={o.value} value={o.value}>
+          {o.label}
+        </option>
+      ))}
+    </select>
+  );
+}
+
+/** Seçilebilir çipler (çalışma günleri gibi). */
+export function ChipToggle<T extends string | number>({ options, value, onChange, disabled }: {
+  options: { value: T; label: string }[];
+  value: T[];
+  onChange: (v: T[]) => void;
+  disabled?: boolean;
+}) {
+  return (
+    <div className="flex flex-wrap gap-1.5">
+      {options.map((o) => {
+        const on = value.includes(o.value);
+        return (
+          <button
+            key={String(o.value)}
+            type="button"
+            disabled={disabled}
+            aria-pressed={on}
+            onClick={() => onChange(on ? value.filter((v) => v !== o.value) : [...value, o.value])}
+            className={cx(
+              "h-8 min-w-11 rounded-lg px-2.5 text-sm transition-colors disabled:opacity-60",
+              on ? "bg-accent text-white" : "bg-ink/5 text-ink-2 hover:text-ink",
+            )}
+          >
+            {o.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+export function Notice({ tone, children }: { tone: "critical" | "good" | "info"; children: ReactNode }) {
+  return (
+    <div
+      className={cx(
+        "rounded-lg px-3 py-2 text-sm",
+        tone === "critical" && "bg-critical/10 text-critical-ink",
+        tone === "good" && "bg-good/12 text-good-ink",
+        tone === "info" && "bg-accent/10 text-ink",
+      )}
+    >
+      {children}
+    </div>
+  );
+}
+
+/** Sağdan açılan düzenleme paneli. */
+export function Drawer({ open, onClose, title, subtitle, children }: {
+  open: boolean;
+  onClose: () => void;
+  title: ReactNode;
+  subtitle?: ReactNode;
+  children: ReactNode;
+}) {
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open, onClose]);
+  if (!open) return null;
+  return (
+    <div className="fixed inset-0 z-40 flex justify-end">
+      <div className="absolute inset-0 bg-black/30" onClick={onClose} />
+      <aside role="dialog" aria-modal="true" className="relative flex h-full w-full max-w-xl flex-col bg-surface shadow-xl">
+        <header className="flex items-start justify-between gap-3 border-b border-hairline px-6 py-4">
+          <div className="min-w-0">
+            <h2 className="truncate text-base font-semibold">{title}</h2>
+            {subtitle && <div className="mt-0.5 text-sm text-ink-2">{subtitle}</div>}
+          </div>
+          <button aria-label="Kapat" onClick={onClose} className="grid h-8 w-8 place-items-center rounded-lg text-ink-2 hover:bg-ink/5 hover:text-ink">
+            <X size={17} />
+          </button>
+        </header>
+        <div className="flex-1 overflow-y-auto px-6 py-5">{children}</div>
+      </aside>
+    </div>
+  );
+}
+
+export function Tabs<T extends string>({ value, onChange, tabs }: { value: T; onChange: (v: T) => void; tabs: { value: T; label: string; hidden?: boolean }[] }) {
+  return (
+    <div className="mb-5 flex gap-1 border-b border-hairline">
+      {tabs
+        .filter((t) => !t.hidden)
+        .map((t) => (
+          <button
+            key={t.value}
+            onClick={() => onChange(t.value)}
+            className={cx(
+              "-mb-px border-b-2 px-3 pb-2.5 text-sm",
+              t.value === value ? "border-accent font-medium text-ink" : "border-transparent text-ink-2 hover:text-ink",
+            )}
+          >
+            {t.label}
+          </button>
+        ))}
     </div>
   );
 }

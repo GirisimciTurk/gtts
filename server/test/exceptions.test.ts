@@ -19,6 +19,8 @@ const base = (o: Partial<ExceptionInput> = {}): ExceptionInput => ({
   farkliAgOlay: 0,
   ajanDurdurma: 0,
   yillikFazlaSn: 0,
+  molaSn: 0,
+  molaHakkiSn: null,
   ...o,
 });
 const turler = (o: Partial<ExceptionInput>) => dayExceptions(base(o)).map((e) => e.tur);
@@ -58,6 +60,9 @@ describe("günlük istisnalar", () => {
   });
 
   it("yıllık fazla çalışma: 220 saatte ön uyarı, 270 saatte aşım; kural uygulanmıyorsa yok", () => {
+    expect(dayExceptions(base({ molaSn: 3000, molaHakkiSn: 3600 }))).toEqual([]);
+    expect(dayExceptions(base({ molaSn: 4000, molaHakkiSn: 3600 }))[0]).toMatchObject({ tur: "MOLA_ASIMI", deger: 4000, esik: 3600 });
+    expect(dayExceptions(base({ molaSn: 4000 }))).toEqual([]);
     expect(dayExceptions(base({ yillikFazlaSn: 221 * 3600 }))[0]).toMatchObject({ tur: "YILLIK_TAVAN", esik: 220 * 3600 });
     expect(dayExceptions(base({ yillikFazlaSn: 270 * 3600 }))[0]).toMatchObject({ tur: "YILLIK_TAVAN", esik: 270 * 3600 });
     expect(turler({ yillikFazlaSn: null })).toEqual([]);

@@ -1,0 +1,217 @@
+/**
+ * Yönetim (/manage): genel müdürün her yetkisi, şablonla müdür yardımcısı, kapsam (birim + alt birimler),
+ * yetki verme kuralları (yalnızca sahip olunan yetki, kendi kapsamında, kendine değil), kaldırılan yetki,
+ * işe alma, mesai ve mola, işten çıkarma, birim yönetimi, GOREV_ATA ile görev atama, günlük mola hakkı.
+ * TEST_DATABASE_URL tanımlı değilse atlanır; veritabanı sıfırlanır.
+ */
+import { randomUUID } from "node:crypto";
+import pg from "pg";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { buildApp } from "../src/app.js";
+import { createDb } from "../src/db/client.js";
+import { migrate } from "../src/db/migrate.js";
+import { breakAllowance } from "../src/compute/day-exceptions.js";
+import { createTestAuth, type TestAuth } from "./helpers/auth.js";
+
+const url = process.env.TEST_DATABASE_URL;
+
+describe.skipIf(!url)("Yönetim: personel, birimler, yetkiler", () => {
+  let pool: pg.Pool;
+  let app: Awaited<ReturnType<typeof buildApp>>;
+  let auth: TestAuth;
+  const kisiler = ["gm", "yardimci", "lider", "ali", "satisci"] as const;
+  type Kisi = (typeof kisiler)[number];
+  const id = Object.fromEntries(kisiler.map((k) => [k, randomUUID()])) as Record<Kisi, string>;
+  const birim = { sirket: randomUUID(), yazilim: randomUUID(), a: randomUUID(), satis: randomUUID() };
+  let sablon: Record<string, string>;
+
+  type Method = "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
+  const call = async (kim: Kisi | string, method: Method, path: string, payload?: unknown) =>
+    app.inject({
+      method,
+      url: `/api/v1${path}`,
+      headers: { authorization: `Bearer ${await auth.userToken(kim.startsWith("P-") ? kim : `P-${kim.toUpperCase()}`)}` },
+      ...(payload === undefined ? {} : { payload: payload as Record<string, unknown> }),
+    });
+
+  beforeAll(async () => {
+    const admin = new pg.Client({ connectionString: url });
+    await admin.connect();
+    await admin.query("DROP SCHEMA public CASCADE; CREATE SCHEMA public;");
+    await admin.end();
+    await migrate(url!, () => {});
+    pool = new pg.Pool({ connectionString: url });
+    for (const k of kisiler) {
+      await pool.query(
+        `INSERT INTO employees (id, crm_personel_id, ad_soyad, eposta, mesai_baslangic, mesai_bitis) VALUES ($1, $2, $3, $4, '09:00', '18:00')`,
+        [id[k], `P-${k.toUpperCase()}`, k, `${k}@firma.test`],
+      );
+    }
+    await pool.query(
+      `INSERT INTO org_units (id, crm_birim_id, ad, tur, ust_birim_id, yonetici_id) VALUES
+         ($1, 'S', 'Şirket', 'SIRKET', NULL, $5), ($2, 'Y', 'Yazılım', 'DEPARTMAN', $1, NULL),
+         ($3, 'A', 'Ekip A', 'EKIP', $2, $6), ($4, 'SAT', 'Satış', 'DEPARTMAN', $1, NULL)`,
+      [birim.sirket, birim.yazilim, birim.a, birim.satis, id.gm, id.lider],
+    );
+    const uyelik = [["gm", birim.yazilim], ["yardimci", birim.yazilim], ["lider", birim.a], ["ali", birim.a], ["satisci", birim.satis]] as const;
+    for (const [k, u] of uyelik) {
+      await pool.query(`INSERT INTO unit_memberships (employee_id, unit_id, baslangic) VALUES ($1, $2, '2026-01-01')`, [id[k], u]);
+    }
+    await pool.query(`INSERT INTO offices (ad, kod, ogle_baslangic, ogle_bitis) VALUES ('İstanbul', 'IST', '12:30', '13:30')`);
+    sablon = Object.fromEntries((await pool.query(`SELECT ad, id FROM permission_templates`)).rows.map((r) => [r.ad, r.id]));
+    auth = await createTestAuth();
+    app = await buildApp(createDb(pool), { logger: false }, { userAuth: auth.userAuth });
+  });
+
+  afterAll(async () => {
+    await app?.close();
+    await pool?.end();
+  });
+
+  it("genel müdür her yetkiye şirket genelinde sahip; birim yöneticisi kendi biriminde görür ve görev atar", async () => {
+    const gm = (await call("gm", "GET", "/manage/me")).json();
+    expect(gm.genel_mudur).toBe(true);
+    expect(gm.yetkiler).toHaveLength(12);
+    expect(gm.yetkiler.every((y: { sirket: boolean }) => y.sirket)).toBe(true);
+
+    const lider = (await call("lider", "GET", "/manage/me")).json();
+    expect(lider.genel_mudur).toBe(false);
+    expect(lider.yetkiler.map((y: { yetki: string }) => y.yetki)).toEqual(["PERSONEL_GORUNTULE", "GOREV_ATA"]);
+    expect(lider.yetkiler[0]).toMatchObject({ sirket: false, birimler: [birim.a], kaynaklar: ["YONETICI"] });
+
+    expect((await call("yardimci", "GET", "/manage/employees")).statusCode).toBe(403);
+    const liste = (await call("lider", "GET", "/manage/employees")).json();
+    expect(liste.personel.map((p: { ad_soyad: string }) => p.ad_soyad).sort()).toEqual(["ali", "lider"]);
+  });
+
+  it("müdür yardımcısı şablonu birim kapsamıyla: kapsamdakini yönetir, dışındakine ve yetki vermeye dokunamaz", async () => {
+    const r = await call("gm", "POST", "/manage/permissions/assignments", { employee_id: id.yardimci, sablon_id: sablon["Müdür yardımcısı"], birim_id: birim.yazilim });
+    expect(r.statusCode).toBe(201);
+
+    const liste = (await call("yardimci", "GET", "/manage/employees")).json();
+    expect(liste.personel.map((p: { ad_soyad: string }) => p.ad_soyad).sort()).toEqual(["ali", "gm", "lider", "yardimci"]);
+
+    // Mesai: kapsamdaki kişi evet, Satış hayır, kendisi hayır, genel müdür hayır.
+    expect((await call("yardimci", "PATCH", `/manage/employees/${id.ali}`, { mesai_baslangic: "08:30", mesai_bitis: "17:30" })).json())
+      .toMatchObject({ mesai_baslangic: "08:30", mesai_bitis: "17:30" });
+    expect((await call("yardimci", "PATCH", `/manage/employees/${id.satisci}`, { mesai_baslangic: "08:30", mesai_bitis: "17:30" })).statusCode).toBe(403);
+    expect((await call("yardimci", "PATCH", `/manage/employees/${id.yardimci}`, { gunluk_mola_dk: 120 })).statusCode).toBe(403);
+    expect((await call("yardimci", "PATCH", `/manage/employees/${id.gm}`, { ad_soyad: "x" })).statusCode).toBe(403);
+    expect((await call("yardimci", "PATCH", `/manage/employees/${id.ali}`, { mesai_baslangic: "08:30" })).statusCode).toBe(200);
+    expect((await call("yardimci", "PATCH", `/manage/employees/${id.ali}`, { mesai_baslangic: null })).statusCode).toBe(400);
+
+    // İşten çıkarma ve yetki verme şablonda yok.
+    expect((await call("yardimci", "POST", `/manage/employees/${id.ali}/terminate`, { ayrilis: "2026-06-01" })).statusCode).toBe(403);
+    expect((await call("yardimci", "GET", "/manage/permissions")).statusCode).toBe(403);
+
+    const denetim = await pool.query(`SELECT islem FROM audit_log WHERE hedef = $1 ORDER BY id`, [`employee:${id.ali}`]);
+    expect(denetim.rows.map((x) => x.islem)).toContain("PERSONEL_DUZENLE");
+  });
+
+  it("işe alma: kapsamdaki birime personel numarasıyla; e-posta tekil; şirkete doğrudan bağlanamaz", async () => {
+    const r = await call("yardimci", "POST", "/manage/employees", {
+      ad_soyad: "Yeni Kişi", eposta: "Yeni@Firma.test", birim_id: birim.a, ofis_kodu: "IST", ise_giris: "2026-11-01",
+    });
+    expect(r.statusCode).toBe(201);
+    expect(r.json()).toMatchObject({
+      crm_personel_id: "P-0001", eposta: "yeni@firma.test", birim: { id: birim.a, ad: "Ekip A" }, ofis_kodu: "IST",
+      mesai_baslangic: "09:00", mesai_bitis: "18:00", calisma_gunleri: [1, 2, 3, 4, 5], aktif: true,
+    });
+    // Yeni kişi hemen giriş yapabilir.
+    expect((await call("P-0001", "GET", "/manage/me")).statusCode).toBe(200);
+
+    expect((await call("yardimci", "POST", "/manage/employees", { ad_soyad: "X", eposta: "yeni@firma.test", birim_id: birim.a })).statusCode).toBe(409);
+    expect((await call("yardimci", "POST", "/manage/employees", { ad_soyad: "X", eposta: "x@firma.test", birim_id: birim.satis })).statusCode).toBe(403);
+    expect((await call("gm", "POST", "/manage/employees", { ad_soyad: "X", eposta: "x@firma.test", birim_id: birim.sirket })).statusCode).toBe(400);
+  });
+
+  it("yetki verme: yalnızca sahip olunan yetki, kendi kapsamında, kendine değil; geri alma aynı kurala bağlı", async () => {
+    const yv = await call("gm", "POST", "/manage/permissions/assignments", { employee_id: id.yardimci, yetki: "YETKI_VER", birim_id: birim.yazilim });
+    expect(yv.statusCode).toBe(201);
+
+    const ok = await call("yardimci", "POST", "/manage/permissions/assignments", { employee_id: id.ali, yetki: "GOREV_ATA", birim_id: birim.a });
+    expect(ok.statusCode).toBe(201);
+    // Sahip olmadığı yetki, kapsam dışı birim, şirket geneli, kendisi, kapsam dışı kişi.
+    expect((await call("yardimci", "POST", "/manage/permissions/assignments", { employee_id: id.ali, yetki: "PERSONEL_CIKAR", birim_id: birim.a })).statusCode).toBe(403);
+    expect((await call("yardimci", "POST", "/manage/permissions/assignments", { employee_id: id.ali, yetki: "GOREV_ATA", birim_id: birim.satis })).statusCode).toBe(403);
+    expect((await call("yardimci", "POST", "/manage/permissions/assignments", { employee_id: id.ali, yetki: "GOREV_ATA", birim_id: null })).statusCode).toBe(403);
+    expect((await call("yardimci", "POST", "/manage/permissions/assignments", { employee_id: id.yardimci, yetki: "GOREV_ATA", birim_id: birim.a })).statusCode).toBe(403);
+    expect((await call("yardimci", "POST", "/manage/permissions/assignments", { employee_id: id.satisci, yetki: "GOREV_ATA", birim_id: birim.a })).statusCode).toBe(403);
+    // Şirket geneli yetki birim kapsamıyla verilemez.
+    expect((await call("gm", "POST", "/manage/permissions/assignments", { employee_id: id.ali, sablon_id: sablon["İnsan kaynakları"], birim_id: birim.a })).statusCode).toBe(400);
+
+    const liste = (await call("yardimci", "GET", "/manage/permissions")).json();
+    expect(liste.atamalar.map((a: { employee_id: string }) => a.employee_id).sort()).toEqual([id.ali, id.yardimci, id.yardimci].sort());
+
+    // Genel müdürün verdiği YETKI_VER'i yardımcı geri alamaz (kendi kaydı).
+    expect((await call("yardimci", "DELETE", `/manage/permissions/assignments/${yv.json().id}`)).statusCode).toBe(403);
+    // Ali'nin görev atama yetkisi: Yazılım'daki (Ekip A) kişiye görev atar, Satış'takine atamaz.
+    expect((await call("ali", "POST", "/tasks", { id: randomUUID(), baslik: "Kod incelemesi", atanan_id: id.lider })).statusCode).toBe(201);
+    expect((await call("ali", "POST", "/tasks", { id: randomUUID(), baslik: "Teklif", atanan_id: id.satisci })).statusCode).toBe(403);
+    expect((await call("yardimci", "DELETE", `/manage/permissions/assignments/${ok.json().id}`)).statusCode).toBe(200);
+    expect((await call("ali", "POST", "/tasks", { id: randomUUID(), baslik: "Kod incelemesi 2", atanan_id: id.lider })).statusCode).toBe(403);
+  });
+
+  it("kaldırılan yetki şablondan gelse bile etkisiz; kaldırma geri alınabilir", async () => {
+    expect((await call("gm", "PUT", "/manage/permissions/revokes", { employee_id: id.yardimci, yetki: "MESAI_DUZENLE", kaldirildi: true })).statusCode).toBe(200);
+    expect((await call("yardimci", "PATCH", `/manage/employees/${id.ali}`, { mesai_bitis: "18:30" })).statusCode).toBe(403);
+    const etkin = (await call("gm", "GET", `/manage/employees/${id.yardimci}/permissions`)).json();
+    expect(etkin.yetkiler.map((y: { yetki: string }) => y.yetki)).not.toContain("MESAI_DUZENLE");
+    expect((await call("gm", "PUT", "/manage/permissions/revokes", { employee_id: id.yardimci, yetki: "MESAI_DUZENLE", kaldirildi: false })).statusCode).toBe(200);
+    expect((await call("yardimci", "PATCH", `/manage/employees/${id.ali}`, { mesai_bitis: "18:30" })).statusCode).toBe(200);
+  });
+
+  it("birimler: kapsamda alt birim açılır, yönetici üst birimi kapsayan yetkiyle değişir, döngü reddedilir", async () => {
+    const yeni = await call("yardimci", "POST", "/manage/units", { ad: "Ekip B", tur: "EKIP", ust_birim_id: birim.yazilim, yonetici_id: id.ali });
+    expect(yeni.statusCode).toBe(201);
+    expect(yeni.json()).toMatchObject({ crm_birim_id: "B-0001", ust_birim_id: birim.yazilim, yonetici: { id: id.ali } });
+    expect((await call("yardimci", "POST", "/manage/units", { ad: "Pazarlama", tur: "DEPARTMAN", ust_birim_id: birim.sirket })).statusCode).toBe(403);
+    // Yazılım'ın üst birimi şirket: yöneticisini yalnızca şirket kapsamı değiştirir.
+    expect((await call("yardimci", "PATCH", `/manage/units/${birim.yazilim}`, { yonetici_id: id.yardimci })).statusCode).toBe(403);
+    expect((await call("gm", "PATCH", `/manage/units/${birim.yazilim}`, { yonetici_id: id.yardimci })).statusCode).toBe(200);
+    expect((await call("gm", "PATCH", `/manage/units/${birim.yazilim}`, { ust_birim_id: birim.a })).statusCode).toBe(400);
+    expect((await call("yardimci", "PATCH", `/manage/units/${birim.sirket}`, { yonetici_id: id.yardimci })).statusCode).toBe(403);
+  });
+
+  it("günlük mola hakkı: kişide yoksa ekibinden yukarı ilk tanımlı birim", async () => {
+    expect(await breakAllowance(createDb(pool), id.ali, "2026-12-01")).toBeNull();
+    expect((await call("yardimci", "PATCH", `/manage/units/${birim.yazilim}`, { gunluk_mola_dk: 60 })).statusCode).toBe(200);
+    expect(await breakAllowance(createDb(pool), id.ali, "2026-12-01")).toBe(60);
+    expect((await call("yardimci", "PATCH", `/manage/employees/${id.ali}`, { gunluk_mola_dk: 45 })).statusCode).toBe(200);
+    expect(await breakAllowance(createDb(pool), id.ali, "2026-12-01")).toBe(45);
+    const ali = (await call("gm", "GET", "/manage/employees")).json().personel.find((p: { id: string }) => p.id === id.ali);
+    expect(ali).toMatchObject({ gunluk_mola_dk: 45, etkin_mola_dk: 45 });
+    // Öğle arası yalnızca şirket genelinde.
+    expect((await call("yardimci", "PATCH", "/manage/offices/IST", { ogle_baslangic: "12:00", ogle_bitis: "13:00" })).statusCode).toBe(403);
+    expect((await call("gm", "PATCH", "/manage/offices/IST", { ogle_baslangic: "12:00", ogle_bitis: "13:00" })).statusCode).toBe(200);
+    expect((await call("gm", "GET", "/manage/offices")).json().ofisler[0]).toMatchObject({ ogle_baslangic: "12:00", ogle_bitis: "13:00" });
+  });
+
+  it("işten çıkarma: yönetici olduğu birim varsa önce devir; çıkarılan kişi giriş yapamaz, üyeliği kapanır", async () => {
+    expect((await call("gm", "POST", `/manage/employees/${id.ali}/terminate`, { ayrilis: "2026-11-30" })).statusCode).toBe(409);
+    const b = (await call("gm", "GET", "/manage/units")).json().birimler.find((u: { ad: string }) => u.ad === "Ekip B");
+    expect((await call("gm", "PATCH", `/manage/units/${b.id}`, { yonetici_id: null })).statusCode).toBe(200);
+    expect((await call("gm", "POST", `/manage/employees/${id.ali}/terminate`, { ayrilis: "2999-01-01" })).statusCode).toBe(400);
+    const r = await call("gm", "POST", `/manage/employees/${id.ali}/terminate`, { ayrilis: "2026-11-30" });
+    expect(r.statusCode).toBe(200);
+    expect(r.json()).toMatchObject({ aktif: false, ayrilis: "2026-11-30", birim: null });
+    expect((await call("ali", "GET", "/manage/me")).statusCode).toBe(403);
+    const m = await pool.query(`SELECT bitis::text FROM unit_memberships WHERE employee_id = $1`, [id.ali]);
+    expect(m.rows).toEqual([{ bitis: "2026-12-01" }]);
+    expect((await call("gm", "GET", "/manage/employees?durum=ayrilan")).json().personel.map((p: { id: string }) => p.id)).toEqual([id.ali]);
+    expect((await call("gm", "POST", `/manage/employees/${id.gm}/terminate`, { ayrilis: "2026-11-30" })).statusCode).toBe(403);
+  });
+
+  it("şablonlar: şirket geneli YETKI_VER ile; şablon değişikliği taşıyanları etkiler", async () => {
+    expect((await call("yardimci", "POST", "/manage/permission-templates", { ad: "Deneme", yetkiler: ["GOREV_ATA"] })).statusCode).toBe(403);
+    const s = await call("gm", "POST", "/manage/permission-templates", { ad: "Proje yöneticisi", yetkiler: ["PERSONEL_GORUNTULE"] });
+    expect(s.statusCode).toBe(201);
+    await call("gm", "POST", "/manage/permissions/assignments", { employee_id: id.satisci, sablon_id: s.json().id, birim_id: birim.satis });
+    expect((await call("satisci", "POST", "/tasks", { id: randomUUID(), baslik: "x", atanan_id: id.lider })).statusCode).toBe(403);
+    await call("gm", "PATCH", `/manage/permission-templates/${s.json().id}`, { yetkiler: ["PERSONEL_GORUNTULE", "GOREV_ATA"] });
+    const satis = (await call("satisci", "GET", "/manage/me")).json();
+    expect(satis.yetkiler.find((y: { yetki: string }) => y.yetki === "GOREV_ATA")).toMatchObject({ birimler: [birim.satis], kaynaklar: ["SABLON"] });
+    expect((await call("gm", "DELETE", `/manage/permission-templates/${s.json().id}`)).statusCode).toBe(200);
+    expect((await call("satisci", "GET", "/manage/me")).json().yetkiler).toEqual([]);
+  });
+});

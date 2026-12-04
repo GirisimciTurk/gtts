@@ -1,0 +1,1296 @@
+import type {
+  EmployeePermissionsResponse,
+  ManagedEmployee,
+  ManagedEmployeesResponse,
+  ManagedOfficesResponse,
+  ManagedUnit,
+  ManagedUnitsResponse,
+  Permission,
+  PermissionsResponse,
+  PermissionTemplate,
+  TasksResponse,
+} from "@gtts/api";
+import type { z } from "zod";
+import {
+  Building2,
+  CheckCircle2,
+  ChevronRight,
+  Circle,
+  Coffee,
+  Crown,
+  KeyRound,
+  Plus,
+  Search,
+  ShieldCheck,
+  Trash2,
+  UserMinus,
+  UserPlus,
+  Users,
+} from "lucide-react";
+import { useCallback, useMemo, useState, type FormEvent, type ReactNode } from "react";
+import { ApiError, send, useApi } from "../api";
+import {
+  Async,
+  Avatar,
+  Badge,
+  Button,
+  Card,
+  ChipToggle,
+  cx,
+  Drawer,
+  Empty,
+  Field,
+  Input,
+  Notice,
+  PageHeader,
+  RefreshButton,
+  Segmented,
+  Select,
+  Table,
+  Tabs,
+  Td,
+} from "../components/ui";
+import { bugun, tarihKisa, zamanDamgasi } from "../format";
+import { can, canAny, GUNLER, gunlerKisa, KAYNAK, YALNIZ_SIRKET, YETKI, YETKILER, type Yetkim } from "../manage";
+
+type Employees = z.infer<typeof ManagedEmployeesResponse>;
+type Units = z.infer<typeof ManagedUnitsResponse>;
+type Offices = z.infer<typeof ManagedOfficesResponse>;
+type Perms = z.infer<typeof PermissionsResponse>;
+type EmpPerms = z.infer<typeof EmployeePermissionsResponse>;
+type Tasks = z.infer<typeof TasksResponse>;
+
+const errText = (e: unknown) => (e instanceof ApiError ? e.message : "İşlem yapılamadı");
+
+/** Bir yazma işlemi: meşgul durumu, hata ve başarı iletisi. */
+function useAction() {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [done, setDone] = useState<string | null>(null);
+  const run = useCallback(async (fn: () => Promise<unknown>, ok?: string) => {
+    setBusy(true);
+    setError(null);
+    setDone(null);
+    try {
+      await fn();
+      if (ok) setDone(ok);
+      return true;
+    } catch (e) {
+      setError(errText(e));
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  }, []);
+  return { busy, error, done, run, clear: () => (setError(null), setDone(null)) };
+}
+
+function Feedback({ a }: { a: ReturnType<typeof useAction> }) {
+  if (a.error) return <Notice tone="critical">{a.error}</Notice>;
+  if (a.done) return <Notice tone="good">{a.done}</Notice>;
+  return null;
+}
+
+/** Birimleri ağaç sırasında, girintili seçenekler olarak verir. */
+function unitOptions(units: ManagedUnit[], filter?: (u: ManagedUnit) => boolean) {
+  const children = new Map<string | null, ManagedUnit[]>();
+  for (const u of units) children.set(u.ust_birim_id, [...(children.get(u.ust_birim_id) ?? []), u]);
+  const ids = new Set(units.map((u) => u.id));
+  const roots = units.filter((u) => u.ust_birim_id === null || !ids.has(u.ust_birim_id));
+  const out: { value: string; label: string }[] = [];
+  const walk = (u: ManagedUnit, depth: number) => {
+    if (!filter || filter(u)) out.push({ value: u.id, label: `${" ".repeat(depth)}${u.ad}` });
+    for (const c of (children.get(u.id) ?? []).sort((a, b) => a.ad.localeCompare(b.ad, "tr"))) walk(c, depth + 1);
+  };
+  for (const r of roots) walk(r, 0);
+  return out;
+}
+
+const dk = (sn: number | null) => (sn === null ? "" : String(Math.round(sn / 60)));
+
+// ───────────────────────── Personel ─────────────────────────
+
+export function PersonnelPage({ yetki }: { yetki: Yetkim }) {
+  const [durum, setDurum] = useState<"aktif" | "ayrilan">("aktif");
+  const [ara, setAra] = useState("");
+  const state = useApi<Employees>(`manage/employees?durum=${durum}`);
+  const units = useApi<Units>("manage/units");
+  const offices = useApi<Offices>("manage/offices");
+  const [secili, setSecili] = useState<ManagedEmployee | null>(null);
+  const [yeni, setYeni] = useState(false);
+
+  const filtered = (list: ManagedEmployee[]) => {
+    const q = ara.trim().toLocaleLowerCase("tr");
+    if (!q) return list;
+    return list.filter((p) => [p.ad_soyad, p.eposta, p.birim?.ad, p.crm_personel_id].some((v) => v?.toLocaleLowerCase("tr").includes(q)));
+  };
+  const reload = () => {
+    state.reload();
+    units.reload();
+  };
+
+  return (
+    <>
+      <PageHeader title="Personel" description="İşe alma, kart, mesai, mola hakkı, yetkiler ve işten çıkarma. Gördüğün kişiler yetkinin kapsamındakilerdir.">
+        <RefreshButton onClick={reload} loading={state.loading} />
+        {canAny(yetki, "PERSONEL_EKLE") && (
+          <Button variant="primary" onClick={() => setYeni(true)}>
+            <UserPlus size={15} /> İşe al
+          </Button>
+        )}
+      </PageHeader>
+      <div className="mb-4 flex flex-wrap items-center gap-3">
+        <Segmented
+          value={durum}
+          onChange={setDurum}
+          options={[
+            { value: "aktif", label: "Çalışanlar" },
+            { value: "ayrilan", label: "Ayrılanlar" },
+          ]}
+        />
+        <div className="relative w-full max-w-xs">
+          <Search size={15} className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-ink-2" />
+          <Input placeholder="Ad, e-posta, birim" value={ara} onChange={(e) => setAra(e.target.value)} className="pl-9" />
+        </div>
+      </div>
+      <Async state={state}>
+        {(d) => {
+          const list = filtered(d.personel);
+          return (
+            <Card>
+              {list.length === 0 ? (
+                <Empty title={durum === "aktif" ? "Kimse yok" : "Ayrılan personel yok"} />
+              ) : (
+                <Table head={["Kişi", "Birim", "Mesai", "Mola hakkı", durum === "aktif" ? "İşe giriş" : "Ayrılış", ""]}>
+                  {list.map((p) => (
+                    <tr key={p.id} className="cursor-pointer hover:bg-ink/[0.03]" onClick={() => setSecili(p)}>
+                      <Td>
+                        <div className="flex items-center gap-2.5">
+                          <Avatar name={p.ad_soyad ?? p.crm_personel_id} size={32} />
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5 font-medium">
+                              {p.ad_soyad ?? p.crm_personel_id}
+                              {p.genel_mudur && <Crown size={13} className="text-warning-ink" aria-label="Genel müdür" />}
+                            </div>
+                            <div className="truncate text-xs text-ink-2">{p.eposta ?? p.crm_personel_id}</div>
+                          </div>
+                        </div>
+                      </Td>
+                      <Td>
+                        <div>{p.birim?.ad ?? "—"}</div>
+                        {p.yonettigi.length > 0 && <div className="text-xs text-ink-2">Yönetici: {p.yonettigi.map((y) => y.ad).join(", ")}</div>}
+                      </Td>
+                      <Td className="whitespace-nowrap">
+                        {p.mesai_baslangic ? (
+                          <>
+                            <div className="tabular">
+                              {p.mesai_baslangic}–{p.mesai_bitis}
+                            </div>
+                            <div className="text-xs text-ink-2">{gunlerKisa(p.calisma_gunleri)}</div>
+                          </>
+                        ) : (
+                          <span className="text-ink-2">Esnek</span>
+                        )}
+                      </Td>
+                      <Td className="whitespace-nowrap">
+                        {p.etkin_mola_dk === null ? (
+                          <span className="text-ink-2">Sınır yok</span>
+                        ) : (
+                          <>
+                            <div className="tabular">{p.etkin_mola_dk} dk</div>
+                            <div className="text-xs text-ink-2">{p.gunluk_mola_dk === null ? "birimden" : "kişiye özel"}</div>
+                          </>
+                        )}
+                      </Td>
+                      <Td className="whitespace-nowrap text-ink-2">{tarihKisa((durum === "aktif" ? p.ise_giris : p.ayrilis) ?? "") || "—"}</Td>
+                      <Td className="w-8 text-ink-2">
+                        <ChevronRight size={16} />
+                      </Td>
+                    </tr>
+                  ))}
+                </Table>
+              )}
+            </Card>
+          );
+        }}
+      </Async>
+      {secili && units.data && offices.data && (
+        <PersonDrawer
+          key={secili.id}
+          kisi={secili}
+          yetki={yetki}
+          units={units.data.birimler}
+          offices={offices.data.ofisler}
+          onClose={() => setSecili(null)}
+          onChanged={(k) => {
+            if (k) setSecili(k);
+            reload();
+          }}
+        />
+      )}
+      {yeni && units.data && offices.data && (
+        <HireDrawer
+          yetki={yetki}
+          units={units.data.birimler}
+          offices={offices.data.ofisler}
+          onClose={() => setYeni(false)}
+          onDone={(k) => {
+            setYeni(false);
+            reload();
+            setSecili(k);
+          }}
+        />
+      )}
+    </>
+  );
+}
+
+function HoursFields({ v, set, disabled }: {
+  v: { mesai_baslangic: string; mesai_bitis: string; calisma_gunleri: number[] };
+  set: (p: Partial<{ mesai_baslangic: string; mesai_bitis: string; calisma_gunleri: number[] }>) => void;
+  disabled?: boolean;
+}) {
+  return (
+    <>
+      <div className="grid grid-cols-2 gap-3">
+        <Field label="Giriş saati">
+          <Input type="time" value={v.mesai_baslangic} disabled={disabled} onChange={(e) => set({ mesai_baslangic: e.target.value })} />
+        </Field>
+        <Field label="Çıkış saati">
+          <Input type="time" value={v.mesai_bitis} disabled={disabled} onChange={(e) => set({ mesai_bitis: e.target.value })} />
+        </Field>
+      </div>
+      <Field label="Çalışma günleri">
+        <ChipToggle options={GUNLER} value={v.calisma_gunleri} disabled={disabled} onChange={(g) => set({ calisma_gunleri: g })} />
+      </Field>
+    </>
+  );
+}
+
+function HireDrawer({ yetki, units, offices, onClose, onDone }: {
+  yetki: Yetkim;
+  units: ManagedUnit[];
+  offices: Offices["ofisler"];
+  onClose: () => void;
+  onDone: (k: ManagedEmployee) => void;
+}) {
+  const secenek = unitOptions(units, (u) => u.tur !== "SIRKET" && can(yetki, "PERSONEL_EKLE", u.id));
+  const [f, setF] = useState({
+    ad_soyad: "",
+    eposta: "",
+    birim_id: secenek[0]?.value ?? "",
+    ofis_kodu: offices[0]?.kod ?? "",
+    mesai_baslangic: "09:00",
+    mesai_bitis: "18:00",
+    calisma_gunleri: [1, 2, 3, 4, 5],
+    ise_giris: bugun(),
+    gunluk_mola_dk: "",
+  });
+  const set = (p: Partial<typeof f>) => setF((x) => ({ ...x, ...p }));
+  const a = useAction();
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    let k: ManagedEmployee | null = null;
+    await a.run(async () => {
+      k = await send<ManagedEmployee>("POST", "manage/employees", {
+        ad_soyad: f.ad_soyad,
+        eposta: f.eposta,
+        birim_id: f.birim_id,
+        ofis_kodu: f.ofis_kodu || null,
+        mesai_baslangic: f.mesai_baslangic || null,
+        mesai_bitis: f.mesai_bitis || null,
+        calisma_gunleri: f.calisma_gunleri,
+        ise_giris: f.ise_giris,
+        gunluk_mola_dk: f.gunluk_mola_dk === "" ? null : Number(f.gunluk_mola_dk),
+      });
+    });
+    if (k) onDone(k);
+  };
+  return (
+    <Drawer open onClose={onClose} title="İşe al" subtitle="Kişi kaydedildiği anda panele ve ajana aynı e-postayla giriş yapabilir.">
+      <form onSubmit={submit} className="space-y-4">
+        <Field label="Ad soyad">
+          <Input required autoFocus value={f.ad_soyad} onChange={(e) => set({ ad_soyad: e.target.value })} />
+        </Field>
+        <Field label="Şirket e-postası" hint="Giriş kimliği">
+          <Input required type="email" value={f.eposta} onChange={(e) => set({ eposta: e.target.value })} />
+        </Field>
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="Birim">
+            <Select value={f.birim_id} onChange={(v) => set({ birim_id: v })} options={secenek} />
+          </Field>
+          <Field label="Ofis">
+            <Select value={f.ofis_kodu} onChange={(v) => set({ ofis_kodu: v })} options={offices.map((o) => ({ value: o.kod, label: o.ad }))} placeholder="Ofis yok (uzaktan)" />
+          </Field>
+        </div>
+        <Field label="İşe giriş tarihi">
+          <Input type="date" required value={f.ise_giris} onChange={(e) => set({ ise_giris: e.target.value })} />
+        </Field>
+        <HoursFields v={f} set={set} />
+        <Field label="Günlük mola hakkı (dk)" hint="Boş bırakılırsa biriminin kuralı uygulanır.">
+          <Input type="number" min={0} max={480} value={f.gunluk_mola_dk} onChange={(e) => set({ gunluk_mola_dk: e.target.value })} />
+        </Field>
+        <Feedback a={a} />
+        <div className="flex justify-end gap-2 pt-2">
+          <Button variant="ghost" onClick={onClose}>
+            Vazgeç
+          </Button>
+          <Button type="submit" variant="primary" disabled={a.busy || !f.birim_id}>
+            {a.busy ? "Kaydediliyor…" : "İşe al"}
+          </Button>
+        </div>
+      </form>
+    </Drawer>
+  );
+}
+
+type PersonTab = "kart" | "mesai" | "yetki" | "cikis";
+
+function PersonDrawer({ kisi, yetki, units, offices, onClose, onChanged }: {
+  kisi: ManagedEmployee;
+  yetki: Yetkim;
+  units: ManagedUnit[];
+  offices: Offices["ofisler"];
+  onClose: () => void;
+  onChanged: (k?: ManagedEmployee) => void;
+}) {
+  const birim = kisi.birim?.id ?? null;
+  const ben = kisi.id === yetki.employee_id;
+  const dokunulmaz = (kisi.genel_mudur && !ben) || !kisi.aktif;
+  const duzenle = (y: Permission) => !dokunulmaz && can(yetki, y, birim) && (!ben || yetki.genel_mudur);
+  const yetkiVer = !ben && !kisi.genel_mudur && kisi.aktif && can(yetki, "YETKI_VER", birim);
+  const cikar = !ben && !dokunulmaz && can(yetki, "PERSONEL_CIKAR", birim);
+  const [tab, setTab] = useState<PersonTab>("kart");
+
+  return (
+    <Drawer
+      open
+      onClose={onClose}
+      title={
+        <span className="flex items-center gap-2">
+          {kisi.ad_soyad ?? kisi.crm_personel_id}
+          {kisi.genel_mudur && <Badge tone="warning" icon={<Crown size={12} />}>Genel müdür</Badge>}
+          {!kisi.aktif && <Badge tone="neutral">Ayrıldı {tarihKisa(kisi.ayrilis ?? "")}</Badge>}
+        </span>
+      }
+      subtitle={`${kisi.crm_personel_id} · ${kisi.birim?.ad ?? "Birimi yok"}`}
+    >
+      <Tabs
+        value={tab}
+        onChange={setTab}
+        tabs={[
+          { value: "kart", label: "Kart" },
+          { value: "mesai", label: "Mesai ve mola" },
+          { value: "yetki", label: "Yetkiler" },
+          { value: "cikis", label: "İşten çıkar", hidden: !cikar },
+        ]}
+      />
+      {tab === "kart" && <CardTab kisi={kisi} units={units} offices={offices} yetki={yetki} edit={duzenle("PERSONEL_DUZENLE")} onChanged={onChanged} />}
+      {tab === "mesai" && <HoursTab kisi={kisi} mesai={duzenle("MESAI_DUZENLE")} mola={duzenle("MOLA_DUZENLE")} onChanged={onChanged} />}
+      {tab === "yetki" && <PermissionsTab kisi={kisi} yetki={yetki} units={units} edit={yetkiVer} />}
+      {tab === "cikis" && <TerminateTab kisi={kisi} onChanged={onChanged} />}
+    </Drawer>
+  );
+}
+
+function ReadOnlyNote({ show }: { show: boolean }) {
+  return show ? (
+    <div className="mb-4 rounded-lg bg-ink/5 px-3 py-2 text-xs text-ink-2">Bu bilgileri görebilirsin; değiştirme yetkin yok.</div>
+  ) : null;
+}
+
+function CardTab({ kisi, units, offices, yetki, edit, onChanged }: {
+  kisi: ManagedEmployee;
+  units: ManagedUnit[];
+  offices: Offices["ofisler"];
+  yetki: Yetkim;
+  edit: boolean;
+  onChanged: (k?: ManagedEmployee) => void;
+}) {
+  const [f, setF] = useState({ ad_soyad: kisi.ad_soyad ?? "", eposta: kisi.eposta ?? "", birim_id: kisi.birim?.id ?? "", ofis_kodu: kisi.ofis_kodu ?? "" });
+  const set = (p: Partial<typeof f>) => setF((x) => ({ ...x, ...p }));
+  const a = useAction();
+  const secenek = unitOptions(units, (u) => u.tur !== "SIRKET" && (u.id === kisi.birim?.id || can(yetki, "PERSONEL_DUZENLE", u.id)));
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    const body: Record<string, unknown> = {};
+    if (f.ad_soyad !== (kisi.ad_soyad ?? "")) body.ad_soyad = f.ad_soyad;
+    if (f.eposta !== (kisi.eposta ?? "")) body.eposta = f.eposta;
+    if (f.birim_id && f.birim_id !== kisi.birim?.id) body.birim_id = f.birim_id;
+    if (f.ofis_kodu !== (kisi.ofis_kodu ?? "")) body.ofis_kodu = f.ofis_kodu || null;
+    if (Object.keys(body).length === 0) return;
+    await a.run(async () => onChanged(await send<ManagedEmployee>("PATCH", `manage/employees/${kisi.id}`, body)), "Kaydedildi");
+  };
+  return (
+    <form onSubmit={submit} className="space-y-4">
+      <ReadOnlyNote show={!edit} />
+      <Field label="Ad soyad">
+        <Input required value={f.ad_soyad} disabled={!edit} onChange={(e) => set({ ad_soyad: e.target.value })} />
+      </Field>
+      <Field label="Şirket e-postası" hint="Giriş kimliği; değişirse kişi yeni adresle giriş yapar.">
+        <Input required type="email" value={f.eposta} disabled={!edit} onChange={(e) => set({ eposta: e.target.value })} />
+      </Field>
+      <div className="grid grid-cols-2 gap-3">
+        <Field label="Birim" hint="Değişiklik bugünden geçerli.">
+          <Select value={f.birim_id} disabled={!edit} onChange={(v) => set({ birim_id: v })} options={secenek} placeholder="—" />
+        </Field>
+        <Field label="Ofis">
+          <Select value={f.ofis_kodu} disabled={!edit} onChange={(v) => set({ ofis_kodu: v })} options={offices.map((o) => ({ value: o.kod, label: o.ad }))} placeholder="Ofis yok (uzaktan)" />
+        </Field>
+      </div>
+      <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 rounded-lg bg-ink/[0.03] p-3 text-sm">
+        <dt className="text-ink-2">Personel no</dt>
+        <dd className="font-mono text-xs leading-5">{kisi.crm_personel_id}</dd>
+        <dt className="text-ink-2">İşe giriş</dt>
+        <dd>{tarihKisa(kisi.ise_giris ?? "") || "—"}</dd>
+        {kisi.yonettigi.length > 0 && (
+          <>
+            <dt className="text-ink-2">Yöneticisi olduğu</dt>
+            <dd>{kisi.yonettigi.map((y) => y.ad).join(", ")}</dd>
+          </>
+        )}
+      </dl>
+      <Feedback a={a} />
+      {edit && (
+        <div className="flex justify-end">
+          <Button type="submit" variant="primary" disabled={a.busy}>
+            Kaydet
+          </Button>
+        </div>
+      )}
+    </form>
+  );
+}
+
+function HoursTab({ kisi, mesai, mola, onChanged }: { kisi: ManagedEmployee; mesai: boolean; mola: boolean; onChanged: (k?: ManagedEmployee) => void }) {
+  const [f, setF] = useState({
+    esnek: kisi.mesai_baslangic === null,
+    mesai_baslangic: kisi.mesai_baslangic ?? "09:00",
+    mesai_bitis: kisi.mesai_bitis ?? "18:00",
+    calisma_gunleri: kisi.calisma_gunleri,
+    saat_dilimi: kisi.saat_dilimi,
+    gunluk_mola_dk: kisi.gunluk_mola_dk === null ? "" : String(kisi.gunluk_mola_dk),
+  });
+  const set = (p: Partial<typeof f>) => setF((x) => ({ ...x, ...p }));
+  const a = useAction();
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    const body: Record<string, unknown> = {};
+    if (mesai) {
+      const bas = f.esnek ? null : f.mesai_baslangic;
+      const bit = f.esnek ? null : f.mesai_bitis;
+      if (bas !== kisi.mesai_baslangic || bit !== kisi.mesai_bitis) Object.assign(body, { mesai_baslangic: bas, mesai_bitis: bit });
+      if ([...f.calisma_gunleri].sort().join() !== [...kisi.calisma_gunleri].sort().join()) body.calisma_gunleri = f.calisma_gunleri;
+      if (f.saat_dilimi !== kisi.saat_dilimi) body.saat_dilimi = f.saat_dilimi;
+    }
+    if (mola) {
+      const m = f.gunluk_mola_dk === "" ? null : Number(f.gunluk_mola_dk);
+      if (m !== kisi.gunluk_mola_dk) body.gunluk_mola_dk = m;
+    }
+    if (Object.keys(body).length === 0) return;
+    await a.run(async () => onChanged(await send<ManagedEmployee>("PATCH", `manage/employees/${kisi.id}`, body)), "Kaydedildi");
+  };
+  return (
+    <form onSubmit={submit} className="space-y-5">
+      <section className="space-y-4">
+        <h3 className="text-sm font-semibold">Mesai</h3>
+        <ReadOnlyNote show={!mesai} />
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={f.esnek} disabled={!mesai} onChange={(e) => set({ esnek: e.target.checked })} />
+          Esnek çalışma (sabit giriş-çıkış saati yok; geç gelme ve erken çıkma uyarısı üretilmez)
+        </label>
+        {!f.esnek && <HoursFields v={f} set={set} disabled={!mesai} />}
+        {f.esnek && (
+          <Field label="Çalışma günleri">
+            <ChipToggle options={GUNLER} value={f.calisma_gunleri} disabled={!mesai} onChange={(g) => set({ calisma_gunleri: g })} />
+          </Field>
+        )}
+        <Field label="Saat dilimi">
+          <Input value={f.saat_dilimi} disabled={!mesai} onChange={(e) => set({ saat_dilimi: e.target.value })} />
+        </Field>
+      </section>
+      <section className="space-y-4 border-t border-hairline pt-5">
+        <h3 className="flex items-center gap-2 text-sm font-semibold">
+          <Coffee size={15} /> Mola
+        </h3>
+        <ReadOnlyNote show={!mola} />
+        <Field
+          label="Günlük mola hakkı (dk)"
+          hint={
+            kisi.gunluk_mola_dk === null
+              ? kisi.etkin_mola_dk === null
+                ? "Boş: birimlerinde de kural yok, sınır uygulanmıyor."
+                : `Boş: biriminden ${kisi.etkin_mola_dk} dk uygulanıyor.`
+              : "Kişiye özel. Boş bırakılırsa biriminin kuralı uygulanır."
+          }
+        >
+          <Input type="number" min={0} max={480} value={f.gunluk_mola_dk} disabled={!mola} onChange={(e) => set({ gunluk_mola_dk: e.target.value })} />
+        </Field>
+        <p className="text-xs text-ink-2">
+          Günlük mola bu süreyi aşarsa İstisnalar ekranında "Mola hakkı aşıldı" görünür ve yöneticiye bildirim gider. Öğle arası ofis ayarıdır,
+          boşta sayılma eşiği birim ayarıdır (Birimler ve mola).
+        </p>
+      </section>
+      <Feedback a={a} />
+      {(mesai || mola) && (
+        <div className="flex justify-end">
+          <Button type="submit" variant="primary" disabled={a.busy}>
+            Kaydet
+          </Button>
+        </div>
+      )}
+    </form>
+  );
+}
+
+function TerminateTab({ kisi, onChanged }: { kisi: ManagedEmployee; onChanged: (k?: ManagedEmployee) => void }) {
+  const [ayrilis, setAyrilis] = useState(bugun());
+  const [gerekce, setGerekce] = useState("");
+  const [onay, setOnay] = useState(false);
+  const a = useAction();
+  return (
+    <div className="space-y-4">
+      <Notice tone="info">
+        Kişi pasifleşir: panele ve ajana giriş yapamaz, ajanının gönderdiği kayıtlar reddedilir, ekip üyeliği ayrılış gününde kapanır, verdiği
+        vekaletler sona erer. Geçmiş verisi saklama süresi dolana kadar raporlarda kalır.
+      </Notice>
+      {kisi.yonettigi.length > 0 && (
+        <Notice tone="critical">Önce yöneticisi olduğu birimlere yeni yönetici ata: {kisi.yonettigi.map((y) => y.ad).join(", ")}.</Notice>
+      )}
+      <Field label="Ayrılış tarihi" hint="Bugünden ileri olamaz.">
+        <Input type="date" max={bugun()} value={ayrilis} onChange={(e) => setAyrilis(e.target.value)} />
+      </Field>
+      <Field label="Not (isteğe bağlı)" hint="Denetim kaydına yazılır.">
+        <Input value={gerekce} maxLength={500} onChange={(e) => setGerekce(e.target.value)} />
+      </Field>
+      <label className="flex items-center gap-2 text-sm">
+        <input type="checkbox" checked={onay} onChange={(e) => setOnay(e.target.checked)} />
+        {kisi.ad_soyad} kişisinin işten çıkışını onaylıyorum.
+      </label>
+      <Feedback a={a} />
+      <div className="flex justify-end">
+        <Button
+          variant="danger"
+          disabled={!onay || a.busy || kisi.yonettigi.length > 0}
+          onClick={() =>
+            void a.run(async () =>
+              onChanged(await send<ManagedEmployee>("POST", `manage/employees/${kisi.id}/terminate`, { ayrilis, gerekce: gerekce || null })),
+            )
+          }
+        >
+          <UserMinus size={15} /> İşten çıkar
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+// ───────────────────────── Yetkiler (kişi) ─────────────────────────
+
+function scopeText(s: { sirket: boolean; birimler: string[] }, units: ManagedUnit[]): string {
+  if (s.sirket) return "Tüm şirket";
+  const ad = new Map(units.map((u) => [u.id, u.ad]));
+  // Alt birimleri açılmış listede yalnızca en üsttekileri göster.
+  const set = new Set(s.birimler);
+  const ust = new Map(units.map((u) => [u.id, u.ust_birim_id]));
+  const tepe = s.birimler.filter((b) => !set.has(ust.get(b) ?? ""));
+  return tepe.map((b) => ad.get(b) ?? "?").join(", ") + (s.birimler.length > tepe.length ? " (alt birimlerle)" : "");
+}
+
+function PermissionsTab({ kisi, yetki, units, edit }: { kisi: ManagedEmployee; yetki: Yetkim; units: ManagedUnit[]; edit: boolean }) {
+  const etkin = useApi<EmpPerms>(`manage/employees/${kisi.id}/permissions`);
+  const liste = useApi<Perms>(edit ? "manage/permissions" : null);
+  const a = useAction();
+  const [ver, setVer] = useState<{ tur: "sablon" | "yetki"; id: string; kapsam: string }>({ tur: "sablon", id: "", kapsam: kisi.birim?.id ?? "" });
+  const reload = () => {
+    etkin.reload();
+    liste.reload();
+  };
+  const atamalar = liste.data?.atamalar.filter((x) => x.employee_id === kisi.id) ?? [];
+  const kaldirilan = new Set(liste.data?.kaldirilanlar.filter((x) => x.employee_id === kisi.id).map((x) => x.yetki) ?? []);
+  const sablonAd = new Map(liste.data?.sablonlar.map((s) => [s.id, s]) ?? []);
+  const kapsamSecenek = [
+    ...(can(yetki, "YETKI_VER", null) ? [{ value: "", label: "Tüm şirket" }] : []),
+    ...unitOptions(units, (u) => can(yetki, "YETKI_VER", u.id)),
+  ];
+  const secilenYetkiler: Permission[] = ver.tur === "sablon" ? (sablonAd.get(ver.id)?.yetkiler ?? []) : ver.id ? [ver.id as Permission] : [];
+  const kapsam = ver.kapsam || null;
+  const verilemez = secilenYetkiler.filter((y) => !can(yetki, y, kapsam) || (kapsam !== null && YALNIZ_SIRKET.includes(y)));
+
+  const grant = () =>
+    a.run(async () => {
+      await send("POST", "manage/permissions/assignments", {
+        employee_id: kisi.id,
+        ...(ver.tur === "sablon" ? { sablon_id: ver.id } : { yetki: ver.id }),
+        birim_id: kapsam,
+      });
+      setVer((v) => ({ ...v, id: "" }));
+      reload();
+    }, "Yetki verildi");
+
+  return (
+    <div className="space-y-6">
+      <Async state={etkin}>
+        {(e) => (
+          <div>
+            <h3 className="mb-2 text-sm font-semibold">Etkin yetkiler</h3>
+            {e.genel_mudur && <Notice tone="info">Genel müdür her yetkiye şirket genelinde sahiptir; değiştirilemez.</Notice>}
+            <ul className="divide-y divide-hairline">
+              {YETKILER.map((y) => {
+                const s = e.yetkiler.find((x) => x.yetki === y);
+                const kaldir = kaldirilan.has(y);
+                return (
+                  <li key={y} className="flex items-start gap-3 py-2.5">
+                    {s ? <CheckCircle2 size={17} className="mt-0.5 shrink-0 text-good-ink" /> : <Circle size={17} className="mt-0.5 shrink-0 text-axis" />}
+                    <div className="min-w-0 flex-1">
+                      <div className={cx("text-sm", s ? "font-medium" : "text-ink-2")}>{YETKI[y].ad}</div>
+                      <div className="text-xs text-ink-2">
+                        {s ? `${scopeText(s, units)} · ${s.kaynaklar.map((k) => KAYNAK[k]).join(", ")}` : kaldir ? "Kaldırıldı (şablondan gelse bile etkisiz)" : YETKI[y].aciklama}
+                      </div>
+                    </div>
+                    {edit && !e.genel_mudur && (s?.kaynaklar.some((k) => k === "SABLON" || k === "ROL") || kaldir) && can(yetki, y, kisi.birim?.id) && (
+                      <Button
+                        variant="ghost"
+                        disabled={a.busy}
+                        onClick={() =>
+                          void a.run(async () => {
+                            await send("PUT", "manage/permissions/revokes", { employee_id: kisi.id, yetki: y, kaldirildi: !kaldir });
+                            reload();
+                          })
+                        }
+                      >
+                        {kaldir ? "Geri ver" : "Kaldır"}
+                      </Button>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        )}
+      </Async>
+
+      {edit && liste.data && (
+        <>
+          <div>
+            <h3 className="mb-2 text-sm font-semibold">Verilen şablon ve yetkiler</h3>
+            {atamalar.length === 0 ? (
+              <p className="text-sm text-ink-2">Henüz yok. Birim yöneticiliği ve genel müdürlükten gelen yetkiler kendiliğindendir.</p>
+            ) : (
+              <ul className="space-y-2">
+                {atamalar.map((x) => (
+                  <li key={x.id} className="flex items-center gap-3 rounded-lg bg-ink/[0.03] px-3 py-2">
+                    {x.sablon_id ? <ShieldCheck size={16} className="text-accent" /> : <KeyRound size={16} className="text-accent" />}
+                    <div className="min-w-0 flex-1 text-sm">
+                      <div className="font-medium">{x.sablon_id ? (sablonAd.get(x.sablon_id)?.ad ?? "Şablon") : YETKI[x.yetki!].ad}</div>
+                      <div className="text-xs text-ink-2">
+                        {x.birim ? x.birim.ad : "Tüm şirket"} · {x.veren?.ad ?? "—"} · {zamanDamgasi(x.zaman)}
+                      </div>
+                    </div>
+                    <button
+                      aria-label="Geri al"
+                      title="Geri al"
+                      disabled={a.busy}
+                      className="grid h-8 w-8 place-items-center rounded-lg text-ink-2 hover:bg-critical/10 hover:text-critical-ink"
+                      onClick={() =>
+                        void a.run(async () => {
+                          await send("DELETE", `manage/permissions/assignments/${x.id}`);
+                          reload();
+                        }, "Geri alındı")
+                      }
+                    >
+                      <Trash2 size={15} />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+
+          <div className="space-y-3 rounded-xl bg-ink/[0.03] p-4">
+            <h3 className="text-sm font-semibold">Yetki ver</h3>
+            <Segmented
+              value={ver.tur}
+              onChange={(t) => setVer((v) => ({ ...v, tur: t, id: "" }))}
+              options={[
+                { value: "sablon", label: "Şablon" },
+                { value: "yetki", label: "Tek yetki" },
+              ]}
+            />
+            <div className="grid grid-cols-2 gap-3">
+              <Field label={ver.tur === "sablon" ? "Şablon" : "Yetki"}>
+                <Select
+                  value={ver.id}
+                  onChange={(id) => setVer((v) => ({ ...v, id }))}
+                  placeholder="Seç…"
+                  options={
+                    ver.tur === "sablon"
+                      ? liste.data.sablonlar.map((s) => ({ value: s.id, label: s.ad }))
+                      : YETKILER.filter((y) => canAny(yetki, y)).map((y) => ({ value: y, label: YETKI[y].ad }))
+                  }
+                />
+              </Field>
+              <Field label="Kapsam" hint="Birim seçilirse alt birimleri de kapsar.">
+                <Select value={ver.kapsam} onChange={(k) => setVer((v) => ({ ...v, kapsam: k }))} options={kapsamSecenek} />
+              </Field>
+            </div>
+            {secilenYetkiler.length > 0 && (
+              <div className="flex flex-wrap gap-1.5">
+                {secilenYetkiler.map((y) => (
+                  <Badge key={y} tone={verilemez.includes(y) ? "critical" : "info"}>
+                    {YETKI[y].ad}
+                  </Badge>
+                ))}
+              </div>
+            )}
+            {verilemez.length > 0 && (
+              <p className="text-xs text-critical-ink">
+                Kırmızı yetkileri bu kapsamda veremezsin: yalnızca sahip olduğun yetkiyi kendi kapsamında verebilirsin; İK, muhasebe ve sistem
+                yönetimi yalnızca tüm şirket kapsamıyla verilir.
+              </p>
+            )}
+            <Feedback a={a} />
+            <div className="flex justify-end">
+              <Button variant="primary" disabled={!ver.id || a.busy || verilemez.length > 0} onClick={() => void grant()}>
+                <Plus size={15} /> Ver
+              </Button>
+            </div>
+          </div>
+        </>
+      )}
+      {!edit && <p className="text-xs text-ink-2">Yetki vermek için bu kişinin birimini kapsayan "Yetki ver" yetkin olmalı.</p>}
+    </div>
+  );
+}
+
+// ───────────────────────── Birimler ve mola ─────────────────────────
+
+export function UnitsPage({ yetki }: { yetki: Yetkim }) {
+  const units = useApi<Units>("manage/units");
+  const offices = useApi<Offices>("manage/offices");
+  const people = useApi<Employees>(canAny(yetki, "PERSONEL_GORUNTULE") ? "manage/employees" : null);
+  const [secili, setSecili] = useState<ManagedUnit | null>(null);
+  const [yeniUst, setYeniUst] = useState<string | null>(null);
+
+  return (
+    <>
+      <PageHeader title="Birimler ve mola" description="Organizasyon, birim yöneticileri, günlük mola hakkı ve boşta sayılma eşiği; ofislerin öğle arası.">
+        <RefreshButton onClick={units.reload} loading={units.loading} />
+      </PageHeader>
+      <div className="space-y-6">
+        <Async state={units}>
+          {(d) => (
+            <Card title="Organizasyon">
+              <UnitTree
+                units={d.birimler}
+                yetki={yetki}
+                onSelect={setSecili}
+                onAdd={(ust) => setYeniUst(ust)}
+              />
+            </Card>
+          )}
+        </Async>
+        <Async state={offices}>{(o) => <LunchCard offices={o.ofisler} edit={can(yetki, "MOLA_DUZENLE", null)} onSaved={offices.reload} />}</Async>
+      </div>
+      {secili && units.data && (
+        <UnitDrawer
+          key={secili.id}
+          unit={secili}
+          units={units.data.birimler}
+          people={people.data?.personel ?? []}
+          yetki={yetki}
+          onClose={() => setSecili(null)}
+          onSaved={(u) => {
+            setSecili(u);
+            units.reload();
+          }}
+        />
+      )}
+      {yeniUst && units.data && (
+        <NewUnitDrawer
+          ust={units.data.birimler.find((u) => u.id === yeniUst)!}
+          people={people.data?.personel ?? []}
+          onClose={() => setYeniUst(null)}
+          onSaved={() => {
+            setYeniUst(null);
+            units.reload();
+          }}
+        />
+      )}
+    </>
+  );
+}
+
+const TUR = { SIRKET: "Şirket", DEPARTMAN: "Departman", EKIP: "Ekip" } as const;
+
+function UnitTree({ units, yetki, onSelect, onAdd }: { units: ManagedUnit[]; yetki: Yetkim; onSelect: (u: ManagedUnit) => void; onAdd: (ust: string) => void }) {
+  const byId = new Map(units.map((u) => [u.id, u]));
+  const rows = unitOptions(units).map((o) => ({ u: byId.get(o.value)!, depth: o.label.length - o.label.trimStart().length }));
+  return (
+    <Table head={["Birim", "Yönetici", "Kişi", "Günlük mola hakkı", "Boşta eşiği", ""]}>
+      {rows.map(({ u, depth }) => (
+        <tr key={u.id} className="cursor-pointer hover:bg-ink/[0.03]" onClick={() => onSelect(u)}>
+          <Td>
+            <div className="flex items-center gap-2" style={{ paddingLeft: `${depth * 1.25}rem` }}>
+              {u.tur === "SIRKET" ? <Building2 size={15} className="text-accent" /> : <Users size={15} className="text-ink-2" />}
+              <span className="font-medium">{u.ad}</span>
+              <span className="text-xs text-ink-2">{TUR[u.tur]}</span>
+            </div>
+          </Td>
+          <Td>{u.yonetici?.ad ?? <span className="text-ink-2">—</span>}</Td>
+          <Td className="tabular">{u.kisi_sayisi}</Td>
+          <Td className="whitespace-nowrap">{u.gunluk_mola_dk === null ? <span className="text-ink-2">üst birimden</span> : `${u.gunluk_mola_dk} dk`}</Td>
+          <Td className="whitespace-nowrap">{u.bosta_esigi_sn === null ? <span className="text-ink-2">üst birimden</span> : `${dk(u.bosta_esigi_sn)} dk`}</Td>
+          <Td className="w-10">
+            {can(yetki, "BIRIM_YONET", u.id) && u.tur !== "EKIP" && (
+              <button
+                title="Alt birim ekle"
+                aria-label="Alt birim ekle"
+                className="grid h-8 w-8 place-items-center rounded-lg text-ink-2 hover:bg-accent/10 hover:text-accent"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onAdd(u.id);
+                }}
+              >
+                <Plus size={15} />
+              </button>
+            )}
+          </Td>
+        </tr>
+      ))}
+    </Table>
+  );
+}
+
+function UnitDrawer({ unit, units, people, yetki, onClose, onSaved }: {
+  unit: ManagedUnit;
+  units: ManagedUnit[];
+  people: ManagedEmployee[];
+  yetki: Yetkim;
+  onClose: () => void;
+  onSaved: (u: ManagedUnit) => void;
+}) {
+  const yonet = can(yetki, "BIRIM_YONET", unit.id);
+  const yoneticiDegis = unit.ust_birim_id === null ? yetki.genel_mudur : can(yetki, "BIRIM_YONET", unit.ust_birim_id);
+  const mola = can(yetki, "MOLA_DUZENLE", unit.id);
+  const [f, setF] = useState({
+    ad: unit.ad,
+    yonetici_id: unit.yonetici?.id ?? "",
+    gunluk_mola_dk: unit.gunluk_mola_dk === null ? "" : String(unit.gunluk_mola_dk),
+    bosta_dk: dk(unit.bosta_esigi_sn),
+  });
+  const set = (p: Partial<typeof f>) => setF((x) => ({ ...x, ...p }));
+  const a = useAction();
+  const kisiler = people.filter((p) => p.aktif).map((p) => ({ value: p.id, label: p.ad_soyad ?? p.crm_personel_id }));
+  if (unit.yonetici && !kisiler.some((k) => k.value === unit.yonetici!.id)) kisiler.unshift({ value: unit.yonetici.id, label: unit.yonetici.ad ?? "—" });
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    const body: Record<string, unknown> = {};
+    if (yonet && f.ad !== unit.ad) body.ad = f.ad;
+    if (yoneticiDegis && (f.yonetici_id || null) !== (unit.yonetici?.id ?? null)) body.yonetici_id = f.yonetici_id || null;
+    if (mola) {
+      const m = f.gunluk_mola_dk === "" ? null : Number(f.gunluk_mola_dk);
+      if (m !== unit.gunluk_mola_dk) body.gunluk_mola_dk = m;
+      const b = f.bosta_dk === "" ? null : Number(f.bosta_dk) * 60;
+      if (b !== unit.bosta_esigi_sn) body.bosta_esigi_sn = b;
+    }
+    if (Object.keys(body).length === 0) return;
+    await a.run(async () => onSaved(await send<ManagedUnit>("PATCH", `manage/units/${unit.id}`, body)), "Kaydedildi");
+  };
+  const ust = units.find((u) => u.id === unit.ust_birim_id);
+  return (
+    <Drawer open onClose={onClose} title={unit.ad} subtitle={`${TUR[unit.tur]}${ust ? ` · ${ust.ad} altında` : ""} · ${unit.kisi_sayisi} kişi`}>
+      <form onSubmit={submit} className="space-y-4">
+        {!yonet && !yoneticiDegis && !mola && <ReadOnlyNote show />}
+        <Field label="Ad">
+          <Input required value={f.ad} disabled={!yonet} onChange={(e) => set({ ad: e.target.value })} />
+        </Field>
+        <Field
+          label="Yönetici"
+          hint={
+            unit.ust_birim_id === null
+              ? "Şirketin yöneticisi genel müdürdür; yalnızca kendisi devredebilir."
+              : "Yönetici birimindeki herkesi görür ve onaylarını alır. Değiştirmek için üst birimi kapsayan \"Birimleri yönet\" gerekir."
+          }
+        >
+          <Select value={f.yonetici_id} disabled={!yoneticiDegis} onChange={(v) => set({ yonetici_id: v })} options={kisiler} placeholder="Yönetici yok" />
+        </Field>
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="Günlük mola hakkı (dk)" hint="Boş: üst birimden.">
+            <Input type="number" min={0} max={480} value={f.gunluk_mola_dk} disabled={!mola} onChange={(e) => set({ gunluk_mola_dk: e.target.value })} />
+          </Field>
+          <Field label="Boşta sayılma eşiği (dk)" hint="5–60; boş: üst birimden.">
+            <Input type="number" min={5} max={60} value={f.bosta_dk} disabled={!mola} onChange={(e) => set({ bosta_dk: e.target.value })} />
+          </Field>
+        </div>
+        <Feedback a={a} />
+        {(yonet || yoneticiDegis || mola) && (
+          <div className="flex justify-end">
+            <Button type="submit" variant="primary" disabled={a.busy}>
+              Kaydet
+            </Button>
+          </div>
+        )}
+      </form>
+    </Drawer>
+  );
+}
+
+function NewUnitDrawer({ ust, people, onClose, onSaved }: { ust: ManagedUnit; people: ManagedEmployee[]; onClose: () => void; onSaved: () => void }) {
+  const [f, setF] = useState({ ad: "", tur: (ust.tur === "SIRKET" ? "DEPARTMAN" : "EKIP") as "DEPARTMAN" | "EKIP", yonetici_id: "" });
+  const a = useAction();
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (await a.run(() => send("POST", "manage/units", { ad: f.ad, tur: f.tur, ust_birim_id: ust.id, yonetici_id: f.yonetici_id || null }))) onSaved();
+  };
+  return (
+    <Drawer open onClose={onClose} title="Birim aç" subtitle={`${ust.ad} altında`}>
+      <form onSubmit={submit} className="space-y-4">
+        <Field label="Ad">
+          <Input required autoFocus value={f.ad} onChange={(e) => setF({ ...f, ad: e.target.value })} />
+        </Field>
+        <Field label="Tür">
+          <Segmented
+            value={f.tur}
+            onChange={(tur) => setF({ ...f, tur })}
+            options={[
+              { value: "DEPARTMAN", label: "Departman" },
+              { value: "EKIP", label: "Ekip" },
+            ]}
+          />
+        </Field>
+        <Field label="Yönetici">
+          <Select
+            value={f.yonetici_id}
+            onChange={(v) => setF({ ...f, yonetici_id: v })}
+            options={people.filter((p) => p.aktif).map((p) => ({ value: p.id, label: p.ad_soyad ?? p.crm_personel_id }))}
+            placeholder="Sonra atanacak"
+          />
+        </Field>
+        <Feedback a={a} />
+        <div className="flex justify-end gap-2">
+          <Button variant="ghost" onClick={onClose}>
+            Vazgeç
+          </Button>
+          <Button type="submit" variant="primary" disabled={a.busy}>
+            Birimi aç
+          </Button>
+        </div>
+      </form>
+    </Drawer>
+  );
+}
+
+function LunchCard({ offices, edit, onSaved }: { offices: Offices["ofisler"]; edit: boolean; onSaved: () => void }) {
+  return (
+    <Card title="Ofis öğle araları">
+      {offices.length === 0 ? (
+        <Empty title="Ofis yok" />
+      ) : (
+        <div className="grid gap-3 md:grid-cols-2">
+          {offices.map((o) => (
+            <LunchRow key={o.kod} office={o} edit={edit} onSaved={onSaved} />
+          ))}
+        </div>
+      )}
+      {!edit && <p className="mt-3 text-xs text-ink-2">Öğle arasını şirket genelinde "Mola kurallarını belirle" yetkisi olan değiştirir.</p>}
+    </Card>
+  );
+}
+
+function LunchRow({ office, edit, onSaved }: { office: Offices["ofisler"][number]; edit: boolean; onSaved: () => void }) {
+  const [bas, setBas] = useState(office.ogle_baslangic ?? "");
+  const [bit, setBit] = useState(office.ogle_bitis ?? "");
+  const a = useAction();
+  const degisti = bas !== (office.ogle_baslangic ?? "") || bit !== (office.ogle_bitis ?? "");
+  return (
+    <div className="rounded-lg bg-ink/[0.03] p-3">
+      <div className="mb-2 flex items-center gap-2 text-sm font-medium">
+        <Building2 size={15} className="text-ink-2" /> {office.ad}
+        <span className="text-xs font-normal text-ink-2">{office.saat_dilimi}</span>
+      </div>
+      <div className="flex items-end gap-2">
+        <Field label="Başlangıç" className="flex-1">
+          <Input type="time" value={bas} disabled={!edit} onChange={(e) => setBas(e.target.value)} />
+        </Field>
+        <Field label="Bitiş" className="flex-1">
+          <Input type="time" value={bit} disabled={!edit} onChange={(e) => setBit(e.target.value)} />
+        </Field>
+        {edit && (
+          <Button
+            variant="primary"
+            disabled={!degisti || a.busy}
+            onClick={() =>
+              void a.run(async () => {
+                await send("PATCH", `manage/offices/${encodeURIComponent(office.kod)}`, { ogle_baslangic: bas || null, ogle_bitis: bit || null });
+                onSaved();
+              }, "Kaydedildi")
+            }
+          >
+            Kaydet
+          </Button>
+        )}
+      </div>
+      <div className="mt-2">
+        <Feedback a={a} />
+      </div>
+    </div>
+  );
+}
+
+// ───────────────────────── Yetki şablonları ─────────────────────────
+
+export function PermissionsPage({ yetki }: { yetki: Yetkim }) {
+  const state = useApi<Perms>("manage/permissions");
+  const people = useApi<Employees>(canAny(yetki, "PERSONEL_GORUNTULE") ? "manage/employees" : null);
+  const units = useApi<Units>("manage/units");
+  const yonet = can(yetki, "YETKI_VER", null);
+  const [duzenle, setDuzenle] = useState<PermissionTemplate | "yeni" | null>(null);
+
+  return (
+    <>
+      <PageHeader
+        title="Yetkiler"
+        description="Rol şablonları ve kimin hangi yetkiye sahip olduğu. Kişiye yetki vermek için Personel ekranında kişiyi açıp Yetkiler sekmesini kullan."
+      >
+        <RefreshButton onClick={state.reload} loading={state.loading} />
+        {yonet && (
+          <Button variant="primary" onClick={() => setDuzenle("yeni")}>
+            <Plus size={15} /> Şablon
+          </Button>
+        )}
+      </PageHeader>
+      <Async state={state}>
+        {(d) => (
+          <div className="space-y-6">
+            <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+              {d.sablonlar.map((s) => {
+                const kac = new Set(d.atamalar.filter((x) => x.sablon_id === s.id).map((x) => x.employee_id)).size;
+                return (
+                  <Card key={s.id}>
+                    <div className="flex items-start gap-3">
+                      <div className="grid h-9 w-9 place-items-center rounded-lg bg-accent/12 text-accent">
+                        <ShieldCheck size={17} />
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="font-medium">{s.ad}</div>
+                        <div className="text-xs text-ink-2">{s.aciklama ?? "—"}</div>
+                      </div>
+                      {yonet && (
+                        <Button variant="ghost" onClick={() => setDuzenle(s)}>
+                          Düzenle
+                        </Button>
+                      )}
+                    </div>
+                    <div className="mt-3 flex flex-wrap gap-1.5">
+                      {s.yetkiler.map((y) => (
+                        <Badge key={y} tone="neutral">
+                          {YETKI[y].ad}
+                        </Badge>
+                      ))}
+                    </div>
+                    <div className="mt-3 text-xs text-ink-2">{kac} kişide</div>
+                  </Card>
+                );
+              })}
+            </div>
+            <Card title="Verilen yetkiler">
+              {d.atamalar.length === 0 ? (
+                <Empty title="Henüz kimseye yetki verilmedi">Personel ekranında kişiyi açıp Yetkiler sekmesinden şablon ya da tek yetki ver.</Empty>
+              ) : (
+                <Table head={["Kişi", "Şablon / yetki", "Kapsam", "Veren", "Zaman"]}>
+                  {d.atamalar.map((x) => {
+                    const p = people.data?.personel.find((k) => k.id === x.employee_id);
+                    return (
+                      <tr key={x.id}>
+                        <Td className="font-medium">{p?.ad_soyad ?? x.employee_id.slice(0, 8)}</Td>
+                        <Td>{x.sablon_id ? (d.sablonlar.find((s) => s.id === x.sablon_id)?.ad ?? "Şablon") : YETKI[x.yetki!].ad}</Td>
+                        <Td>{x.birim?.ad ?? "Tüm şirket"}</Td>
+                        <Td className="text-ink-2">{x.veren?.ad ?? "—"}</Td>
+                        <Td className="whitespace-nowrap text-ink-2">{zamanDamgasi(x.zaman)}</Td>
+                      </tr>
+                    );
+                  })}
+                </Table>
+              )}
+              {d.kaldirilanlar.length > 0 && (
+                <p className="mt-3 text-xs text-ink-2">
+                  Kaldırılan yetkiler:{" "}
+                  {d.kaldirilanlar
+                    .map((k) => `${people.data?.personel.find((p) => p.id === k.employee_id)?.ad_soyad ?? "?"} — ${YETKI[k.yetki].ad}`)
+                    .join("; ")}
+                </p>
+              )}
+            </Card>
+          </div>
+        )}
+      </Async>
+      {duzenle && units.data && (
+        <TemplateDrawer
+          sablon={duzenle === "yeni" ? null : duzenle}
+          yetki={yetki}
+          onClose={() => setDuzenle(null)}
+          onSaved={() => {
+            setDuzenle(null);
+            state.reload();
+          }}
+        />
+      )}
+    </>
+  );
+}
+
+function TemplateDrawer({ sablon, yetki, onClose, onSaved }: { sablon: PermissionTemplate | null; yetki: Yetkim; onClose: () => void; onSaved: () => void }) {
+  const [f, setF] = useState({ ad: sablon?.ad ?? "", aciklama: sablon?.aciklama ?? "", yetkiler: sablon?.yetkiler ?? ([] as Permission[]) });
+  const a = useAction();
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    const body = { ad: f.ad, aciklama: f.aciklama || null, yetkiler: f.yetkiler };
+    if (await a.run(() => (sablon ? send("PATCH", `manage/permission-templates/${sablon.id}`, body) : send("POST", "manage/permission-templates", body)))) onSaved();
+  };
+  return (
+    <Drawer open onClose={onClose} title={sablon ? `Şablon: ${sablon.ad}` : "Yeni şablon"} subtitle="Şablon değişikliği onu taşıyan herkesi hemen etkiler.">
+      <form onSubmit={submit} className="space-y-4">
+        <Field label="Ad">
+          <Input required value={f.ad} onChange={(e) => setF({ ...f, ad: e.target.value })} />
+        </Field>
+        <Field label="Açıklama">
+          <Input value={f.aciklama} onChange={(e) => setF({ ...f, aciklama: e.target.value })} />
+        </Field>
+        <fieldset className="space-y-1">
+          <legend className="mb-1.5 text-sm font-medium">Yetkiler</legend>
+          {YETKILER.map((y) => (
+            <label key={y} className={cx("flex items-start gap-3 rounded-lg px-2 py-1.5 hover:bg-ink/[0.03]", !can(yetki, y, null) && "opacity-50")}>
+              <input
+                type="checkbox"
+                className="mt-1"
+                disabled={!can(yetki, y, null)}
+                checked={f.yetkiler.includes(y)}
+                onChange={(e) => setF({ ...f, yetkiler: e.target.checked ? [...f.yetkiler, y] : f.yetkiler.filter((x) => x !== y) })}
+              />
+              <span>
+                <span className="block text-sm">{YETKI[y].ad}</span>
+                <span className="block text-xs text-ink-2">{YETKI[y].aciklama}</span>
+              </span>
+            </label>
+          ))}
+        </fieldset>
+        <Feedback a={a} />
+        <div className="flex items-center justify-between gap-2">
+          {sablon ? (
+            <Button
+              variant="ghost"
+              disabled={a.busy}
+              onClick={() =>
+                void a.run(() => send("DELETE", `manage/permission-templates/${sablon.id}`)).then((ok) => ok && onSaved())
+              }
+            >
+              <Trash2 size={15} /> Sil
+            </Button>
+          ) : (
+            <span />
+          )}
+          <Button type="submit" variant="primary" disabled={a.busy}>
+            Kaydet
+          </Button>
+        </div>
+      </form>
+    </Drawer>
+  );
+}
+
+// ───────────────────────── Görevler ─────────────────────────
+
+export function TasksPage({ yetki }: { yetki: Yetkim }) {
+  const [durum, setDurum] = useState<"ACIK" | "TAMAMLANDI">("ACIK");
+  const state = useApi<Tasks>(`tasks?durum=${durum}`);
+  const people = useApi<Employees>(canAny(yetki, "PERSONEL_GORUNTULE") ? "manage/employees" : null);
+  const kisiler = useMemo(
+    () =>
+      (people.data?.personel ?? [])
+        .filter((p) => p.id === yetki.employee_id || can(yetki, "GOREV_ATA", p.birim?.id))
+        .map((p) => ({ value: p.id, label: p.id === yetki.employee_id ? `${p.ad_soyad} (ben)` : (p.ad_soyad ?? p.crm_personel_id) })),
+    [people.data, yetki],
+  );
+  const [f, setF] = useState({ baslik: "", atanan_id: "" });
+  const a = useAction();
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    const ok = await a.run(
+      () => send("POST", "tasks", { id: crypto.randomUUID(), baslik: f.baslik, ...(f.atanan_id ? { atanan_id: f.atanan_id } : {}) }),
+      "Görev atandı; kişiye bildirim gitti",
+    );
+    if (ok) {
+      setF({ ...f, baslik: "" });
+      state.reload();
+    }
+  };
+  return (
+    <>
+      <PageHeader title="Görevler" description="Kendine ya da yetkinin kapsamındaki kişilere görev ata. Atanan kişi görevi ajanın Planım ekranında görür.">
+        <RefreshButton onClick={state.reload} loading={state.loading} />
+      </PageHeader>
+      <Card className="mb-6" title="Görev ata">
+        <form onSubmit={submit} className="grid items-end gap-3 md:grid-cols-[1fr_16rem_auto]">
+          <Field label="Görev">
+            <Input required maxLength={200} value={f.baslik} placeholder="Ör. Müşteri teklifini hazırla" onChange={(e) => setF({ ...f, baslik: e.target.value })} />
+          </Field>
+          <Field label="Kime">
+            <Select value={f.atanan_id} onChange={(v) => setF({ ...f, atanan_id: v })} options={kisiler.filter((k) => k.value !== yetki.employee_id)} placeholder="Kendime" />
+          </Field>
+          <Button type="submit" variant="primary" disabled={a.busy}>
+            <Plus size={15} /> Ata
+          </Button>
+        </form>
+        <div className="mt-3">
+          <Feedback a={a} />
+        </div>
+      </Card>
+      <div className="mb-4">
+        <Segmented
+          value={durum}
+          onChange={setDurum}
+          options={[
+            { value: "ACIK", label: "Açık" },
+            { value: "TAMAMLANDI", label: "Tamamlanan" },
+          ]}
+        />
+      </div>
+      <Async state={state}>
+        {(d) => (
+          <Card>
+            {d.gorevler.length === 0 ? (
+              <Empty title={durum === "ACIK" ? "Açık görev yok" : "Tamamlanan görev yok"} />
+            ) : (
+              <Table head={["Görev", "Atanan", "Açan", "Açılış", ""]}>
+                {d.gorevler.map((g) => (
+                  <tr key={g.id}>
+                    <Td className="font-medium">{g.baslik}</Td>
+                    <Td>{g.atanan.ad_soyad ?? g.atanan.crm_personel_id}</Td>
+                    <Td className="text-ink-2">{g.olusturan.ad_soyad ?? g.olusturan.crm_personel_id}</Td>
+                    <Td className="whitespace-nowrap text-ink-2">{zamanDamgasi(g.olusturma_zamani)}</Td>
+                    <Td className="w-32 text-right">
+                      {g.duzenlenebilir && g.durum === "ACIK" && (
+                        <TaskDone id={g.id} onDone={state.reload} />
+                      )}
+                      {g.durum === "TAMAMLANDI" && <Badge tone="good" icon={<CheckCircle2 size={12} />}>Tamamlandı</Badge>}
+                    </Td>
+                  </tr>
+                ))}
+              </Table>
+            )}
+          </Card>
+        )}
+      </Async>
+    </>
+  );
+}
+
+function TaskDone({ id, onDone }: { id: string; onDone: () => void }): ReactNode {
+  const a = useAction();
+  return (
+    <Button variant="ghost" disabled={a.busy} onClick={() => void a.run(() => send("PATCH", `tasks/${id}`, { durum: "TAMAMLANDI" })).then((ok) => ok && onDone())}>
+      <CheckCircle2 size={15} /> Tamamla
+    </Button>
+  );
+}

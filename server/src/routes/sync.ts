@@ -1,4 +1,6 @@
 /**
+ * GET /api/v1/sync/people — giriş için personel listesi (CRM giriş kimliğini personel numarasına eşler).
+ *
  * POST /api/v1/sync/employees — CRM'deki personel ve organizasyon değişikliklerinin aktarımı.
  * Şartname v2 → CRM'e eklenecekler (Organizasyon ekranı, personel kartı alanları, değişiklik webhook'u).
  *
@@ -10,8 +12,8 @@
 import { randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
-import { ErrorResponse, SyncRequest, SyncResponse, type SyncResponse as SyncResult } from "@gtts/api";
-import type { Db } from "../db/client.js";
+import { ErrorResponse, SyncPeopleResponse, type SyncPeopleResponse as People, SyncRequest, SyncResponse, type SyncResponse as SyncResult } from "@gtts/api";
+import { queryRows, type Db } from "../db/client.js";
 import { requireService } from "../auth/service-token.js";
 import type { UserAuthOptions } from "../auth/user-token.js";
 import { localParts } from "../compute/tz.js";
@@ -41,6 +43,25 @@ async function one<T>(tx: Tx, query: ReturnType<typeof sql>): Promise<T | undefi
 
 export const syncRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPluginAsyncZod =>
   async (app) => {
+    app.get(
+      "/sync/people",
+      {
+        preHandler: requireService(auth),
+        schema: {
+          tags: ["senkronizasyon"],
+          summary: "Giriş için personel listesi: personel numarası, e-posta, ad, aktiflik (servis hesabı)",
+          security: [{ crmServis: [] }],
+          response: { 200: SyncPeopleResponse, 401: ErrorResponse, 503: ErrorResponse },
+        },
+      },
+      async () => ({
+        kisiler: await queryRows<People["kisiler"][number]>(
+          db,
+          sql`SELECT crm_personel_id, eposta, ad_soyad, aktif FROM employees WHERE imha_zamani IS NULL ORDER BY crm_personel_id`,
+        ),
+      }),
+    );
+
     app.post(
       "/sync/employees",
       {

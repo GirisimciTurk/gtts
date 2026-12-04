@@ -1,14 +1,16 @@
 /**
- * Deneme paneli (tools/deneme-panel, React): gerçek CRM ekranları gelene kadar Zaman Servisinin
- * yanıtlarını tarayıcıda görmek için. Salt okunur: oturumdaki kişi adına kısa ömürlü CRM token'ı üretip
- * yalnızca GET isteklerini Zaman Servisine iletir; yetkiyi Zaman Servisi uygular (çalışan kendi gününü,
- * yönetici ekibini görür). Token tarayıcıya verilmez; oturum HttpOnly çerezle tutulur.
+ * Deneme paneli (tools/deneme-panel, React): gerçek CRM ekranları gelene kadar ürünü tarayıcıdan
+ * kullanmak için. Oturumdaki kişi adına kısa ömürlü CRM token'ı üretip istekleri Zaman Servisine
+ * iletir; yetkiyi Zaman Servisi uygular (çalışan kendi gününü, yönetici ekibini görür; yönetim
+ * işlemleri /manage yetkilerine bağlı). Token tarayıcıya verilmez; oturum HttpOnly, SameSite=Strict
+ * çerezle tutulur. Yazma istekleri (POST/PATCH/PUT/DELETE) ayrıca `x-gtts-panel: 1` başlığı ve JSON
+ * gövde ister (başka sitenin form gönderimiyle tetiklenemez).
  *
  *   GET  /panel/                 derlenmiş uygulama (DEV_CRM_PANEL_DIR, varsayılan tools/deneme-panel/dist)
  *   POST /panel/giris            {"email","password"} → çerez
  *   POST /panel/cikis
  *   GET  /panel/ben              oturumdaki kişi, roller ve organizasyondaki adlar
- *   GET  /panel/api/<yol>        Zaman Servisine GET /api/v1/<yol>
+ *   *    /panel/api/<yol>        Zaman Servisine /api/v1/<yol> (GET, POST, PATCH, PUT, DELETE)
  */
 import { randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
@@ -21,7 +23,7 @@ interface PanelOptions {
   apiUrl: string;
   /** Derlenmiş panel klasörü (index.html, assets/). */
   staticDir: string;
-  users: Map<string, { sub: string; roller: string[] }>;
+  findUser: (email: string | null | undefined) => Promise<{ sub: string; roller: string[] } | undefined>;
   names: Map<string, string>;
   checkPassword: (given: string | null | undefined) => boolean;
   issue: (sub: string, roller: string[]) => Promise<string>;
@@ -45,12 +47,12 @@ const TYPES: Record<string, string> = {
   ".woff2": "font/woff2",
 };
 
-async function readBody(req: http.IncomingMessage): Promise<string> {
+async function readBody(req: http.IncomingMessage, limit = 16_384): Promise<string> {
   const chunks: Buffer[] = [];
   let size = 0;
   for await (const c of req) {
     size += (c as Buffer).length;
-    if (size > 16_384) throw new Error("gövde çok büyük");
+    if (size > limit) throw new Error("gövde çok büyük");
     chunks.push(c as Buffer);
   }
   return Buffer.concat(chunks).toString("utf8");
@@ -109,7 +111,7 @@ export function panelHandler(o: PanelOptions) {
       } catch {
         return json(res, 400, { hata: "Geçersiz istek" });
       }
-      const user = o.users.get(body.email?.trim().toLowerCase() ?? "");
+      const user = await o.findUser(body.email);
       if (!user || !o.checkPassword(body.password)) {
         await new Promise((r) => setTimeout(r, 1000));
         return json(res, 401, { hata: "E-posta ya da şifre hatalı" });
@@ -141,10 +143,24 @@ export function panelHandler(o: PanelOptions) {
 
     if (p.startsWith("/panel/api/")) {
       if (!s) return json(res, 401, { hata: "Oturum yok" });
-      if (req.method !== "GET") return json(res, 405, { hata: "Deneme paneli salt okunurdur" });
+      const method = req.method ?? "GET";
+      if (!["GET", "POST", "PATCH", "PUT", "DELETE"].includes(method)) return json(res, 405, { hata: "Desteklenmeyen yöntem" });
+      let body: string | undefined;
+      if (method !== "GET") {
+        if (req.headers["x-gtts-panel"] !== "1") return json(res, 403, { hata: "Panel başlığı eksik" });
+        body = await readBody(req, 1_048_576);
+        if (body && !req.headers["content-type"]?.startsWith("application/json")) return json(res, 415, { hata: "JSON bekleniyor" });
+      }
       const target = new URL(`${o.apiUrl}/${p.slice("/panel/api/".length)}${url.search}`);
       if (!target.href.startsWith(`${o.apiUrl}/`)) return json(res, 400, { hata: "Geçersiz yol" });
-      const upstream = await fetch(target, { headers: { authorization: `Bearer ${await o.issue(s.sub, s.roller)}` } });
+      const upstream = await fetch(target, {
+        method,
+        headers: {
+          authorization: `Bearer ${await o.issue(s.sub, s.roller)}`,
+          ...(body ? { "content-type": "application/json" } : {}),
+        },
+        ...(body ? { body } : {}),
+      });
       res.writeHead(upstream.status, {
         "content-type": upstream.headers.get("content-type") ?? "application/octet-stream",
         "cache-control": "no-store",

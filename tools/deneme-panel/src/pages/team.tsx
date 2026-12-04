@@ -307,6 +307,7 @@ const ISTISNA: Record<ExceptionType, { ad: string; icon: ReactNode; tone: Tone }
   PLAN_YOK: { ad: "Plan girilmedi", icon: <CalendarClock size={15} />, tone: "warning" },
   FARKLI_AG: { ad: "Kayıtlı ağ dışında", icon: <Wifi size={15} />, tone: "info" },
   AJAN_DURDURMA: { ad: "Ajan durduruldu", icon: <PowerOff size={15} />, tone: "critical" },
+  MOLA_ASIMI: { ad: "Mola hakkı aşıldı", icon: <Coffee size={15} />, tone: "warning" },
   GUNLUK_SINIR: { ad: "Günlük 11 saat aşıldı", icon: <Ban size={15} />, tone: "critical" },
   YILLIK_TAVAN: { ad: "Yıllık fazla çalışma tavanı", icon: <Ban size={15} />, tone: "critical" },
 };
@@ -341,6 +342,7 @@ export function ExceptionsPage() {
                   let detay = "";
                   if (x.beklenen || x.gerceklesen) detay = `Beklenen ${saat(x.beklenen)} · Gerçekleşen ${x.gerceklesen ? saat(x.gerceklesen) : "henüz yok"}`;
                   else if (x.tur === "AJAN_DURDURMA" && x.deger !== null) detay = `${x.deger} kez`;
+                  else if (x.tur === "MOLA_ASIMI" && x.deger !== null) detay = `Mola ${sure(x.deger)} · hak ${sure(x.esik ?? 0)}`;
                   else if (x.deger !== null) detay = sure(x.deger);
                   return (
                     <li key={i} className="flex items-center gap-4 py-3 first:pt-0 last:pb-0">

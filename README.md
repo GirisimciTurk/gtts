@@ -190,12 +190,22 @@ güvenli bir yere alınır.
 ### Deneme ortamı (gerçek CRM bağlanana kadar)
 
 Ürünü CRM olmadan uçtan uca denemek için sunucuda **deneme CRM'i** (`tools/dev-crm`, compose profili
-`deneme`) çalıştırılır: ajan girişi (cihaz akışı), token ve JWKS, organizasyon dosyasından personel ve ofis
-aktarımı, `https://<alan>/deneme-crm/panel/` altında salt okunur **deneme paneli** (`tools/deneme-panel`, React + Vite + Tailwind; Bugünüm, Haftam,
-Canlı durum, Ekip planları, Günlük özetler, İstisnalar, Bildirimler; sistem yöneticisine Cihazlar,
-Ofisler, Sistem sağlığı). Panel, oturumdaki kişi adına 10 dakikalık token üretip yalnızca GET isteklerini
-Zaman Servisine iletir; yetkiyi Zaman Servisi uygular. Herkes için tek şifre vardır; çalışanlardan gerçek
-veri toplanmaz.
+`deneme`) çalıştırılır: ajan girişi (cihaz akışı), token ve JWKS, ilk kurulumda organizasyon dosyasından
+personel ve ofis aktarımı, `https://<alan>/deneme-crm/panel/` altında **deneme paneli** (`tools/deneme-panel`,
+React + Vite + Tailwind): Bugünüm, Haftam, Canlı durum, Ekip planları, Günlük özetler, İstisnalar,
+Bildirimler, Görevler; yetkiye göre **Personel** (işe alma, kart, mesai, mola hakkı, yetkiler, işten
+çıkarma), **Birimler ve mola**, **Yetkiler** (şablonlar); sistem yönetimi yetkisine Cihazlar, Ofisler,
+Sistem sağlığı. Panel, oturumdaki kişi adına 10 dakikalık token üretip istekleri Zaman Servisine iletir
+(yazma istekleri `x-gtts-panel` başlığıyla); yetkiyi Zaman Servisi uygular. Herkes için tek şifre vardır.
+
+Yönetim modeli (2026-12-04 kararı): personel, mesai, birimler, mola kuralları ve yetkiler GTTS'te
+yönetilir (`/api/v1/manage/...`); CRM yalnızca giriş kimliği sağlar. Şirket biriminin yöneticisi (genel
+müdür) her yetkiye sahiptir ve başkalarına rol şablonu (Müdür yardımcısı, Ekip lideri, İnsan kaynakları,
+Muhasebe, Sistem yöneticisi ya da kendi şablonları) veya tek tek yetki verir; her atamanın kapsamı tüm
+şirket ya da bir birimdir (alt birimler dahil). Yetki veren yalnızca sahip olduğu yetkiyi kendi kapsamında
+verebilir, kendine veremez; şablondan gelen tek bir yetki kişiden kaldırılabilir. Birim yöneticileri kendi
+birimlerinde personeli görür ve görev atar. Her değişiklik denetim kaydına yazılır. Günlük mola hakkı
+kişide ya da birimde tanımlanır; aşılınca `MOLA_ASIMI` istisnası üretilir.
 
 ```sh
 cd deploy
@@ -221,8 +231,9 @@ sed 's/__ALAN__/<alan>/' deneme/gtts-kur.cmd > depo/windows/gtts-kur.cmd
 MSI'ı indirip `SERVER_URL` ve `CRM_ISSUER` ile kurar, ardından cihaz kaydını başlatır (adres ve kod
 gösterilir). MSI doğrudan çift tıklanırsa bu adresler olmadığı için kurulum durur.
 
-Organizasyon dosyası değişince `docker compose restart deneme-crm` yeniden aktarır (kaldırılan kişi
-silinmez; `aktif: false` yapın). Ajan `GTTS_CRM_ISSUER=https://<alan>/deneme-crm` ile kurulur. Gerçek
+Organizasyon dosyası yalnızca ilk açılışta bir kez aktarılır (`/data/ilk-aktarim-tamam`); sonra personel
+panelden yönetilir ve deneme CRM'i giriş için kişi listesini GTTS'ten alır (`GET /sync/people`, 30 sn).
+Panelden işe alınan kişi aynı ortak şifreyle hemen giriş yapabilir. Ajan `GTTS_CRM_ISSUER=https://<alan>/deneme-crm` ile kurulur. Gerçek
 CRM bağlanınca: `.env`'den `COMPOSE_PROFILES` satırı silinir, `CRM_*` gerçek CRM'e çevrilir,
 `caddy-ek/deneme-crm.caddy` kaldırılır ve ajanlar yeniden kayıt olur (deneme CRM'inin token'ları geçersiz
 olur). Alan adı değişince de ajanlarda `GTTS_SERVER_URL` / `GTTS_CRM_ISSUER` güncellenip yeniden kayıt

@@ -39,6 +39,7 @@ import { destructionRoutes } from "./routes/destructions.js";
 import { RequestStats } from "./metrics.js";
 import { reportRoutes } from "./routes/reports.js";
 import { apiClientRoutes, extRoutes } from "./routes/ext.js";
+import { manageRoutes } from "./routes/manage.js";
 import type { UserAuthOptions } from "./auth/user-token.js";
 import type { AgentAuthOptions } from "./auth/agent-auth.js";
 
@@ -197,6 +198,7 @@ export async function buildApp(db: Db, opts: FastifyServerOptions = {}, deps: Ap
       }));
       await v1.register(reportRoutes(db, deps.userAuth ?? null));
       await v1.register(apiClientRoutes(db, deps.userAuth ?? null));
+      await v1.register(manageRoutes(db, deps.userAuth ?? null));
       await v1.register(ekypHookRoutes(db, deps.ekypHookSecret ?? null));
       await v1.register(extRoutes(db, { allowPrivateTargets: deps.reportDeliveryAllowPrivate ?? false }));
     },

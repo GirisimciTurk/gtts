@@ -22,6 +22,7 @@ import { createRemoteJWKSet, jwtVerify, type JWTVerifyGetKey } from "jose";
 import { sql } from "drizzle-orm";
 import type { FastifyReply, FastifyRequest } from "fastify";
 import type { Db } from "../db/client.js";
+import { loadPermissions, ROLE_PERMISSION, type Permissions } from "./permissions.js";
 
 export const USER_ROLES = ["IK", "MUHASEBE", "SISTEM_YONETICISI"] as const;
 export type UserRole = (typeof USER_ROLES)[number];
@@ -81,7 +82,10 @@ export interface AuthUser {
   employeeId: string;
   crmPersonelId: string;
   saatDilimi: string;
+  /** Token rolleri ve GTTS'te şirket genelinde verilmiş karşılıkları (IK, MUHASEBE, SISTEM_YONETIMI). */
   roller: ReadonlySet<UserRole>;
+  /** Etkin yetkiler (src/auth/permissions.ts). */
+  yetki: Permissions;
 }
 
 declare module "fastify" {
@@ -120,12 +124,18 @@ export function requireUser(db: Db, opts: UserAuthOptions | null) {
     const row = res.rows[0] as { id: string; saat_dilimi: string } | undefined;
     if (!row) return reply.code(403).send({ hata: "Kullanıcı aktif bir çalışan değil" });
 
+    // GTTS'te verilen şirket geneli IK/MUHASEBE/SISTEM_YONETIMI yetkisi token rolüyle aynı etkiyi taşır.
+    const yetki = await loadPermissions(db, row.id, roller);
+    const etkinRoller = new Set<UserRole>(
+      USER_ROLES.filter((r) => yetki.yetkiler.get(ROLE_PERMISSION[r])?.sirket),
+    );
+
     // İK rolünün son görülmesi (İK bildirimlerinin alıcıları); yalnızca değişince ya da saatte bir yazılır.
-    const ik = roller.includes("IK");
+    const ik = etkinRoller.has("IK");
     await db.execute(sql`
       UPDATE employees SET ik_rolu_goruldu = CASE WHEN ${ik} THEN now() END
       WHERE id = ${row.id} AND CASE WHEN ${ik} THEN ik_rolu_goruldu IS NULL OR ik_rolu_goruldu < now() - interval '1 hour'
                                     ELSE ik_rolu_goruldu IS NOT NULL END`);
-    req.authUser = { employeeId: row.id, crmPersonelId: sub, saatDilimi: row.saat_dilimi, roller: new Set(roller) };
+    req.authUser = { employeeId: row.id, crmPersonelId: sub, saatDilimi: row.saat_dilimi, roller: etkinRoller, yetki };
   };
 }

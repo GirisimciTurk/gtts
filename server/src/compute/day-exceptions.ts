@@ -23,6 +23,29 @@ async function yearlyOvertime(db: Db, employeeId: string, tarih: string): Promis
   return Number(r?.sn ?? 0);
 }
 
+/**
+ * Günlük mola hakkı (dk): kişide tanımlıysa o, yoksa o günkü ekibinden yukarı doğru ilk tanımlı birim;
+ * hiçbiri yoksa null (kural uygulanmaz).
+ */
+export async function breakAllowance(db: Db, employeeId: string, tarih: string): Promise<number | null> {
+  const [r] = await queryRows<{ dk: number | null }>(
+    db,
+    sql`WITH RECURSIVE zincir AS (
+          SELECT u.id, u.ust_birim_id, u.gunluk_mola_dk, 0 AS derinlik
+          FROM unit_memberships m JOIN org_units u ON u.id = m.unit_id
+          WHERE m.employee_id = ${employeeId} AND m.baslangic <= ${tarih}::date AND (m.bitis IS NULL OR m.bitis > ${tarih}::date)
+          UNION ALL
+          SELECT p.id, p.ust_birim_id, p.gunluk_mola_dk, z.derinlik + 1 FROM org_units p JOIN zincir z ON p.id = z.ust_birim_id
+          WHERE z.derinlik < 20
+        )
+        SELECT coalesce(
+          (SELECT gunluk_mola_dk FROM employees WHERE id = ${employeeId}),
+          (SELECT gunluk_mola_dk FROM zincir WHERE gunluk_mola_dk IS NOT NULL ORDER BY derinlik LIMIT 1)
+        )::int AS dk`,
+  );
+  return r?.dk ?? null;
+}
+
 /** Gün, kapanmamışsa `now` anına kadar hesaplanır. Çalışan yoksa null. */
 export async function employeeDayExceptions(db: Db, employeeId: string, tarih: string, now: Date): Promise<DayException[] | null> {
   const emp = await loadEmployee(db, employeeId);
@@ -44,6 +67,7 @@ export async function employeeDayExceptions(db: Db, employeeId: string, tarih: s
     ),
     emp.ulke === "TR" ? yearlyOvertime(db, employeeId, tarih) : Promise.resolve(null),
   ]);
+  const molaHakkiDk = await breakAllowance(db, employeeId, tarih);
   const t = result.totals;
   return dayExceptions({
     now,
@@ -62,5 +86,7 @@ export async function employeeDayExceptions(db: Db, employeeId: string, tarih: s
     farkliAgOlay: olay?.farkli_ag ?? 0,
     ajanDurdurma: olay?.durdurma ?? 0,
     yillikFazlaSn: yillik,
+    molaSn: t.molaSn,
+    molaHakkiSn: molaHakkiDk === null ? null : molaHakkiDk * 60,
   });
 }
