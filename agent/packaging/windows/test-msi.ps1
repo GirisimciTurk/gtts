@@ -2,11 +2,14 @@
 # yalnızca deneme makinesinde çalıştırın.
 #   powershell -File test-msi.ps1 -Msi gtts-agent.msi -UpgradeMsi gtts-agent-2.msi
 # İkinci paket aynı kaynaktan ayrı bir derlemedir (farklı ürün kodu): yükseltmeyi dener.
+# -AddressedMsi: adresleri derlemede gömülü paket (build-msi.ps1 -ServerUrl https://gtts.example.com/api/v1
+# -CrmIssuer https://crm.example.com); parametresiz kurulumu dener.
 # -SignerThumbprint verilirse paketlerin ve kurulan ikililerin o sertifikayla imzalı olduğu denetlenir;
 # -TrustedSigner ayrıca imzanın bu makinede güvenilir (Valid) olmasını ister.
 param(
     [Parameter(Mandatory)] [string] $Msi,
     [Parameter(Mandatory)] [string] $UpgradeMsi,
+    [string] $AddressedMsi,
     [string] $SignerThumbprint,
     [switch] $TrustedSigner
 )
@@ -63,6 +66,7 @@ if ($SignerThumbprint) {
 Write-Host "1. Ayarsız ya da https olmayan adresle kurulmaz"
 Check ((Msiexec @("/i", "`"$Msi`"") "ayarsiz") -eq 1603) "ayarsız kurulum reddedildi (1603)"
 Check ((Msiexec @("/i", "`"$Msi`"", "SERVER_URL=ftp://x", "CRM_ISSUER=$crm") "https-degil") -eq 1603) "https olmayan adres reddedildi"
+Check ((Msiexec @("/i", "`"$Msi`"", "SERVER_URL=$server", "CRM_ISSUER=$crm", "SAHIPLIK=OZEL") "sahiplik-gecersiz") -eq 1603) "geçersiz sahiplik reddedildi"
 Check (-not (Get-Service $svc -ErrorAction SilentlyContinue)) "servis kurulmadı"
 
 Write-Host "2. Kurulum"
@@ -80,6 +84,7 @@ Check ((sc.exe qfailure $svc | Out-String) -match "RESTART") "çökünce yeniden
 Check (WaitFor { (Get-Service $svc).Status -eq "Running" }) "servis çalışıyor (cihaz kaydı bekleniyor)"
 Check ((RegValue "HKLM:\SOFTWARE\GTTS" "ServerUrl") -eq $server) "sunucu adresi kayıt defterinde"
 Check ((RegValue "HKLM:\SOFTWARE\GTTS" "CrmIssuer") -eq $crm) "CRM adresi kayıt defterinde"
+Check ((RegValue "HKLM:\SOFTWARE\GTTS" "Sahiplik") -eq "SIRKET") "sahiplik verilmezse şirket cihazı"
 Check ((RegValue "HKLM:\Software\Microsoft\Windows\CurrentVersion\Run" "GttsTray") -eq "`"$bin\gtts-tray.exe`"") "tepsi her oturumda başlar"
 # ARPPRODUCTICON: Windows Installer simgeyi önbelleğe alır ve yolunu ürün kaydının ProductIcon değerine yazar.
 $urunler = Get-ChildItem "HKLM:\SOFTWARE\Classes\Installer\Products" | Get-ItemProperty
@@ -102,6 +107,9 @@ $server2 = "https://gtts2.example.com/api/v1"
 Check ((Msiexec @("/i", "`"$Msi`"", "SERVER_URL=$server2") "adres-degisimi") -eq 0) "yeni adresle yükseltme başarılı"
 Check ((RegValue "HKLM:\SOFTWARE\GTTS" "ServerUrl") -eq $server2) "sunucu adresi güncellendi"
 Check ((RegValue "HKLM:\SOFTWARE\GTTS" "CrmIssuer") -eq $crm) "CRM adresi korundu"
+Check ((Msiexec @("/i", "`"$UpgradeMsi`"", "SAHIPLIK=KISISEL") "sahiplik-degisimi") -eq 0) "kişisel cihaz olarak yükseltme başarılı"
+Check ((Msiexec @("/i", "`"$Msi`"") "sahiplik-korunur") -eq 0) "ayarsız yükseltme başarılı"
+Check ((RegValue "HKLM:\SOFTWARE\GTTS" "Sahiplik") -eq "KISISEL") "sahiplik korundu"
 
 Write-Host "4. Kaldırma"
 Check ((Msiexec @("/x", "`"$Msi`"") "kaldirma") -eq 0) "kaldırma başarılı"
@@ -110,5 +118,19 @@ Check (-not (Test-Path (Join-Path $bin "gtts-agent.exe"))) "ikililer silindi"
 Check (-not (Test-Path "HKLM:\SOFTWARE\GTTS")) "ayarlar silindi"
 Check ($null -eq (RegValue "HKLM:\Software\Microsoft\Windows\CurrentVersion\Run" "GttsTray")) "tepsi başlangıçtan çıkarıldı"
 Check (Test-Path "$state\agent.log") "durum klasörü (kimlik, kuyruk) kaldı"
+
+if ($AddressedMsi) {
+    Write-Host "5. Adresleri gömülü paket: parametresiz kurulur, komut satırı yine önce gelir"
+    $AddressedMsi = (Resolve-Path $AddressedMsi).Path
+    Check ((Msiexec @("/i", "`"$AddressedMsi`"") "adresli") -eq 0) "parametresiz kurulum başarılı"
+    Check ((RegValue "HKLM:\SOFTWARE\GTTS" "ServerUrl") -eq $server) "gömülü sunucu adresi yazıldı"
+    Check ((RegValue "HKLM:\SOFTWARE\GTTS" "CrmIssuer") -eq $crm) "gömülü CRM adresi yazıldı"
+    Check ((RegValue "HKLM:\SOFTWARE\GTTS" "Sahiplik") -eq "SIRKET") "şirket cihazı"
+    Check (WaitFor { (Get-Service $svc).Status -eq "Running" }) "servis çalışıyor"
+    Check ((Msiexec @("/x", "`"$AddressedMsi`"") "adresli-kaldirma") -eq 0) "kaldırma başarılı"
+    Check ((Msiexec @("/i", "`"$AddressedMsi`"", "SERVER_URL=$server2") "adresli-komut-satiri") -eq 0) "komut satırı adresiyle kurulum başarılı"
+    Check ((RegValue "HKLM:\SOFTWARE\GTTS" "ServerUrl") -eq $server2) "komut satırındaki adres gömülüden önce gelir"
+    Check ((Msiexec @("/x", "`"$AddressedMsi`"") "adresli-kaldirma-2") -eq 0) "kaldırma başarılı"
+}
 
 Write-Host "MSI denemesi tamam."

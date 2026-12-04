@@ -187,13 +187,21 @@ jobs:
           "GTTS_SIGN_PFX=$pfx" >> $env:GITHUB_ENV
           "GTTS_SIGN_PASSWORD=$parola" >> $env:GITHUB_ENV
           "IMZA_PARMAK_IZI=$($c.Thumbprint)" >> $env:GITHUB_ENV
-      - name: MSI (ikinci derleme yükseltme denemesi için; ürün kodu farklı)
+      # İkinci derleme yükseltme denemesi için (ürün kodu farklı); üçüncüsü adresleri gömülü paketin denemesi.
+      # Dördüncüsü deneme ortamının paketi: adresleri gömülü, çift tıklamayla kurulur (alan adı geçici).
+      - name: MSI
         run: |
           packaging/windows/build-msi.ps1 -Out target/gtts-agent.msi
           packaging/windows/build-msi.ps1 -Out target/gtts-agent-yukseltme.msi
+          packaging/windows/build-msi.ps1 -Out target/gtts-agent-adresli.msi -ServerUrl https://gtts.example.com/api/v1 -CrmIssuer https://crm.example.com
+          New-Item -ItemType Directory -Force target/deneme | Out-Null
+          packaging/windows/build-msi.ps1 -Out target/deneme/gtts-agent.msi -ServerUrl https://$env:DENEME_ALAN/api/v1 -CrmIssuer https://$env:DENEME_ALAN/deneme-crm
+        env:
+          DENEME_ALAN: 179-67-227-16.sslip.io
       - name: Kurulum, yükseltme ve kaldırma denemesi
         run: |
           packaging/windows/test-msi.ps1 -Msi target/gtts-agent.msi -UpgradeMsi target/gtts-agent-yukseltme.msi `
+            -AddressedMsi target/gtts-agent-adresli.msi `
             -SignerThumbprint $env:IMZA_PARMAK_IZI -TrustedSigner:($env:IMZA_GUVENILIR -eq "1")
       - name: msiexec günlükleri
         if: failure()
@@ -205,6 +213,11 @@ jobs:
         with:
           name: ${{ env.MSI_ADI }}
           path: agent/target/gtts-agent.msi
+          retention-days: 30
+      - uses: actions/upload-artifact@v7
+        with:
+          name: gtts-agent-msi-deneme-ortami
+          path: agent/target/deneme/gtts-agent.msi
           retention-days: 30
 
   # Ubuntu paketi Ubuntu'da derlenir (glibc uyumu); pacman paketi aynı ikililerden depo işinde.

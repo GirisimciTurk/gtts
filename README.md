@@ -228,9 +228,13 @@ Windows'ta çift tıklanarak kurulum için `deneme/gtts-kur.cmd` alan adıyla de
 sed 's/__ALAN__/<alan>/' deneme/gtts-kur.cmd > depo/windows/gtts-kur.cmd
 ```
 
-Çalışan `https://<alan>/depo/windows/gtts-kur.cmd` dosyasını indirip çift tıklar: yönetici onayı ister,
-MSI'ı indirip `SERVER_URL` ve `CRM_ISSUER` ile kurar, ardından cihaz kaydını başlatır (adres ve kod
-gösterilir). MSI doğrudan çift tıklanırsa bu adresler olmadığı için kurulum durur.
+Deneme ortamının MSI'ı adresleri içinde taşır (CI'ın `gtts-agent-msi-deneme-ortami` çıktısı;
+`build-msi.ps1 -ServerUrl https://<alan>/api/v1 -CrmIssuer https://<alan>/deneme-crm`), `depo/windows/`
+altına konur. Çalışan `https://<alan>/depo/windows/gtts-agent.msi`'ı indirip çift tıklar (ya da
+`gtts-kur.cmd`'yi: indirip kurar). Kurulumdan sonra servis CRM girişini kendisi başlatır, tepsi giriş
+sayfasını tarayıcıda açar; çalışan şirket e-postası ve şifresiyle giriş yapınca bilgisayar kaydolur.
+Sayfa kapanırsa tepsi menüsünde "Bu bilgisayarı kaydet" durur. Sahiplik varsayılan olarak şirket
+cihazıdır; kişisel bilgisayarda `msiexec /i gtts-agent.msi SAHIPLIK=KISISEL`.
 
 Organizasyon dosyası yalnızca ilk açılışta bir kez aktarılır (`/data/ilk-aktarim-tamam`); sonra personel
 panelden yönetilir ve deneme CRM'i giriş için kişi listesini GTTS'ten alır (`GET /sync/people`, 30 sn).
@@ -458,15 +462,20 @@ ilkesiyle dağıtılır) içindir; kamu sertifikası alınırsa `-SignThumbprint
 Kurulum (yönetici; grup ilkesi ya da Intune ile sessiz kurulabilir):
 
 ```powershell
-msiexec /i gtts-agent.msi /qn SERVER_URL=https://gtts.example.com/api/v1 CRM_ISSUER=https://crm.example.com
-& "C:\Program Files\GTTS\gtts-agent.exe" register --sahiplik SIRKET   # çalışan girişi
+msiexec /i gtts-agent.msi /qn SERVER_URL=https://gtts.example.com/api/v1 CRM_ISSUER=https://crm.example.com [SAHIPLIK=KISISEL]
 ```
 
 - Adresler `HKLM\SOFTWARE\GTTS` (`ServerUrl`, `CrmIssuer`) altına yazılır; ajan bunları ortam ve
   `C:\ProgramData\GTTS\agent.env`'de yoksa okur. Yükseltmede verilmezse kayıtlı değerler korunur;
-  adres verilmeden ya da https olmayan adresle ilk kurulum reddedilir.
-- `GttsAgent` servisi (LocalSystem, gecikmeli otomatik, çökünce yeniden başlar) kurulumda başlar ve cihaz
-  kaydedilene kadar bekler; kayıttan sonra kendiliğinden çalışmaya başlar.
+  adres verilmeden ya da https olmayan adresle ilk kurulum reddedilir. `build-msi.ps1 -ServerUrl … -CrmIssuer …`
+  ile derlenen paket adresleri içinde taşır ve parametresiz (çift tıklamayla) kurulur; komut satırı ve
+  önceki kurulumun değerleri yine önce gelir. `SAHIPLIK` (varsayılan `SIRKET`) `Sahiplik` değerine yazılır.
+- `GttsAgent` servisi (LocalSystem, gecikmeli otomatik, çökünce yeniden başlar) kurulumda başlar. Cihaz
+  kayıtlı değilse CRM'de cihaz akışını kendisi başlatır ve doğrulama adresiyle kodu `HKLM\SOFTWARE\GTTS\Kayit`
+  altına yazar (kullanıcılar okur, yalnızca servis ve yöneticiler yazar); tepsi giriş sayfasını tarayıcıda
+  bir kez açar, menüde "Bu bilgisayarı kaydet (kod …)" gösterir. Çalışan giriş yapınca servis cihazı
+  `Sahiplik` ayarıyla kaydeder ve çalışmaya başlar; kodun süresi dolarsa yenisini alır. Kayıt komut
+  satırından da yapılabilir: `gtts-agent.exe register --sahiplik SIRKET|KISISEL` (yönetici).
 - Tepsi her kullanıcı oturumunda başlar (HKLM Run), oturum başına tek kopya. Kurulum, yükseltme ve kaldırma
   açık oturumlardaki tepsi ve pencereleri kapatır; servis açılınca tepsiyi açık oturumlarda kullanıcı adına
   yeniden başlatır (yükseltmeden sonra oturumu kapatıp açmak gerekmez). Pencereler WebView2 çalışma zamanını kullanır

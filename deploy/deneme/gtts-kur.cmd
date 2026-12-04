@@ -1,6 +1,7 @@
 @echo off
 chcp 65001 >nul
-rem GTTS ajanı kurulumu ve cihaz kaydı (deneme ortamı). Çift tıklayın; Windows yönetici onayı ister.
+rem GTTS ajanı kurulumu (deneme ortamı). Çift tıklayın; Windows yönetici onayı ister. Paket adresleri
+rem içerir; bu dosya yalnızca indirip kurar. Cihaz kaydını servis başlatır, tepsi giriş sayfasını açar.
 rem Sunucuda deploy/depo/windows/ altına kopyalanırken __ALAN__ gerçek alan adıyla değiştirilir (README → Deneme ortamı).
 net session >nul 2>&1
 if errorlevel 1 (
@@ -24,7 +25,8 @@ if errorlevel 1 (
   exit /b 1
 )
 echo.
-echo Cihaz kaydı: aşağıdaki adresi açıp kodu girin, şirket e-postanız ve şifrenizle onaylayın.
-"%ProgramFiles%\GTTS\gtts-agent.exe" register --sahiplik SIRKET
+echo Kuruldu. Birkaç saniye içinde tarayıcıda GTTS giriş sayfası açılacak: şirket e-postanız ve
+echo şifrenizle giriş yapın. Açılmazsa saatin yanındaki GTTS simgesine sağ tıklayıp
+echo "Bu bilgisayarı kaydet"i seçin.
 echo.
 pause

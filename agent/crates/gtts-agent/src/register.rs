@@ -8,7 +8,7 @@ use rcgen::{CertificateParams, DistinguishedName, DnType, KeyPair, PKCS_ECDSA_P2
 use crate::{
     config::Config,
     http,
-    identity::{DeviceInfo, StateDir},
+    identity::{DeviceInfo, StateDir, Tokens},
     oauth::{Oidc, to_tokens},
 };
 
@@ -42,7 +42,20 @@ pub async fn run(config: &Config, sahiplik: Ownership) -> anyhow::Result<()> {
     println!();
     let tokens = to_tokens(oidc.poll(&auth).await?, None)?;
     println!("Giriş yapıldı. Cihaz kaydediliyor…");
+    let info = complete(config, &state, sahiplik, tokens).await?;
+    println!("Cihaz kaydedildi: {} ({}).", info.device_id, sahiplik.as_str());
+    if info.ofis_id.is_none() {
+        println!("Not: personel kartınızda ofis tanımlı değil; ofis eşlemesi yapılamayacak.");
+    }
+    if cfg!(target_os = "linux") {
+        println!("Ajanı başlatmak için: sudo systemctl start gtts-agent");
+    }
+    Ok(())
+}
 
+/// Giriş yapılmış kullanıcının token'larıyla anahtarı üretir, cihazı Zaman Servisine kaydeder ve kimliği
+/// durum klasörüne yazar. Komut satırı kaydı ve Windows servisinin kendiliğinden kaydı ortak kullanır.
+pub async fn complete(config: &Config, state: &StateDir, sahiplik: Ownership, tokens: Tokens) -> anyhow::Result<DeviceInfo> {
     let (key, csr) = key_and_csr()?;
     let hostname = gethostname::gethostname().to_string_lossy().into_owned();
     let body = RegisterRequest {
@@ -72,14 +85,7 @@ pub async fn run(config: &Config, sahiplik: Ownership) -> anyhow::Result<()> {
         kayit_zamani: Utc::now(),
     };
     state.save_registration(&info, &key.serialize_pem(), &reg.sertifika, &tokens)?;
-    println!("Cihaz kaydedildi: {} ({}).", reg.device_id, sahiplik.as_str());
-    if reg.ofis_id.is_none() {
-        println!("Not: personel kartınızda ofis tanımlı değil; ofis eşlemesi yapılamayacak.");
-    }
-    if cfg!(target_os = "linux") {
-        println!("Ajanı başlatmak için: sudo systemctl start gtts-agent");
-    }
-    Ok(())
+    Ok(info)
 }
 
 #[cfg(test)]

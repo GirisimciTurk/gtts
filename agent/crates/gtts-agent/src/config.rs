@@ -87,8 +87,8 @@ fn load_registry() {
 }
 
 #[cfg(windows)]
-mod registry {
-    use windows_sys::Win32::System::Registry::{HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ, RegGetValueW};
+pub mod registry {
+    use windows_sys::Win32::System::Registry::{HKEY_LOCAL_MACHINE, REG_SZ, RRF_RT_REG_SZ, RegDeleteTreeW, RegGetValueW, RegSetKeyValueW};
 
     fn wide(s: &str) -> Vec<u16> {
         s.encode_utf16().chain(std::iter::once(0)).collect()
@@ -116,7 +116,36 @@ mod registry {
         let end = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
         Some(String::from_utf16_lossy(&buf[..end]))
     }
+
+    /// HKLM altına REG_SZ değer yazar (anahtar yoksa oluşturulur).
+    pub fn write_hklm_string(subkey: &str, name: &str, value: &str) -> std::io::Result<()> {
+        let (subkey, name, value) = (wide(subkey), wide(name), wide(value));
+        // SAFETY: dizeler sıfırla biter ve çağrı boyunca yaşar; boyut bayt cinsinden (sondaki NUL dahil).
+        let rc = unsafe {
+            RegSetKeyValueW(
+                HKEY_LOCAL_MACHINE,
+                subkey.as_ptr(),
+                name.as_ptr(),
+                REG_SZ,
+                value.as_ptr().cast(),
+                (value.len() * 2) as u32,
+            )
+        };
+        if rc == 0 {
+            Ok(())
+        } else {
+            Err(std::io::Error::from_raw_os_error(rc as i32))
+        }
+    }
+
+    /// HKLM altındaki bir anahtarı alt anahtarlarıyla siler; yoksa bir şey yapmaz.
+    pub fn delete_hklm_key(subkey: &str) {
+        let subkey = wide(subkey);
+        // SAFETY: dize sıfırla biter.
+        unsafe { RegDeleteTreeW(HKEY_LOCAL_MACHINE, subkey.as_ptr()) };
+    }
 }
+
 
 impl Config {
     pub fn from_env() -> anyhow::Result<Self> {

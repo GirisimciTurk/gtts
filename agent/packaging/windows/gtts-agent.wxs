@@ -3,10 +3,11 @@
   GTTS ajanı — Windows Installer paketi (WiX 5). Derleme: build-msi.ps1. Deneme: test-msi.ps1.
 
   Kurulum (yönetici; grup ilkesi / Intune ile sessiz):
-    msiexec /i gtts-agent.msi /qn SERVER_URL=https://gtts.example.com/api/v1 CRM_ISSUER=https://crm.example.com
+    msiexec /i gtts-agent.msi /qn SERVER_URL=https://gtts.example.com/api/v1 CRM_ISSUER=https://crm.example.com [SAHIPLIK=KISISEL]
   Ayarlar HKLM\SOFTWARE\GTTS altına yazılır; yükseltmede verilmezse kayıtlı değerler korunur.
-  Servis kurulumda başlar ve cihaz kaydedilene kadar bekler:
-    gtts-agent.exe register (sahiplik: SIRKET ya da KISISEL; bkz. README)
+  Derlemede -ServerUrl/-CrmIssuer verilen paket (deneme ortamı) çift tıklamayla, parametresiz kurulur.
+  Servis kurulumda başlar; cihaz kayıtlı değilse CRM girişini kendisi başlatır ve tepsi giriş sayfasını
+  tarayıcıda açar. Komut satırından da kaydedilebilir: gtts-agent.exe register --sahiplik SIRKET|KISISEL
   Kaldırınca C:\ProgramData\GTTS (cihaz kimliği, anahtarlar, gönderilmemiş olaylar) kalır.
 -->
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs" xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util">
@@ -43,10 +44,31 @@
                  Condition="NOT SERVER_URL AND KAYITLI_SERVER_URL" />
     <SetProperty Id="CRM_ISSUER" Value="[KAYITLI_CRM_ISSUER]" Before="LaunchConditions" Sequence="both"
                  Condition="NOT CRM_ISSUER AND KAYITLI_CRM_ISSUER" />
+    <!-- Derlemede adres verildiyse (build-msi.ps1 -ServerUrl/-CrmIssuer) paket çift tıklamayla kurulur:
+         komut satırı ve önceki kurulum yoksa bu adresler kullanılır. -->
+    <?ifdef VarsayilanSunucu?>
+    <SetProperty Action="VarsayilanSunucu" Id="SERVER_URL" Value="$(VarsayilanSunucu)" Before="LaunchConditions" Sequence="both"
+                 Condition="NOT SERVER_URL AND NOT KAYITLI_SERVER_URL" />
+    <?endif?>
+    <?ifdef VarsayilanCrm?>
+    <SetProperty Action="VarsayilanCrm" Id="CRM_ISSUER" Value="$(VarsayilanCrm)" Before="LaunchConditions" Sequence="both"
+                 Condition="NOT CRM_ISSUER AND NOT KAYITLI_CRM_ISSUER" />
+    <?endif?>
+    <!-- Cihazın sahipliği (servisin kendiliğinden kaydı için): SIRKET (varsayılan) ya da KISISEL. -->
+    <Property Id="SAHIPLIK" Secure="yes" />
+    <Property Id="KAYITLI_SAHIPLIK">
+      <RegistrySearch Id="KayitliSahiplik" Root="HKLM" Key="SOFTWARE\GTTS" Name="Sahiplik" Type="raw" Bitness="always64" />
+    </Property>
+    <SetProperty Action="KayitliSahiplik" Id="SAHIPLIK" Value="[KAYITLI_SAHIPLIK]" Before="LaunchConditions" Sequence="both"
+                 Condition="NOT SAHIPLIK AND KAYITLI_SAHIPLIK" />
+    <SetProperty Action="VarsayilanSahiplik" Id="SAHIPLIK" Value="SIRKET" Before="LaunchConditions" Sequence="both"
+                 Condition="NOT SAHIPLIK AND NOT KAYITLI_SAHIPLIK" />
     <Launch Condition="Installed OR REMOVE OR (SERVER_URL AND CRM_ISSUER)"
             Message="SERVER_URL ve CRM_ISSUER verilmeli: msiexec /i gtts-agent.msi SERVER_URL=https://… CRM_ISSUER=https://…" />
     <Launch Condition="Installed OR REMOVE OR ((SERVER_URL &lt;&lt; &quot;https://&quot; OR SERVER_URL &lt;&lt; &quot;http://localhost&quot;) AND (CRM_ISSUER &lt;&lt; &quot;https://&quot; OR CRM_ISSUER &lt;&lt; &quot;http://localhost&quot;))"
             Message="SERVER_URL ve CRM_ISSUER https:// ile başlamalı." />
+    <Launch Condition="Installed OR REMOVE OR SAHIPLIK = &quot;SIRKET&quot; OR SAHIPLIK = &quot;KISISEL&quot;"
+            Message="SAHIPLIK SIRKET ya da KISISEL olmalı." />
 
     <StandardDirectory Id="ProgramFiles64Folder">
       <Directory Id="INSTALLFOLDER" Name="GTTS" />
@@ -86,6 +108,7 @@
         <RegistryKey Root="HKLM" Key="SOFTWARE\GTTS" ForceDeleteOnUninstall="yes">
           <RegistryValue Name="ServerUrl" Type="string" Value="[SERVER_URL]" KeyPath="yes" />
           <RegistryValue Name="CrmIssuer" Type="string" Value="[CRM_ISSUER]" />
+          <RegistryValue Name="Sahiplik" Type="string" Value="[SAHIPLIK]" />
         </RegistryKey>
       </Component>
 

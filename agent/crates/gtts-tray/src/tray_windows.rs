@@ -2,6 +2,9 @@
 //! Win32 mesaj döngüsüyle yaşar; güncellemeler kanal + WM_APP iletisiyle aktarılır. Web motoru yok.
 //! Masaüstü bildirimi: gizli bir pencereye bağlı geçici bir bildirim alanı simgesinin balonu
 //! (Windows 10/11 bunu bildirim olarak gösterir); simge 15 sn sonra kaldırılır.
+//! Cihaz kaydı: bilgisayar kayıtlı değilken servis giriş kodunu `HKLM\SOFTWARE\GTTS\Kayit`e yazar;
+//! tepsi onu 5 sn'de bir okur, ilk görüşte tarayıcıda giriş sayfasını açar ve menüde "Bu bilgisayarı
+//! kaydet" gösterir.
 
 use std::sync::mpsc as std_mpsc;
 
@@ -13,12 +16,15 @@ use tray_icon::{
 };
 use windows_sys::Win32::{
     Foundation::{ERROR_ALREADY_EXISTS, GetLastError, HWND},
-    System::Threading::{CreateMutexW, GetCurrentThreadId},
+    System::{
+        Registry::{HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ, RegGetValueW},
+        Threading::{CreateMutexW, GetCurrentThreadId},
+    },
     UI::{
-        Shell::{NIF_ICON, NIF_INFO, NIIF_INFO, NIM_ADD, NIM_DELETE, NIM_MODIFY, NOTIFYICONDATAW, Shell_NotifyIconW},
+        Shell::{NIF_ICON, NIF_INFO, NIIF_INFO, NIM_ADD, NIM_DELETE, NIM_MODIFY, NOTIFYICONDATAW, ShellExecuteW, Shell_NotifyIconW},
         WindowsAndMessaging::{
             CreateWindowExW, DispatchMessageW, GetMessageW, IDI_INFORMATION, KillTimer, LoadIconW, MSG, PM_NOREMOVE, PeekMessageW,
-            PostThreadMessageW, SetTimer, TranslateMessage, WM_APP, WM_TIMER,
+            PostThreadMessageW, SW_SHOWNORMAL, SetTimer, TranslateMessage, WM_APP, WM_TIMER,
         },
     },
 };
@@ -45,6 +51,77 @@ fn fill(dst: &mut [u16], s: &str) {
         *d = c;
     }
     dst[n] = 0;
+}
+
+/// Servisin bekleyen giriş kodunu yazdığı anahtar (agent: service.rs KAYIT_ANAHTARI).
+const KAYIT_ANAHTARI: &str = "SOFTWARE\\GTTS\\Kayit";
+/// Kayıtsız bilgisayarda giriş koduna bakma aralığı.
+const KAYIT_YOKLAMA_MS: u32 = 5_000;
+
+fn wide(s: &str) -> Vec<u16> {
+    s.encode_utf16().chain(std::iter::once(0)).collect()
+}
+
+fn read_hklm(subkey: &str, name: &str) -> Option<String> {
+    let (subkey, name) = (wide(subkey), wide(name));
+    let mut buf = vec![0u16; 1024];
+    let mut len = (buf.len() * 2) as u32;
+    // SAFETY: tampon `len` bayttır; işaretçiler çağrı boyunca yaşar.
+    let rc = unsafe {
+        RegGetValueW(
+            HKEY_LOCAL_MACHINE,
+            subkey.as_ptr(),
+            name.as_ptr(),
+            RRF_RT_REG_SZ,
+            std::ptr::null_mut(),
+            buf.as_mut_ptr().cast(),
+            &mut len,
+        )
+    };
+    if rc != 0 {
+        return None;
+    }
+    let end = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+    Some(String::from_utf16_lossy(&buf[..end])).filter(|v| !v.is_empty())
+}
+
+/// Bekleyen giriş: (doğrulama adresi, kod).
+#[derive(Clone, PartialEq)]
+struct Kayit {
+    adres: String,
+    kod: String,
+}
+
+fn read_kayit() -> Option<Kayit> {
+    let adres = read_hklm(KAYIT_ANAHTARI, "Adres")?;
+    // Anahtarı yalnızca yöneticiler ve servis yazabilir; yine de yalnızca web adresi açılır.
+    if !(adres.starts_with("https://") || adres.starts_with("http://localhost")) {
+        return None;
+    }
+    Some(Kayit {
+        adres,
+        kod: read_hklm(KAYIT_ANAHTARI, "Kod").unwrap_or_default(),
+    })
+}
+
+/// Giriş sayfasını varsayılan tarayıcıda açar.
+fn open_registration() {
+    let Some(k) = read_kayit() else { return };
+    let (verb, url) = (wide("open"), wide(&k.adres));
+    // SAFETY: dizeler sıfırla biter; dönen değer yalnızca başarı için denetlenir.
+    let rc = unsafe {
+        ShellExecuteW(
+            std::ptr::null_mut(),
+            verb.as_ptr(),
+            url.as_ptr(),
+            std::ptr::null(),
+            std::ptr::null(),
+            SW_SHOWNORMAL,
+        )
+    };
+    if (rc as isize) <= 32 {
+        tracing::warn!(kod = rc as isize, "giriş sayfası açılamadı");
+    }
 }
 
 /// Bildirim balonları için gizli pencere ve geçici simge.
@@ -151,6 +228,10 @@ fn icon(active: bool) -> Option<Icon> {
 }
 
 fn command(id: &str) -> Option<TrayCommand> {
+    if id == "kayit" {
+        open_registration();
+        return None;
+    }
     Some(match id {
         "panel" => TrayCommand::Panel,
         "basla" => TrayCommand::StartDay,
@@ -164,10 +245,17 @@ fn command(id: &str) -> Option<TrayCommand> {
     })
 }
 
-fn menu(status: Option<&Status>, meeting_open: bool) -> Menu {
+fn tooltip(status: Option<&Status>, kayit: Option<&Kayit>) -> &'static str {
+    if status.is_none() && kayit.is_some() { tr("GTTS: bu bilgisayar kayıtlı değil") } else { status_text(status) }
+}
+
+fn menu(status: Option<&Status>, meeting_open: bool, kayit: Option<&Kayit>) -> Menu {
     let connected = status.is_some();
     let menu = Menu::new();
-    let _ = menu.append(&MenuItem::with_id("durum", status_text(status), false, None));
+    let _ = menu.append(&MenuItem::with_id("durum", tooltip(status, kayit), false, None));
+    if let (None, Some(k)) = (status, kayit) {
+        let _ = menu.append(&MenuItem::with_id("kayit", tr("Bu bilgisayarı kaydet… (kod {kod})").replace("{kod}", &k.kod), true, None));
+    }
     let _ = menu.append(&PredefinedMenuItem::separator());
     let _ = menu.append(&MenuItem::with_id("panel", tr("Bugünüm…"), true, None));
     if can_start_day(status) {
@@ -190,7 +278,7 @@ fn build(status: Option<&Status>, meeting_open: bool) -> anyhow::Result<TrayIcon
     // Sol tık "Bugünüm" panelini açar; menü sağ tıkla.
     let mut b = TrayIconBuilder::new()
         .with_tooltip(status_text(status))
-        .with_menu(Box::new(menu(status, meeting_open)))
+        .with_menu(Box::new(menu(status, meeting_open, None)))
         .with_menu_on_left_click(false);
     if let Some(i) = icon(status.is_some_and(|s| s.toplaniyor)) {
         b = b.with_icon(i);
@@ -239,11 +327,37 @@ pub async fn spawn(cmd: mpsc::UnboundedSender<TrayCommand>) -> Option<Tray> {
                 }
             };
             let mut balloon = Balloon::new();
+            let (mut kayit, mut sayfa_acildi) = (None::<Kayit>, false);
+            // SAFETY: iş parçacığı zamanlayıcısı; WM_TIMER bu iş parçacığının döngüsüne gelir.
+            let kayit_timer = unsafe { SetTimer(std::ptr::null_mut(), 0, KAYIT_YOKLAMA_MS, None) };
             let _ = ready_tx.send(Some(unsafe { GetCurrentThreadId() }));
+            let refresh = |status: Option<&Status>, meeting_open: bool, kayit: Option<&Kayit>| {
+                let _ = tray.set_icon(icon(status.is_some_and(|s| s.toplaniyor)));
+                let _ = tray.set_tooltip(Some(tooltip(status, kayit)));
+                tray.set_menu(Some(Box::new(menu(status, meeting_open, kayit))));
+            };
             // SAFETY: standart Win32 mesaj döngüsü; tepsi penceresinin iletileri buradan dağıtılır.
             while unsafe { GetMessageW(&mut msg, std::ptr::null_mut(), 0, 0) } > 0 {
                 if msg.message == WM_TIMER && msg.hwnd.is_null() && msg.wParam == balloon.timer {
                     balloon.hide();
+                    continue;
+                }
+                if msg.message == WM_TIMER && msg.hwnd.is_null() && msg.wParam == kayit_timer {
+                    // Ajana bağlıyken bilgisayar kayıtlıdır; değilse servisin bekleyen kodu okunur.
+                    let yeni = if status.is_none() { read_kayit() } else { None };
+                    if yeni != kayit {
+                        // Kurulumdan sonra (ya da kayıtsız bilgisayarda oturum açılınca) bir kez: tarayıcı ve bildirim.
+                        if yeni.is_some() && !sayfa_acildi {
+                            sayfa_acildi = true;
+                            open_registration();
+                            balloon.show(
+                                tr("GTTS: bu bilgisayarı kaydedin"),
+                                tr("Açılan sayfada şirket e-postanız ve şifrenizle giriş yapın. Sayfa açılmadıysa GTTS simgesine sağ tıklayıp \"Bu bilgisayarı kaydet\"i seçin."),
+                            );
+                        }
+                        kayit = yeni;
+                        refresh(status.as_ref(), meeting_open, kayit.as_ref());
+                    }
                     continue;
                 }
                 if msg.message == WM_APP && msg.hwnd.is_null() {
@@ -254,9 +368,10 @@ pub async fn spawn(cmd: mpsc::UnboundedSender<TrayCommand>) -> Option<Tray> {
                             Update::Notify(baslik, govde) => balloon.show(&baslik, &govde),
                         }
                     }
-                    let _ = tray.set_icon(icon(status.as_ref().is_some_and(|s| s.toplaniyor)));
-                    let _ = tray.set_tooltip(Some(status_text(status.as_ref())));
-                    tray.set_menu(Some(Box::new(menu(status.as_ref(), meeting_open))));
+                    if status.is_some() {
+                        kayit = None;
+                    }
+                    refresh(status.as_ref(), meeting_open, kayit.as_ref());
                     continue;
                 }
                 unsafe {

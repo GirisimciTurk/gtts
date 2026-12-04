@@ -6,9 +6,13 @@
 # İmza (isteğe bağlı; sign.ps1): -SignPfx (parola GTTS_SIGN_PASSWORD) ya da -SignThumbprint verilirse
 # ikililer MSI'a girmeden önce bir kopyada, MSI de derlendikten sonra imzalanır. Ortam değişkenleri:
 # GTTS_SIGN_PFX, GTTS_SIGN_THUMBPRINT, GTTS_SIGN_TIMESTAMP_URL.
+# -ServerUrl ve -CrmIssuer verilirse pakete varsayılan adres olarak gömülür: çift tıklamayla kurulur
+# (komut satırındaki SERVER_URL/CRM_ISSUER ve önceki kurulumun değerleri yine önce gelir).
 param(
     [string] $BinDir = (Join-Path $PSScriptRoot "..\..\target\release"),
     [string] $Out = (Join-Path $PSScriptRoot "..\..\target\gtts-agent.msi"),
+    [string] $ServerUrl,
+    [string] $CrmIssuer,
     [string] $SignPfx = $env:GTTS_SIGN_PFX,
     [string] $SignThumbprint = $env:GTTS_SIGN_THUMBPRINT,
     [string] $TimestampUrl = $env:GTTS_SIGN_TIMESTAMP_URL
@@ -50,8 +54,13 @@ try {
         $BinDir = $stage
     }
 
-    wix build (Join-Path $PSScriptRoot "gtts-agent.wxs") -arch x64 -ext WixToolset.Util.wixext `
-        -d "BinDir=$((Resolve-Path $BinDir).Path)" -d "Version=$version" -o $Out
+    $defines = @("-d", "BinDir=$((Resolve-Path $BinDir).Path)", "-d", "Version=$version")
+    foreach ($v in @(@("VarsayilanSunucu", $ServerUrl), @("VarsayilanCrm", $CrmIssuer))) {
+        if (-not $v[1]) { continue }
+        if (-not ($v[1].StartsWith("https://") -or $v[1].StartsWith("http://localhost"))) { throw "$($v[0]) https:// ile başlamalı: $($v[1])" }
+        $defines += @("-d", "$($v[0])=$($v[1].TrimEnd('/'))")
+    }
+    wix build (Join-Path $PSScriptRoot "gtts-agent.wxs") -arch x64 -ext WixToolset.Util.wixext @defines -o $Out
     if ($LASTEXITCODE -ne 0) { throw "wix build başarısız ($LASTEXITCODE)" }
 
     if ($sign) { & (Join-Path $PSScriptRoot "sign.ps1") -Files $Out @signArgs }

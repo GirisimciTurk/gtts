@@ -50,6 +50,12 @@ fn translate(english: bool, metin: &'static str) -> &'static str {
         "Saha bildirimi…" => "Field report…",
         "İzin talebi…" => "Leave request…",
         "GTTS hakkında" => "About GTTS",
+        "GTTS: bu bilgisayar kayıtlı değil" => "GTTS: this computer is not registered",
+        "Bu bilgisayarı kaydet… (kod {kod})" => "Register this computer… (code {kod})",
+        "GTTS: bu bilgisayarı kaydedin" => "GTTS: register this computer",
+        "Açılan sayfada şirket e-postanız ve şifrenizle giriş yapın. Sayfa açılmadıysa GTTS simgesine sağ tıklayıp \"Bu bilgisayarı kaydet\"i seçin." => {
+            "Sign in with your company e-mail and password on the page that opened. If no page opened, right-click the GTTS icon and choose \"Register this computer\"."
+        }
         "Toplantı" => "Meeting",
         "{dk} dk sonra toplantı: {baslik}" => "Meeting in {dk} min: {baslik}",
         "{bas}–{bit} · düzenleyen {ad}" => "{bas}–{bit} · organizer {ad}",
