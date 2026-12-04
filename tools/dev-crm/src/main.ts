@@ -192,10 +192,25 @@ function json(res: http.ServerResponse, status: number, body: unknown) {
   res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store" }).end(JSON.stringify(body));
 }
 
+/** GTTS işareti ve uygulama simgesi (assets/, logo değişince assets/simgeler.sh). */
+const readAsset = (name: string) => {
+  try {
+    return readFileSync(path.join(ROOT, "assets", name), "utf8");
+  } catch {
+    return "";
+  }
+};
+const ISARET = readAsset("isaret.svg").replace(/<!--[\s\S]*?-->/g, "").replace("<svg ", '<svg width="44" height="44" aria-hidden="true" ');
+const SIMGE = readAsset("simge.svg");
+const FAVICON = SIMGE ? `<link rel="icon" href="data:image/svg+xml;base64,${Buffer.from(SIMGE).toString("base64")}">` : "";
+
 function html(res: http.ServerResponse, body: string) {
   res.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(
-    `<!doctype html><meta charset="utf-8"><title>GTTS geliştirme CRM'i</title>
-     <body style="font-family:system-ui;max-width:28rem;margin:4rem auto">${body}</body>`,
+    `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+     <title>GTTS girişi</title>${FAVICON}
+     <body style="font-family:system-ui;max-width:28rem;margin:4rem auto;padding:0 1rem">
+     <div style="display:flex;align-items:center;gap:.6rem;margin-bottom:1.5rem">${ISARET}<strong style="font-size:1.4rem;letter-spacing:.04em">GTTS</strong></div>
+     ${body}</body>`,
   );
 }
 

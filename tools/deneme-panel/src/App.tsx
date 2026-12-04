@@ -6,7 +6,6 @@ import {
   Network,
   UserCog,
   CalendarDays,
-  CalendarRange,
   ClipboardList,
   Eye,
   HeartPulse,
@@ -21,6 +20,8 @@ import {
   X,
 } from "lucide-react";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import isaret from "./assets/isaret.svg";
+import logo from "./assets/logo.jpg";
 import { ApiError, getMe, login, logout, useApi, type Me } from "./api";
 import { can, canAny, type Yetkim } from "./manage";
 import { PermissionsPage, PersonnelPage, TasksPage, UnitsPage } from "./pages/manage";
@@ -90,9 +91,7 @@ function useHash(): [string, (id: string) => void] {
 function Logo() {
   return (
     <div className="flex items-center gap-2.5">
-      <div className="grid h-8 w-8 place-items-center rounded-lg bg-accent text-white">
-        <CalendarRange size={17} />
-      </div>
+      <img src={isaret} alt="" className="h-8 w-8" />
       <div className="leading-tight">
         <div className="text-sm font-semibold">GTTS</div>
         <div className="text-[11px] text-ink-2">Deneme paneli</div>
@@ -122,8 +121,9 @@ function LoginPage({ onDone }: { onDone: () => void }) {
   return (
     <div className="grid min-h-screen place-items-center px-4">
       <div className="w-full max-w-sm">
-        <div className="mb-8 flex justify-center">
-          <Logo />
+        <div className="mb-8 flex flex-col items-center gap-3">
+          <img src={logo} alt="GTTS" className="h-28 w-28 rounded-3xl shadow-sm ring-1 ring-black/10 dark:ring-white/10" />
+          <div className="text-sm text-ink-2">Deneme paneli</div>
         </div>
         <form onSubmit={submit} className="space-y-4 rounded-2xl bg-surface p-7 ring-1 ring-black/5 shadow-sm dark:ring-white/10">
           <div>

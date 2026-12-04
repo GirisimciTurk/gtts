@@ -3,6 +3,7 @@
 #   assets/simgeler.sh
 # Kaynaklar: assets/logo.jpeg (tam logo), assets/isaret.svg (işaret, saydam),
 # assets/simge.svg (koyu zeminli uygulama simgesi), assets/isaret-tepsi*.svg (tepsi için kalın çizgili işaret).
+# Çıktılar: ajan pencereleri ve tepsisi, deneme paneli (tools/deneme-panel/src/assets).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 ui=agent/crates/gtts-ui
@@ -27,3 +28,9 @@ for n in 22 32 48; do
   magick -background none -density 300 assets/isaret-tepsi.svg -resize "${n}x${n}" -depth 8 "RGBA:$tray/isaret-$n.rgba"
   magick -background none -density 300 assets/isaret-tepsi-gri.svg -resize "${n}x${n}" -depth 8 "RGBA:$tray/isaret-gri-$n.rgba"
 done
+
+# Deneme paneli (tools/deneme-panel): menü ve giriş ekranındaki işaret, sekme simgesi, tam logo.
+panel=tools/deneme-panel/src/assets
+mkdir -p "$panel"
+cp assets/isaret.svg assets/simge.svg "$panel/"
+magick assets/logo.jpeg -resize 512x512 -strip -quality 88 "$panel/logo.jpg"
