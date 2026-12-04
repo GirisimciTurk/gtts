@@ -160,12 +160,14 @@ async function intervalsToClassify(
   const events: TimedEvent[] = accepted.map((e) => ({ tip: e.tip, zaman: new Date(e.cihaz_zamani) }));
   const earliest = new Date(Math.min(...events.map((e) => e.zaman.getTime())));
 
-  // Bu gönderimden önce başlamış, kapanışı bu gönderimde gelen aralık.
+  // Bu gönderimden önce başlamış, kapanışı bu gönderimde gelen aralık. Çalışan koşulu (employee_id,
+  // cihaz_zamani) indeksini kullandırır; yalnızca cihazla arama her gönderimde tüm olayları tarıyordu.
   const [previous] = await db
     .select({ tip: agentEvents.tip, zaman: agentEvents.cihazZamani })
     .from(agentEvents)
     .where(
       and(
+        eq(agentEvents.employeeId, employeeId),
         eq(agentEvents.deviceId, deviceId),
         lt(agentEvents.cihazZamani, earliest),
         inArray(agentEvents.tip, ["IDLE_START", "LOCK", "IDLE_END", "UNLOCK"]),

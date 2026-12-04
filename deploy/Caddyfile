@@ -15,6 +15,11 @@
 		}
 	}
 
+	# Yanıtlar, isteyen istemciye (Accept-Encoding) sıkıştırılarak gider: panel paketi 402 KB → ~118 KB,
+	# büyük JSON listeleri (canlı durum, özetler) de küçülür. Ajan sıkıştırma istemez, onun yanıtları
+	# değişmez. 512 bayttan küçük yanıtlar ve zaten sıkışık dosyalar (paketler, görseller) olduğu gibi gider.
+	encode zstd gzip
+
 	# Ajan paket deposu (imzalı apt ve pacman deposu; agent/packaging/linux/build-repo.sh çıktısı,
 	# sunucuda deploy/depo klasörüne konur). Yalnızca dosya sunulur, Zaman Servisine gitmez.
 	handle_path /depo/* {

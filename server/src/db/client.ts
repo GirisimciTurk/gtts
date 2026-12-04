@@ -48,7 +48,7 @@ export async function withViewer<T>(db: Db, viewer: ViewerContext, fn: (scoped: 
       viewer.employeeId,
       viewer.ik ? "true" : "false",
     ]);
-    const scoped = drizzle(client, { schema }) as unknown as Db;
+    const scoped = drizzle(serialized(client), { schema }) as unknown as Db;
     const result = await fn(scoped);
     await client.query("COMMIT");
     return result;
@@ -58,4 +58,19 @@ export async function withViewer<T>(db: Db, viewer: ViewerContext, fn: (scoped: 
   } finally {
     client.release();
   }
+}
+
+/**
+ * Tek bağlantıda sorguları sıraya koyar. Hesaplama kodu bağımsız sorguları `Promise.all` ile gönderir:
+ * havuzda bunlar ayrı bağlantılarda paralel çalışır; izleyen bağlamındaki tek bağlantıda ise pg aynı
+ * anda gelen sorguları kabul etmez (pg 8'de uyarı, pg 9'da hata). Sonuç ve hata davranışı değişmez.
+ */
+function serialized(client: pg.PoolClient): pg.PoolClient {
+  let tail: Promise<unknown> = Promise.resolve();
+  const query = (...args: unknown[]) => {
+    const run = tail.then(() => (client.query as (...a: unknown[]) => Promise<unknown>).apply(client, args));
+    tail = run.catch(() => {});
+    return run;
+  };
+  return new Proxy(client, { get: (target, prop) => (prop === "query" ? query : Reflect.get(target, prop, target)) });
 }

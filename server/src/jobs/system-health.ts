@@ -74,15 +74,12 @@ export async function officeSilence(db: Db, now: Date): Promise<Map<string, Deta
           AND (e.ise_giris IS NULL OR e.ise_giris <= (${now.toISOString()}::timestamptz AT TIME ZONE e.saat_dilimi)::date)`,
   );
   const from = new Date(now.getTime() - OFFICE_SILENCE_MS);
-  const expected = new Map<string, number>();
   const members = new Map<string, string[]>();
-  for (const p of people) {
-    members.set(p.kod, [...(members.get(p.kod) ?? []), p.id]);
-    if (await expectedAt(db, p.id, from, now)) expected.set(p.kod, (expected.get(p.kod) ?? 0) + 1);
-  }
+  for (const p of people) members.set(p.kod, [...(members.get(p.kod) ?? []), p.id]);
+  // Önce ofisin son 15 dakikadaki olayları (tek sorgu); olay varsa ofis sessiz değildir ve kimin
+  // çalışıyor olması gerektiği (kişi başına takvim, dakikada bir) hiç hesaplanmaz.
   const silent = new Map<string, Detail>();
-  for (const [kod, beklenen] of expected) {
-    const ids = members.get(kod)!;
+  for (const [kod, ids] of members) {
     const [r] = await queryRows<{ son: number; son_olay: string | null }>(
       db,
       sql`SELECT count(*) FILTER (WHERE sunucu_zamani >= ${from.toISOString()}::timestamptz)::int AS son,
@@ -92,7 +89,10 @@ export async function officeSilence(db: Db, now: Date): Promise<Map<string, Deta
             AND sunucu_zamani >= ${now.toISOString()}::timestamptz - interval '24 hours'
             AND sunucu_zamani <= ${now.toISOString()}::timestamptz`,
     );
-    if (!r || r.son === 0) {
+    if (r && r.son > 0) continue;
+    let beklenen = 0;
+    for (const id of ids) if (await expectedAt(db, id, from, now)) beklenen++;
+    if (beklenen > 0) {
       silent.set(kod, { beklenen_calisan: beklenen, son_olay: r?.son_olay ? new Date(r.son_olay).toISOString() : null });
     }
   }

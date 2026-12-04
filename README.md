@@ -36,6 +36,9 @@ docker run -d --rm --name gtts-test-pg -e POSTGRES_PASSWORD=gtts -e POSTGRES_DB=
 # Testler (TEST_DATABASE_URL yoksa entegrasyon testleri atlanır; veritabanı sıfırlanır)
 TEST_DATABASE_URL=postgres://postgres:gtts@localhost:55432/gtts_test pnpm test
 
+# Yük ölçümü (300 kişi, 60 günlük olay; ayrı veritabanı, sıfırlanır): uç nokta süreleri ve en pahalı sorgular
+YUK_DATABASE_URL=postgres://postgres:gtts@localhost:55432/gtts_yuk pnpm --filter @gtts/server exec tsx test/yuk.ts
+
 # Sunucu
 DATABASE_URL=postgres://postgres:gtts@localhost:55432/gtts_test pnpm db:migrate
 DATABASE_URL=postgres://postgres:gtts@localhost:55432/gtts_test pnpm dev
