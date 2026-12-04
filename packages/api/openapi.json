@@ -23581,7 +23581,7 @@
         "tags": [
           "izin"
         ],
-        "description": "Herkes okur. Türkiye takvimi ilk açılışta sabit tarihli resmi tatillerle gelir; dini bayramları İK girer. İK'ya onaylanmamış takvimler için hatırlatma döner (aralıkta gelecek yıl).",
+        "description": "Herkes okur. Türkiye takvimi ilk açılışta sabit tarihli resmi tatillerle gelir; Ramazan ve Kurban bayramları arifeleriyle (arife 13:00'ten sonra) Diyanet takvimi bilinen yıllarda onaylanmamış takvime kendiliğinden eklenir, onaylanmış takvimde eksikleri `oneriler` olarak döner; diğer yıllarda İK girer. İK'ya onaylanmamış takvimler için hatırlatma döner (aralıkta gelecek yıl).",
         "parameters": [
           {
             "schema": {
@@ -23725,6 +23725,42 @@
                         "additionalProperties": false
                       }
                     },
+                    "oneriler": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "tarih": {
+                            "type": "string",
+                            "format": "date",
+                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                          },
+                          "ad": {
+                            "type": "string"
+                          },
+                          "kapsam": {
+                            "type": "string",
+                            "enum": [
+                              "TAM",
+                              "OGLEDEN_SONRA"
+                            ]
+                          },
+                          "baslangic_saati": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "tarih",
+                          "ad",
+                          "kapsam",
+                          "baslangic_saati"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
                     "hatirlatmalar": {
                       "type": "array",
                       "items": {
@@ -23754,6 +23790,7 @@
                   "required": [
                     "takvim",
                     "tatiller",
+                    "oneriler",
                     "hatirlatmalar"
                   ],
                   "additionalProperties": false
@@ -24131,6 +24168,42 @@
                         "additionalProperties": false
                       }
                     },
+                    "oneriler": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "tarih": {
+                            "type": "string",
+                            "format": "date",
+                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                          },
+                          "ad": {
+                            "type": "string"
+                          },
+                          "kapsam": {
+                            "type": "string",
+                            "enum": [
+                              "TAM",
+                              "OGLEDEN_SONRA"
+                            ]
+                          },
+                          "baslangic_saati": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "tarih",
+                          "ad",
+                          "kapsam",
+                          "baslangic_saati"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
                     "hatirlatmalar": {
                       "type": "array",
                       "items": {
@@ -24191,6 +24264,7 @@
                   "required": [
                     "takvim",
                     "tatiller",
+                    "oneriler",
                     "hatirlatmalar",
                     "duzeltilen_izinler"
                   ],

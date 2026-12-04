@@ -5,8 +5,9 @@ import { LeaveType } from "./leave.js";
  * Tatil takvimi ve izin türü yönetimi (CRM, İK). Şartname v2 → Resmi tatil takvimi; İzin türleri.
  *
  * Takvim ülke ve yıl başınadır. Türkiye takvimi ilk açıldığında sabit tarihli resmi tatiller hazır
- * gelir; Ramazan ve Kurban bayramlarını (arifeleriyle) İK girer ve takvimi onaylar. Aralıkta gelecek
- * yılın takvimi onaylanmamışsa İK'ya hatırlatma döner.
+ * gelir; Ramazan ve Kurban bayramları arifeleriyle (arife 13:00'ten sonra, yarım gün) Diyanet takvimi
+ * bilinen yıllarda onaylanmamış takvime kendiliğinden eklenir, diğer yıllarda İK girer. İK takvimi onaylar.
+ * Aralıkta gelecek yılın takvimi onaylanmamışsa İK'ya hatırlatma döner.
  */
 
 const Ulke = z
@@ -42,9 +43,23 @@ export const HolidayCalendarStatus = z.object({
   onay_zamani: z.iso.datetime({ offset: true }).nullable(),
 });
 
+/** Hazır tatil önerisi: Diyanet takvimindeki dini bayram günü ya da arifesi. */
+export const HolidaySuggestion = z.object({
+  tarih: z.iso.date(),
+  ad: z.string(),
+  kapsam: z.enum(["TAM", "OGLEDEN_SONRA"]),
+  baslangic_saati: z.string().nullable(),
+});
+
 export const HolidaysResponse = z.object({
   takvim: HolidayCalendarStatus,
   tatiller: z.array(Holiday),
+  /**
+   * Takvimde olmayan dini bayram günleri (Diyanet takvimi bilinen yıllarda). Onaylanmamış takvime
+   * kendiliğinden eklendiği için yalnızca onaylanmış takvimde dolu olur; İK isterse listeye ekler.
+   * O tarihte kaldırılmış ya da başka adla girilmiş bir tatil varsa önerilmez.
+   */
+  oneriler: z.array(HolidaySuggestion),
   /** Yalnızca İK'ya: onaylanmamış takvimler (aralıkta gelecek yıl, yıl içinde bu yıl). */
   hatirlatmalar: z.array(z.object({ yil: z.number().int(), ulke: z.string(), mesaj: z.string() })),
 });

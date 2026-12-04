@@ -8,7 +8,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { buildApp } from "../src/app.js";
 import { createDb, type Db } from "../src/db/client.js";
 import { migrate } from "../src/db/migrate.js";
-import { ensureCalendar, istanbulYearMonth, TR_FIXED_HOLIDAYS } from "../src/compute/holidays.js";
+import { bayramDays, ensureCalendar, istanbulYearMonth, religiousHolidays, TR_FIXED_HOLIDAYS } from "../src/compute/holidays.js";
 import { createTestAuth, type TestAuth } from "./helpers/auth.js";
 
 const url = process.env.TEST_DATABASE_URL;
@@ -71,16 +71,35 @@ describe.skipIf(!url)("tatil takvimi ve izin türleri", () => {
     await pool?.end();
   });
 
-  it("Türkiye takvimi sabit tatillerle açılır; açılış bir kez olur", async () => {
+  it("bayram günleri: arife bir gün önce yarım gün; Ramazan 3, Kurban 4 gün; arife önceki yıla düşebilir", () => {
+    expect(bayramDays("RAMAZAN", "2027-03-09")).toEqual([
+      { tarih: "2027-03-08", ad: "Ramazan Bayramı Arifesi", kapsam: "OGLEDEN_SONRA", baslangic_saati: "13:00" },
+      { tarih: "2027-03-09", ad: "Ramazan Bayramı 1. gün", kapsam: "TAM", baslangic_saati: null },
+      { tarih: "2027-03-10", ad: "Ramazan Bayramı 2. gün", kapsam: "TAM", baslangic_saati: null },
+      { tarih: "2027-03-11", ad: "Ramazan Bayramı 3. gün", kapsam: "TAM", baslangic_saati: null },
+    ]);
+    expect(bayramDays("KURBAN", "2030-01-01").map((h) => h.tarih)).toEqual(["2029-12-31", "2030-01-01", "2030-01-02", "2030-01-03", "2030-01-04"]);
+    expect(religiousHolidays(2027).map((h) => h.tarih)).toEqual([
+      "2027-03-08", "2027-03-09", "2027-03-10", "2027-03-11", "2027-05-15", "2027-05-16", "2027-05-17", "2027-05-18", "2027-05-19",
+    ]);
+    expect(religiousHolidays(2099)).toEqual([]);
+  });
+
+  it("Türkiye takvimi sabit tatiller ve arifeleriyle dini bayramlarla açılır; açılış bir kez olur", async () => {
     const res = await call("ali", "GET", "/holidays?yil=2027");
     expect(res.statusCode).toBe(200);
     const body = res.json();
     expect(body.takvim).toEqual({ yil: 2027, ulke: "TR", onaylandi: false, onaylayan: null, onay_zamani: null });
-    expect(body.tatiller).toHaveLength(8);
+    expect(body.tatiller).toHaveLength(8 + 9);
     expect(body.tatiller.every((t: { sabit: boolean }) => t.sabit)).toBe(true);
     expect(body.tatiller.find((t: { tarih: string }) => t.tarih === "2027-10-28")).toMatchObject({ kapsam: "OGLEDEN_SONRA", baslangic_saati: "13:00" });
+    expect(body.tatiller.find((t: { tarih: string }) => t.tarih === "2027-05-15")).toMatchObject({
+      ad: "Kurban Bayramı Arifesi", kapsam: "OGLEDEN_SONRA", baslangic_saati: "13:00", tur: "RESMI", ofis_kodu: null,
+    });
+    expect(body.oneriler).toEqual([]);
     expect(body.hatirlatmalar).toEqual([]); // yalnızca İK'ya
     expect(await ensureCalendar(db, 2027, "TR")).toBe(false);
+    expect((await pool.query(`SELECT count(*)::int AS n FROM holidays WHERE tarih BETWEEN '2027-01-01' AND '2027-12-31'`)).rows[0].n).toBe(17);
 
     // ABD takviminde sabit tatil gelmez; varsayılan ülke izleyeninki.
     const us = (await call("bob", "GET", "/holidays?yil=2027")).json();
@@ -94,6 +113,20 @@ describe.skipIf(!url)("tatil takvimi ve izin türleri", () => {
     expect(h).toContainEqual(expect.objectContaining({ yil, ulke: "TR" }));
     expect(h).toContainEqual(expect.objectContaining({ yil, ulke: "US" }));
     if (ay === 12) expect(h).toContainEqual(expect.objectContaining({ yil: yil + 1, ulke: "TR" }));
+  });
+
+  it("arifede izin yarım gün düşer; İK'nın kaldırdığı bayram günü geri gelmez", async () => {
+    // 8 Mart 2027 Pazartesi Ramazan arifesi: tam gün izin 0,5 gün düşer.
+    const r = await talep("ali", { kapsam: "GUN", ilk_gun: "2027-03-08", son_gun: "2027-03-08" });
+    expect(r.dusulen_gun).toBe(0.5);
+    expect((await call("ali", "POST", `/leave-requests/${r.id}/cancel`, {})).statusCode).toBe(204);
+
+    // Aşağıdaki denemeler kendi bayram günlerini girer: hazır günler kaldırılır ve geri gelmez.
+    const res = (await call("ik", "PUT", "/holidays?yil=2027", { tatiller: sabitler2027 }, IK)).json();
+    expect(res.tatiller).toHaveLength(8);
+    expect(res.oneriler).toEqual([]);
+    expect(await ensureCalendar(db, 2027, "TR")).toBe(false);
+    expect((await call("ali", "GET", "/holidays?yil=2027")).json().tatiller).toHaveLength(8);
   });
 
   it("yalnızca İK değiştirir; liste doğrulanır", async () => {
@@ -116,6 +149,7 @@ describe.skipIf(!url)("tatil takvimi ve izin türleri", () => {
     expect(await bakiye("ali")).toBe(11);
     ogleden = (await talep("ayse", { kapsam: "YARIM_GUN", tarih: "2027-03-09", yarim: "OGLEDEN_SONRA" }, 2)).id;
     sabah = (await talep("veli", { kapsam: "YARIM_GUN", tarih: "2027-03-09", yarim: "SABAH" }, 2)).id;
+    const auditOnce = (await pool.query(`SELECT coalesce(max(id), 0) AS m FROM audit_log`)).rows[0].m;
 
     const res = await call("ik", "PUT", "/holidays?yil=2027", { tatiller: [...sabitler2027, ...ramazan] }, IK);
     expect(res.statusCode).toBe(200);
@@ -129,7 +163,10 @@ describe.skipIf(!url)("tatil takvimi ve izin türleri", () => {
     const { rows } = await pool.query(`SELECT id, dusulen_gun::float AS gun FROM leave_requests WHERE id = $1`, [sabah]);
     expect(rows[0].gun).toBe(0.5);
 
-    const audit = await pool.query(`SELECT islem, ayrinti FROM audit_log WHERE islem IN ('TATIL_TAKVIMI_DEGISIKLIK', 'IZIN_DUSUM_DUZELTME') ORDER BY id`);
+    const audit = await pool.query(
+      `SELECT islem, ayrinti FROM audit_log WHERE islem IN ('TATIL_TAKVIMI_DEGISIKLIK', 'IZIN_DUSUM_DUZELTME') AND id > $1 ORDER BY id`,
+      [auditOnce],
+    );
     expect(audit.rows.map((r) => r.islem).sort()).toEqual(["IZIN_DUSUM_DUZELTME", "IZIN_DUSUM_DUZELTME", "TATIL_TAKVIMI_DEGISIKLIK"]);
     expect(audit.rows.find((r) => r.islem === "TATIL_TAKVIMI_DEGISIKLIK").ayrinti.eklenen).toHaveLength(2);
 
@@ -143,13 +180,13 @@ describe.skipIf(!url)("tatil takvimi ve izin türleri", () => {
     expect(res.tatiller).toHaveLength(8);
     expect(res.duzeltilen_izinler).toContainEqual({ id: yillik, employee_id: id.ali, onceki_gun: 2, yeni_gun: 3 });
     expect(await bakiye("ali")).toBe(11);
-    const { rows } = await pool.query(`SELECT aktif FROM holidays WHERE ad = 'Ramazan Bayramı 1. gün'`);
+    const { rows } = await pool.query(`SELECT aktif FROM holidays WHERE ad = 'Ramazan Bayramı 1. gün' AND tarih = '2027-03-10'`);
     expect(rows).toEqual([{ aktif: false }]);
 
     const back = (await call("ik", "PUT", "/holidays?yil=2027", { tatiller: [...sabitler2027, ...ramazan] }, IK)).json();
     expect(back.tatiller).toHaveLength(10);
     expect(await bakiye("ali")).toBe(12);
-    expect((await pool.query(`SELECT count(*)::int AS n FROM holidays WHERE ad = 'Ramazan Bayramı 1. gün'`)).rows[0].n).toBe(1);
+    expect((await pool.query(`SELECT count(*)::int AS n FROM holidays WHERE ad = 'Ramazan Bayramı 1. gün' AND tarih = '2027-03-10'`)).rows[0].n).toBe(1);
   });
 
   it("ofise özel şirket tatili yalnızca o ofisin çalışanını etkiler; hesaplanmış günler yeniden hesaplanır", async () => {
@@ -169,6 +206,26 @@ describe.skipIf(!url)("tatil takvimi ve izin türleri", () => {
     const h = res.json().hatirlatmalar as { yil: number; ulke: string }[];
     expect(h).not.toContainEqual(expect.objectContaining({ yil: 2027, ulke: "TR" }));
     expect((await pool.query(`SELECT count(*)::int AS n FROM audit_log WHERE islem = 'TATIL_TAKVIMI_ONAY'`)).rows[0].n).toBe(1);
+  });
+
+  it("onaylanmış takvime dini bayram eklenmez, eksikler öneri olarak döner", async () => {
+    // 2026 önceki denemede açıldı; hazır satırları yokmuş gibi onaylanmış bir takvim kurulur.
+    await pool.query(`DELETE FROM holidays WHERE tarih BETWEEN '2026-01-01' AND '2026-12-31' AND onaylayan IS NULL AND tur = 'RESMI'`);
+    await pool.query(`UPDATE holiday_calendars SET onaylayan = $1, onay_zamani = now() WHERE yil = 2026 AND ulke = 'TR'`, [id.ik]);
+    const body = (await call("ik", "GET", "/holidays?yil=2026", undefined, IK)).json();
+    expect(body.tatiller.map((t: { ad: string }) => t.ad)).toEqual(["Köprü"]);
+    expect(body.oneriler.map((t: { tarih: string }) => t.tarih)).toEqual(religiousHolidays(2026).map((h) => h.tarih));
+    expect(body.oneriler[0]).toEqual({ tarih: "2026-03-19", ad: "Ramazan Bayramı Arifesi", kapsam: "OGLEDEN_SONRA", baslangic_saati: "13:00" });
+
+    // İK öneriyi listeye ekleyip kaydeder; öneri kalkar, takvim onaylı kalır.
+    const yeni = [
+      { tarih: "2026-11-20", ad: "Köprü", tur: "SIRKET", ofis_kodu: "ANK" },
+      ...body.oneriler.map((o: { tarih: string; ad: string; kapsam: string; baslangic_saati: string | null }) => ({ ...o, tur: "RESMI" })),
+    ];
+    const res = (await call("ik", "PUT", "/holidays?yil=2026", { tatiller: yeni }, IK)).json();
+    expect(res.tatiller).toHaveLength(10);
+    expect(res.oneriler).toEqual([]);
+    expect(res.takvim.onaylandi).toBe(true);
   });
 
   it("İK izin türü ekler, değiştirir ve pasifleştirir", async () => {

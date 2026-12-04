@@ -4,6 +4,9 @@
  *
  * - Takvim ülke ve yıl başınadır (`holiday_calendars`). Türkiye takvimi ilk açıldığında sabit tarihli
  *   tatiller eklenir (`onaylayan` boş: sistem). Açılış bir kez olur; İK'nın kaldırdığı tatil geri gelmez.
+ * - Dini bayramlar (Ramazan 3, Kurban 4 gün) ve arifeleri (13:00'ten sonra, yarım gün) Diyanet takvimi
+ *   listede olan yıllar için onaylanmamış takvime kendiliğinden eklenir. Onaylanmış takvime dokunulmaz;
+ *   eksik günler İK'ya öneri olarak döner. Listede olmayan yıllarda İK bayramı panelden ekler.
  * - Bir tarihteki tatil eklenir, kaldırılır ya da değişirse o tarihte etkilenen çalışanların kapanmış
  *   günleri yeniden hesaplanır ve o tarihi içeren bekleyen ya da onaylı izinlerin düşülen günü yeniden
  *   bulunur. Onaylı izinde fark bakiyeye düzeltme hareketiyle yansır.
@@ -38,6 +41,87 @@ export const TR_FIXED_HOLIDAYS: readonly FixedHoliday[] = [
   { ay_gun: "10-29", ad: "Cumhuriyet Bayramı", kapsam: "TAM", baslangic_saati: null },
 ];
 
+/** Tarihi belli bir hazır tatil (dini bayram günü ya da arifesi). */
+export interface DatedHoliday {
+  tarih: string;
+  ad: string;
+  kapsam: "TAM" | "OGLEDEN_SONRA";
+  baslangic_saati: string | null;
+}
+
+/**
+ * Dini bayramların birinci günü, Diyanet İşleri Başkanlığı takvimine göre. Yeni yıl eklenirken Diyanet'in
+ * yayımladığı takvimden alınır; listede olmayan yılda bayramları İK girer.
+ */
+export const TR_RELIGIOUS_FIRST_DAYS: Readonly<Record<number, { ramazan: string; kurban: string }>> = {
+  2026: { ramazan: "2026-03-20", kurban: "2026-05-27" },
+  2027: { ramazan: "2027-03-09", kurban: "2027-05-16" },
+};
+
+/** Bir bayramın günleri: bir gün önce arife (13:00'ten sonra tatil), sonra Ramazan'da 3, Kurban'da 4 tam gün. */
+export function bayramDays(tur: "RAMAZAN" | "KURBAN", birinciGun: string): DatedHoliday[] {
+  const ad = tur === "RAMAZAN" ? "Ramazan Bayramı" : "Kurban Bayramı";
+  const gun = tur === "RAMAZAN" ? 3 : 4;
+  return [
+    { tarih: addDays(birinciGun, -1), ad: `${ad} Arifesi`, kapsam: "OGLEDEN_SONRA", baslangic_saati: HALF_DAY_HOLIDAY_START },
+    ...Array.from({ length: gun }, (_, i) => ({
+      tarih: addDays(birinciGun, i),
+      ad: `${ad} ${i + 1}. gün`,
+      kapsam: "TAM" as const,
+      baslangic_saati: null,
+    })),
+  ];
+}
+
+/** Bir yıla düşen dini bayram günleri (gelecek yılın 1 Ocak'taki bayramının arifesi de bu yıla düşer). */
+export function religiousHolidays(yil: number): DatedHoliday[] {
+  const out: DatedHoliday[] = [];
+  for (const y of [yil, yil + 1]) {
+    const b = TR_RELIGIOUS_FIRST_DAYS[y];
+    if (b) out.push(...bayramDays("RAMAZAN", b.ramazan), ...bayramDays("KURBAN", b.kurban));
+  }
+  return out.filter((h) => h.tarih.startsWith(`${yil}-`)).sort((a, b) => a.tarih.localeCompare(b.tarih));
+}
+
+/**
+ * Takvimde olmayan dini bayram günleri: o tarihte bütün şirkete ait, sabit tarihli tatil dışında hiçbir
+ * tatil satırı yoksa. İK'nın kaldırdığı pasif satır ya da bayramı başka adla girdiği satır varsa o gün eksik
+ * sayılmaz; aynı güne denk gelen sabit tatil (ör. 19 Mayıs) bayram gününü engellemez.
+ */
+export async function missingReligious(db: Executor, yil: number, ulke: string): Promise<DatedHoliday[]> {
+  const hepsi = ulke === "TR" ? religiousHolidays(yil) : [];
+  if (hepsi.length === 0) return [];
+  const { rows } = await db.execute<{ tarih: string }>(sql`
+    SELECT DISTINCT tarih::text AS tarih FROM holidays
+    WHERE ulke = ${ulke} AND office_id IS NULL AND tarih = ANY(${sql.param(hepsi.map((h) => h.tarih))}::date[])
+      AND NOT (tur = 'RESMI' AND ad = ANY(${sql.param(TR_FIXED_HOLIDAYS.map((h) => h.ad))}::text[]))`);
+  const dolu = new Set(rows.map((r) => r.tarih));
+  return hepsi.filter((h) => !dolu.has(h.tarih));
+}
+
+/**
+ * Onaylanmamış takvime eksik dini bayram günlerini ekler (sistem; denetim kaydı yazılmaz) ve etkilerini uygular.
+ * Döner: eklenen gün sayısı. Onaylanmış takvime dokunulmaz.
+ */
+export async function fillReligiousHolidays(db: Db, yil: number, ulke: string): Promise<number> {
+  if ((await missingReligious(db, yil, ulke)).length === 0) return 0;
+  return db.transaction(async (tx) => {
+    const { rows } = await tx.execute<{ onayli: boolean }>(sql`
+      SELECT onay_zamani IS NOT NULL AS onayli FROM holiday_calendars WHERE yil = ${yil} AND ulke = ${ulke} FOR UPDATE`);
+    if (!rows[0] || rows[0].onayli) return 0;
+    const changes: HolidayChange[] = [];
+    for (const h of await missingReligious(tx, yil, ulke)) {
+      const ins = await tx.execute(sql`
+        INSERT INTO holidays (id, tarih, ad, kapsam, baslangic_saati, office_id, tur, ulke)
+        VALUES (${randomUUID()}, ${h.tarih}, ${h.ad}, ${h.kapsam}, ${h.baslangic_saati}, NULL, 'RESMI', ${ulke})
+        ON CONFLICT DO NOTHING RETURNING id`);
+      if (ins.rowCount) changes.push({ tarih: h.tarih, officeId: null });
+    }
+    await applyHolidayChanges(tx, ulke, changes, null);
+    return changes.length;
+  });
+}
+
 /** Değişen bir tatil: tarih ve uygulandığı ofis (null: bütün şirket). */
 export interface HolidayChange {
   tarih: string;
@@ -45,10 +129,16 @@ export interface HolidayChange {
 }
 
 /**
- * Takvimi açar (yoksa). Türkiye için sabit tatilleri ekler ve etkilerini uygular.
- * Döner: takvim bu çağrıda mı açıldı.
+ * Takvimi açar (yoksa). Türkiye için sabit tatilleri ekler ve etkilerini uygular; onaylanmamış takvimdeki
+ * eksik dini bayram günlerini tamamlar. Döner: takvim bu çağrıda mı açıldı.
  */
 export async function ensureCalendar(db: Db, yil: number, ulke: string): Promise<boolean> {
+  const acildi = await openCalendar(db, yil, ulke);
+  await fillReligiousHolidays(db, yil, ulke);
+  return acildi;
+}
+
+async function openCalendar(db: Db, yil: number, ulke: string): Promise<boolean> {
   return db.transaction(async (tx) => {
     const res = await tx.execute(sql`
       INSERT INTO holiday_calendars (yil, ulke) VALUES (${yil}, ${ulke}) ON CONFLICT DO NOTHING RETURNING yil`);

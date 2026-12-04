@@ -1,10 +1,12 @@
 /**
  * Tatil takvimi ve izin türleri (İK). Sunucu: GET/PUT /holidays, GET/POST/PATCH /leave-types.
- * Türkiye takvimi sabit tarihli resmi tatillerle gelir; dini bayramları İK girer ve takvimi onaylar.
+ * Türkiye takvimi sabit tarihli resmi tatillerle, bilinen yıllarda Diyanet takvimindeki dini bayramlar ve
+ * arifeleriyle (13:00'ten sonra, yarım gün) gelir; İK kontrol edip takvimi onaylar. Diğer yıllarda İK bayramın
+ * birinci gününü verir, arife ve bayram günleri birlikte eklenir.
  */
 import type { HolidaysResponse, LeaveTypesAdminResponse, ManagedOfficesResponse } from "@gtts/api";
 import type { z } from "zod";
-import { CalendarCheck, Plus, Save, Trash2 } from "lucide-react";
+import { CalendarCheck, CalendarPlus, Plus, Save, Trash2 } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 import { send, useApi } from "../api";
 import { Feedback, useAction } from "../components/action";
@@ -27,6 +29,32 @@ interface Satir {
   sabit?: boolean;
 }
 
+/** Bir günü 'YYYY-MM-DD' olarak ileri/geri kaydırır. */
+const gunEkle = (tarih: string, n: number) => {
+  const [y, m, d] = tarih.split("-").map(Number);
+  return new Date(Date.UTC(y!, m! - 1, d! + n)).toISOString().slice(0, 10);
+};
+
+/** Bayram günleri (sunucudaki bayramDays ile aynı): arife yarım gün, Ramazan 3, Kurban 4 tam gün. */
+function bayramGunleri(tur: "RAMAZAN" | "KURBAN", birinciGun: string): Satir[] {
+  const ad = tur === "RAMAZAN" ? "Ramazan Bayramı" : "Kurban Bayramı";
+  const gun = tur === "RAMAZAN" ? 3 : 4;
+  return [
+    { tarih: gunEkle(birinciGun, -1), ad: `${ad} Arifesi`, kapsam: "OGLEDEN_SONRA", baslangic_saati: "13:00", tur: "RESMI", ofis_kodu: null },
+    ...Array.from({ length: gun }, (_, i): Satir => ({
+      tarih: gunEkle(birinciGun, i),
+      ad: `${ad} ${i + 1}. gün`,
+      kapsam: "TAM",
+      baslangic_saati: null,
+      tur: "RESMI",
+      ofis_kodu: null,
+    })),
+  ];
+}
+
+const kapsamYazisi = (t: Pick<Satir, "kapsam" | "baslangic_saati">) =>
+  t.kapsam === "TAM" ? "Tam gün" : `Yarım gün · ${t.baslangic_saati ?? "13:00"}'ten sonra`;
+
 const toSatir = (h: Holiday): Satir => ({
   tarih: h.tarih,
   ad: h.ad,
@@ -48,7 +76,7 @@ export function CalendarPage() {
     <>
       <PageHeader
         title="Tatiller ve izin türleri"
-        description="Resmi ve şirket tatilleri beklenen çalışmayı ve izin düşümünü belirler. Sabit tarihli resmi tatiller hazır gelir; Ramazan ve Kurban bayramlarını (arifeleriyle) girip takvimi onaylayın."
+        description="Resmi ve şirket tatilleri beklenen çalışmayı ve izin düşümünü belirler. Sabit tarihli resmi tatiller ve Diyanet takvimindeki Ramazan ve Kurban bayramları hazır gelir; arifeler 13:00'ten sonra yarım gün tatildir. Kontrol edip takvimi onaylayın."
       >
         <Segmented
           value={yil}
@@ -70,6 +98,7 @@ function HolidayEditor({ yil }: { yil: number }) {
   const [liste, setListe] = useState<Satir[]>([]);
   const [degisti, setDegisti] = useState(false);
   const [yeni, setYeni] = useState<Satir>({ tarih: `${yil}-01-01`, ad: "", kapsam: "TAM", baslangic_saati: null, tur: "RESMI", ofis_kodu: null });
+  const [bayram, setBayram] = useState<{ tur: "RAMAZAN" | "KURBAN"; tarih: string }>({ tur: "RAMAZAN", tarih: "" });
   const a = useAction();
   useEffect(() => {
     if (state.data) {
@@ -84,6 +113,20 @@ function HolidayEditor({ yil }: { yil: number }) {
     setListe((l) => [...l, { ...yeni, ad: yeni.ad.trim() }].sort((x, y) => x.tarih.localeCompare(y.tarih)));
     setYeni({ ...yeni, ad: "" });
     setDegisti(true);
+  };
+  /** Satırları listeye ekler; aynı tarih ve adla olanı ikinci kez eklemez. Döner: eklenen sayısı. */
+  const listeyeEkle = (satirlar: Satir[]) => {
+    const yeniler = satirlar.filter((t) => t.tarih.startsWith(`${yil}-`) && !liste.some((x) => x.tarih === t.tarih && x.ad === t.ad && !x.ofis_kodu));
+    if (yeniler.length === 0) return 0;
+    setListe((l) => [...l, ...yeniler].sort((x, y) => x.tarih.localeCompare(y.tarih)));
+    setDegisti(true);
+    return yeniler.length;
+  };
+  const bayramEkle = (e: FormEvent) => {
+    e.preventDefault();
+    if (!bayram.tarih) return;
+    listeyeEkle(bayramGunleri(bayram.tur, bayram.tarih));
+    setBayram({ ...bayram, tarih: "" });
   };
   const kaydet = (onayla: boolean) =>
     a.run(
@@ -122,6 +165,21 @@ function HolidayEditor({ yil }: { yil: number }) {
               <Notice tone="info">{h.mesaj}</Notice>
             </div>
           ))}
+          {d.oneriler.some((o) => !liste.some((t) => t.tarih === o.tarih && t.ad === o.ad)) && (
+            <div className="mb-3">
+              <Notice tone="info">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <span>
+                    Diyanet takvimine göre bu takvimde olmayan bayram günleri var:{" "}
+                    {d.oneriler.map((o) => `${o.ad} (${tarihKisa(o.tarih)}${o.kapsam === "OGLEDEN_SONRA" ? ", yarım gün" : ""})`).join(", ")}.
+                  </span>
+                  <Button onClick={() => listeyeEkle(d.oneriler.map((o) => ({ ...o, tur: "RESMI" as const, ofis_kodu: null })))}>
+                    <CalendarPlus size={15} /> Listeye ekle
+                  </Button>
+                </div>
+              </Notice>
+            </div>
+          )}
           {liste.length === 0 ? (
             <Empty title="Bu yıl için tatil yok" />
           ) : (
@@ -133,7 +191,7 @@ function HolidayEditor({ yil }: { yil: number }) {
                     {t.ad}
                     {t.sabit && <span className="ml-2 text-xs font-normal text-ink-2">hazır</span>}
                   </Td>
-                  <Td className="whitespace-nowrap">{t.kapsam === "TAM" ? "Tam gün" : `${t.baslangic_saati ?? "13:00"}'ten sonra`}</Td>
+                  <Td className="whitespace-nowrap">{kapsamYazisi(t)}</Td>
                   <Td>{t.tur === "RESMI" ? "Resmi" : "Şirket"}</Td>
                   <Td className="text-ink-2">{ofisAdi(t.ofis_kodu)}</Td>
                   <Td className="text-right">
@@ -165,7 +223,7 @@ function HolidayEditor({ yil }: { yil: number }) {
                 onChange={(v) => setYeni({ ...yeni, kapsam: v as Satir["kapsam"], baslangic_saati: v === "TAM" ? null : "13:00" })}
                 options={[
                   { value: "TAM", label: "Tam gün" },
-                  { value: "OGLEDEN_SONRA", label: "Öğleden sonra (arife)" },
+                  { value: "OGLEDEN_SONRA", label: "Yarım gün (arife, 13:00'ten sonra)" },
                 ]}
               />
             </Field>
@@ -190,6 +248,27 @@ function HolidayEditor({ yil }: { yil: number }) {
             <Button type="submit">
               <Plus size={15} /> Ekle
             </Button>
+          </form>
+          <form onSubmit={bayramEkle} className="mt-3 grid items-end gap-3 md:grid-cols-[11rem_10rem_auto_1fr]">
+            <Field label="Dini bayram">
+              <Select
+                value={bayram.tur}
+                onChange={(v) => setBayram({ ...bayram, tur: v as "RAMAZAN" | "KURBAN" })}
+                options={[
+                  { value: "RAMAZAN", label: "Ramazan Bayramı" },
+                  { value: "KURBAN", label: "Kurban Bayramı" },
+                ]}
+              />
+            </Field>
+            <Field label="Bayramın 1. günü">
+              <Input type="date" required min={`${yil}-01-01`} max={`${yil + 1}-01-01`} value={bayram.tarih} onChange={(e) => setBayram({ ...bayram, tarih: e.target.value })} />
+            </Field>
+            <Button type="submit">
+              <CalendarPlus size={15} /> Bayramı ekle
+            </Button>
+            <p className="text-xs text-ink-2">
+              Arifesi (bir gün önce, 13:00'ten sonra yarım gün) ve {bayram.tur === "RAMAZAN" ? "3" : "4"} bayram günü birlikte eklenir.
+            </p>
           </form>
           <div className="mt-5 flex flex-wrap items-center gap-2">
             <Button variant="primary" disabled={a.busy || (!degisti && d.takvim.onaylandi)} onClick={() => void kaydet(!d.takvim.onaylandi)}>

@@ -2,7 +2,9 @@
  * Tatil takvimi ve izin türü yönetimi (CRM, İK). Şartname v2 → Resmi tatil takvimi; İzin türleri.
  *
  * - `GET /holidays?yil=&ulke=`: herkes okur (kişi verisi değildir). Türkiye takvimi ilk okunuşta açılır
- *   ve sabit tarihli tatiller hazır gelir. İK'ya onaylanmamış takvimler için hatırlatma döner.
+ *   ve sabit tarihli tatiller hazır gelir; dini bayramlar ve arifeleri (Diyanet takvimi bilinen yıllarda)
+ *   onaylanmamış takvime eklenir, onaylanmışta öneri olarak döner. İK'ya onaylanmamış takvimler için
+ *   hatırlatma döner.
  * - `PUT /holidays?yil=&ulke=`: yalnızca İK; yılın bütün listesi gönderilir. Listede olmayan tatil
  *   kaldırılır (silinmez, pasif olur). Değişen tarihlerde kapanmış günler yeniden hesaplanır, o tarihi
  *   içeren izinlerin düşülen günü yeniden bulunur (onaylı izinde fark bakiyeye düzeltme olarak yansır).
@@ -30,7 +32,15 @@ import { requireUser, type AuthUser, type UserAuthOptions } from "../auth/user-t
 import { HttpError } from "../http-error.js";
 import { audit } from "../audit.js";
 import { HALF_DAY_HOLIDAY_START } from "../compute/calendar.js";
-import { applyHolidayChanges, ensureCalendar, istanbulYearMonth, type HolidayChange, type LeaveAdjustment } from "../compute/holidays.js";
+import {
+  applyHolidayChanges,
+  ensureCalendar,
+  istanbulYearMonth,
+  missingReligious,
+  religiousHolidays,
+  type HolidayChange,
+  type LeaveAdjustment,
+} from "../compute/holidays.js";
 
 const errors = { 400: ErrorResponse, 401: ErrorResponse, 403: ErrorResponse, 404: ErrorResponse, 409: ErrorResponse, 503: ErrorResponse };
 const security = [{ crmKullanici: [] }];
@@ -102,6 +112,7 @@ async function calendarResponse(db: Db, u: AuthUser, yil: number, ulke: string, 
       onay_zamani: cal?.onay_zamani?.toISOString() ?? null,
     },
     tatiller,
+    oneriler: await missingReligious(db, yil, ulke),
     hatirlatmalar: isHr(u) ? await reminders(db, now) : [],
   };
 }
@@ -127,7 +138,9 @@ export async function reminders(db: Db, now: Date): Promise<z.infer<typeof Holid
     ulke: r.ulke,
     mesaj:
       r.ulke === "TR"
-        ? `${r.yil} Türkiye tatil takvimi onaylanmadı: Ramazan ve Kurban bayramlarını (arifeleriyle) girip takvimi onaylayın`
+        ? religiousHolidays(r.yil).length > 0
+          ? `${r.yil} Türkiye tatil takvimi onaylanmadı: dini bayramlar ve arifeleri Diyanet takvimine göre eklendi; kontrol edip takvimi onaylayın`
+          : `${r.yil} Türkiye tatil takvimi onaylanmadı: Ramazan ve Kurban bayramlarını (arifeleriyle) girip takvimi onaylayın`
         : `${r.yil} ${r.ulke} tatil takvimi onaylanmadı: tatil günlerini girip takvimi onaylayın`,
   }));
 }
@@ -156,7 +169,9 @@ export const holidayRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPlug
           tags: ["izin"],
           summary: "Resmi ve şirket tatil takvimi",
           description:
-            "Herkes okur. Türkiye takvimi ilk açılışta sabit tarihli resmi tatillerle gelir; dini bayramları İK girer. " +
+            "Herkes okur. Türkiye takvimi ilk açılışta sabit tarihli resmi tatillerle gelir; Ramazan ve Kurban bayramları " +
+            "arifeleriyle (arife 13:00'ten sonra) Diyanet takvimi bilinen yıllarda onaylanmamış takvime kendiliğinden eklenir, " +
+            "onaylanmış takvimde eksikleri `oneriler` olarak döner; diğer yıllarda İK girer. " +
             "İK'ya onaylanmamış takvimler için hatırlatma döner (aralıkta gelecek yıl).",
           security,
           querystring: HolidaysQuery,
