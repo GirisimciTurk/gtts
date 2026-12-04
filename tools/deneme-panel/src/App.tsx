@@ -6,6 +6,7 @@ import {
   Network,
   UserCog,
   CalendarDays,
+  CircleUserRound,
   CalendarRange,
   CalendarClock,
   ClipboardList,
@@ -33,6 +34,7 @@ import { PermissionsPage, PersonnelPage, TasksPage, UnitsPage } from "./pages/ma
 import { Avatar, Button, cx, Skeleton } from "./components/ui";
 import { DevicesPage, HealthPage, OfficesPage } from "./pages/admin";
 import { AccessLogPage, MyDayPage, MyWeekPage } from "./pages/me";
+import { AccountPage } from "./pages/account";
 import { ApprovalsPage, LeavePage, PayrollPage, showApprovals } from "./pages/hr";
 import { AuditPage, showAudit } from "./pages/audit";
 import { CalendarPage, showCalendar } from "./pages/calendar";
@@ -55,6 +57,7 @@ const ROUTES: Route[] = [
   { id: "bugun", ad: "Bugünüm", icon: <Sun size={16} />, grup: "Ben", render: () => <MyDayPage /> },
   { id: "hafta", ad: "Haftam", icon: <CalendarDays size={16} />, grup: "Ben", render: () => <MyWeekPage /> },
   { id: "izin", ad: "İzinlerim", icon: <Palmtree size={16} />, grup: "Ben", render: (_m, y) => <LeavePage yetki={y} /> },
+  { id: "hesap", ad: "Hesabım", icon: <CircleUserRound size={16} />, grup: "Ben", render: () => <AccountPage /> },
   { id: "erisim", ad: "Verimi kim gördü", icon: <Eye size={16} />, grup: "Ben", render: () => <AccessLogPage /> },
   { id: "canli", ad: "Canlı durum", icon: <Activity size={16} />, grup: "Ekip", render: (me) => <PresencePage me={me} /> },
   { id: "planlar", ad: "Ekip planları", icon: <ClipboardList size={16} />, grup: "Ekip", render: () => <PlansPage /> },
@@ -229,11 +232,20 @@ function Shell({ me }: { me: Me }) {
 
   const user = (
     <div className="flex items-center gap-3">
-      <Avatar name={me.ad_soyad} size={34} />
-      <div className="min-w-0 flex-1 leading-tight">
-        <div className="truncate text-sm font-medium">{me.ad_soyad}</div>
-        <div className="truncate text-[11px] text-ink-2">{unvan(yetkiState.data)}</div>
-      </div>
+      <button
+        title="Hesabım"
+        className="-m-1 flex min-w-0 flex-1 items-center gap-3 rounded-lg p-1 text-left hover:bg-ink/5"
+        onClick={() => {
+          go("hesap");
+          setMenu(false);
+        }}
+      >
+        <Avatar name={me.ad_soyad} size={34} />
+        <div className="min-w-0 flex-1 leading-tight">
+          <div className="truncate text-sm font-medium">{me.ad_soyad}</div>
+          <div className="truncate text-[11px] text-ink-2">{unvan(yetkiState.data)}</div>
+        </div>
+      </button>
       <button
         aria-label="Çıkış"
         title="Çıkış"

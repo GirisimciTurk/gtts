@@ -19,6 +19,7 @@ use tokio::sync::OnceCell;
 const WINDOWS: &[(&str, &str, f64, f64)] = &[
     ("durum", "GTTS", 720.0, 720.0),
     ("hakkinda", "GTTS hakkında", 520.0, 200.0),
+    ("hesap", "GTTS — Hesabım", 560.0, 660.0),
     ("mola", "GTTS — Bilgisayardan uzaktaydınız", 420.0, 430.0),
     ("plan", "GTTS — Sabah planı", 500.0, 640.0),
     ("rapor", "GTTS — Akşam raporu", 580.0, 700.0),
@@ -87,6 +88,74 @@ async fn ek_yukle(state: State<'_, UiState>, request: tauri::ipc::Request<'_>) -
     Ok(ApiResult { durum, govde })
 }
 
+#[derive(serde::Serialize, Default)]
+struct Arayuz {
+    ad: String,
+    mac: Option<String>,
+    adresler: Vec<String>,
+    /// İnternete (varsayılan yola) bu bağdaştırıcıdan çıkılıyor.
+    kullanilan: bool,
+}
+
+#[derive(serde::Serialize)]
+struct YerelBilgiler {
+    bilgisayar_adi: String,
+    arayuzler: Vec<Arayuz>,
+}
+
+/// Sanal bağdaştırıcı ad önekleri (Docker, sanal makine, konteyner ağları): kişiye bir şey söylemez,
+/// listeyi kalabalıklaştırır. VPN (tun, wg) gösterilir. İnternete çıkılan bağdaştırıcı hiç elenmez.
+const SANAL_ONEKLER: &[&str] =
+    &["docker", "br-", "veth", "virbr", "vboxnet", "vmnet", "podman", "cni", "flannel", "cali", "kube", "lxc", "lxd", "vethernet", "vmware", "virtualbox"];
+
+/// İnternete çıkılan yerel IP: UDP soketi ağ dışı bir belge adresine (192.0.2.1, RFC 5737) "bağlanır";
+/// bu yalnızca yönlendirme tablosuna bakar, paket gönderilmez. Varsayılan yol yoksa None.
+fn cikis_ip() -> Option<std::net::IpAddr> {
+    let s = std::net::UdpSocket::bind("0.0.0.0:0").ok()?;
+    s.connect("192.0.2.1:9").ok()?;
+    Some(s.local_addr().ok()?.ip())
+}
+
+/// Bilgisayarın adı ve ağ bağdaştırıcıları (ad, MAC, IP). Yalnızca "Hesabım" penceresinde gösterilir,
+/// sunucuya gönderilmez. Döngü (loopback) adresleri, yalnızca bağlantı yerel adresi (169.254.x.x, fe80::)
+/// olan ve sanal bağdaştırıcılar atlanır; internete çıkılan önce gelir, sonra IPv4'ü olanlar.
+#[tauri::command]
+fn yerel_bilgiler() -> Result<YerelBilgiler, String> {
+    use network_interface::{NetworkInterface, NetworkInterfaceConfig};
+    use std::net::IpAddr;
+    let yerel = |ip: &IpAddr| match ip {
+        IpAddr::V4(v4) => v4.is_loopback() || v4.is_link_local() || v4.is_unspecified(),
+        IpAddr::V6(v6) => v6.is_loopback() || v6.is_unicast_link_local() || v6.is_unspecified(),
+    };
+    let cikis = cikis_ip().map(|ip| ip.to_string());
+    // Bazı sistemler bir bağdaştırıcıyı adres ailesi başına ayrı satırda verir: ada göre birleştirilir.
+    let mut hepsi = std::collections::BTreeMap::<String, Arayuz>::new();
+    for ni in NetworkInterface::show().map_err(|e| e.to_string())? {
+        let a = hepsi.entry(ni.name.clone()).or_insert_with(|| Arayuz { ad: ni.name.clone(), ..Default::default() });
+        if a.mac.is_none() {
+            a.mac = ni.mac_addr.filter(|m| !m.is_empty() && m != "00:00:00:00:00:00").map(|m| m.to_lowercase());
+        }
+        for addr in ni.addr {
+            let ip = addr.ip();
+            if !yerel(&ip) && !a.adresler.contains(&ip.to_string()) {
+                a.adresler.push(ip.to_string());
+            }
+        }
+    }
+    let mut arayuzler: Vec<Arayuz> = hepsi
+        .into_values()
+        .filter(|a| !a.adresler.is_empty())
+        .map(|mut a| {
+            a.kullanilan = cikis.as_ref().is_some_and(|ip| a.adresler.contains(ip));
+            a.adresler.sort_by_key(|ip| ip.contains(':'));
+            a
+        })
+        .filter(|a| a.kullanilan || !SANAL_ONEKLER.iter().any(|p| a.ad.to_lowercase().starts_with(p)))
+        .collect();
+    arayuzler.sort_by_key(|a| (!a.kullanilan, a.adresler.iter().all(|ip| ip.contains(':')), a.ad.clone()));
+    Ok(YerelBilgiler { bilgisayar_adi: gethostname::gethostname().to_string_lossy().into_owned(), arayuzler })
+}
+
 /// Pencere başlığı (Ayarlar'daki dile çevrilmiş başlık; sayfa yüklenince ortak.js verir).
 #[tauri::command]
 fn baslik(window: WebviewWindow, metin: String) {
@@ -129,14 +198,14 @@ fn main() {
 
     tauri::Builder::default()
         .manage(UiState { data, client: OnceCell::new() })
-        .invoke_handler(tauri::generate_handler![ajan_durumu, baslik, ek_yukle, pencere_verisi, api, kapat, ertele, sonuc])
+        .invoke_handler(tauri::generate_handler![yerel_bilgiler, ajan_durumu, baslik, ek_yukle, pencere_verisi, api, kapat, ertele, sonuc])
         .setup(move |app| {
             // Pencere sayfa yüklenene kadar gizli kalır: boş (beyaz) kare görünmez, ilk görünen kare
             // açılış ekranıdır (logo; veri gelince sayfa). Yükleme olayı gelmezse en geç 2 sn'de görünür.
             let window = WebviewWindowBuilder::new(app, id, WebviewUrl::App(format!("{id}.html").into()))
                 .title(title)
                 .inner_size(width, height)
-                .resizable(matches!(id, "plan" | "rapor" | "saha"))
+                .resizable(matches!(id, "plan" | "rapor" | "saha" | "hesap"))
                 .always_on_top(true)
                 .center()
                 .visible(false)

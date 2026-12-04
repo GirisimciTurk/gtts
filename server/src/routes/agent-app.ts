@@ -20,6 +20,7 @@ import { randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
 import {
+  AccountResponse,
   AgentCorrectionCreate,
   AgentHistoryQuery,
   Correction,
@@ -37,6 +38,7 @@ import {
 } from "@gtts/api";
 import { queryRows, type Db } from "../db/client.js";
 import { requireDevice, type AgentAuthOptions } from "../auth/agent-auth.js";
+import { accountOf, requestIp } from "../account.js";
 import { computeEmployeeDay, loadEmployee, type EmployeeRow } from "../compute/recompute.js";
 import { subtract } from "../compute/intervals.js";
 import { LATE_TOLERANCE_MS } from "../compute/exceptions.js";
@@ -289,6 +291,21 @@ export const agentAppRoutes = (db: Db, auth: AgentAuthOptions | null): FastifyPl
           },
         };
       },
+    );
+
+    app.get(
+      "/agent/account",
+      {
+        schema: {
+          tags: ["ajan"],
+          summary: "Hesabım: bu bilgisayarın kayıtlı olduğu kişi, ofisi, birimleri, kişinin cihazları ve son bildirilen ağ",
+          description:
+            "Masaüstündeki \"Hesabım\" penceresi kullanır; bu_cihaz isteği yapan cihazdır. Bilgisayarın kendi MAC ve IP adresleri sunucuya gönderilmez, pencere onları bilgisayardan okur.",
+          security,
+          response: { 200: AccountResponse, ...errors },
+        },
+      },
+      async (req) => accountOf(db, req.authDevice!.employeeId, { buCihaz: req.authDevice!.id, ip: requestIp(req) }),
     );
 
     app.get(

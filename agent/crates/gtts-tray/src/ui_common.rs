@@ -49,6 +49,7 @@ fn translate(english: bool, metin: &'static str) -> &'static str {
         "Akşam raporu / Günü kapat…" => "Evening report / Close the day…",
         "Saha bildirimi…" => "Field report…",
         "İzin talebi…" => "Leave request…",
+        "Hesabım…" => "My account…",
         "GTTS hakkında" => "About GTTS",
         "Çıkış" => "Quit",
         "GTTS bu bilgisayarda durduruldu" => "GTTS has been stopped on this computer",

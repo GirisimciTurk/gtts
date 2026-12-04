@@ -7,6 +7,7 @@ import { sql } from "drizzle-orm";
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
 import {
   AccessLogResponse,
+  AccountResponse,
   ErrorResponse,
   LeaveBalanceResponse,
   MyDayParams,
@@ -19,6 +20,7 @@ import {
 } from "@gtts/api";
 import { queryRows, withViewer, type Db } from "../db/client.js";
 import { requireUser, type UserAuthOptions } from "../auth/user-token.js";
+import { accountOf, requestIp } from "../account.js";
 import type { DayTotals, TimeEntry } from "../compute/day.js";
 import { computeEmployeeDay, loadEmployee, type EmployeeRow } from "../compute/recompute.js";
 import { addDays, businessDayOf, businessDayWindow, isoWeekday } from "../compute/tz.js";
@@ -291,6 +293,20 @@ export const meRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPluginAsy
           return { bakiye_gun: Math.round(bakiye * 10) / 10, hareketler };
         });
       },
+    );
+
+    app.get(
+      "/me/account",
+      {
+        schema: {
+          tags: ["benim günüm"],
+          summary: "Hesabım: kim olarak kayıtlıyım, ofisim ve birimlerim, cihazlarım, son bildirilen ağ",
+          description: "Yalnızca isteyen kişinin kendi bilgisi. Panel ve mobil uygulama kullanır.",
+          security: [{ crmKullanici: [] }],
+          response: { 200: AccountResponse, 401: ErrorResponse, 403: ErrorResponse, 503: ErrorResponse },
+        },
+      },
+      async (req) => accountOf(db, req.authUser!.employeeId, { buCihaz: null, ip: requestIp(req) }),
     );
 
     app.get(

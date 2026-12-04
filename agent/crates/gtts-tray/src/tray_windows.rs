@@ -245,6 +245,7 @@ fn command(id: &str) -> Option<TrayCommand> {
         "rapor" => TrayCommand::Report,
         "saha" => TrayCommand::FieldDay,
         "izin" => TrayCommand::OpenWindow("izin"),
+        "hesap" => TrayCommand::OpenWindow("hesap"),
         "hakkinda" => TrayCommand::OpenWindow("hakkinda"),
         "cikis" => TrayCommand::Quit,
         _ => return None,
@@ -275,6 +276,7 @@ fn menu(status: Option<&Status>, meeting_open: bool, kayit: Option<&Kayit>) -> M
         &MenuItem::with_id("saha", tr("Saha bildirimi…"), connected, None),
         &MenuItem::with_id("izin", tr("İzin talebi…"), connected, None),
         &PredefinedMenuItem::separator(),
+        &MenuItem::with_id("hesap", tr("Hesabım…"), true, None),
         &MenuItem::with_id("hakkinda", tr("GTTS hakkında"), true, None),
         &MenuItem::with_id("cikis", tr("Çıkış"), true, None),
     ]);

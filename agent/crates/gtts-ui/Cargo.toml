@@ -11,6 +11,9 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 gtts-agent-core = { version = "0.1.0", path = "../gtts-agent-core", features = ["client"] }
+# "Hesabım" penceresi: bilgisayarın adı ve ağ bağdaştırıcıları (MAC, IP); yalnızca gösterilir, gönderilmez.
+network-interface = "2"
+gethostname = "1"
 percent-encoding = "2"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"

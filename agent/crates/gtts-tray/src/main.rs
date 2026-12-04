@@ -225,6 +225,7 @@ fn panel_command(ac: &str) -> Option<TrayCommand> {
         "rapor" => TrayCommand::Report,
         "saha" => TrayCommand::FieldDay,
         "izin" => TrayCommand::OpenWindow("izin"),
+        "hesap" => TrayCommand::OpenWindow("hesap"),
         _ => return None,
     })
 }
@@ -508,5 +509,6 @@ mod tests {
         }
         assert!(panel_command("hakkinda").is_none());
         assert!(matches!(panel_command("izin"), Some(TrayCommand::OpenWindow("izin"))));
+        assert!(matches!(panel_command("hesap"), Some(TrayCommand::OpenWindow("hesap"))));
     }
 }

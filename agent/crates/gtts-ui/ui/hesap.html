@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<title>Hesabım</title>
+<link rel="stylesheet" href="ortak.css">
+<style>
+  dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; margin: 0; }
+  dt { color: GrayText; }
+  dd { margin: 0; overflow-wrap: anywhere; }
+  .kod { font-family: ui-monospace, monospace; font-size: 13px; user-select: text; }
+  .arayuz { padding: 8px 10px; border: 1px solid color-mix(in srgb, CanvasText 12%, transparent); border-radius: 6px; }
+  .arayuz + .arayuz { margin-top: 6px; }
+  .arayuz strong { display: block; margin-bottom: 2px; }
+  .etiket.iyi { background: color-mix(in srgb, #16a34a 14%, Canvas); color: #15803d; }
+  .not { color: GrayText; font-size: 12px; margin: 6px 0 0; }
+  .satir .sure { font-size: 12px; }
+</style>
+</head>
+<body>
+  <div class="acilis" id="acilis" role="status"><img src="isaret.svg" alt="GTTS"><div class="acilis-cubuk"><span></span></div><p>Sunucuya bağlanılıyor…</p></div>
+  <h1>Hesabım</h1>
+  <p class="alt">Bu bilgisayar kimin adına kayıt yapıyor, hangi ağdasınız. Destek isterken "Bilgileri kopyala" ile hepsini iletebilirsiniz.</p>
+
+  <section>
+    <h2>Hesap</h2>
+    <dl id="hesap"><dt>Ad soyad</dt><dd>…</dd></dl>
+  </section>
+
+  <section>
+    <h2>Bu bilgisayar</h2>
+    <dl id="bilgisayar"></dl>
+  </section>
+
+  <section>
+    <h2>Ağ</h2>
+    <dl id="ag"></dl>
+    <div id="arayuzler" style="margin-top: 8px"></div>
+    <p class="not">MAC ve yerel IP adresleri bu pencerede bilgisayarınızdan okunur, sunucuya gönderilmez.</p>
+  </section>
+
+  <section id="diger-bolum" hidden>
+    <h2>Diğer cihazlarım</h2>
+    <div class="liste" id="diger"></div>
+  </section>
+
+  <div class="hata" id="hata"></div>
+  <div class="dugmeler">
+    <button id="kopyala">Bilgileri kopyala</button>
+    <button class="ana" id="kapat">Kapat</button>
+  </div>
+  <script type="module">
+    import { api, kapat, el, t, gunMetni, saatMetni, kisaTarihMetni } from "./ortak.js";
+    const { invoke } = window.__TAURI__.core;
+    const $ = (id) => document.getElementById(id);
+    $("kapat").addEventListener("click", kapat);
+    addEventListener("keydown", (e) => { if (e.key === "Escape") kapat(); });
+
+    const PLATFORM = { windows: "Windows", macos: "macOS", linux: "Linux" };
+    const SAHIPLIK = { SIRKET: "Şirket cihazı", KISISEL: "Kişisel cihaz" };
+    const DURUM = { AKTIF: "Etkin", DEVRE_DISI: "Devre dışı", SILINDI: "Silindi" };
+
+    // Kopyalanacak metin: [başlık, [[etiket, değer], …]] bölümleri.
+    const kopya = [];
+    /** dl içine etiket/değer satırları yazar (değeri boş olan satır atlanır); kopyalanacak metne de ekler. */
+    function doldur(dl, baslik, satirlar) {
+      const dolu = satirlar.filter(([, d]) => d != null && d !== "");
+      dl.replaceChildren(...dolu.flatMap(([e, d, kod]) => [el("dt", {}, e), el("dd", kod ? { class: "kod" } : {}, d)]));
+      kopya.push([baslik, dolu.map(([e, d]) => [t(e), typeof d === "string" ? d : d.textContent])]);
+    }
+    const zaman = (iso) => (iso ? `${gunMetni(iso)} ${saatMetni(iso)}` : null);
+    const etiket = (metin, tur = "") => el("span", { class: `etiket ${tur}` }, metin);
+
+    const [durum, hesap, yerel] = await Promise.all([
+      invoke("ajan_durumu").catch(() => null),
+      api("GET", "/agent/account"),
+      invoke("yerel_bilgiler").catch((e) => ({ hata: String(e) })),
+    ]);
+    const h = hesap.durum === 200 ? hesap.govde : null;
+    if (!h) $("hata").textContent = hesap.govde?.hata ?? t("Hesap bilgisi sunucudan alınamadı; bu bilgisayardaki bilgiler aşağıda.");
+
+    // Hesap
+    if (h) {
+      doldur($("hesap"), "Hesap", [
+        ["Ad soyad", h.ad_soyad ?? "—"],
+        ["Personel no", h.crm_personel_id, true],
+        ["E-posta", h.eposta],
+        ["Ofis", h.ofis ? `${h.ofis.ad}${h.ofis.kod ? ` (${h.ofis.kod})` : ""}` : t("Atanmamış")],
+        ["Birim", h.birimler.map((b) => b.ad).join(", ") || t("Atanmamış")],
+      ]);
+    } else {
+      $("hesap").replaceChildren(el("dd", { class: "bos" }, "Sunucuya bağlanılamadı."));
+    }
+
+    // Bu bilgisayar
+    const bu = h?.cihazlar.find((c) => c.id === h.bu_cihaz);
+    const kayit = !durum ? t("Ajan servisi çalışmıyor")
+      : durum.toplaniyor ? (durum.sunucuya_bagli ? t("Kayıt yapılıyor") : t("Çevrimdışı — kayıtlar cihazda bekliyor"))
+      : t("Kayıt yapılmıyor");
+    doldur($("bilgisayar"), "Bu bilgisayar", [
+      ["Cihaz adı", bu?.cihaz_adi ?? yerel.bilgisayar_adi ?? "—"],
+      ["Sahiplik", bu ? t(SAHIPLIK[bu.sahiplik]) : durum ? t(SAHIPLIK[durum.sahiplik] ?? durum.sahiplik) : null],
+      ["Platform", bu ? PLATFORM[bu.platform] : null],
+      ["Kayıt tarihi", bu ? kisaTarihMetni(bu.kayit_zamani) : null],
+      ["Durum", kayit],
+      ["Cihaz kimliği", durum?.device_id ?? h?.bu_cihaz, true],
+    ]);
+
+    // Ağ: dış IP ve modem (ağ geçidi) sunucudan, bağdaştırıcılar bilgisayardan.
+    const gecit = h?.ag
+      ? el("span", {}, el("span", { class: "kod" }, h.ag.ag_gecidi_mac), " ",
+          h.ag.ofis_agi === true ? etiket("Ofis ağı", "iyi") : h.ag.ofis_agi === false ? etiket("Ofis dışı ağ", "uyari") : null)
+      : null;
+    doldur($("ag"), "Ağ", [
+      ["Dış IP adresi", h?.baglanti_ip, true],
+      ["Modem / ağ geçidi MAC", gecit],
+    ]);
+    const kartlar = [];
+    if (yerel.arayuzler) {
+      for (const a of yerel.arayuzler) {
+        const satirlar = [["MAC", a.mac ?? "—", true], ...a.adresler.map((ip) => [ip.includes(":") ? "IPv6" : "IPv4", ip, true])];
+        const dl = el("dl", {});
+        doldur(dl, t("Bağdaştırıcı {ad}", { ad: a.ad }) + (a.kullanilan ? ` (${t("internete bu bağdaştırıcıdan çıkılıyor")})` : ""), satirlar);
+        kartlar.push(el("div", { class: "arayuz" },
+          el("strong", {}, a.ad, a.kullanilan ? " " : null, a.kullanilan ? etiket("Kullanılan", "iyi") : null), dl));
+      }
+      if (!kartlar.length) kartlar.push(el("p", { class: "bos" }, "Bağlı ağ bağdaştırıcısı yok."));
+    } else {
+      kartlar.push(el("p", { class: "hata" }, t("Ağ bağdaştırıcıları okunamadı: {e}", { e: yerel.hata })));
+    }
+    $("arayuzler").replaceChildren(...kartlar);
+
+    // Diğer cihazlar
+    const diger = (h?.cihazlar ?? []).filter((c) => c.id !== h.bu_cihaz);
+    if (diger.length) {
+      $("diger-bolum").hidden = false;
+      $("diger").replaceChildren(...diger.map((c) => el("div", { class: "satir" },
+        el("span", { class: "baslik" }, `${c.cihaz_adi ?? "—"} · ${PLATFORM[c.platform]} · ${t(SAHIPLIK[c.sahiplik])}`),
+        c.durum !== "AKTIF" ? etiket(DURUM[c.durum], "uyari") : null,
+        el("span", { class: "sure" }, c.son_baglanti ? t("son bağlantı {z}", { z: zaman(c.son_baglanti) }) : t("hiç bağlanmadı")))));
+      kopya.push(["Diğer cihazlarım", diger.map((c) => [c.cihaz_adi ?? "—",
+        `${PLATFORM[c.platform]}, ${t(SAHIPLIK[c.sahiplik])}, ${t(DURUM[c.durum])}${c.son_baglanti ? `, ${zaman(c.son_baglanti)}` : ""}`])]);
+    }
+
+    $("kopyala").addEventListener("click", async () => {
+      const metin = kopya.map(([b, s]) => [`# ${t(b)}`, ...s.map(([e, d]) => `${e}: ${d}`)].join("\n")).join("\n\n");
+      try {
+        await navigator.clipboard.writeText(metin);
+      } catch {
+        const alan = el("textarea", {}, metin);
+        document.body.append(alan);
+        alan.select();
+        document.execCommand("copy");
+        alan.remove();
+      }
+      $("kopyala").textContent = t("Kopyalandı");
+      setTimeout(() => ($("kopyala").textContent = t("Bilgileri kopyala")), 2000);
+    });
+  </script>
+</body>
+</html>
