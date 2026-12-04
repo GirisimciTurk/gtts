@@ -211,6 +211,16 @@ docker compose up -d --build
 docker compose logs deneme-crm    # "aktarım: …" satırı: personel ve ofisler Zaman Servisinde
 ```
 
+Windows'ta çift tıklanarak kurulum için `deneme/gtts-kur.cmd` alan adıyla depoya konur:
+
+```sh
+sed 's/__ALAN__/<alan>/' deneme/gtts-kur.cmd > depo/windows/gtts-kur.cmd
+```
+
+Çalışan `https://<alan>/depo/windows/gtts-kur.cmd` dosyasını indirip çift tıklar: yönetici onayı ister,
+MSI'ı indirip `SERVER_URL` ve `CRM_ISSUER` ile kurar, ardından cihaz kaydını başlatır (adres ve kod
+gösterilir). MSI doğrudan çift tıklanırsa bu adresler olmadığı için kurulum durur.
+
 Organizasyon dosyası değişince `docker compose restart deneme-crm` yeniden aktarır (kaldırılan kişi
 silinmez; `aktif: false` yapın). Ajan `GTTS_CRM_ISSUER=https://<alan>/deneme-crm` ile kurulur. Gerçek
 CRM bağlanınca: `.env`'den `COMPOSE_PROFILES` satırı silinir, `CRM_*` gerçek CRM'e çevrilir,
