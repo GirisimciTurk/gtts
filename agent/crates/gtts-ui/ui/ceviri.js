@@ -4,6 +4,8 @@
 export const EN = {
   // Üst bölüm ve sekmeler
   "Bağlanılıyor…": "Connecting…",
+  "Sunucuya bağlanılıyor…": "Connecting to the server…",
+  "Sunucu yavaş yanıt veriyor…": "The server is responding slowly…",
   "Bugün": "Today",
   "Geçmiş": "History",
   "Toplantılar": "Meetings",

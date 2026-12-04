@@ -78,6 +78,69 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
+/* Açılış ekranı (index.html ve App.tsx: oturum sunucudan okunana kadar). */
+.acilis {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  background: var(--page);
+  color: var(--ink-2);
+  font-family: var(--font-sans);
+  font-size: 14px;
+}
+.acilis img {
+  width: 72px;
+  height: 72px;
+  animation: acilis-nabiz 1.4s ease-in-out infinite;
+}
+.acilis .cubuk {
+  width: 140px;
+  height: 3px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--hairline);
+}
+.acilis .cubuk span {
+  display: block;
+  width: 40%;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--accent);
+  animation: acilis-cubuk 1.1s ease-in-out infinite;
+}
+.acilis p {
+  margin: 0;
+}
+@keyframes acilis-nabiz {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 0.8;
+  }
+  50% {
+    transform: scale(1.07);
+    opacity: 1;
+  }
+}
+@keyframes acilis-cubuk {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(250%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .acilis img,
+  .acilis .cubuk span {
+    animation: none;
+  }
+}
+
 .tabular {
   font-variant-numeric: tabular-nums;
 }

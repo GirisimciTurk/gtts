@@ -5,9 +5,16 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>GTTS deneme paneli</title>
     <link rel="icon" type="image/svg+xml" href="./src/assets/simge.svg" />
+    <meta name="color-scheme" content="light dark" />
+    <!-- Stil dosyası gelmeden önceki ilk kare de temanın zemininde olsun (koyu temada beyaz parlamasın). -->
+    <style>
+      html { background: #f6f7f9; }
+      @media (prefers-color-scheme: dark) { html { background: #0b0b0b; } }
+    </style>
   </head>
   <body>
-    <div id="root"></div>
+    <!-- Açılış ekranı: React oturumu sunucudan okuyana kadar (App.tsx'teki Acilis ile aynı). -->
+    <div id="root"><div class="acilis" role="status"><img src="./src/assets/isaret.svg" alt="GTTS" /><div class="cubuk"><span></span></div><p>Sunucuya bağlanılıyor…</p></div></div>
     <script type="module" src="./src/main.tsx"></script>
   </body>
 </html>

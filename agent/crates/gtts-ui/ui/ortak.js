@@ -6,12 +6,10 @@ export const pencereVerisi = () => invoke("pencere_verisi");
 export const kapat = () => invoke("kapat");
 
 /** Sunucu çağrısı; { durum, govde } döner. Ağ ya da servis hatasında durum 0. */
-export async function api(method, path, govde = null) {
-  try {
-    return await invoke("api", { method, path, govde });
-  } catch (e) {
-    return { durum: 0, govde: { hata: String(e) } };
-  }
+export function api(method, path, govde = null) {
+  const p = invoke("api", { method, path, govde }).catch((e) => ({ durum: 0, govde: { hata: String(e) } }));
+  acilisCagrisi(p);
+  return p;
 }
 
 // ───────────── Tercihler (Ayarlar) ─────────────
@@ -56,6 +54,31 @@ export async function tercihleriYenile() {
   const degisti = JSON.stringify({ ...VARSAYILAN, ...r.govde.tercihler }) !== JSON.stringify(tercih);
   if (degisti) tercihKaydet(r.govde.tercihler);
   return { degisti, govde: r.govde };
+}
+
+// ───────────── Açılış ekranı ─────────────
+// Pencere ilk verisini sunucudan alana kadar logo ve hareketli çubuk görünür: yarım dolu sayfa
+// görünmez, veri gelmeden düğmelere basılmaz. Sayfanın açılışta yaptığı sunucu çağrıları bitince
+// kalkar; 3 sn'yi geçerse "yavaş" yazar, en geç 10 sn'de kalkar (sayfa kendi hatasını gösterir).
+// Ekran sayfanın içindedir (`#acilis`, ilk karede görünsün diye); sunucu çağrısı yapmayan sayfada yoktur.
+const acilis = document.getElementById("acilis");
+const acilisBekleyen = new Set();
+let acilisSayfasi = false; // tercih okuması sayılmaz; sayfa betiği çalışınca true
+let acilisZamanlayici = null;
+function acilisiKaldir() {
+  if (!acilis?.isConnected || acilis.classList.contains("kalkiyor")) return;
+  acilis.classList.add("kalkiyor");
+  setTimeout(() => acilis.remove(), 160);
+}
+function acilisCagrisi(p) {
+  if (!acilis || !acilisSayfasi || acilis.classList.contains("kalkiyor")) return;
+  acilisBekleyen.add(p);
+  clearTimeout(acilisZamanlayici);
+  p.finally(() => {
+    acilisBekleyen.delete(p);
+    // Zincirleme çağrılara (önce A, sonra B) kısa bir pay bırakılır.
+    if (acilisBekleyen.size === 0) acilisZamanlayici = setTimeout(() => acilisBekleyen.size === 0 && acilisiKaldir(), 30);
+  });
 }
 
 const sozluk = (metin) => (tercih.dil === "en" ? (EN[metin] ?? metin) : metin);
@@ -274,6 +297,18 @@ export function ekBolumu(sorgu) {
 // ───────────── Açılış ─────────────
 // Sunucudaki tercihler en fazla 1 sn beklenir (yoksa son bilinenle açılır); sonra sayfanın sabit
 // metinleri ve pencere başlığı seçili dile çevrilir. Pencereler bu modülü ilk iş içe aktarır.
+if (acilis) {
+  acilis.querySelector("p").textContent = t("Sunucuya bağlanılıyor…");
+  setTimeout(() => {
+    if (acilis.isConnected) acilis.querySelector("p").textContent = t("Sunucu yavaş yanıt veriyor…");
+  }, 3000);
+  setTimeout(acilisiKaldir, 10_000);
+}
 export const tercihHazir = tercihleriYenile();
 await Promise.race([tercihHazir, new Promise((r) => setTimeout(r, 1000))]);
+if (acilis) {
+  acilisSayfasi = true;
+  // Sayfa betiği bu modülden hemen sonra çalışır; 300 ms içinde hiç sunucu çağrısı yapmazsa ekran kalkar.
+  setTimeout(() => acilisBekleyen.size === 0 && acilisZamanlayici === null && acilisiKaldir(), 300);
+}
 cevir();

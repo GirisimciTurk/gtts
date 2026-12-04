@@ -273,6 +273,24 @@ function Shell({ me }: { me: Me }) {
   );
 }
 
+/** Açılış ekranı: logo ve hareketli çubuk (index.html'deki ilk kareyle aynı). */
+function Acilis() {
+  const [yavas, setYavas] = useState(false);
+  useEffect(() => {
+    const z = setTimeout(() => setYavas(true), 3000);
+    return () => clearTimeout(z);
+  }, []);
+  return (
+    <div className="acilis" role="status">
+      <img src={isaret} alt="GTTS" />
+      <div className="cubuk">
+        <span />
+      </div>
+      <p>{yavas ? "Sunucu yavaş yanıt veriyor…" : "Sunucuya bağlanılıyor…"}</p>
+    </div>
+  );
+}
+
 export function App() {
   const [me, setMe] = useState<Me | null | "giris">(null);
   const load = () =>
@@ -282,12 +300,7 @@ export function App() {
   useEffect(() => {
     void load();
   }, []);
-  if (me === null)
-    return (
-      <div className="grid min-h-screen place-items-center">
-        <Skeleton className="h-10 w-40" />
-      </div>
-    );
+  if (me === null) return <Acilis />;
   if (me === "giris") return <LoginPage onDone={() => void load()} />;
   return <Shell me={me} />;
 }

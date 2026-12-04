@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 use gtts_agent_core::client::{self, AgentClient};
 use serde_json::Value;
-use tauri::{State, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use tauri::{State, Theme, WebviewUrl, WebviewWindow, WebviewWindowBuilder, webview::PageLoadEvent, window::Color};
 use tokio::sync::OnceCell;
 
 /// Açılabilecek pencereler: (ad, başlık, genişlik, yükseklik).
@@ -131,13 +131,30 @@ fn main() {
         .manage(UiState { data, client: OnceCell::new() })
         .invoke_handler(tauri::generate_handler![ajan_durumu, baslik, ek_yukle, pencere_verisi, api, kapat, ertele, sonuc])
         .setup(move |app| {
-            WebviewWindowBuilder::new(app, id, WebviewUrl::App(format!("{id}.html").into()))
+            // Pencere sayfa yüklenene kadar gizli kalır: boş (beyaz) kare görünmez, ilk görünen kare
+            // açılış ekranıdır (logo; veri gelince sayfa). Yükleme olayı gelmezse en geç 2 sn'de görünür.
+            let window = WebviewWindowBuilder::new(app, id, WebviewUrl::App(format!("{id}.html").into()))
                 .title(title)
                 .inner_size(width, height)
                 .resizable(matches!(id, "plan" | "rapor" | "saha"))
                 .always_on_top(true)
                 .center()
+                .visible(false)
+                .on_page_load(|w, p| {
+                    if p.event() == PageLoadEvent::Finished {
+                        let _ = w.show();
+                    }
+                })
                 .build()?;
+            // Web görünümünün zemini sayfanın zeminiyle aynı (koyu temada CSS Canvas = #1e1e1e).
+            if window.theme().ok() == Some(Theme::Dark) {
+                let _ = window.set_background_color(Some(Color(0x1e, 0x1e, 0x1e, 0xff)));
+            }
+            let yedek = window.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_secs(2));
+                let _ = yedek.show();
+            });
             Ok(())
         })
         .run(tauri::generate_context!())
