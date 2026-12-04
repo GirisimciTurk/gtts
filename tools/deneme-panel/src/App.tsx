@@ -8,6 +8,7 @@ import {
   CalendarDays,
   ClipboardList,
   FileSpreadsheet,
+  ScrollText,
   Inbox,
   Eye,
   HeartPulse,
@@ -31,6 +32,7 @@ import { Avatar, Button, cx, Skeleton } from "./components/ui";
 import { DevicesPage, HealthPage, OfficesPage } from "./pages/admin";
 import { AccessLogPage, MyDayPage, MyWeekPage } from "./pages/me";
 import { ApprovalsPage, LeavePage, PayrollPage, showApprovals } from "./pages/hr";
+import { AuditPage, showAudit } from "./pages/audit";
 import { ExceptionsPage, NotificationsPage, PlansPage, PresencePage, SummariesPage } from "./pages/team";
 
 interface Route {
@@ -75,6 +77,7 @@ const ROUTES: Route[] = [
     render: () => <PayrollPage />,
   },
   { id: "yetkiler", ad: "Yetkiler", icon: <KeyRound size={16} />, grup: "Yönetim", goster: (y) => canAny(y, "YETKI_VER"), render: (_m, y) => <PermissionsPage yetki={y} /> },
+  { id: "denetim", ad: "Denetim kaydı", icon: <ScrollText size={16} />, grup: "Yönetim", goster: showAudit, render: () => <AuditPage /> },
   { id: "cihazlar", ad: "Cihazlar", icon: <MonitorSmartphone size={16} />, grup: "Sistem", goster: sistem, render: () => <DevicesPage /> },
   { id: "ofisler", ad: "Ofisler", icon: <Building2 size={16} />, grup: "Sistem", goster: sistem, render: () => <OfficesPage /> },
   { id: "saglik", ad: "Sistem sağlığı", icon: <HeartPulse size={16} />, grup: "Sistem", goster: sistem, render: () => <HealthPage /> },

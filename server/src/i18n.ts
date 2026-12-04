@@ -214,6 +214,7 @@ export const EN: Record<string, string> = {
   "{yetki} yetkisini bu kapsamda veremezsin: yalnızca kendi sahip olduğun yetkiyi kendi kapsamında verebilirsin":
     "You cannot grant {yetki} in this scope: you can only grant permissions you hold, within your own scope",
   "Personel listesini görme yetkin yok": "You are not allowed to see the personnel list",
+  "Denetim kaydını yalnızca genel müdür ve İK görür": "Only the general manager and HR can see the audit log",
   "Birim bulunamadı": "Unit not found",
   "Çalışan doğrudan şirkete bağlanamaz; bir departman ya da ekip seçilmeli": "An employee cannot belong directly to the company; choose a department or team",
   "Bu birime personel ekleme yetkin yok": "You are not allowed to add personnel to this unit",

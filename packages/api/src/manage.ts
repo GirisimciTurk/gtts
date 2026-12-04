@@ -270,3 +270,37 @@ export const PermissionsResponse = z.object({
 export type PermissionsResponse = z.infer<typeof PermissionsResponse>;
 
 export const EmployeePermissionsResponse = z.object({ employee_id: z.uuid(), genel_mudur: z.boolean(), yetkiler: z.array(PermissionScope) });
+
+/**
+ * GET /manage/audit — denetim kaydı (yönetim değişiklikleri, onaylar, rapor çıktıları). Kayıtlar kişisel
+ * veri içerdiği için yalnızca genel müdür ve şirket geneli İK görür. En yeniden eskiye; `once` ile sayfalanır.
+ */
+export const AuditQuery = z.object({
+  from: z.iso.date().optional(),
+  to: z.iso.date().optional(),
+  /** İşlem kodu (ör. PERSONEL_EKLE). */
+  islem: z.string().regex(/^[A-Z_]{2,60}$/).optional(),
+  /** Yapan ya da hedef olan kişi. */
+  kisi: z.uuid().optional(),
+  /** Bu kimlikten eski kayıtlar (sonraki sayfa). */
+  once: z.coerce.number().int().positive().optional(),
+  limit: z.coerce.number().int().min(1).max(200).default(50),
+});
+export const AuditEntry = z.object({
+  id: z.number().int(),
+  zaman: z.iso.datetime({ offset: true }),
+  yapan: Ref.extend({ crm_personel_id: z.string().nullable() }),
+  islem: z.string(),
+  hedef: z.string(),
+  /** İşlemin ilgili olduğu kişi: hedef kişiyse (employee:<id>) ya da ayrıntıdaki çalışan (izin, düzeltme kararı). */
+  hedef_kisi: Ref.nullable(),
+  ayrinti: z.unknown(),
+});
+export const AuditResponse = z.object({
+  kayitlar: z.array(AuditEntry),
+  /** Sonraki sayfa için `once` değeri; yoksa son sayfa. */
+  sonraki: z.number().int().nullable(),
+  /** Filtre için kayıtlarda geçen işlem kodları. */
+  islemler: z.array(z.string()),
+});
+export type AuditResponse = z.infer<typeof AuditResponse>;

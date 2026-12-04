@@ -163,6 +163,31 @@ describe.skipIf(!url)("Yönetim: personel, birimler, yetkiler", () => {
     expect(rows[0].n).toBe(1);
   });
 
+  it("denetim kaydı: genel müdür ve İK görür; kişi ve işlem süzülür; sayfalanır", async () => {
+    expect((await call("ali", "GET", "/manage/audit")).statusCode).toBe(403);
+    expect((await call("yardimci", "GET", "/manage/audit")).statusCode).toBe(403);
+    const ik = await app.inject({
+      method: "GET",
+      url: "/api/v1/manage/audit?islem=PERSONEL_EKLE",
+      headers: { authorization: `Bearer ${await auth.userToken("P-SATISCI", { roller: ["IK"] })}` },
+    });
+    expect(ik.statusCode).toBe(200);
+    const kayit = ik.json().kayitlar as { islem: string; yapan: { id: string }; hedef_kisi: { ad: string } | null }[];
+    expect(kayit.length).toBeGreaterThanOrEqual(3);
+    expect(kayit.every((k) => k.islem === "PERSONEL_EKLE" && k.hedef_kisi !== null)).toBe(true);
+    expect(ik.json().islemler).toEqual(expect.arrayContaining(["PERSONEL_EKLE", "PERSONEL_TOPLU_EKLE"]));
+
+    const s1 = (await call("gm", "GET", "/manage/audit?limit=2")).json();
+    expect(s1.kayitlar).toHaveLength(2);
+    expect(s1.sonraki).toBe(s1.kayitlar[1].id);
+    const s2 = (await call("gm", "GET", `/manage/audit?limit=2&once=${s1.sonraki}`)).json();
+    expect(s2.kayitlar[0].id).toBeLessThan(s1.sonraki);
+
+    const yeni = (await pool.query(`SELECT id FROM employees WHERE eposta = 'yeni@firma.test'`)).rows[0].id;
+    const kisi = (await call("gm", "GET", `/manage/audit?kisi=${yeni}`)).json().kayitlar;
+    expect(kisi.map((k: { hedef: string }) => k.hedef)).toContain(`employee:${yeni}`);
+  });
+
   it("yetki verme: yalnızca sahip olunan yetki, kendi kapsamında, kendine değil; geri alma aynı kurala bağlı", async () => {
     const yv = await call("gm", "POST", "/manage/permissions/assignments", { employee_id: id.yardimci, yetki: "YETKI_VER", birim_id: birim.yazilim });
     expect(yv.statusCode).toBe(201);

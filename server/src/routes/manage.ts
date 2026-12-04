@@ -18,6 +18,8 @@ import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
 import {
   COMPANY_ONLY_PERMISSIONS,
   EmployeeCreate,
+  AuditQuery,
+  AuditResponse,
   EmployeeImport,
   EmployeeImportResponse,
   EmployeePermissionsResponse,
@@ -249,6 +251,70 @@ export const manageRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPlugi
       async (req) => {
         const u = req.authUser!;
         return { employee_id: u.employeeId, genel_mudur: u.yetki.genelMudur, yetkiler: toScopes(u.yetki) };
+      },
+    );
+
+    app.get(
+      "/manage/audit",
+      {
+        schema: {
+          tags,
+          summary: "Denetim kaydı (genel müdür ve şirket geneli İK)",
+          description: "Yönetim değişiklikleri, onaylar ve rapor çıktıları; en yeniden eskiye. `kisi` yapan ya da hedef olan kişiyi süzer.",
+          security,
+          querystring: AuditQuery,
+          response: { 200: AuditResponse, ...errors },
+        },
+      },
+      async (req) => {
+        const u = req.authUser!;
+        if (!u.yetki.genelMudur && !covers(u.yetki, "IK", null)) throw new HttpError(403, "Denetim kaydını yalnızca genel müdür ve İK görür");
+        const q = req.query;
+        const kosul = [
+          q.from ? sql`a.zaman >= (${q.from}::date)::timestamptz - interval '14 hours'` : sql`true`,
+          q.to ? sql`a.zaman < (${q.to}::date + 1)::timestamptz + interval '14 hours'` : sql`true`,
+          q.islem ? sql`a.islem = ${q.islem}` : sql`true`,
+          q.kisi ? sql`(a.yapan = ${q.kisi}::uuid OR a.hedef = ${`employee:${q.kisi}`} OR a.ayrinti->>'calisan' = ${q.kisi})` : sql`true`,
+          q.once ? sql`a.id < ${q.once}` : sql`true`,
+        ];
+        const rows = await queryRows<{
+          id: string;
+          zaman: Date;
+          yapan: string;
+          yapan_ad: string | null;
+          yapan_no: string | null;
+          islem: string;
+          hedef: string;
+          hedef_id: string | null;
+          hedef_ad: string | null;
+          ayrinti: unknown;
+        }>(
+          db,
+          sql`SELECT a.id, a.zaman, a.yapan, y.ad_soyad AS yapan_ad, y.crm_personel_id AS yapan_no, a.islem, a.hedef,
+                     h.id AS hedef_id, h.ad_soyad AS hedef_ad, a.ayrinti
+              FROM audit_log a
+              LEFT JOIN employees y ON y.id = a.yapan
+              LEFT JOIN employees h
+                ON h.id::text = COALESCE(CASE WHEN a.hedef LIKE 'employee:%' THEN substr(a.hedef, 10) END, a.ayrinti->>'calisan')
+              WHERE ${sql.join(kosul, sql` AND `)}
+              ORDER BY a.id DESC
+              LIMIT ${q.limit + 1}`,
+        );
+        const sayfa = rows.slice(0, q.limit);
+        const islemler = await queryRows<{ islem: string }>(db, sql`SELECT DISTINCT islem FROM audit_log ORDER BY islem`);
+        return {
+          kayitlar: sayfa.map((r) => ({
+            id: Number(r.id),
+            zaman: r.zaman.toISOString(),
+            yapan: { id: r.yapan, ad: r.yapan_ad, crm_personel_id: r.yapan_no },
+            islem: r.islem,
+            hedef: r.hedef,
+            hedef_kisi: r.hedef_id ? { id: r.hedef_id, ad: r.hedef_ad } : null,
+            ayrinti: r.ayrinti,
+          })),
+          sonraki: rows.length > q.limit ? Number(sayfa.at(-1)!.id) : null,
+          islemler: islemler.map((r) => r.islem),
+        };
       },
     );
 
