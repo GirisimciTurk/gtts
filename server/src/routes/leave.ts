@@ -36,7 +36,7 @@ import { queryRows, withViewer, type Db } from "../db/client.js";
 import { requireUser, type AuthUser, type UserAuthOptions } from "../auth/user-token.js";
 import { HttpError } from "../http-error.js";
 import { audit } from "../audit.js";
-import { canDecide, resolveApprover } from "../approvals/approver.js";
+import { canDecide, ownsQueue } from "../approvals/approver.js";
 import { lunchWindow, loadEmployee, type EmployeeRow } from "../compute/recompute.js";
 import { addDays, businessDayOf, businessDayWindow, localRange, zonedToUtc } from "../compute/tz.js";
 import { DEFAULT_WORK_HOURS } from "../compute/collection.js";
@@ -122,7 +122,7 @@ async function mayCancel(db: Db, u: Actor, m: Meta, now: Date): Promise<boolean>
 /** Kuyrukta görünür mü: rapor İK'nın, diğerleri hesaplanan onaylayanın kuyruğundadır. */
 async function inQueue(db: Db, u: Actor, m: Meta): Promise<boolean> {
   if (m.durum !== "BEKLIYOR" || m.employee_id === u.employeeId) return false;
-  return m.ozel ? isHr(u) : (await resolveApprover(db, m.employee_id, dayOf(m))) === u.employeeId;
+  return m.ozel ? isHr(u) : ownsQueue(db, u.employeeId, isHr(u), m.employee_id, dayOf(m));
 }
 
 /** İzinli sayılan her iş gününü yeniden hesaplama kuyruğuna yazar. */

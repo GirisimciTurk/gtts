@@ -54,6 +54,24 @@ export const send = <T,>(method: "POST" | "PATCH" | "PUT" | "DELETE", path: stri
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
 
+/** Zaman Servisinden dosya indirir (CSV, XLSX); adı yanıttaki content-disposition'dan alınır. */
+export async function download(path: string, yedekAd: string): Promise<void> {
+  const res = await fetch(`api/${path}`, { credentials: "same-origin" });
+  if (!res.ok) {
+    const body = (await res.json().catch(() => null)) as { hata?: string } | null;
+    throw new ApiError(res.status, body?.hata ?? res.statusText);
+  }
+  const ad = /filename="([^"]+)"/.exec(res.headers.get("content-disposition") ?? "")?.[1] ?? yedekAd;
+  const url = URL.createObjectURL(await res.blob());
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = ad;
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}
+
 export interface Loaded<T> {
   data: T | null;
   error: ApiError | null;

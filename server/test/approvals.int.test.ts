@@ -127,6 +127,26 @@ describe.skipIf(!url)("onay yönlendirmesi ve saha kararı", () => {
     });
   });
 
+  describe("onaylayanı olmayan talep", () => {
+    it("genel müdürün talebi İK'nın kuyruğuna düşer; İK karar verir, kendi talebine veremez", async () => {
+      const ik = async (kim: string, method: "GET" | "POST", path: string, payload?: object) =>
+        app.inject({ method, url: `/api/v1${path}`, headers: { authorization: `Bearer ${await auth.userToken(kim, { roller: ["IK"] })}` }, payload });
+      const gmSaha = randomUUID();
+      await pool.query(
+        `INSERT INTO field_days (id, employee_id, planlanan, crm_musteri_id, not_metni, durum) VALUES ($1, $2, '[2026-11-26T06:00Z,2026-11-26T15:00Z)', 'M-2', 'Ziyaret', 'BEKLIYOR')`,
+        [gmSaha, id.gm],
+      );
+      const kuyruk = (await ik("ayse", "GET", "/field-days?bekleyen=true")).json().saha_gunleri;
+      expect(kuyruk.map((f: { id: string }) => f.id)).toEqual([gmSaha]);
+      expect(kuyruk[0].karar_verebilir).toBe(true);
+      // İK olmayan biri görmez; genel müdür kendi talebini kuyrukta görmez.
+      expect((await call("ayse", "GET", "/field-days?bekleyen=true")).json().saha_gunleri).toEqual([]);
+      expect((await ik("gm", "GET", "/field-days?bekleyen=true")).json().saha_gunleri).toEqual([]);
+      expect((await ik("gm", "POST", `/field-days/${gmSaha}/decision`, { karar: "ONAYLA" })).statusCode).toBe(403);
+      expect((await ik("ayse", "POST", `/field-days/${gmSaha}/decision`, { karar: "ONAYLA" })).statusCode).toBe(200);
+    });
+  });
+
   describe("CRM'den saha bildirimi", () => {
     it("çalışan CRM'den bildirim açar; doğrudan yöneticinin kuyruğuna düşer, denetime yazılır", async () => {
       const yeni = randomUUID();

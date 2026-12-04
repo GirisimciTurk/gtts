@@ -1,0 +1,546 @@
+/**
+ * Puantaj (aylık bordro çıktısı), izin talepleri ve onay kuyruğu. Sunucu uçları:
+ * /crm-reports/payroll, /leave-types, /leave-requests, /leave-balances, /corrections, /field-days.
+ */
+import type {
+  Correction as CorrectionSchema,
+  CorrectionsResponse,
+  FieldDaysListResponse,
+  LeaveBalanceResponse,
+  LeaveRequest as LeaveRequestSchema,
+  LeaveRequestsResponse,
+  LeaveTypesAdminResponse,
+  ManagedOfficesResponse,
+  PayrollResponse,
+} from "@gtts/api";
+import type { z } from "zod";
+import { Check, Download, FileSpreadsheet, Palmtree, Plus, Undo2, X } from "lucide-react";
+import { useState, type FormEvent } from "react";
+import { download, send, useApi } from "../api";
+import { Feedback, useAction } from "../components/action";
+import { Async, Badge, Button, Card, Drawer, Empty, Field, Input, Notice, PageHeader, RefreshButton, Select, Stat, Table, Td } from "../components/ui";
+import { bugun, GUN_DURUMU, saat, sure, tarihKisa, zamanDamgasi } from "../format";
+import type { Yetkim } from "../manage";
+
+type Payroll = z.infer<typeof PayrollResponse>;
+type PayrollPerson = Payroll["kisiler"][number];
+type Offices = z.infer<typeof ManagedOfficesResponse>;
+type LeaveTypes = z.infer<typeof LeaveTypesAdminResponse>;
+type LeaveRequests = z.infer<typeof LeaveRequestsResponse>;
+type LeaveRequest = z.infer<typeof LeaveRequestSchema>;
+type Balance = z.infer<typeof LeaveBalanceResponse>;
+type Corrections = z.infer<typeof CorrectionsResponse>;
+type Correction = z.infer<typeof CorrectionSchema>;
+type FieldDays = z.infer<typeof FieldDaysListResponse>;
+
+const gun = (g: number) => g.toLocaleString("tr-TR", { maximumFractionDigits: 1 });
+const kisiAdi = (p: { ad_soyad: string | null; crm_personel_id: string }) => p.ad_soyad ?? p.crm_personel_id;
+
+// ───────────────────────────── Puantaj ─────────────────────────────
+
+export function PayrollPage() {
+  const [ay, setAy] = useState(bugun().slice(0, 7));
+  const [ofis, setOfis] = useState("");
+  const q = `ay=${ay}${ofis ? `&ofis=${encodeURIComponent(ofis)}` : ""}`;
+  const state = useApi<Payroll>(`crm-reports/payroll?${q}`);
+  const offices = useApi<Offices>("manage/offices");
+  const [secili, setSecili] = useState<PayrollPerson | null>(null);
+  const a = useAction();
+  const indir = (format: "xlsx" | "csv", gorunum: "ozet" | "gunluk" = "ozet") =>
+    a.run(() => download(`crm-reports/payroll?${q}&format=${format}&gorunum=${gorunum}`, `bordro-${ay}.${format}`));
+
+  return (
+    <>
+      <PageHeader
+        title="Puantaj"
+        description="Aylık çalışma çizelgesi: gün gün geliş-çıkış, net çalışma, haftalık 45 saati aşan süre, izin ve devamsızlık. Muhasebe için Excel ya da CSV olarak indir."
+      >
+        <RefreshButton onClick={state.reload} loading={state.loading} />
+      </PageHeader>
+      <Card className="mb-6">
+        <div className="grid items-end gap-3 md:grid-cols-[11rem_14rem_1fr]">
+          <Field label="Ay">
+            <Input type="month" value={ay} max={bugun().slice(0, 7)} onChange={(e) => e.target.value && setAy(e.target.value)} />
+          </Field>
+          <Field label="Ofis">
+            <Select value={ofis} onChange={setOfis} placeholder="Bütün ofisler" options={(offices.data?.ofisler ?? []).map((o) => ({ value: o.kod, label: o.ad }))} />
+          </Field>
+          <div className="flex flex-wrap gap-2 md:justify-end">
+            <Button variant="primary" onClick={() => void indir("xlsx")} disabled={a.busy}>
+              <FileSpreadsheet size={15} /> Excel
+            </Button>
+            <Button onClick={() => void indir("csv")} disabled={a.busy}>
+              <Download size={15} /> CSV (kişi başına)
+            </Button>
+            <Button onClick={() => void indir("csv", "gunluk")} disabled={a.busy}>
+              <Download size={15} /> CSV (gün başına)
+            </Button>
+          </div>
+        </div>
+        <div className="mt-3 empty:hidden">
+          <Feedback a={a} />
+        </div>
+      </Card>
+      <Async state={state}>
+        {(p) => {
+          const t = p.kisiler.reduce(
+            (s, k) => ({
+              net: s.net + k.toplam.net_calisma_sn,
+              fazla: s.fazla + (k.toplam.haftalik_fazla_sn ?? 0),
+              izin: s.izin + k.toplam.izin_gun,
+              devamsiz: s.devamsiz + k.toplam.devamsiz_gun,
+            }),
+            { net: 0, fazla: 0, izin: 0, devamsiz: 0 },
+          );
+          return (
+            <div className="space-y-6">
+              {!p.kesin && <Notice tone="info">Ay henüz kapanmadı ya da bazı günler yeniden hesaplanıyor; değerler değişebilir. Süren gün çizelgede yer almaz.</Notice>}
+              <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
+                <Stat label="Personel" value={p.kisiler.length} />
+                <Stat label="Toplam net çalışma" value={sure(t.net)} />
+                <Stat label="Haftalık fazla çalışma" value={sure(t.fazla)} tone={t.fazla > 0 ? "warning" : undefined} hint="45 saati aşan" />
+                <Stat label="Devamsız gün" value={t.devamsiz} tone={t.devamsiz > 0 ? "critical" : undefined} hint={`İzin: ${gun(t.izin)} gün`} />
+              </div>
+              <Card>
+                {p.kisiler.length === 0 ? (
+                  <Empty title="Bu ay için kayıt yok" />
+                ) : (
+                  <Table head={["Personel", "Çalışılan gün", "Net çalışma", "Beklenen", "Fark", "Fazla (45 sa)", "Tatilde", "İzin", "Raporlu", "Devamsız", "Açıklanmamış"]}>
+                    {p.kisiler.map((k) => {
+                      const fark = k.toplam.net_calisma_sn - k.toplam.beklenen_sn;
+                      return (
+                        <tr key={k.employee_id} className="cursor-pointer hover:bg-ink/[0.03]" onClick={() => setSecili(k)}>
+                          <Td>
+                            <div className="font-medium whitespace-nowrap">{kisiAdi(k)}</div>
+                            <div className="text-xs whitespace-nowrap text-ink-2">
+                              {k.crm_personel_id}
+                              {k.ofis ? ` · ${k.ofis}` : ""}
+                            </div>
+                          </Td>
+                          <Td className="tabular">{k.toplam.calisilan_gun}</Td>
+                          <Td className="tabular font-medium whitespace-nowrap">{sure(k.toplam.net_calisma_sn)}</Td>
+                          <Td className="tabular whitespace-nowrap text-ink-2">{sure(k.toplam.beklenen_sn)}</Td>
+                          <Td className={`tabular whitespace-nowrap ${fark < 0 ? "text-critical-ink" : "text-ink-2"}`}>
+                            {fark < 0 ? "−" : "+"}
+                            {sure(Math.abs(fark))}
+                          </Td>
+                          <Td className="tabular whitespace-nowrap">{k.toplam.haftalik_fazla_sn === null ? "—" : sure(k.toplam.haftalik_fazla_sn)}</Td>
+                          <Td className="tabular whitespace-nowrap">{sure(k.toplam.tatil_calismasi_sn)}</Td>
+                          <Td className="tabular">{gun(k.toplam.izin_gun)}</Td>
+                          <Td className="tabular">{k.toplam.raporlu_gun}</Td>
+                          <Td className={`tabular ${k.toplam.devamsiz_gun > 0 ? "font-medium text-critical-ink" : ""}`}>{k.toplam.devamsiz_gun}</Td>
+                          <Td className="tabular whitespace-nowrap text-ink-2">{sure(k.toplam.aciklanmamis_sn)}</Td>
+                        </tr>
+                      );
+                    })}
+                  </Table>
+                )}
+              </Card>
+              <p className="text-xs text-ink-2">
+                Açıklanmamış süre bilgi amaçlıdır, net çalışmaya dahil değildir. Haftalık fazla çalışma Pazartesi–Pazar haftasıyla hesaplanır ve haftanın bittiği aya yazılır. Her
+                çıktı denetim kaydına yazılır.
+              </p>
+            </div>
+          );
+        }}
+      </Async>
+      <Drawer open={secili !== null} onClose={() => setSecili(null)} title={secili ? kisiAdi(secili) : ""} subtitle={`${ay} günlük çizelge`}>
+        {secili && <PayrollDays k={secili} />}
+      </Drawer>
+    </>
+  );
+}
+
+function PayrollDays({ k }: { k: PayrollPerson }) {
+  return (
+    <div className="space-y-5">
+      {k.haftalar.some((h) => h.fazla_sn > 0) && (
+        <Notice tone="info">
+          {k.haftalar
+            .filter((h) => h.fazla_sn > 0)
+            .map((h) => `${tarihKisa(h.hafta_baslangic)} haftası: ${sure(h.fazla_sn)} fazla`)
+            .join(" · ")}
+        </Notice>
+      )}
+      {k.gunler.length === 0 ? (
+        <Empty title="Kapanmış gün yok" />
+      ) : (
+        <Table head={["Gün", "Durum", "Geliş", "Çıkış", "Net", "Beklenen"]}>
+          {k.gunler.map((g) => (
+            <tr key={g.tarih}>
+              <Td className="whitespace-nowrap">{tarihKisa(g.tarih)}</Td>
+              <Td className="whitespace-nowrap">
+                {GUN_DURUMU[g.gun_durumu]}
+                {g.gunluk_sinir_asildi && (
+                  <span className="ml-1.5">
+                    <Badge tone="warning">11 sa</Badge>
+                  </span>
+                )}
+              </Td>
+              <Td className="tabular">{saat(g.gelis)}</Td>
+              <Td className="tabular">
+                {saat(g.cikis)}
+                {g.tahmini_cikis && <span className="ml-1 text-xs text-ink-2" title="Kapanış olayı yok; son etkinlikten">~</span>}
+              </Td>
+              <Td className="tabular font-medium whitespace-nowrap">{sure(g.net_calisma_sn)}</Td>
+              <Td className="tabular whitespace-nowrap text-ink-2">{sure(g.beklenen_sn)}</Td>
+            </tr>
+          ))}
+        </Table>
+      )}
+    </div>
+  );
+}
+
+// ───────────────────────────── İzinlerim ─────────────────────────────
+
+const IZIN_DURUMU: Record<NonNullable<LeaveRequest["durum"]>, { ad: string; tone: "good" | "warning" | "critical" | "neutral" }> = {
+  BEKLIYOR: { ad: "Onay bekliyor", tone: "warning" },
+  ONAYLANDI: { ad: "Onaylandı", tone: "good" },
+  REDDEDILDI: { ad: "Reddedildi", tone: "critical" },
+  IPTAL: { ad: "İptal", tone: "neutral" },
+};
+
+const HAREKET = { HAK_EDIS: "Hak ediş", KULLANIM: "Kullanım", DUZELTME: "Düzeltme" } as const;
+
+function izinAraligi(i: { baslangic: string; bitis: string }): string {
+  const b = new Date(i.baslangic);
+  const s = new Date(i.bitis);
+  const ayniGun = b.toLocaleDateString("sv-SE") === new Date(s.getTime() - 1).toLocaleDateString("sv-SE");
+  const t = (d: Date) => d.toLocaleDateString("tr-TR", { day: "numeric", month: "short" });
+  const tamGun = b.getHours() === 5 && b.getMinutes() === 0 && s.getHours() === 5 && s.getMinutes() === 0;
+  if (tamGun) return ayniGun ? t(b) : `${t(b)} – ${t(new Date(s.getTime() - 86_400_000))}`;
+  return `${t(b)} ${saat(i.baslangic)}–${saat(i.bitis)}`;
+}
+
+export function LeavePage({ yetki }: { yetki: Yetkim }) {
+  const bakiye = useApi<Balance>("me/leave-balance");
+  const turler = useApi<LeaveTypes>("leave-types");
+  const bas = bugun();
+  const talepler = useApi<LeaveRequests>(`leave-requests?from=${bas.slice(0, 4)}-01-01&to=${Number(bas.slice(0, 4)) + 1}-12-31`);
+  const benim = (talepler.data?.izinler ?? []).filter((i) => i.calisan.employee_id === yetki.employee_id);
+  const [form, setForm] = useState(false);
+  const yenile = () => {
+    bakiye.reload();
+    talepler.reload();
+  };
+
+  return (
+    <>
+      <PageHeader title="İzinlerim" description="Yıllık izin bakiyen, izin taleplerin ve kararlar. Talep yöneticine gider; sağlık raporu İK'ya gider.">
+        <RefreshButton onClick={yenile} loading={talepler.loading} />
+        <Button variant="primary" onClick={() => setForm(true)}>
+          <Plus size={15} /> İzin iste
+        </Button>
+      </PageHeader>
+      <div className="grid gap-6 lg:grid-cols-[18rem_1fr]">
+        <div className="space-y-6">
+          <Async state={bakiye}>
+            {(b) => (
+              <Card>
+                <div className="text-xs font-medium text-ink-2">Kalan yıllık izin</div>
+                <div className="mt-2 text-5xl font-semibold tracking-tight">
+                  {gun(b.bakiye_gun)}
+                  <span className="ml-2 text-lg font-normal text-ink-2">gün</span>
+                </div>
+                {b.hareketler.length > 0 && (
+                  <ul className="mt-5 space-y-2 border-t border-hairline pt-4 text-sm">
+                    {b.hareketler.slice(0, 6).map((h, i) => (
+                      <li key={i} className="flex justify-between gap-3">
+                        <span className="text-ink-2">
+                          {HAREKET[h.hareket]}
+                          <span className="block text-xs">{zamanDamgasi(h.zaman)}</span>
+                        </span>
+                        <span className="tabular font-medium">{h.gun > 0 ? `+${gun(h.gun)}` : gun(h.gun)}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </Card>
+            )}
+          </Async>
+        </div>
+        <Async state={talepler}>
+          {() => (
+            <Card title="Taleplerim">
+              {benim.length === 0 ? (
+                <Empty title="Bu yıl izin talebin yok">“İzin iste” ile yıllık izin, mazeret izni ya da rapor girebilirsin.</Empty>
+              ) : (
+                <Table head={["Tarih", "Tür", "Gün", "Durum", "Not", ""]}>
+                  {benim.map((i) => (
+                    <LeaveRow key={i.id} i={i} onChange={yenile} />
+                  ))}
+                </Table>
+              )}
+            </Card>
+          )}
+        </Async>
+      </div>
+      <Drawer open={form} onClose={() => setForm(false)} title="İzin iste" subtitle="Talep onaylanınca planın ve puantajın güncellenir">
+        {turler.data && (
+          <LeaveForm
+            turler={turler.data.turler.filter((t) => t.aktif)}
+            onDone={() => {
+              setForm(false);
+              yenile();
+            }}
+          />
+        )}
+      </Drawer>
+    </>
+  );
+}
+
+function LeaveRow({ i, onChange }: { i: LeaveRequest; onChange: () => void }) {
+  const a = useAction();
+  const d = i.durum ? IZIN_DURUMU[i.durum] : null;
+  return (
+    <tr>
+      <Td className="whitespace-nowrap font-medium">{izinAraligi(i)}</Td>
+      <Td>{i.tur ?? "—"}</Td>
+      <Td className="tabular">{i.dusulen_gun === null ? "—" : gun(i.dusulen_gun)}</Td>
+      <Td>{d && <Badge tone={d.tone}>{d.ad}</Badge>}</Td>
+      <Td className="max-w-56 text-ink-2">
+        {i.not_metni ?? "—"}
+        {i.karar_gerekcesi && <div className="text-xs">Karar: {i.karar_gerekcesi}</div>}
+        {a.error && <div className="text-xs text-critical-ink">{a.error}</div>}
+      </Td>
+      <Td className="text-right">
+        {i.iptal_edebilir && (
+          <Button disabled={a.busy} onClick={() => void a.run(() => send("POST", `leave-requests/${i.id}/cancel`, {})).then((ok) => ok && onChange())}>
+            <Undo2 size={14} /> {i.durum === "BEKLIYOR" ? "Geri çek" : "İptal et"}
+          </Button>
+        )}
+      </Td>
+    </tr>
+  );
+}
+
+function LeaveForm({ turler, onDone }: { turler: LeaveTypes["turler"]; onDone: () => void }) {
+  const [turId, setTurId] = useState(String(turler[0]?.id ?? ""));
+  const tur = turler.find((t) => String(t.id) === turId);
+  const [f, setF] = useState({ ilk: bugun(), son: bugun(), tarih: bugun(), yarim: "SABAH", bas: "09:00", bit: "11:00", not: "" });
+  const [sonuc, setSonuc] = useState<number | null>(null);
+  const a = useAction();
+  const iso = (tarih: string, s: string) => new Date(`${tarih}T${s}:00`).toISOString();
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!tur) return;
+    const aralik =
+      tur.birim === "GUN"
+        ? { kapsam: "GUN", ilk_gun: f.ilk, son_gun: f.son }
+        : tur.birim === "YARIM_GUN"
+          ? { kapsam: "YARIM_GUN", tarih: f.tarih, yarim: f.yarim }
+          : { kapsam: "SAAT", baslangic: iso(f.tarih, f.bas), bitis: iso(f.tarih, f.bit) };
+    const ok = await a.run(async () => {
+      const r = await send<{ bakiye_sonrasi_gun: number }>("POST", "leave-requests", {
+        id: crypto.randomUUID(),
+        leave_type_id: tur.id,
+        aralik,
+        ...(f.not.trim() ? { not_metni: f.not.trim() } : {}),
+      });
+      setSonuc(r.bakiye_sonrasi_gun);
+    });
+    if (ok) setTimeout(onDone, 1500);
+  };
+  return (
+    <form onSubmit={submit} className="space-y-4">
+      <Field label="İzin türü">
+        <Select value={turId} onChange={setTurId} options={turler.map((t) => ({ value: String(t.id), label: t.ad }))} />
+      </Field>
+      {tur?.ozel_nitelikli && <Notice tone="info">Rapor İK'ya gider; yöneticin yalnızca “izinli” olduğunu görür. Nota tanı yazma.</Notice>}
+      {tur?.birim === "GUN" && (
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="İlk gün">
+            <Input type="date" required value={f.ilk} onChange={(e) => setF({ ...f, ilk: e.target.value, son: e.target.value > f.son ? e.target.value : f.son })} />
+          </Field>
+          <Field label="Son gün">
+            <Input type="date" required min={f.ilk} value={f.son} onChange={(e) => setF({ ...f, son: e.target.value })} />
+          </Field>
+        </div>
+      )}
+      {tur && tur.birim !== "GUN" && (
+        <Field label="Tarih">
+          <Input type="date" required value={f.tarih} onChange={(e) => setF({ ...f, tarih: e.target.value })} />
+        </Field>
+      )}
+      {tur?.birim === "YARIM_GUN" && (
+        <Field label="Hangi yarım">
+          <Select
+            value={f.yarim}
+            onChange={(v) => setF({ ...f, yarim: v })}
+            options={[
+              { value: "SABAH", label: "Sabah (öğle arasına kadar)" },
+              { value: "OGLEDEN_SONRA", label: "Öğleden sonra" },
+            ]}
+          />
+        </Field>
+      )}
+      {tur?.birim === "SAAT" && (
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="Başlangıç">
+            <Input type="time" required value={f.bas} onChange={(e) => setF({ ...f, bas: e.target.value })} />
+          </Field>
+          <Field label="Bitiş">
+            <Input type="time" required value={f.bit} onChange={(e) => setF({ ...f, bit: e.target.value })} />
+          </Field>
+        </div>
+      )}
+      <Field label="Not" hint="Geçmiş ya da başlamış bir gün için gerekçe zorunlu.">
+        <Input maxLength={500} value={f.not} onChange={(e) => setF({ ...f, not: e.target.value })} />
+      </Field>
+      {sonuc !== null && <Notice tone="good">Talep gönderildi. Onaylanırsa kalacak bakiye: {gun(sonuc)} gün.</Notice>}
+      <Feedback a={{ ...a, done: null }} />
+      <Button type="submit" variant="primary" disabled={a.busy || !tur || sonuc !== null}>
+        <Palmtree size={15} /> Talebi gönder
+      </Button>
+    </form>
+  );
+}
+
+// ───────────────────────────── Onay kuyruğu ─────────────────────────────
+
+const DUZELTME_TURU: Record<Correction["tur"], string> = {
+  SINIFLANDIRMA: "Sınıflandırma",
+  GOREV: "Göreve yazma",
+  SAHA: "Müşterideydim",
+  MESAI: "Geliş / çıkış saati",
+};
+const KATEGORI = { TOPLANTI: "toplantı", MOLA: "mola", DIGER: "diğer" } as const;
+
+function duzeltmeOzeti(c: Correction): string {
+  const d = c.yeni_deger;
+  if (d.tur === "MESAI") return [d.gelis && `geliş ${saat(d.gelis)}`, d.cikis && `çıkış ${saat(d.cikis)}`].filter(Boolean).join(", ");
+  const aralik = `${saat(d.aralik.baslangic)}–${saat(d.aralik.bitis)}`;
+  if (d.tur === "SINIFLANDIRMA") return `${aralik} → ${KATEGORI[d.kategori]}`;
+  if (d.tur === "SAHA") return `${aralik}${d.crm_musteri_id ? ` · müşteri ${d.crm_musteri_id}` : ""}`;
+  return aralik;
+}
+
+export function showApprovals(y: Yetkim): boolean {
+  return y.genel_mudur || y.yetkiler.some((s) => s.yetki === "IK" || s.kaynaklar.includes("YONETICI"));
+}
+
+export function ApprovalsPage() {
+  const izinler = useApi<LeaveRequests>("leave-requests?bekleyen=true");
+  const duzeltmeler = useApi<Corrections>("corrections?bekleyen=true");
+  const saha = useApi<FieldDays>("field-days?bekleyen=true");
+  const yenile = () => {
+    izinler.reload();
+    duzeltmeler.reload();
+    saha.reload();
+  };
+  const toplam = (izinler.data?.izinler.length ?? 0) + (duzeltmeler.data?.duzeltmeler.length ?? 0) + (saha.data?.saha_gunleri.length ?? 0);
+  const yukleniyor = izinler.loading || duzeltmeler.loading || saha.loading;
+  return (
+    <>
+      <PageHeader title="Onay kuyruğu" description="Karar vermen beklenen izin talepleri, zaman düzeltmeleri ve saha bildirimleri. Ret için gerekçe yazılır; çalışana bildirim gider.">
+        <RefreshButton onClick={yenile} loading={yukleniyor} />
+      </PageHeader>
+      {!yukleniyor && toplam === 0 && (
+        <Card>
+          <Empty title="Bekleyen talep yok">Ekibinden yeni bir talep geldiğinde burada ve bildirimlerinde görünür.</Empty>
+        </Card>
+      )}
+      <div className="space-y-6">
+        <Async state={izinler}>
+          {(d) =>
+            d.izinler.length > 0 && (
+              <Card title={`İzin talepleri (${d.izinler.length})`}>
+                <Table head={["Çalışan", "Tarih", "Tür", "Gün", "Not", ""]}>
+                  {d.izinler.map((i) => (
+                    <tr key={i.id}>
+                      <Td className="font-medium">{kisiAdi(i.calisan)}</Td>
+                      <Td className="whitespace-nowrap">{izinAraligi(i)}</Td>
+                      <Td>{i.tur ?? "İzin"}</Td>
+                      <Td className="tabular">{i.dusulen_gun === null ? "—" : gun(i.dusulen_gun)}</Td>
+                      <Td className="max-w-56 text-ink-2">{i.not_metni ?? "—"}</Td>
+                      <Td className="text-right">{i.karar_verebilir && <Decide path={`leave-requests/${i.id}/decision`} onDone={yenile} />}</Td>
+                    </tr>
+                  ))}
+                </Table>
+              </Card>
+            )
+          }
+        </Async>
+        <Async state={duzeltmeler}>
+          {(d) =>
+            d.duzeltmeler.length > 0 && (
+              <Card title={`Zaman düzeltmeleri (${d.duzeltmeler.length})`}>
+                <Table head={["Çalışan", "Gün", "Değişiklik", "Gerekçe", ""]}>
+                  {d.duzeltmeler.map((c) => (
+                    <tr key={c.id}>
+                      <Td className="font-medium">{kisiAdi(c.calisan)}</Td>
+                      <Td className="whitespace-nowrap">{tarihKisa(c.tarih)}</Td>
+                      <Td>
+                        <div>{DUZELTME_TURU[c.tur]}</div>
+                        <div className="text-xs text-ink-2">{duzeltmeOzeti(c)}</div>
+                      </Td>
+                      <Td className="max-w-64 text-ink-2">{c.gerekce}</Td>
+                      <Td className="text-right">{c.karar_verebilir && <Decide path={`corrections/${c.id}/decision`} onDone={yenile} />}</Td>
+                    </tr>
+                  ))}
+                </Table>
+              </Card>
+            )
+          }
+        </Async>
+        <Async state={saha}>
+          {(d) =>
+            d.saha_gunleri.length > 0 && (
+              <Card title={`Saha bildirimleri (${d.saha_gunleri.length})`}>
+                <Table head={["Çalışan", "Zaman", "Müşteri", "Not", ""]}>
+                  {d.saha_gunleri.map((s) => (
+                    <tr key={s.id}>
+                      <Td className="font-medium">{kisiAdi(s.calisan)}</Td>
+                      <Td className="whitespace-nowrap">{izinAraligi(s.aralik)}</Td>
+                      <Td>{s.crm_musteri_id ?? "—"}</Td>
+                      <Td className="max-w-56 text-ink-2">{s.not_metni ?? "—"}</Td>
+                      <Td className="text-right">{s.karar_verebilir && <Decide path={`field-days/${s.id}/decision`} onDone={yenile} />}</Td>
+                    </tr>
+                  ))}
+                </Table>
+              </Card>
+            )
+          }
+        </Async>
+      </div>
+    </>
+  );
+}
+
+/** Onayla / reddet (ret gerekçesi zorunlu). */
+function Decide({ path, onDone }: { path: string; onDone: () => void }) {
+  const [red, setRed] = useState(false);
+  const [gerekce, setGerekce] = useState("");
+  const a = useAction();
+  const karar = (k: "ONAYLA" | "REDDET") =>
+    void a.run(() => send("POST", path, k === "ONAYLA" ? { karar: k } : { karar: k, gerekce: gerekce.trim() })).then((ok) => ok && onDone());
+  if (red)
+    return (
+      <div className="ml-auto flex max-w-72 flex-col items-end gap-2">
+        <Input autoFocus placeholder="Ret gerekçesi" maxLength={500} value={gerekce} onChange={(e) => setGerekce(e.target.value)} />
+        <div className="flex gap-2">
+          <Button onClick={() => setRed(false)}>Vazgeç</Button>
+          <Button variant="danger" disabled={a.busy || !gerekce.trim()} onClick={() => karar("REDDET")}>
+            Reddet
+          </Button>
+        </div>
+        {a.error && <div className="text-xs text-critical-ink">{a.error}</div>}
+      </div>
+    );
+  return (
+    <div className="flex flex-col items-end gap-1">
+      <div className="flex justify-end gap-2">
+        <Button disabled={a.busy} onClick={() => setRed(true)}>
+          <X size={14} /> Reddet
+        </Button>
+        <Button variant="primary" disabled={a.busy} onClick={() => karar("ONAYLA")}>
+          <Check size={14} /> Onayla
+        </Button>
+      </div>
+      {a.error && <div className="text-xs text-critical-ink">{a.error}</div>}
+    </div>
+  );
+}
+

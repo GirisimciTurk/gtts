@@ -27,8 +27,8 @@ import {
   UserPlus,
   Users,
 } from "lucide-react";
-import { useCallback, useMemo, useState, type FormEvent, type ReactNode } from "react";
-import { ApiError, send, useApi } from "../api";
+import { useMemo, useState, type FormEvent, type ReactNode } from "react";
+import { send, useApi } from "../api";
 import {
   Async,
   Avatar,
@@ -51,6 +51,7 @@ import {
   Td,
 } from "../components/ui";
 import { bugun, tarihKisa, zamanDamgasi } from "../format";
+import { Feedback, useAction } from "../components/action";
 import { can, canAny, GUNLER, gunlerKisa, KAYNAK, YALNIZ_SIRKET, YETKI, YETKILER, type Yetkim } from "../manage";
 
 type Employees = z.infer<typeof ManagedEmployeesResponse>;
@@ -59,37 +60,6 @@ type Offices = z.infer<typeof ManagedOfficesResponse>;
 type Perms = z.infer<typeof PermissionsResponse>;
 type EmpPerms = z.infer<typeof EmployeePermissionsResponse>;
 type Tasks = z.infer<typeof TasksResponse>;
-
-const errText = (e: unknown) => (e instanceof ApiError ? e.message : "İşlem yapılamadı");
-
-/** Bir yazma işlemi: meşgul durumu, hata ve başarı iletisi. */
-function useAction() {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [done, setDone] = useState<string | null>(null);
-  const run = useCallback(async (fn: () => Promise<unknown>, ok?: string) => {
-    setBusy(true);
-    setError(null);
-    setDone(null);
-    try {
-      await fn();
-      if (ok) setDone(ok);
-      return true;
-    } catch (e) {
-      setError(errText(e));
-      return false;
-    } finally {
-      setBusy(false);
-    }
-  }, []);
-  return { busy, error, done, run, clear: () => (setError(null), setDone(null)) };
-}
-
-function Feedback({ a }: { a: ReturnType<typeof useAction> }) {
-  if (a.error) return <Notice tone="critical">{a.error}</Notice>;
-  if (a.done) return <Notice tone="good">{a.done}</Notice>;
-  return null;
-}
 
 /** Birimleri ağaç sırasında, girintili seçenekler olarak verir. */
 function unitOptions(units: ManagedUnit[], filter?: (u: ManagedUnit) => boolean) {

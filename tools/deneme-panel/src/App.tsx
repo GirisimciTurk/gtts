@@ -7,6 +7,8 @@ import {
   UserCog,
   CalendarDays,
   ClipboardList,
+  FileSpreadsheet,
+  Inbox,
   Eye,
   HeartPulse,
   Building2,
@@ -27,7 +29,8 @@ import { can, canAny, type Yetkim } from "./manage";
 import { PermissionsPage, PersonnelPage, TasksPage, UnitsPage } from "./pages/manage";
 import { Avatar, Button, cx, Skeleton } from "./components/ui";
 import { DevicesPage, HealthPage, OfficesPage } from "./pages/admin";
-import { AccessLogPage, LeavePage, MyDayPage, MyWeekPage } from "./pages/me";
+import { AccessLogPage, MyDayPage, MyWeekPage } from "./pages/me";
+import { ApprovalsPage, LeavePage, PayrollPage, showApprovals } from "./pages/hr";
 import { ExceptionsPage, NotificationsPage, PlansPage, PresencePage, SummariesPage } from "./pages/team";
 
 interface Route {
@@ -45,13 +48,14 @@ const sistem = (y: Yetkim) => can(y, "SISTEM_YONETIMI");
 const ROUTES: Route[] = [
   { id: "bugun", ad: "Bugünüm", icon: <Sun size={16} />, grup: "Ben", render: () => <MyDayPage /> },
   { id: "hafta", ad: "Haftam", icon: <CalendarDays size={16} />, grup: "Ben", render: () => <MyWeekPage /> },
-  { id: "izin", ad: "İzin bakiyem", icon: <Palmtree size={16} />, grup: "Ben", render: () => <LeavePage /> },
+  { id: "izin", ad: "İzinlerim", icon: <Palmtree size={16} />, grup: "Ben", render: (_m, y) => <LeavePage yetki={y} /> },
   { id: "erisim", ad: "Verimi kim gördü", icon: <Eye size={16} />, grup: "Ben", render: () => <AccessLogPage /> },
   { id: "canli", ad: "Canlı durum", icon: <Activity size={16} />, grup: "Ekip", render: (me) => <PresencePage me={me} /> },
   { id: "planlar", ad: "Ekip planları", icon: <ClipboardList size={16} />, grup: "Ekip", render: () => <PlansPage /> },
   { id: "ozetler", ad: "Günlük özetler", icon: <Table2 size={16} />, grup: "Ekip", render: () => <SummariesPage /> },
   { id: "istisnalar", ad: "İstisnalar", icon: <TriangleAlert size={16} />, grup: "Ekip", render: () => <ExceptionsPage /> },
   { id: "bildirimler", ad: "Bildirimler", icon: <Bell size={16} />, grup: "Ekip", render: () => <NotificationsPage /> },
+  { id: "onaylar", ad: "Onay kuyruğu", icon: <Inbox size={16} />, grup: "Ekip", goster: showApprovals, render: () => <ApprovalsPage /> },
   { id: "gorevler", ad: "Görevler", icon: <BriefcaseBusiness size={16} />, grup: "Ekip", render: (_m, y) => <TasksPage yetki={y} /> },
   { id: "personel", ad: "Personel", icon: <UserCog size={16} />, grup: "Yönetim", goster: (y) => canAny(y, "PERSONEL_GORUNTULE"), render: (_m, y) => <PersonnelPage yetki={y} /> },
   {
@@ -61,6 +65,14 @@ const ROUTES: Route[] = [
     grup: "Yönetim",
     goster: (y) => (["PERSONEL_GORUNTULE", "BIRIM_YONET", "YETKI_VER", "PERSONEL_EKLE"] as const).some((p) => canAny(y, p)),
     render: (_m, y) => <UnitsPage yetki={y} />,
+  },
+  {
+    id: "puantaj",
+    ad: "Puantaj",
+    icon: <FileSpreadsheet size={16} />,
+    grup: "Yönetim",
+    goster: (y) => can(y, "IK") || can(y, "MUHASEBE"),
+    render: () => <PayrollPage />,
   },
   { id: "yetkiler", ad: "Yetkiler", icon: <KeyRound size={16} />, grup: "Yönetim", goster: (y) => canAny(y, "YETKI_VER"), render: (_m, y) => <PermissionsPage yetki={y} /> },
   { id: "cihazlar", ad: "Cihazlar", icon: <MonitorSmartphone size={16} />, grup: "Sistem", goster: sistem, render: () => <DevicesPage /> },

@@ -162,9 +162,12 @@ export function panelHandler(o: PanelOptions) {
         },
         ...(body ? { body } : {}),
       });
+      const ek = upstream.headers.get("content-disposition");
       res.writeHead(upstream.status, {
         "content-type": upstream.headers.get("content-type") ?? "application/octet-stream",
         "cache-control": "no-store",
+        // Rapor dosyaları (CSV, XLSX) indirilirken dosya adı.
+        ...(ek ? { "content-disposition": ek } : {}),
       });
       res.end(Buffer.from(await upstream.arrayBuffer()));
       return;

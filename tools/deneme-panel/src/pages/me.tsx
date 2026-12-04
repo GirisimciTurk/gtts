@@ -1,4 +1,4 @@
-import type { AccessLogResponse as AccessLogSchema, LeaveBalanceResponse as LeaveBalanceSchema, MyDayResponse, MyWeekResponse } from "@gtts/api";
+import type { AccessLogResponse as AccessLogSchema, MyDayResponse, MyWeekResponse } from "@gtts/api";
 import type { z } from "zod";
 import { Clock3 } from "lucide-react";
 import { useState } from "react";
@@ -167,48 +167,7 @@ export function MyWeekPage() {
   );
 }
 
-type LeaveBalanceResponse = z.infer<typeof LeaveBalanceSchema>;
 type AccessLogResponse = z.infer<typeof AccessLogSchema>;
-
-const HAREKET = { HAK_EDIS: "Hak ediş", KULLANIM: "Kullanım", DUZELTME: "Düzeltme" } as const;
-
-export function LeavePage() {
-  const state = useApi<LeaveBalanceResponse>("me/leave-balance");
-  return (
-    <>
-      <PageHeader title="İzin bakiyem" description="Yıllık izin: hak ediş + düzeltme − kullanım." />
-      <Async state={state}>
-        {(b) => (
-          <div className="grid gap-6 lg:grid-cols-[18rem_1fr]">
-            <Card>
-              <div className="text-xs font-medium text-ink-2">Kalan yıllık izin</div>
-              <div className="mt-2 text-5xl font-semibold tracking-tight">
-                {b.bakiye_gun.toLocaleString("tr-TR", { maximumFractionDigits: 1 })}
-                <span className="ml-2 text-lg font-normal text-ink-2">gün</span>
-              </div>
-            </Card>
-            <Card title="Hareketler">
-              {b.hareketler.length === 0 ? (
-                <Empty title="Henüz hareket yok" />
-              ) : (
-                <Table head={["Tarih", "Hareket", "Gün", "Gerekçe"]}>
-                  {b.hareketler.map((h, i) => (
-                    <tr key={i}>
-                      <Td className="text-ink-2">{zamanDamgasi(h.zaman)}</Td>
-                      <Td>{HAREKET[h.hareket]}</Td>
-                      <Td className="tabular font-medium">{h.gun > 0 ? `+${h.gun}` : h.gun}</Td>
-                      <Td className="text-ink-2">{h.gerekce ?? "—"}</Td>
-                    </tr>
-                  ))}
-                </Table>
-              )}
-            </Card>
-          </div>
-        )}
-      </Async>
-    </>
-  );
-}
 
 export function AccessLogPage() {
   const state = useApi<AccessLogResponse>("me/access-log");

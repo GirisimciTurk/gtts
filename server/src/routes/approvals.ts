@@ -30,7 +30,7 @@ import { queryRows, withViewer, type Db } from "../db/client.js";
 import { requireUser, type UserAuthOptions } from "../auth/user-token.js";
 import { HttpError } from "../http-error.js";
 import { audit } from "../audit.js";
-import { canDecide, resolveApprover } from "../approvals/approver.js";
+import { canDecide, ownsQueue } from "../approvals/approver.js";
 import { addDays, businessDayOf, businessDayWindow } from "../compute/tz.js";
 import { correctionSelect, createCorrection, toCorrection, type CorrectionRow } from "../corrections.js";
 import { submitFieldDay } from "../field-days.js";
@@ -103,8 +103,8 @@ export const approvalRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPlu
             const karar_verebilir =
               r.durum === "BEKLIYOR" &&
               (req.query.bekleyen
-                ? (await resolveApprover(db, r.employee_id, tarih)) === user.employeeId
-                : await canDecide(db, user.employeeId, r.employee_id, tarih));
+                ? await ownsQueue(db, user.employeeId, user.roller.has("IK"), r.employee_id, tarih)
+                : await canDecide(db, user.employeeId, r.employee_id, tarih, undefined, user.roller.has("IK")));
             return { r, tarih, karar_verebilir };
           }),
         );
@@ -169,7 +169,7 @@ export const approvalRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPlu
         );
         if (!f) throw new HttpError(404, "Saha bildirimi bulunamadı");
         const tarih = businessDayOf(f.baslangic, f.saat_dilimi);
-        if (!(await canDecide(db, user.employeeId, f.employee_id, tarih))) throw new HttpError(403, "Bu bildirime karar verme yetkin yok");
+        if (!(await canDecide(db, user.employeeId, f.employee_id, tarih, undefined, user.roller.has("IK")))) throw new HttpError(403, "Bu bildirime karar verme yetkin yok");
         if (f.durum !== "BEKLIYOR") throw new HttpError(409, "Bu bildirime zaten karar verilmiş");
 
         const durum = req.body.karar === "ONAYLA" ? "ONAYLANDI" : "REDDEDILDI";
@@ -225,8 +225,8 @@ export const approvalRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPlu
             const karar_verebilir =
               r.durum === "BEKLIYOR" &&
               (req.query.bekleyen
-                ? (await resolveApprover(db, r.employee_id, r.is_gunu)) === user.employeeId
-                : await canDecide(db, user.employeeId, r.employee_id, r.is_gunu));
+                ? await ownsQueue(db, user.employeeId, user.roller.has("IK"), r.employee_id, r.is_gunu)
+                : await canDecide(db, user.employeeId, r.employee_id, r.is_gunu, undefined, user.roller.has("IK")));
             return { r, karar_verebilir };
           }),
         );
@@ -278,7 +278,7 @@ export const approvalRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPlu
               FROM corrections c JOIN employees e ON e.id = c.employee_id WHERE c.id = ${req.params.id}`,
         );
         if (!c) throw new HttpError(404, "Düzeltme talebi bulunamadı");
-        if (!(await canDecide(db, user.employeeId, c.employee_id, c.is_gunu))) throw new HttpError(403, "Bu talebe karar verme yetkin yok");
+        if (!(await canDecide(db, user.employeeId, c.employee_id, c.is_gunu, undefined, user.roller.has("IK")))) throw new HttpError(403, "Bu talebe karar verme yetkin yok");
         if (c.durum !== "BEKLIYOR") throw new HttpError(409, "Bu talebe zaten karar verilmiş");
 
         const durum = req.body.karar === "ONAYLA" ? "ONAYLANDI" : "REDDEDILDI";

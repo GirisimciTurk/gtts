@@ -51,10 +51,24 @@ export async function resolveApprover(db: Db, employeeId: string, tarih: string,
   return null;
 }
 
-/** Kullanıcı bu çalışanın talebine karar verebilir mi (hesaplanan onaylayan ya da yönetici zinciri). */
-export async function canDecide(db: Db, userId: string, employeeId: string, tarih: string, now = new Date()): Promise<boolean> {
+/**
+ * Talep bu kullanıcının onay kuyruğunda mı: hesaplanan onaylayan. Onaylayan yoksa (en üst kademedeki
+ * kişi, örneğin genel müdür, ya da yöneticisi olmayan birim) talep İK'nın kuyruğuna düşer; aksi halde
+ * kimsenin kuyruğunda görünmezdi.
+ */
+export async function ownsQueue(db: Db, userId: string, hr: boolean, employeeId: string, tarih: string, now = new Date()): Promise<boolean> {
   if (userId === employeeId) return false;
-  if ((await resolveApprover(db, employeeId, tarih, now)) === userId) return true;
+  const approver = await resolveApprover(db, employeeId, tarih, now);
+  return approver === userId || (approver === null && hr);
+}
+
+/**
+ * Kullanıcı bu çalışanın talebine karar verebilir mi: hesaplanan onaylayan, yönetici zinciri ya da
+ * (onaylayan yoksa) İK.
+ */
+export async function canDecide(db: Db, userId: string, employeeId: string, tarih: string, now = new Date(), hr = false): Promise<boolean> {
+  if (userId === employeeId) return false;
+  if (await ownsQueue(db, userId, hr, employeeId, tarih, now)) return true;
   const [r] = await queryRows<{ ok: boolean }>(db, sql`SELECT gtts_yonetir(${userId}::uuid, ${employeeId}::uuid, ${tarih}::date) AS ok`);
   return r?.ok ?? false;
 }
