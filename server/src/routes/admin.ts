@@ -17,6 +17,8 @@ import {
   AdminOfficesResponse,
   DisableDeviceRequest,
   ErrorResponse,
+  MyNetworkResponse,
+  OfficeNetworkSuggestions,
 } from "@gtts/api";
 import { queryRows, type Db } from "../db/client.js";
 import { requireUser, type UserAuthOptions } from "../auth/user-token.js";
@@ -26,6 +28,13 @@ import type { RequestStats } from "../metrics.js";
 import { lastClosedDay } from "../jobs/daily-compute.js";
 import { backupStatus, storageUsage } from "../jobs/system-health.js";
 import { RETENTION_YEARS } from "../destruction/person.js";
+import { currentNetwork } from "../agent/current-network.js";
+
+/** Ofis ağı önerisi için en az farklı çalışan (ev ağı öneriye düşmesin) ve bakılan gün sayısı. */
+export const NETWORK_SUGGESTION_MIN_PEOPLE = 3;
+export const NETWORK_SIGHTING_DAYS = 30;
+/** "Şu an bağlı olduğum ağ" için bildirimin en eski olabileceği an. */
+const CURRENT_NETWORK_MS = 15 * 60 * 1000;
 
 export interface AdminHealthDeps {
   stats: RequestStats;
@@ -222,6 +231,57 @@ export const adminRoutes = (db: Db, auth: UserAuthOptions | null, health: AdminH
               WHERE o.kod IS NOT NULL ORDER BY o.kod`,
         );
         return { ofisler: rows.map(({ macs, ...o }) => ({ ...o, ag_gecidi_maclari: macs })) };
+      },
+    );
+
+    app.get(
+      "/admin/my-network",
+      {
+        schema: {
+          tags: ["yönetim"],
+          summary: "İsteyenin bilgisayarının şu an bağlı olduğu ağ geçidi (yeni ofis eklerken)",
+          security,
+          response: { 200: MyNetworkResponse, ...errors },
+        },
+      },
+      async (req) => {
+        const benim = currentNetwork(req.authUser!.employeeId, new Date(Date.now() - CURRENT_NETWORK_MS));
+        return { benim: benim ? { mac: benim.mac, zaman: benim.zaman.toISOString() } : null };
+      },
+    );
+
+    app.get(
+      "/admin/offices/:kod/network-suggestions",
+      {
+        schema: {
+          tags: ["yönetim"],
+          summary: "Ofis kartına eklenebilecek ağ geçitleri: isteyenin şu anki ağı ve en az 3 çalışanın ortak ağları",
+          security,
+          params: AdminOfficeParams,
+          response: { 200: OfficeNetworkSuggestions, ...errors },
+        },
+      },
+      async (req) => {
+        const [o] = await queryRows<{ id: number; macs: string[] }>(
+          db,
+          sql`SELECT id, ag_gecidi_maclari::text[] AS macs FROM offices WHERE kod = ${req.params.kod}`,
+        );
+        if (!o) throw new HttpError(404, `Ofis bulunamadı: ${req.params.kod}`);
+        const benim = currentNetwork(req.authUser!.employeeId, new Date(Date.now() - CURRENT_NETWORK_MS));
+        const oneriler = await queryRows<{ mac: string; kisi_sayisi: number; gun_sayisi: number; son_gun: string }>(
+          db,
+          sql`SELECT mac::text, count(DISTINCT employee_id)::int AS kisi_sayisi, count(DISTINCT gun)::int AS gun_sayisi, max(gun)::text AS son_gun
+              FROM office_network_sightings
+              WHERE office_id = ${o.id} AND gun >= current_date - ${NETWORK_SIGHTING_DAYS}::int
+                AND NOT (mac = ANY(${sql.param(o.macs)}::macaddr[]))
+              GROUP BY mac HAVING count(DISTINCT employee_id) >= ${NETWORK_SUGGESTION_MIN_PEOPLE}
+              ORDER BY kisi_sayisi DESC, gun_sayisi DESC, mac LIMIT 10`,
+        );
+        return {
+          benim: benim && !o.macs.includes(benim.mac) ? { mac: benim.mac, zaman: benim.zaman.toISOString() } : null,
+          oneriler,
+          esik: NETWORK_SUGGESTION_MIN_PEOPLE,
+        };
       },
     );
 

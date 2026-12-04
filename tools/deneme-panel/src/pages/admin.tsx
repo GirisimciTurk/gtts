@@ -1,4 +1,4 @@
-import type { AdminHealthResponse, AdminOfficesResponse, AdminDevicesResponse, ManagedEmployeesResponse } from "@gtts/api";
+import type { AdminHealthResponse, AdminOfficesResponse, AdminDevicesResponse, ManagedEmployeesResponse, MyNetworkResponse, OfficeNetworkSuggestions } from "@gtts/api";
 import type { z } from "zod";
 import { Building2, CircleCheck, Laptop, Monitor, OctagonAlert, Pencil, Plus, Save, TriangleAlert } from "lucide-react";
 import { useState, type FormEvent } from "react";
@@ -80,6 +80,49 @@ type Employees = z.infer<typeof ManagedEmployeesResponse>;
 
 const MAC = /^[0-9a-f]{2}([:-][0-9a-f]{2}){5}$/i;
 
+type Suggestions = z.infer<typeof OfficeNetworkSuggestions>;
+type MyNetwork = z.infer<typeof MyNetworkResponse>;
+
+/**
+ * Ağ geçidini elle bulmak yerine: yöneticinin bilgisayarının şu anki ağı (ofisteyken) ve ofisin en az 3
+ * çalışanının ortak bağlandığı ağlar. Ajan her gönderimde ağ geçidi adresini bildirir.
+ */
+function NetworkHelper({ kod, mevcut, onAdd }: { kod: string | null; mevcut: string[]; onAdd: (mac: string) => void }) {
+  const sug = useApi<Suggestions>(kod ? `admin/offices/${encodeURIComponent(kod)}/network-suggestions` : null);
+  const mine = useApi<MyNetwork>(kod ? null : "admin/my-network");
+  const benim = (kod ? sug.data?.benim : mine.data?.benim) ?? null;
+  const yeni = (m: string) => !mevcut.some((x) => x.toLowerCase().replaceAll("-", ":") === m);
+  const oneriler = (sug.data?.oneriler ?? []).filter((o) => yeni(o.mac));
+  const satir = (mac: string, aciklama: string) => (
+    <li key={mac} className="flex items-center justify-between gap-3 rounded-lg border border-hairline px-3 py-2">
+      <div className="min-w-0">
+        <div className="font-mono text-sm">{mac}</div>
+        <div className="text-xs text-ink-2">{aciklama}</div>
+      </div>
+      <Button onClick={() => onAdd(mac)}>
+        <Plus size={14} /> Ekle
+      </Button>
+    </li>
+  );
+  return (
+    <div className="space-y-2 rounded-lg bg-ink/[0.03] p-3">
+      <div className="text-sm font-medium">Ağ adresini bulmanın kolay yolu</div>
+      <ul className="space-y-2">
+        {benim && yeni(benim.mac)
+          ? satir(benim.mac, `Şu an bağlı olduğunuz ağ (bilgisayarınızdaki GTTS ajanı ${goreli(benim.zaman)} bildirdi). Ofisteyseniz ekleyin.`)
+          : null}
+        {oneriler.map((o) => satir(o.mac, `${o.kisi_sayisi} çalışan ${o.gun_sayisi} gün bu ağa bağlandı · son ${o.son_gun}`))}
+      </ul>
+      {!(benim && yeni(benim.mac)) && oneriler.length === 0 && (
+        <p className="text-xs text-ink-2">
+          Öneri yok. Ofis ağındayken bu bilgisayarda GTTS ajanı çalışıyorsa "şu an bağlı olduğunuz ağ" burada çıkar (birkaç dakika
+          sürebilir). {kod ? `Ayrıca ofisin en az ${sug.data?.esik ?? 3} çalışanının son 30 günde ortak bağlandığı ağlar önerilir.` : "Ofis kaydedildikten sonra çalışanların ortak bağlandığı ağlar da önerilir."}
+        </p>
+      )}
+    </div>
+  );
+}
+
 /** Ofis ekleme ve düzenleme (PUT /admin/offices/:kod; kod eklendikten sonra değişmez). */
 function OfficeForm({ ofis, onDone }: { ofis: Office | null; onDone: () => void }) {
   const people = useApi<Employees>("manage/employees");
@@ -152,6 +195,11 @@ function OfficeForm({ ofis, onDone }: { ofis: Office | null; onDone: () => void 
           )}
         </div>
       </Field>
+      <NetworkHelper
+        kod={ofis?.kod ?? null}
+        mevcut={maclar}
+        onAdd={(mac) => setF((x) => ({ ...x, maclar: [...x.maclar.split(/[\s,;]+/).filter(Boolean), mac].join("\n") }))}
+      />
       <Field
         label="Ağ geçidi MAC adresleri"
         hint={
@@ -159,8 +207,8 @@ function OfficeForm({ ofis, onDone }: { ofis: Office | null; onDone: () => void 
             <span className="text-critical-ink">Geçersiz adres: {hataliMac}</span>
           ) : (
             <>
-              Ofis ağındaki bilgisayarın varsayılan ağ geçidinin donanım adresi; her satıra bir tane. Bilgisayar bu ağdayken ofiste sayılır.
-              Bulmak için ofisteki bir bilgisayarda — Windows: <code>arp -a</code> çıktısında ağ geçidi IP'sinin satırı; Linux:{" "}
+              Her satıra bir tane; bilgisayar bu ağdayken ofiste sayılır. Boş bırakılırsa ofis dışı ağ uyarısı üretilmez. Elle bulmak için
+              ofisteki bir bilgisayarda — Windows: <code>arp -a</code> çıktısında ağ geçidi IP'sinin satırı; Linux:{" "}
               <code>ip neigh show $(ip route show default | cut -d" " -f3)</code>
             </>
           )

@@ -98,4 +98,50 @@ describe.skipIf(!url)("yenileme ve yönetim", () => {
     expect((await asAdmin("PUT", "/admin/offices/X", { ...ofis, saat_dilimi: "Mars/Olympus" })).statusCode).toBe(400);
     expect((await asAdmin("PUT", "/admin/offices/X", { ...ofis, ag_gecidi_maclari: ["zz"] })).statusCode).toBe(400);
   });
+
+  it("ofis ağı önerisi: isteyenin şu anki ağı ve en az 3 çalışanın ortak ağı; ofisteki adres ve ev ağı önerilmez", async () => {
+    const send = (d: RegisteredDevice, mac: string) =>
+      app.inject({
+        method: "POST",
+        url: "/api/v1/agent/events",
+        headers: d.headers,
+        payload: { device_id: d.deviceId, gonderim_zamani: new Date().toISOString(), ag_gecidi_mac: mac, events: [{ event_uuid: randomUUID(), tip: "HEARTBEAT", cihaz_zamani: new Date().toISOString() }] },
+      });
+    const { rows: [ist] } = await pool.query(`SELECT id FROM offices WHERE kod = 'IST'`);
+    const kisiler = [randomUUID(), randomUUID()];
+    for (const [i, k] of kisiler.entries()) await pool.query(`INSERT INTO employees (id, crm_personel_id, office_id) VALUES ($1, $2, $3)`, [k, `CRM-O${i}`, ist.id]);
+    await pool.query(`UPDATE employees SET office_id = $1 WHERE crm_personel_id IN ('CRM-1', 'CRM-ADMIN')`, [ist.id]);
+    const benimCihaz = await registerDevice(app, auth, "CRM-ADMIN");
+    await pool.query(`UPDATE devices SET office_id = $1`, [ist.id]);
+
+    // Ofis listesindeki ağ kaydedilmez; listede olmayan kaydedilir (gün başına bir satır).
+    expect((await send(dev, "A4:5E:60:11:22:33")).statusCode).toBe(202);
+    expect((await send(dev, "02:00:00:00:00:01")).statusCode).toBe(202);
+    expect((await send(dev, "02:00:00:00:00:01")).statusCode).toBe(202);
+    expect((await pool.query(`SELECT mac::text FROM office_network_sightings`)).rows).toEqual([{ mac: "02:00:00:00:00:01" }]);
+
+    // Yönetici bilgisayarı: şu anki ağ olarak önerilir (kendi verisi).
+    expect((await send(benimCihaz, "02:00:00:00:00:02")).statusCode).toBe(202);
+    // Ortak ağ: 3 farklı kişi; ev ağı: tek kişi.
+    for (const k of kisiler) await pool.query(`INSERT INTO office_network_sightings VALUES ($1, '02:00:00:00:00:01', $2, current_date - 3)`, [ist.id, k]);
+    await pool.query(`INSERT INTO office_network_sightings VALUES ($1, '02:00:00:00:00:09', $2, current_date - 1)`, [ist.id, kisiler[0]]);
+    // 30 günden eski görülmeler sayılmaz.
+    await pool.query(`INSERT INTO office_network_sightings VALUES ($1, '02:00:00:00:00:09', $2, current_date - 40), ($1, '02:00:00:00:00:09', $3, current_date - 40)`, [ist.id, kisiler[1], admin]);
+
+    expect((await asAdmin("GET", "/admin/my-network")).json()).toMatchObject({ benim: { mac: "02:00:00:00:00:02" } });
+    const res = await asAdmin("GET", "/admin/offices/IST/network-suggestions");
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toMatchObject({
+      benim: { mac: "02:00:00:00:00:02" },
+      oneriler: [{ mac: "02:00:00:00:00:01", kisi_sayisi: 3, gun_sayisi: 2 }],
+      esik: 3,
+    });
+    expect((await asAdmin("GET", "/admin/offices/IST/network-suggestions", undefined, ["IK"])).statusCode).toBe(403);
+    expect((await asAdmin("GET", "/admin/offices/YOK/network-suggestions")).statusCode).toBe(404);
+
+    // Önerilen ağ ofise eklenince öneriden düşer.
+    const { ad, tur, ogle_baslangic, ogle_bitis, saat_dilimi } = (await asAdmin("GET", "/admin/offices")).json().ofisler[0];
+    await asAdmin("PUT", "/admin/offices/IST", { ad, tur, ogle_baslangic, ogle_bitis, saat_dilimi, mudur_crm_personel_id: null, ag_gecidi_maclari: ["a4:5e:60:11:22:33", "02:00:00:00:00:01", "02:00:00:00:00:02"] });
+    expect((await asAdmin("GET", "/admin/offices/IST/network-suggestions")).json()).toMatchObject({ benim: null, oneriler: [] });
+  });
 });

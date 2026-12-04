@@ -44,6 +44,19 @@ export const AdminOfficesResponse = z.object({ ofisler: z.array(AdminOffice) });
 export const AdminOfficeParams = z.object({ kod: z.string().min(1).max(50) });
 export const AdminOfficeUpsert = AdminOffice.omit({ kod: true });
 
+/** İsteyen kişinin bilgisayarının son 15 dakikada bildirdiği ağ geçidi (kendi verisi). */
+export const CurrentNetwork = z.object({ mac: Mac, zaman: Timestamp });
+export const MyNetworkResponse = z.object({ benim: CurrentNetwork.nullable() });
+
+/** Ofis kartına eklenebilecek ağ geçitleri (ofis listesinde olmayanlar). */
+export const OfficeNetworkSuggestions = z.object({
+  benim: CurrentNetwork.nullable(),
+  /** Son 30 günde bu ofisin en az 3 farklı çalışanının bağlandığı ağ geçitleri; kişi adı yok, yalnızca sayı. */
+  oneriler: z.array(z.object({ mac: Mac, kisi_sayisi: z.number().int(), gun_sayisi: z.number().int(), son_gun: z.iso.date() })),
+  /** Öneri için gereken en az farklı çalışan sayısı. */
+  esik: z.number().int(),
+});
+
 /** Sistem sağlığı alarmları (şartname v2 → Operasyon → İzleme). */
 export const SYSTEM_ALARM_TYPES = ["OFIS_SESSIZ", "DEPO_DOLULUK", "YEDEK"] as const;
 export const SystemAlarm = z.object({

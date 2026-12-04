@@ -10,6 +10,7 @@ import { contains } from "../compute/intervals.js";
 import { computeEmployeeDay, loadEmployee, lunchWindow, personalWindows } from "../compute/recompute.js";
 import { LUNCH_MIN_MS } from "../compute/day.js";
 import { windowPrompts } from "../agent/prompts.js";
+import { rememberNetwork } from "../agent/current-network.js";
 import { addDays, businessDayOf } from "../compute/tz.js";
 import {
   classifiableIntervals,
@@ -59,6 +60,18 @@ export const agentEventsRoutes = (db: Db, auth: AgentAuthOptions | null): Fastif
         const gonderim = new Date(body.gonderim_zamani);
         const saatSapmasi = hasClockSkew(gonderim, sunucuZamani);
         const agEslesti = matchesOfficeNetwork(body.ag_gecidi_mac, device.officeMacs);
+        if (body.ag_gecidi_mac) {
+          rememberNetwork(device.employeeId, body.ag_gecidi_mac, sunucuZamani);
+          // Ofis listesinde olmayan ağ: öneri için gün başına bir satır (0036_ofis_agi.sql).
+          if (device.officeId !== null && agEslesti !== true) {
+            await db
+              .execute(sql`
+                INSERT INTO office_network_sightings (office_id, mac, employee_id, gun)
+                VALUES (${device.officeId}, ${body.ag_gecidi_mac.toLowerCase()}::macaddr, ${device.employeeId}, ${sunucuZamani.toISOString()}::timestamptz::date)
+                ON CONFLICT DO NOTHING`)
+              .catch((err: unknown) => req.log.warn({ err }, "ofis ağı görülmesi yazılamadı"));
+          }
+        }
 
         // Aynı gönderimde tekrarlanan event_uuid'leri bir kez say.
         let unique = [...new Map(body.events.map((e) => [e.event_uuid, e])).values()];

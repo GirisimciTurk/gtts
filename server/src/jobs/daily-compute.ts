@@ -93,6 +93,8 @@ async function runLocked(
   await closeExpiredDelegations(db, now);
   // EKYP olay kimlikleri yalnızca yeniden denemeleri ayıklamak için tutulur (imza zaten 5 dakikadan eskiyi reddeder).
   await db.execute(sql`DELETE FROM ekyp_hook_events WHERE alinma < ${now.toISOString()}::timestamptz - interval '30 days'`);
+  // Ofis ağı görülmeleri yalnızca öneri içindir (0036_ofis_agi.sql); 30 günden eskisi tutulmaz.
+  await db.execute(sql`DELETE FROM office_network_sightings WHERE gun < ${n}::timestamptz::date - 30`);
   if (store) {
     const kilit = await extendAttachmentLocks(db, store, now, log);
     if (kilit.uzatilan || kilit.hatali) log?.info(kilit, "ek kilitleri uzatıldı");
