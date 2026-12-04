@@ -1,10 +1,11 @@
 import type { AccessLogResponse as AccessLogSchema, MyDayResponse, MyWeekResponse } from "@gtts/api";
 import type { z } from "zod";
-import { Clock3 } from "lucide-react";
+import { Clock3, PencilLine } from "lucide-react";
 import { useState } from "react";
 import { useApi } from "../api";
 import { DayTimeline, WeekChart } from "../components/charts";
-import { Async, Badge, Card, DateNav, Empty, Meter, PageHeader, RefreshButton, Skeleton, Stat, Table, Td } from "../components/ui";
+import { Async, Badge, Button, Card, DateNav, Drawer, Empty, Meter, PageHeader, RefreshButton, Skeleton, Stat, Table, Td } from "../components/ui";
+import { CorrectionForm, DUZELTME_TURU } from "./correction";
 import { bugun, GUN_DURUMU, oran, saat, sure, tarihKisa, zamanDamgasi } from "../format";
 
 function StatsSkeleton() {
@@ -23,12 +24,32 @@ function StatsSkeleton() {
 export function MyDayPage() {
   const [tarih, setTarih] = useState(bugun());
   const state = useApi<MyDayResponse>(`me/day/${tarih}`);
+  const [duzelt, setDuzelt] = useState(false);
   return (
     <>
-      <PageHeader title="Bugünüm" description="Günün özeti ve zaman çizelgesi. Gün sürerken değerler o ana kadardır.">
+      <PageHeader title="Bugünüm" description="Günün özeti ve zaman çizelgesi. Gün sürerken değerler o ana kadardır. Yanlış görünen bir şey varsa düzeltme iste; talep yöneticine gider.">
         <DateNav value={tarih} onChange={setTarih} />
         <RefreshButton onClick={state.reload} loading={state.loading} />
+        {state.data?.duzeltme_baglami.acik && (
+          <Button onClick={() => setDuzelt(true)}>
+            <PencilLine size={15} /> Düzeltme iste
+          </Button>
+        )}
       </PageHeader>
+      <Drawer open={duzelt} onClose={() => setDuzelt(false)} title="Düzeltme iste" subtitle={tarih}>
+        {duzelt && state.data && (
+          <CorrectionForm
+            tarih={tarih}
+            baglam={state.data.duzeltme_baglami}
+            gelis={state.data.ozet.gelis}
+            cikis={state.data.ozet.devam_ediyor ? null : state.data.ozet.cikis}
+            onDone={() => {
+              setDuzelt(false);
+              state.reload();
+            }}
+          />
+        )}
+      </Drawer>
       <Async state={state} skeleton={<StatsSkeleton />}>
         {(d) => {
           const o = d.ozet;
@@ -88,8 +109,11 @@ export function MyDayPage() {
                   <Table head={["Tür", "Gerekçe", "Durum", "Talep"]}>
                     {d.duzeltmeler.map((c) => (
                       <tr key={c.id}>
-                        <Td>{c.tur}</Td>
-                        <Td className="max-w-md">{c.gerekce}</Td>
+                        <Td className="whitespace-nowrap">{DUZELTME_TURU[c.tur]}</Td>
+                        <Td className="max-w-md">
+                          {c.gerekce}
+                          {c.karar_gerekcesi && <div className="text-xs text-ink-2">Karar: {c.karar_gerekcesi}</div>}
+                        </Td>
                         <Td>
                           <Badge tone={c.durum === "ONAYLANDI" ? "good" : c.durum === "REDDEDILDI" ? "critical" : "warning"}>
                             {c.durum === "ONAYLANDI" ? "Onaylandı" : c.durum === "REDDEDILDI" ? "Reddedildi" : "Bekliyor"}
