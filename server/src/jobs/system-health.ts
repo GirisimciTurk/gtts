@@ -19,7 +19,7 @@
 import { sql } from "drizzle-orm";
 import type { FastifyBaseLogger } from "fastify";
 import { queryRows, type Db } from "../db/client.js";
-import { loadDayCalendar, loadEmployee } from "../compute/recompute.js";
+import { loadDayCalendars, loadEmployees } from "../compute/recompute.js";
 import { subtract } from "../compute/intervals.js";
 import { businessDayOf, businessDayWindow, localRange, type Interval } from "../compute/tz.js";
 import type { Mailer } from "./email-digest.js";
@@ -90,8 +90,7 @@ export async function officeSilence(db: Db, now: Date): Promise<Map<string, Deta
             AND sunucu_zamani <= ${now.toISOString()}::timestamptz`,
     );
     if (r && r.son > 0) continue;
-    let beklenen = 0;
-    for (const id of ids) if (await expectedAt(db, id, from, now)) beklenen++;
+    const beklenen = await expectedCount(db, ids, from, now);
     if (beklenen > 0) {
       silent.set(kod, { beklenen_calisan: beklenen, son_olay: r?.son_olay ? new Date(r.son_olay).toISOString() : null });
     }
@@ -99,18 +98,27 @@ export async function officeSilence(db: Db, now: Date): Promise<Map<string, Deta
   return silent;
 }
 
-/** Çalışan [from, now] aralığının tamamında ofiste çalışıyor olmalı mıydı. */
-async function expectedAt(db: Db, employeeId: string, from: Date, now: Date): Promise<boolean> {
-  const emp = await loadEmployee(db, employeeId);
-  if (!emp) return false;
-  const tarih = businessDayOf(now, emp.saatDilimi);
-  const { calendar, fieldIntervals } = await loadDayCalendar(db, emp, tarih, businessDayWindow(tarih, emp.saatDilimi));
-  if (!calendar.mesai) return false;
-  const minus: Interval[] = [...calendar.calisilmayan, ...fieldIntervals];
-  if (emp.ogleBaslangic && emp.ogleBitis) {
-    minus.push(localRange(tarih, emp.ogleBaslangic, emp.ogleBitis, emp.ofisSaatDilimi ?? emp.saatDilimi));
+/**
+ * [from, now] aralığının tamamında ofiste çalışıyor olması gereken kişi sayısı. Ofis sessizken (gece,
+ * hafta sonu) her dakika çalışır: kişiler ve takvimleri kişi sayısından bağımsız beş sorguyla okunur.
+ */
+async function expectedCount(db: Db, employeeIds: readonly string[], from: Date, now: Date): Promise<number> {
+  const reqs = (await loadEmployees(db, employeeIds)).map((emp) => {
+    const isGunu = businessDayOf(now, emp.saatDilimi);
+    return { emp, isGunu, window: businessDayWindow(isGunu, emp.saatDilimi) };
+  });
+  const calendars = await loadDayCalendars(db, reqs);
+  let n = 0;
+  for (const { emp, isGunu } of reqs) {
+    const { calendar, fieldIntervals } = calendars.get(emp.id)!;
+    if (!calendar.mesai) continue;
+    const minus: Interval[] = [...calendar.calisilmayan, ...fieldIntervals];
+    if (emp.ogleBaslangic && emp.ogleBitis) {
+      minus.push(localRange(isGunu, emp.ogleBaslangic, emp.ogleBitis, emp.ofisSaatDilimi ?? emp.saatDilimi));
+    }
+    if (subtract(calendar.mesai, minus).some((i) => i.baslangic <= from && i.bitis >= now)) n++;
   }
-  return subtract(calendar.mesai, minus).some((i) => i.baslangic <= from && i.bitis >= now);
+  return n;
 }
 
 /** Ek deposunda kullanılan alan: imha edilmemiş eklerin boyutu. */

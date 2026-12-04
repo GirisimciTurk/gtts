@@ -18,7 +18,26 @@ export async function loadShifts(db: Executor, employeeId: string, ilk: string, 
     SELECT a.tarih::text AS tarih, to_char(t.baslangic, 'HH24:MI') AS baslangic, to_char(t.bitis, 'HH24:MI') AS bitis
     FROM shift_assignments a LEFT JOIN shift_templates t ON t.id = a.shift_id
     WHERE a.employee_id = ${employeeId} AND a.tarih BETWEEN ${ilk}::date AND ${son}::date`);
-  return new Map(rows.map((r) => [r.tarih, r.baslangic && r.bitis ? { baslangic: r.baslangic, bitis: r.bitis } : null]));
+  return new Map(rows.map((r) => [r.tarih, toShift(r)]));
+}
+
+/** Şablonu olan atama o günün mesaisidir; şablonsuz atama vardiya iznidir. */
+function toShift(r: { baslangic: string | null; bitis: string | null }): ShiftDay {
+  return r.baslangic && r.bitis ? { baslangic: r.baslangic, bitis: r.bitis } : null;
+}
+
+/** Birden çok kişinin birer günlük ataması, tek sorguyla: kişi kimliği → vardiya. Ataması olmayan kişi haritada yoktur. */
+export async function loadShiftsForDays(
+  db: Executor,
+  days: readonly { employeeId: string; tarih: string }[],
+): Promise<Map<string, ShiftDay>> {
+  if (days.length === 0) return new Map();
+  const { rows } = await db.execute<{ employee_id: string; baslangic: string | null; bitis: string | null }>(sql`
+    SELECT w.id::text AS employee_id, to_char(t.baslangic, 'HH24:MI') AS baslangic, to_char(t.bitis, 'HH24:MI') AS bitis
+    FROM unnest(${sql.param(days.map((d) => d.employeeId))}::uuid[], ${sql.param(days.map((d) => d.tarih))}::date[]) AS w(id, tarih)
+    JOIN shift_assignments a ON a.employee_id = w.id AND a.tarih = w.tarih
+    LEFT JOIN shift_templates t ON t.id = a.shift_id`);
+  return new Map(rows.map((r) => [r.employee_id, toShift(r)]));
 }
 
 /** Kişinin o günkü takvimi: vardiya ataması varsa mesai ve çalışma günü ondan gelir. */

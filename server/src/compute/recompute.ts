@@ -4,7 +4,7 @@
  * Türetilmiş tablolar her zaman ham olaylardan ve çalışan girdilerinden yeniden üretilebilir.
  */
 import { sql } from "drizzle-orm";
-import { employeeForDay } from "./shifts.js";
+import { employeeForDay, loadShiftsForDays, withShift } from "./shifts.js";
 import type { AgentEventType } from "@gtts/api";
 import { queryRows, type Db } from "../db/client.js";
 import type { RawEvent } from "./activity.js";
@@ -40,18 +40,23 @@ export function isDayClosed(window: Interval, now: Date): boolean {
 
 const rows = queryRows;
 
+const EMPLOYEE_SELECT = sql`
+  SELECT e.id, e.saat_dilimi AS "saatDilimi",
+         e.mesai_baslangic::text AS "mesaiBaslangic", e.mesai_bitis::text AS "mesaiBitis",
+         e.calisma_gunleri AS "calismaGunleri", e.ulke, e.office_id AS "officeId",
+         o.ogle_baslangic::text AS "ogleBaslangic", o.ogle_bitis::text AS "ogleBitis",
+         o.saat_dilimi AS "ofisSaatDilimi", e.esnek_mesai AS esnek
+  FROM employees e LEFT JOIN offices o ON o.id = e.office_id`;
+
 export async function loadEmployee(db: Db, employeeId: string): Promise<EmployeeRow | null> {
-  const [row] = await rows<EmployeeRow>(
-    db,
-    sql`SELECT e.id, e.saat_dilimi AS "saatDilimi",
-               e.mesai_baslangic::text AS "mesaiBaslangic", e.mesai_bitis::text AS "mesaiBitis",
-               e.calisma_gunleri AS "calismaGunleri", e.ulke, e.office_id AS "officeId",
-               o.ogle_baslangic::text AS "ogleBaslangic", o.ogle_bitis::text AS "ogleBitis",
-               o.saat_dilimi AS "ofisSaatDilimi", e.esnek_mesai AS esnek
-        FROM employees e LEFT JOIN offices o ON o.id = e.office_id
-        WHERE e.id = ${employeeId}`,
-  );
+  const [row] = await rows<EmployeeRow>(db, sql`${EMPLOYEE_SELECT} WHERE e.id = ${employeeId}`);
   return row ?? null;
+}
+
+/** Birden çok çalışan, tek sorguyla (olmayan kimlikler sonuçta yer almaz). */
+export async function loadEmployees(db: Db, employeeIds: readonly string[]): Promise<EmployeeRow[]> {
+  if (employeeIds.length === 0) return [];
+  return rows<EmployeeRow>(db, sql`${EMPLOYEE_SELECT} WHERE e.id = ANY(${sql.param(employeeIds)}::uuid[])`);
 }
 
 /** Çalışanın ofisinin o günkü öğle arası penceresi (ofisin saat dilimiyle). */
@@ -68,43 +73,77 @@ export async function loadDayCalendar(
   isGunu: string,
   window: Interval,
 ): Promise<{ calendar: DayCalendar; fieldIntervals: Interval[] }> {
-  const ws = window.baslangic.toISOString();
-  const we = window.bitis.toISOString();
-  const [fieldDays, holidays, leaves, gunluk] = await Promise.all([
-    rows<{ baslangic: Date; bitis: Date }>(
+  return (await loadDayCalendars(db, [{ emp, isGunu, window }])).get(emp.id)!;
+}
+
+export interface DayCalendarRequest {
+  emp: EmployeeRow;
+  isGunu: string;
+  window: Interval;
+}
+
+/**
+ * Birden çok kişinin birer günlük takvimi, kişi sayısından bağımsız dört sorguyla (sağlık denetimi bir
+ * ofisin herkesini her dakika okur). Kişi başına koşullar tek kişilik okumayla aynıdır; tek kişi de
+ * buradan okunur. Her kişi en fazla bir kez verilir; sonuç kişi kimliğine göredir.
+ */
+export async function loadDayCalendars(
+  db: Db,
+  reqs: readonly DayCalendarRequest[],
+): Promise<Map<string, { calendar: DayCalendar; fieldIntervals: Interval[] }>> {
+  if (reqs.length === 0) return new Map();
+  const ids = sql.param(reqs.map((r) => r.emp.id));
+  const days = sql.param(reqs.map((r) => r.isGunu));
+  const ws = sql.param(reqs.map((r) => r.window.baslangic.toISOString()));
+  const we = sql.param(reqs.map((r) => r.window.bitis.toISOString()));
+  const [fieldDays, holidays, leaves, shifts] = await Promise.all([
+    rows<{ employee_id: string; baslangic: Date; bitis: Date }>(
       db,
-      sql`SELECT lower(r) AS baslangic, upper(r) AS bitis
-          FROM (SELECT coalesce(gerceklesen, planlanan) AS r FROM field_days
-                WHERE employee_id = ${emp.id} AND durum = 'ONAYLANDI') f
-          WHERE r && tstzrange(${ws}, ${we})`,
+      sql`SELECT w.id AS employee_id, lower(f.r) AS baslangic, upper(f.r) AS bitis
+          FROM unnest(${ids}::uuid[], ${ws}::timestamptz[], ${we}::timestamptz[]) AS w(id, ws, we)
+          JOIN LATERAL (SELECT coalesce(gerceklesen, planlanan) AS r FROM field_days
+                        WHERE employee_id = w.id AND durum = 'ONAYLANDI') f ON f.r && tstzrange(w.ws, w.we)`,
     ),
-    rows<HolidayInput>(
+    rows<HolidayInput & { employee_id: string }>(
       db,
-      sql`SELECT kapsam, baslangic_saati::text AS "baslangicSaati" FROM holidays
-          WHERE aktif AND tarih = ${isGunu} AND ulke = ${emp.ulke}
-            AND (office_id IS NULL OR office_id IS NOT DISTINCT FROM ${emp.officeId})`,
+      sql`SELECT w.id AS employee_id, h.kapsam, h.baslangic_saati::text AS "baslangicSaati"
+          FROM unnest(${ids}::uuid[], ${days}::date[], ${sql.param(reqs.map((r) => r.emp.ulke))}::text[],
+                      ${sql.param(reqs.map((r) => r.emp.officeId))}::smallint[]) AS w(id, tarih, ulke, office_id)
+          JOIN holidays h ON h.aktif AND h.tarih = w.tarih AND h.ulke = w.ulke
+                         AND (h.office_id IS NULL OR h.office_id IS NOT DISTINCT FROM w.office_id)`,
     ),
-    rows<{ baslangic: Date; bitis: Date; birim: LeaveInput["birim"]; ozelNitelikli: boolean }>(
+    rows<{ employee_id: string; baslangic: Date; bitis: Date; birim: LeaveInput["birim"]; ozelNitelikli: boolean }>(
       db,
       // Rapor, İK onaylayana kadar da izinli sayılır (şartname: onaylanana kadar "İzinli" görünür).
-      sql`SELECT r.baslangic, r.bitis, t.birim, t.ozel_nitelikli AS "ozelNitelikli"
-          FROM leave_requests r JOIN leave_types t ON t.id = r.leave_type_id
-          WHERE r.employee_id = ${emp.id}
-            AND (r.durum = 'ONAYLANDI' OR (r.durum = 'BEKLIYOR' AND t.ozel_nitelikli))
-            AND r.baslangic < ${we} AND r.bitis > ${ws}`,
+      sql`SELECT w.id AS employee_id, r.baslangic, r.bitis, t.birim, t.ozel_nitelikli AS "ozelNitelikli"
+          FROM unnest(${ids}::uuid[], ${ws}::timestamptz[], ${we}::timestamptz[]) AS w(id, ws, we)
+          JOIN leave_requests r ON r.employee_id = w.id
+          JOIN leave_types t ON t.id = r.leave_type_id
+          WHERE (r.durum = 'ONAYLANDI' OR (r.durum = 'BEKLIYOR' AND t.ozel_nitelikli))
+            AND r.baslangic < w.we AND r.bitis > w.ws`,
     ),
-    employeeForDay(db, emp, isGunu),
+    loadShiftsForDays(db, reqs.map((r) => ({ employeeId: r.emp.id, tarih: r.isGunu }))),
   ]);
-  const fieldIntervals = fieldDays.map((f) => ({ baslangic: f.baslangic, bitis: f.bitis }));
-  const calendar = dayCalendar(
-    isGunu,
-    window,
-    gunluk,
-    holidays,
-    leaves.map((l) => ({ aralik: { baslangic: l.baslangic, bitis: l.bitis }, birim: l.birim, ozelNitelikli: l.ozelNitelikli })),
-    fieldIntervals,
-  );
-  return { calendar, fieldIntervals };
+  const byEmployee = <T extends { employee_id: string }>(list: T[]) => {
+    const m = new Map<string, T[]>();
+    for (const x of list) m.set(x.employee_id, [...(m.get(x.employee_id) ?? []), x]);
+    return (id: string) => m.get(id) ?? [];
+  };
+  const [fieldOf, holidaysOf, leavesOf] = [byEmployee(fieldDays), byEmployee(holidays), byEmployee(leaves)];
+  const out = new Map<string, { calendar: DayCalendar; fieldIntervals: Interval[] }>();
+  for (const { emp, isGunu, window } of reqs) {
+    const fieldIntervals = fieldOf(emp.id).map((f) => ({ baslangic: f.baslangic, bitis: f.bitis }));
+    const calendar = dayCalendar(
+      isGunu,
+      window,
+      withShift(emp, isGunu, shifts.get(emp.id)),
+      holidaysOf(emp.id).map((h) => ({ kapsam: h.kapsam, baslangicSaati: h.baslangicSaati })),
+      leavesOf(emp.id).map((l) => ({ aralik: { baslangic: l.baslangic, bitis: l.bitis }, birim: l.birim, ozelNitelikli: l.ozelNitelikli })),
+      fieldIntervals,
+    );
+    out.set(emp.id, { calendar, fieldIntervals });
+  }
+  return out;
 }
 
 /** Bir çalışanın bir iş gününü hesaplar (yazmaz). `now` gün içindeyse o ana kadar hesaplanır. */
