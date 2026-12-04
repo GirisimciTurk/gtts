@@ -18,6 +18,8 @@ import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
 import {
   COMPANY_ONLY_PERMISSIONS,
   EmployeeCreate,
+  EmployeeImport,
+  EmployeeImportResponse,
   EmployeePermissionsResponse,
   EmployeeTerminate,
   EmployeeUpdate,
@@ -168,6 +170,38 @@ async function officeId(db: Pick<Db, "execute">, kod: string | null): Promise<nu
   return o.id;
 }
 
+/** İşe almanın veritabanı dışı ve yetki denetimleri (tekli ve toplu işe alma). E-posta tekrarı ayrı denetlenir. */
+async function checkHire(db: Db, u: AuthUser, b: EmployeeCreate): Promise<void> {
+  const unit = await unitRow(db, b.birim_id);
+  if (!unit) throw new HttpError(404, "Birim bulunamadı");
+  if (unit.tur === "SIRKET") throw new HttpError(400, "Çalışan doğrudan şirkete bağlanamaz; bir departman ya da ekip seçilmeli");
+  if (!covers(u.yetki, "PERSONEL_EKLE", unit.id)) throw new HttpError(403, "Bu birime personel ekleme yetkin yok");
+  if (!validTimeZone(b.saat_dilimi)) throw new HttpError(400, `Geçersiz saat dilimi: ${b.saat_dilimi}`);
+  checkHours(b.mesai_baslangic, b.mesai_bitis);
+}
+
+/** Personeli ekler: P-0001 numarası, birim üyeliği (işe giriş gününden), denetim kaydı. */
+async function insertHire(tx: Tx, u: AuthUser, b: EmployeeCreate): Promise<{ id: string; no: string }> {
+  const eposta = b.eposta.toLowerCase();
+  const ise = b.ise_giris ?? businessDayOf(new Date(), b.saat_dilimi);
+  const id = randomUUID();
+  const ofis = await officeId(tx, b.ofis_kodu);
+  let no: string;
+  do {
+    const r = await one<{ n: string }>(tx, sql`SELECT 'P-' || lpad(nextval('personel_no_seq')::text, 4, '0') AS n`);
+    no = r!.n;
+  } while (await one(tx, sql`SELECT 1 FROM employees WHERE crm_personel_id = ${no}`));
+  await tx.execute(sql`
+    INSERT INTO employees (id, crm_personel_id, ad_soyad, eposta, office_id, ulke, saat_dilimi, mesai_baslangic,
+      mesai_bitis, calisma_gunleri, ise_giris, gunluk_mola_dk, aktif)
+    VALUES (${id}, ${no}, ${b.ad_soyad}, ${eposta}, ${ofis}, ${b.ulke}, ${b.saat_dilimi}, ${b.mesai_baslangic}::time,
+      ${b.mesai_bitis}::time, ${sql.param([...new Set(b.calisma_gunleri)].sort())}::smallint[], ${ise}::date,
+      ${b.gunluk_mola_dk}, true)`);
+  await tx.execute(sql`INSERT INTO unit_memberships (employee_id, unit_id, baslangic) VALUES (${id}, ${b.birim_id}, ${ise}::date)`);
+  await audit(tx, u.employeeId, "PERSONEL_EKLE", `employee:${id}`, { ...b, eposta, ise_giris: ise, personel_no: no });
+  return { id, no };
+}
+
 /** Kişiyi bir birime bugünden (yerel) itibaren taşır; açık üyelik bugün başladıysa yerinde değiştirilir. */
 async function moveToUnit(tx: Tx, employeeId: string, unitId: string, bugun: string) {
   const open = await one<{ unit_id: string; baslangic: string }>(
@@ -257,35 +291,69 @@ export const manageRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPlugi
       async (req, reply) => {
         const u = req.authUser!;
         const b = req.body;
-        const unit = await unitRow(db, b.birim_id);
-        if (!unit) throw new HttpError(404, "Birim bulunamadı");
-        if (unit.tur === "SIRKET") throw new HttpError(400, "Çalışan doğrudan şirkete bağlanamaz; bir departman ya da ekip seçilmeli");
-        if (!covers(u.yetki, "PERSONEL_EKLE", unit.id)) throw new HttpError(403, "Bu birime personel ekleme yetkin yok");
-        if (!validTimeZone(b.saat_dilimi)) throw new HttpError(400, `Geçersiz saat dilimi: ${b.saat_dilimi}`);
-        checkHours(b.mesai_baslangic, b.mesai_bitis);
-        const eposta = b.eposta.toLowerCase();
-        const ise = b.ise_giris ?? bugunOf(b.saat_dilimi);
-        const id = randomUUID();
-        await db.transaction(async (tx) => {
-          if (await one(tx, sql`SELECT 1 FROM employees WHERE lower(eposta) = ${eposta}`)) {
+        await checkHire(db, u, b);
+        const id = await db.transaction(async (tx) => {
+          if (await one(tx, sql`SELECT 1 FROM employees WHERE lower(eposta) = ${b.eposta.toLowerCase()}`)) {
             throw new HttpError(409, "Bu e-posta adresiyle kayıtlı bir personel var");
           }
-          const ofis = await officeId(tx, b.ofis_kodu);
-          let no: string;
-          do {
-            const r = await one<{ n: string }>(tx, sql`SELECT 'P-' || lpad(nextval('personel_no_seq')::text, 4, '0') AS n`);
-            no = r!.n;
-          } while (await one(tx, sql`SELECT 1 FROM employees WHERE crm_personel_id = ${no}`));
-          await tx.execute(sql`
-            INSERT INTO employees (id, crm_personel_id, ad_soyad, eposta, office_id, ulke, saat_dilimi, mesai_baslangic,
-              mesai_bitis, calisma_gunleri, ise_giris, gunluk_mola_dk, aktif)
-            VALUES (${id}, ${no}, ${b.ad_soyad}, ${eposta}, ${ofis}, ${b.ulke}, ${b.saat_dilimi}, ${b.mesai_baslangic}::time,
-              ${b.mesai_bitis}::time, ${sql.param([...new Set(b.calisma_gunleri)].sort())}::smallint[], ${ise}::date,
-              ${b.gunluk_mola_dk}, true)`);
-          await tx.execute(sql`INSERT INTO unit_memberships (employee_id, unit_id, baslangic) VALUES (${id}, ${unit.id}, ${ise}::date)`);
-          await audit(tx, u.employeeId, "PERSONEL_EKLE", `employee:${id}`, { ...b, eposta, ise_giris: ise, personel_no: no });
+          return (await insertHire(tx, u, b)).id;
         });
         return reply.code(201).send(toEmployee((await loadEmployee(db, id))!));
+      },
+    );
+
+    app.post(
+      "/manage/employees/import",
+      {
+        schema: {
+          tags,
+          summary: "Toplu işe al (Excel/CSV): önce doğrula, sonra hepsini birden ekle",
+          description:
+            "Her satır işe alma kurallarıyla doğrulanır (birimi kapsayan PERSONEL_EKLE, geçerli ofis, saat dilimi ve mesai; " +
+            "e-posta ne kayıtlı ne de dosyada tekrarlı). `uygula: false` yalnızca doğrular. `uygula: true` ve hatasız ise " +
+            "hepsi tek işlemde eklenir; bir satır bile hatalıysa kimse eklenmez.",
+          security,
+          body: EmployeeImport,
+          response: { 200: EmployeeImportResponse, ...errors },
+        },
+      },
+      async (req) => {
+        const u = req.authUser!;
+        const { kisiler, uygula } = req.body;
+        const kayitli = new Set(
+          (
+            await queryRows<{ e: string }>(
+              db,
+              sql`SELECT lower(eposta) AS e FROM employees WHERE lower(eposta) = ANY(${sql.param(kisiler.map((k) => k.eposta.toLowerCase()))}::text[])`,
+            )
+          ).map((r) => r.e),
+        );
+        const gorulen = new Map<string, number>();
+        const satirlar: EmployeeImportResponse["satirlar"] = [];
+        for (const [sira, k] of kisiler.entries()) {
+          const e = k.eposta.toLowerCase();
+          let hata: string | null = null;
+          try {
+            await checkHire(db, u, k);
+            if (kayitli.has(e)) hata = "Bu e-posta adresiyle kayıtlı bir personel var";
+            else if (gorulen.has(e)) hata = `E-posta dosyada tekrarlı (${gorulen.get(e)! + 1}. satır)`;
+            else if (k.ofis_kodu !== null) await officeId(db, k.ofis_kodu);
+          } catch (err) {
+            if (!(err instanceof HttpError)) throw err;
+            hata = err.message;
+          }
+          if (!gorulen.has(e)) gorulen.set(e, sira);
+          satirlar.push({ sira, durum: hata ? "HATA" : "HAZIR", hata, personel_no: null });
+        }
+        if (!uygula || satirlar.some((r) => r.durum === "HATA")) return { uygulandi: false, satirlar };
+        await db.transaction(async (tx) => {
+          for (const [sira, k] of kisiler.entries()) {
+            const { no } = await insertHire(tx, u, k);
+            satirlar[sira] = { sira, durum: "EKLENDI", hata: null, personel_no: no };
+          }
+          await audit(tx, u.employeeId, "PERSONEL_TOPLU_EKLE", `employees:${kisiler.length}`, { personel_no: satirlar.map((r) => r.personel_no) });
+        });
+        return { uygulandi: true, satirlar };
       },
     );
 

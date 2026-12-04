@@ -17,6 +17,7 @@ import {
   ChevronRight,
   Circle,
   Coffee,
+  FileSpreadsheet,
   Crown,
   KeyRound,
   Plus,
@@ -52,6 +53,7 @@ import {
 } from "../components/ui";
 import { bugun, tarihKisa, zamanDamgasi } from "../format";
 import { Feedback, useAction } from "../components/action";
+import { ImportPanel } from "./import-drawer";
 import { can, canAny, GUNLER, gunlerKisa, KAYNAK, YALNIZ_SIRKET, YETKI, YETKILER, type Yetkim } from "../manage";
 
 type Employees = z.infer<typeof ManagedEmployeesResponse>;
@@ -88,6 +90,7 @@ export function PersonnelPage({ yetki }: { yetki: Yetkim }) {
   const offices = useApi<Offices>("manage/offices");
   const [secili, setSecili] = useState<ManagedEmployee | null>(null);
   const [yeni, setYeni] = useState(false);
+  const [toplu, setToplu] = useState(false);
 
   const filtered = (list: ManagedEmployee[]) => {
     const q = ara.trim().toLocaleLowerCase("tr");
@@ -103,6 +106,11 @@ export function PersonnelPage({ yetki }: { yetki: Yetkim }) {
     <>
       <PageHeader title="Personel" description="İşe alma, kart, mesai, mola hakkı, yetkiler ve işten çıkarma. Gördüğün kişiler yetkinin kapsamındakilerdir.">
         <RefreshButton onClick={reload} loading={state.loading} />
+        {canAny(yetki, "PERSONEL_EKLE") && (
+          <Button onClick={() => setToplu(true)}>
+            <FileSpreadsheet size={15} /> Excel'den aktar
+          </Button>
+        )}
         {canAny(yetki, "PERSONEL_EKLE") && (
           <Button variant="primary" onClick={() => setYeni(true)}>
             <UserPlus size={15} /> İşe al
@@ -211,6 +219,9 @@ export function PersonnelPage({ yetki }: { yetki: Yetkim }) {
           }}
         />
       )}
+      <Drawer open={toplu} onClose={() => setToplu(false)} title="Excel'den personel aktar" subtitle="Toplu işe alma; önce doğrulanır, sonra hepsi birden eklenir">
+        {toplu && units.data && offices.data && <ImportPanel units={units.data.birimler} offices={offices.data.ofisler} onDone={reload} />}
+      </Drawer>
     </>
   );
 }

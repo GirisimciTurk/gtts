@@ -114,6 +114,29 @@ export const EmployeeCreate = z.object({
 });
 export type EmployeeCreate = z.infer<typeof EmployeeCreate>;
 
+/**
+ * Toplu işe alma (Excel/CSV'den). Hepsi ya da hiçbiri: bir satırda hata varsa kimse eklenmez ve satır
+ * hataları döner. `uygula: false` yalnızca doğrular (önizleme).
+ */
+export const EmployeeImport = z.object({
+  kisiler: z.array(EmployeeCreate).min(1).max(500),
+  uygula: z.boolean().default(false),
+});
+export const EmployeeImportResponse = z.object({
+  uygulandi: z.boolean(),
+  satirlar: z.array(
+    z.object({
+      /** 0'dan başlayan satır sırası (`kisiler` dizisinde). */
+      sira: z.number().int(),
+      durum: z.enum(["HAZIR", "EKLENDI", "HATA"]),
+      hata: z.string().nullable(),
+      /** Eklendiyse üretilen personel numarası. */
+      personel_no: z.string().nullable(),
+    }),
+  ),
+});
+export type EmployeeImportResponse = z.infer<typeof EmployeeImportResponse>;
+
 /** Kısmi güncelleme. Alanlar yetkiye göre gruplanır: kart (PERSONEL_DUZENLE), mesai (MESAI_DUZENLE), mola (MOLA_DUZENLE). */
 export const EmployeeUpdate = z
   .object({
@@ -184,6 +207,7 @@ export const ManagedOffice = z.object({
   ogle_baslangic: LocalTime.nullable(),
   ogle_bitis: LocalTime.nullable(),
 });
+export type ManagedOffice = z.infer<typeof ManagedOffice>;
 export const ManagedOfficesResponse = z.object({ ofisler: z.array(ManagedOffice) });
 export const ManagedOfficeParams = z.object({ kod: z.string().min(1).max(50) });
 export const OfficeLunchUpdate = z

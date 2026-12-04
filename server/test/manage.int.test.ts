@@ -125,6 +125,44 @@ describe.skipIf(!url)("Yönetim: personel, birimler, yetkiler", () => {
     expect((await call("gm", "POST", "/manage/employees", { ad_soyad: "X", eposta: "x@firma.test", birim_id: birim.sirket })).statusCode).toBe(400);
   });
 
+  it("toplu işe alma: önce satır satır doğrular; hata varsa kimse eklenmez; hatasızsa hepsi birden", async () => {
+    const say = async () => Number((await pool.query(`SELECT count(*) FROM employees`)).rows[0].count);
+    const once = await say();
+    const kisi = (ad: string, eposta: string, ek: object = {}) => ({ ad_soyad: ad, eposta, birim_id: birim.a, ...ek });
+    const hatali = [
+      kisi("Bir", "bir@firma.test", { ofis_kodu: "IST" }),
+      kisi("Bir Tekrar", "BIR@firma.test"),
+      kisi("Kayıtlı", "ali@firma.test"),
+      kisi("Ofissiz", "ofis@firma.test", { ofis_kodu: "YOK" }),
+      kisi("Şirkete", "sirket@firma.test", { birim_id: birim.sirket }),
+    ];
+    const d = await call("gm", "POST", "/manage/employees/import", { kisiler: hatali, uygula: true });
+    expect(d.statusCode).toBe(200);
+    expect(d.json().uygulandi).toBe(false);
+    expect(d.json().satirlar.map((r: { durum: string }) => r.durum)).toEqual(["HAZIR", "HATA", "HATA", "HATA", "HATA"]);
+    expect(d.json().satirlar[1].hata).toContain("1. satır");
+    expect(await say()).toBe(once);
+    // Yetki kapsamı satır bazında: yardımcı Satış'a ekleyemez.
+    const k = await call("yardimci", "POST", "/manage/employees/import", { kisiler: [kisi("S", "s@firma.test", { birim_id: birim.satis })] });
+    expect(k.json().satirlar[0]).toMatchObject({ durum: "HATA", hata: "Bu birime personel ekleme yetkin yok" });
+
+    const iyi = [kisi("Bir", "bir@firma.test", { ofis_kodu: "IST" }), kisi("İki", "iki@firma.test", { mesai_baslangic: "08:00", mesai_bitis: "17:00" })];
+    const on = (await call("gm", "POST", "/manage/employees/import", { kisiler: iyi })).json();
+    expect(on).toMatchObject({ uygulandi: false, satirlar: [{ durum: "HAZIR" }, { durum: "HAZIR" }] });
+    expect(await say()).toBe(once);
+    const ek = (await call("gm", "POST", "/manage/employees/import", { kisiler: iyi, uygula: true })).json();
+    expect(ek.uygulandi).toBe(true);
+    expect(ek.satirlar.map((r: { durum: string; personel_no: string }) => [r.durum, r.personel_no])).toEqual([
+      ["EKLENDI", expect.stringMatching(/^P-\d{4}$/)],
+      ["EKLENDI", expect.stringMatching(/^P-\d{4}$/)],
+    ]);
+    expect(await say()).toBe(once + 2);
+    const iki = (await pool.query(`SELECT mesai_baslangic::text FROM employees WHERE eposta = 'iki@firma.test'`)).rows[0];
+    expect(iki.mesai_baslangic).toBe("08:00:00");
+    const { rows } = await pool.query(`SELECT count(*)::int AS n FROM audit_log WHERE islem = 'PERSONEL_TOPLU_EKLE'`);
+    expect(rows[0].n).toBe(1);
+  });
+
   it("yetki verme: yalnızca sahip olunan yetki, kendi kapsamında, kendine değil; geri alma aynı kurala bağlı", async () => {
     const yv = await call("gm", "POST", "/manage/permissions/assignments", { employee_id: id.yardimci, yetki: "YETKI_VER", birim_id: birim.yazilim });
     expect(yv.statusCode).toBe(201);

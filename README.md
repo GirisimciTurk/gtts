@@ -194,7 +194,7 @@ güvenli bir yere alınır.
 personel ve ofis aktarımı, `https://<alan>/deneme-crm/panel/` altında **deneme paneli** (`tools/deneme-panel`,
 React + Vite + Tailwind): Bugünüm, Haftam, İzinlerim (talep, geri çekme, bakiye), Canlı durum, Ekip
 planları, Günlük özetler, İstisnalar, Bildirimler, Görevler; yöneticiye ve İK'ya **Onay kuyruğu** (izin,
-zaman düzeltmesi, saha bildirimi); İK ve muhasebeye **Puantaj** (aylık çizelge, Excel/CSV); yetkiye göre **Personel** (işe alma, kart, mesai, mola hakkı, yetkiler, işten
+zaman düzeltmesi, saha bildirimi); İK ve muhasebeye **Puantaj** (aylık çizelge, Excel/CSV); yetkiye göre **Personel** (işe alma, Excel/CSV'den toplu aktarım, kart, mesai, mola hakkı, yetkiler, işten
 çıkarma), **Birimler ve mola**, **Yetkiler** (şablonlar); sistem yönetimi yetkisine Cihazlar, Ofisler,
 Sistem sağlığı. Panel, oturumdaki kişi adına 10 dakikalık token üretip istekleri Zaman Servisine iletir
 (yazma istekleri `x-gtts-panel` başlığıyla); yetkiyi Zaman Servisi uygular. Herkes için tek şifre vardır.
