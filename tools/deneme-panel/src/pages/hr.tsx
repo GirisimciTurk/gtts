@@ -11,6 +11,7 @@ import type {
   LeaveRequestsResponse,
   LeaveTypesAdminResponse,
   ManagedOfficesResponse,
+  OvertimeListResponse,
   PayrollResponse,
 } from "@gtts/api";
 import type { z } from "zod";
@@ -25,6 +26,8 @@ import type { Yetkim } from "../manage";
 type Payroll = z.infer<typeof PayrollResponse>;
 type PayrollPerson = Payroll["kisiler"][number];
 type Offices = z.infer<typeof ManagedOfficesResponse>;
+type Overtime = z.infer<typeof OvertimeListResponse>;
+type OvertimeWeek = Overtime["haftalar"][number];
 type LeaveTypes = z.infer<typeof LeaveTypesAdminResponse>;
 type LeaveRequests = z.infer<typeof LeaveRequestsResponse>;
 type LeaveRequest = z.infer<typeof LeaveRequestSchema>;
@@ -105,7 +108,7 @@ export function PayrollPage() {
                 {p.kisiler.length === 0 ? (
                   <Empty title="Bu ay için kayıt yok" />
                 ) : (
-                  <Table head={["Personel", "Çalışılan gün", "Net çalışma", "Beklenen", "Fark", "Fazla (45 sa)", "Tatilde", "İzin", "Raporlu", "Devamsız", "Açıklanmamış"]}>
+                  <Table head={["Personel", "Çalışılan gün", "Net çalışma", "Beklenen", "Fark", "Fazla (45 sa)", "Onaylı fazla", "Tatilde", "İzin", "Raporlu", "Devamsız", "Açıklanmamış"]}>
                     {p.kisiler.map((k) => {
                       const fark = k.toplam.net_calisma_sn - k.toplam.beklenen_sn;
                       return (
@@ -125,6 +128,12 @@ export function PayrollPage() {
                             {sure(Math.abs(fark))}
                           </Td>
                           <Td className="tabular whitespace-nowrap">{k.toplam.haftalik_fazla_sn === null ? "—" : sure(k.toplam.haftalik_fazla_sn)}</Td>
+                          <Td className="tabular whitespace-nowrap">
+                            {k.toplam.onayli_fazla_sn === null ? "—" : sure(k.toplam.onayli_fazla_sn)}
+                            {k.toplam.onay_bekleyen_hafta > 0 && (
+                              <div className="text-xs text-warning-ink">{k.toplam.onay_bekleyen_hafta} hafta onay bekliyor</div>
+                            )}
+                          </Td>
                           <Td className="tabular whitespace-nowrap">{sure(k.toplam.tatil_calismasi_sn)}</Td>
                           <Td className="tabular">{gun(k.toplam.izin_gun)}</Td>
                           <Td className="tabular">{k.toplam.raporlu_gun}</Td>
@@ -137,7 +146,7 @@ export function PayrollPage() {
                 )}
               </Card>
               <p className="text-xs text-ink-2">
-                Açıklanmamış süre bilgi amaçlıdır, net çalışmaya dahil değildir. Haftalık fazla çalışma Pazartesi–Pazar haftasıyla hesaplanır ve haftanın bittiği aya yazılır. Her
+                Açıklanmamış süre bilgi amaçlıdır, net çalışmaya dahil değildir. Haftalık fazla çalışma Pazartesi–Pazar haftasıyla hesaplanır ve haftanın bittiği aya yazılır; bordroya onaylı fazla çalışma esas alınır (yönetici Onay kuyruğunda karar verir). Her
                 çıktı denetim kaydına yazılır.
               </p>
             </div>
@@ -158,7 +167,10 @@ function PayrollDays({ k }: { k: PayrollPerson }) {
         <Notice tone="info">
           {k.haftalar
             .filter((h) => h.fazla_sn > 0)
-            .map((h) => `${tarihKisa(h.hafta_baslangic)} haftası: ${sure(h.fazla_sn)} fazla`)
+            .map(
+              (h) =>
+                `${tarihKisa(h.hafta_baslangic)} haftası: ${sure(h.fazla_sn)} fazla, ${h.onay_bekliyor ? "onay bekliyor" : h.onayli_fazla_sn === null ? "karar yok" : `${sure(h.onayli_fazla_sn)} onaylı`}`,
+            )
             .join(" · ")}
         </Notice>
       )}
@@ -425,16 +437,19 @@ export function ApprovalsPage() {
   const izinler = useApi<LeaveRequests>("leave-requests?bekleyen=true");
   const duzeltmeler = useApi<Corrections>("corrections?bekleyen=true");
   const saha = useApi<FieldDays>("field-days?bekleyen=true");
+  const fazla = useApi<Overtime>("overtime?bekleyen=true");
   const yenile = () => {
     izinler.reload();
     duzeltmeler.reload();
     saha.reload();
+    fazla.reload();
   };
-  const toplam = (izinler.data?.izinler.length ?? 0) + (duzeltmeler.data?.duzeltmeler.length ?? 0) + (saha.data?.saha_gunleri.length ?? 0);
-  const yukleniyor = izinler.loading || duzeltmeler.loading || saha.loading;
+  const toplam =
+    (izinler.data?.izinler.length ?? 0) + (duzeltmeler.data?.duzeltmeler.length ?? 0) + (saha.data?.saha_gunleri.length ?? 0) + (fazla.data?.haftalar.length ?? 0);
+  const yukleniyor = izinler.loading || duzeltmeler.loading || saha.loading || fazla.loading;
   return (
     <>
-      <PageHeader title="Onay kuyruğu" description="Karar vermen beklenen izin talepleri, zaman düzeltmeleri ve saha bildirimleri. Ret için gerekçe yazılır; çalışana bildirim gider.">
+      <PageHeader title="Onay kuyruğu" description="Karar vermen beklenen izin talepleri, zaman düzeltmeleri, saha bildirimleri ve haftalık fazla çalışma. Ret için gerekçe yazılır; çalışana bildirim gider.">
         <RefreshButton onClick={yenile} loading={yukleniyor} />
       </PageHeader>
       {!yukleniyor && toplam === 0 && (
@@ -478,6 +493,32 @@ export function ApprovalsPage() {
                       </Td>
                       <Td className="max-w-64 text-ink-2">{c.gerekce}</Td>
                       <Td className="text-right">{c.karar_verebilir && <Decide path={`corrections/${c.id}/decision`} onDone={yenile} />}</Td>
+                    </tr>
+                  ))}
+                </Table>
+              </Card>
+            )
+          }
+        </Async>
+        <Async state={fazla}>
+          {(d) =>
+            d.haftalar.length > 0 && (
+              <Card title={`Fazla çalışma (${d.haftalar.length})`}>
+                <Table head={["Çalışan", "Hafta", "Net çalışma", "45 saati aşan", ""]}>
+                  {d.haftalar.map((h) => (
+                    <tr key={`${h.calisan.employee_id}-${h.hafta}`}>
+                      <Td className="font-medium">{kisiAdi(h.calisan)}</Td>
+                      <Td className="whitespace-nowrap">
+                        {tarihKisa(h.hafta)} haftası
+                        {h.karar && (
+                          <div className="text-xs text-warning-ink">
+                            Hesap değişti: önceki karar {sure(h.karar.hesaplanan_sn)} üzerinden ({h.karar.durum === "ONAYLANDI" ? `${sure(h.karar.onaylanan_sn)} onaylı` : "reddedildi"})
+                          </div>
+                        )}
+                      </Td>
+                      <Td className="tabular whitespace-nowrap">{sure(h.net_calisma_sn)}</Td>
+                      <Td className="tabular font-medium whitespace-nowrap">{sure(h.fazla_sn)}</Td>
+                      <Td className="text-right">{h.karar_verebilir && <OvertimeDecide h={h} onDone={yenile} />}</Td>
                     </tr>
                   ))}
                 </Table>
@@ -544,3 +585,60 @@ function Decide({ path, onDone }: { path: string; onDone: () => void }) {
   );
 }
 
+
+/** Fazla çalışma kararı: tamamını onayla, bir kısmını onayla (gerekçeli) ya da reddet (gerekçeli). */
+function OvertimeDecide({ h, onDone }: { h: OvertimeWeek; onDone: () => void }) {
+  const [mod, setMod] = useState<"" | "kismi" | "red">("");
+  const [saatDeger, setSaatDeger] = useState(String(Math.round((h.fazla_sn / 3600) * 4) / 4));
+  const [gerekce, setGerekce] = useState("");
+  const a = useAction();
+  const gonder = (govde: object) =>
+    void a.run(() => send("POST", "overtime/decision", { employee_id: h.calisan.employee_id, hafta: h.hafta, ...govde })).then((ok) => ok && onDone());
+  const kismiSn = Math.round(Number(saatDeger.replace(",", ".")) * 3600);
+  const kismiGecerli = Number.isFinite(kismiSn) && kismiSn >= 0 && kismiSn < h.fazla_sn;
+  if (mod)
+    return (
+      <div className="ml-auto flex max-w-72 flex-col items-end gap-2">
+        {mod === "kismi" && (
+          <label className="flex items-center gap-2 text-xs text-ink-2">
+            Onaylanan (saat)
+            <Input className="w-24" inputMode="decimal" value={saatDeger} onChange={(e) => setSaatDeger(e.target.value)} />
+          </label>
+        )}
+        <Input autoFocus placeholder={mod === "red" ? "Ret gerekçesi" : "Kısmi onay gerekçesi"} maxLength={500} value={gerekce} onChange={(e) => setGerekce(e.target.value)} />
+        <div className="flex gap-2">
+          <Button onClick={() => setMod("")}>Vazgeç</Button>
+          {mod === "red" ? (
+            <Button variant="danger" disabled={a.busy || !gerekce.trim()} onClick={() => gonder({ karar: "REDDET", gerekce: gerekce.trim() })}>
+              Reddet
+            </Button>
+          ) : (
+            <Button
+              variant="primary"
+              disabled={a.busy || !gerekce.trim() || !kismiGecerli}
+              onClick={() => gonder({ karar: "ONAYLA", onaylanan_sn: kismiSn, gerekce: gerekce.trim() })}
+            >
+              <Check size={14} /> {kismiGecerli ? `${sure(kismiSn)} onayla` : "Onayla"}
+            </Button>
+          )}
+        </div>
+        {a.error && <div className="text-xs text-critical-ink">{a.error}</div>}
+      </div>
+    );
+  return (
+    <div className="flex flex-col items-end gap-1">
+      <div className="flex justify-end gap-2">
+        <Button disabled={a.busy} onClick={() => setMod("red")}>
+          <X size={14} /> Reddet
+        </Button>
+        <Button disabled={a.busy} onClick={() => setMod("kismi")}>
+          Kısmi
+        </Button>
+        <Button variant="primary" disabled={a.busy} onClick={() => gonder({ karar: "ONAYLA" })}>
+          <Check size={14} /> Tamamını onayla
+        </Button>
+      </div>
+      {a.error && <div className="text-xs text-critical-ink">{a.error}</div>}
+    </div>
+  );
+}

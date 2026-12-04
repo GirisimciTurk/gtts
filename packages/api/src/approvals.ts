@@ -100,3 +100,58 @@ export const Correction = z.object({
 });
 
 export const CorrectionsResponse = z.object({ duzeltmeler: z.array(Correction) });
+
+// ───────────── Fazla çalışma ─────────────
+
+/**
+ * Haftalık 45 saati aşan çalışma (yalnızca Türkiye'deki çalışanlar). Hafta bitince onaylayanın
+ * kuyruğuna düşer; karar verilmemiş ya da karardan sonra hesabı değişmiş haftalar bekler.
+ */
+export const OvertimeQuery = z.object({
+  /** true: kararı kullanıcıya düşen bekleyen haftalar; false: kullanıcının kendi haftaları. */
+  bekleyen: z
+    .enum(["true", "false"])
+    .default("false")
+    .transform((v) => v === "true"),
+  /** Varsayılan: son 8 hafta. */
+  from: z.iso.date().optional(),
+  to: z.iso.date().optional(),
+});
+
+export const OvertimeDecision = z.object({
+  durum: z.enum(["ONAYLANDI", "REDDEDILDI"]),
+  /** Karar anındaki hesaplanan fazla çalışma. */
+  hesaplanan_sn: z.number().int(),
+  onaylanan_sn: z.number().int(),
+  karar_veren: z.string().nullable(),
+  gerekce: z.string().nullable(),
+  karar_zamani: Timestamp,
+});
+
+export const OvertimeWeek = z.object({
+  calisan: Person,
+  /** Pazartesi. */
+  hafta: z.iso.date(),
+  net_calisma_sn: z.number().int(),
+  /** Şu anki hesapla 45 saati aşan süre. */
+  fazla_sn: z.number().int(),
+  karar: OvertimeDecision.nullable(),
+  /** Karar yok ya da karardan sonra hesap değişti. */
+  bekliyor: z.boolean(),
+  karar_verebilir: z.boolean(),
+});
+export type OvertimeWeek = z.infer<typeof OvertimeWeek>;
+
+export const OvertimeListResponse = z.object({ haftalar: z.array(OvertimeWeek) });
+
+export const OvertimeDecisionRequest = z
+  .object({
+    employee_id: z.uuid(),
+    hafta: z.iso.date(),
+    karar: z.enum(["ONAYLA", "REDDET"]),
+    /** Yalnızca ONAYLA: onaylanan süre (sn); verilmezse hesaplananın tamamı. */
+    onaylanan_sn: z.number().int().min(0).optional(),
+    /** Ret ve kısmi onayda zorunlu. */
+    gerekce: z.string().trim().max(500).optional(),
+  })
+  .refine((d) => d.karar === "ONAYLA" || !!d.gerekce, { message: "Ret için gerekçe yazılmalı", path: ["gerekce"] });

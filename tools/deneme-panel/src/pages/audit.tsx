@@ -42,6 +42,8 @@ const ISLEM: Record<string, string> = {
   SAHA_TALEP: "Saha bildirimi",
   SAHA_ONAY: "Saha onayı",
   SAHA_RED: "Saha reddi",
+  FAZLA_CALISMA_ONAY: "Fazla çalışma onayı",
+  FAZLA_CALISMA_RED: "Fazla çalışma reddi",
   GOREV_ATAMA: "Görev atama",
   BORDRO_CIKTISI: "Puantaj çıktısı",
   ZAMAN_RAPORU: "Zaman raporu",
@@ -65,6 +67,7 @@ const HEDEF: Record<string, string> = {
   leave_request: "İzin talebi",
   correction: "Zaman düzeltmesi",
   field_day: "Saha günü",
+  overtime: "Fazla çalışma",
   leave_type: "İzin türü",
   holiday_calendar: "Tatil takvimi",
   org_unit: "Birim",
@@ -78,7 +81,8 @@ const HEDEF: Record<string, string> = {
 };
 const hedefAdi = (h: string) => {
   const [tur, ...geri] = h.split(":");
-  return HEDEF[tur ?? ""] ? `${HEDEF[tur!]}${geri.length && !/^[0-9a-f-]{36}$/.test(geri.join(":")) ? ` · ${geri.join(":")}` : ""}` : h;
+  const ek = geri.filter((x) => !/^[0-9a-f-]{36}$/.test(x)).join(":");
+  return HEDEF[tur ?? ""] ? `${HEDEF[tur!]}${ek ? ` · ${ek}` : ""}` : h;
 };
 const islemAdi = (k: string) => ISLEM[k] ?? k.replace(/_/g, " ").toLocaleLowerCase("tr").replace(/^./, (c) => c.toLocaleUpperCase("tr"));
 

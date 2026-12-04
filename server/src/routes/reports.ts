@@ -24,6 +24,7 @@ import { requireUser, type AuthUser, type UserAuthOptions } from "../auth/user-t
 import { HttpError } from "../http-error.js";
 import { audit } from "../audit.js";
 import { WEEKLY_LIMIT_SN } from "../compute/exceptions.js";
+import { overtimeDecisions, weekApproval } from "./overtime.js";
 import { addDays, businessDayOf } from "../compute/tz.js";
 import { loadPreferences } from "../preferences.js";
 import { xlsx, type Sayfa } from "../reports/xlsx.js";
@@ -69,7 +70,7 @@ export async function payroll(db: Db, ay: string, ofis: string | undefined, now:
   );
   const ids = kisiler.map((k) => k.id);
   if (ids.length === 0) return { ay, kesin: false, kisiler: [] };
-  const [gunler, haftalar, [kuyruk]] = await Promise.all([
+  const [gunler, haftalar, [kuyruk], kararlar] = await Promise.all([
     queryRows<SummaryRow>(
       db,
       sql`SELECT employee_id, is_gunu::text, gun_durumu, gelis, cikis, tahmini_cikis, net_calisma_sn, beklenen_sn,
@@ -94,6 +95,7 @@ export async function payroll(db: Db, ay: string, ofis: string | undefined, now:
       sql`SELECT count(*)::int AS n FROM recompute_queue
           WHERE employee_id = ANY(${sql.param(ids)}::uuid[]) AND is_gunu BETWEEN ${ilk}::date AND ${son}::date`,
     ),
+    overtimeDecisions(db, ids, ilk, son),
   ]);
   // Ay, en geç gün (UTC-12) de 05:00'te kapandıktan ve kuyruk boşaldıktan sonra kesinleşir.
   const kesin = businessDayOf(now, "Etc/GMT+12") > son && (kuyruk?.n ?? 0) === 0;
@@ -104,7 +106,10 @@ export async function payroll(db: Db, ay: string, ofis: string | undefined, now:
     const h = kuralVar
       ? haftalar
           .filter((r) => r.employee_id === k.id)
-          .map((r) => ({ hafta_baslangic: r.hafta, net_calisma_sn: Number(r.net), fazla_sn: Math.max(0, Number(r.net) - WEEKLY_LIMIT_SN) }))
+          .map((r) => {
+            const fazla_sn = Math.max(0, Number(r.net) - WEEKLY_LIMIT_SN);
+            return { hafta_baslangic: r.hafta, net_calisma_sn: Number(r.net), fazla_sn, ...weekApproval(fazla_sn, kararlar.get(`${k.id}|${r.hafta}`)) };
+          })
       : [];
     const sum = (f: (r: SummaryRow) => number | null) => g.reduce((s, r) => s + (f(r) ?? 0), 0);
     const say = (...d: DayStatus[]) => g.filter((r) => d.includes(r.gun_durumu)).length;
@@ -132,6 +137,8 @@ export async function payroll(db: Db, ay: string, ofis: string | undefined, now:
         net_calisma_sn: sum((r) => r.net_calisma_sn),
         beklenen_sn: sum((r) => r.beklenen_sn),
         haftalik_fazla_sn: kuralVar ? h.reduce((s, w) => s + w.fazla_sn, 0) : null,
+        onayli_fazla_sn: kuralVar ? h.reduce((s, w) => s + (w.onayli_fazla_sn ?? 0), 0) : null,
+        onay_bekleyen_hafta: h.filter((w) => w.onay_bekliyor).length,
         tatil_calismasi_sn: sum((r) => r.tatil_calismasi_sn),
         aciklanmamis_sn: sum((r) => r.aciklanmamis_sn),
         izin_gun: say("IZIN") + 0.5 * say("YARIM_GUN_IZIN"),
@@ -149,14 +156,14 @@ const BASLIK = {
   tr: {
     sicil: "Sicil no", ad: "Ad soyad", ofis: "Ofis", tarih: "Tarih", durum: "Gün durumu", gelis: "Geliş", cikis: "Çıkış",
     tahmini: "Çıkış tahmini", gun: "Çalışılan gün", net: "Net çalışma (sa)", beklenen: "Beklenen (sa)",
-    fazla: "Haftalık 45 saati aşan (sa)", tatil: "Tatilde çalışma (sa)", izin: "İzinli gün", rapor: "Raporlu gün",
+    fazla: "Haftalık 45 saati aşan (sa)", onayli: "Onaylı fazla çalışma (sa)", tatil: "Tatilde çalışma (sa)", izin: "İzinli gün", rapor: "Raporlu gün",
     devamsiz: "Devamsız gün", aciklanmamis: "Açıklanmamış (sa, bilgi)", sinir: "11 saat aşıldı", evet: "evet",
     ozet: "Özet", gunluk: "Günlük",
   },
   en: {
     sicil: "Employee no", ad: "Name", ofis: "Office", tarih: "Date", durum: "Day status", gelis: "Arrival", cikis: "Departure",
     tahmini: "Departure estimated", gun: "Days worked", net: "Net work (h)", beklenen: "Expected (h)",
-    fazla: "Over 45 h/week (h)", tatil: "Holiday work (h)", izin: "Leave days", rapor: "Sick days",
+    fazla: "Over 45 h/week (h)", onayli: "Approved overtime (h)", tatil: "Holiday work (h)", izin: "Leave days", rapor: "Sick days",
     devamsiz: "Absent days", aciklanmamis: "Unexplained (h, info)", sinir: "Over 11 h", evet: "yes",
     ozet: "Summary", gunluk: "Daily",
   },
@@ -171,12 +178,12 @@ export function payrollSheet(r: PayrollResponse, gorunum: "ozet" | "gunluk", dil
   if (gorunum === "ozet") {
     return {
       ad: b.ozet,
-      basliklar: [b.sicil, b.ad, b.ofis, b.gun, b.net, b.beklenen, b.fazla, b.tatil, b.izin, b.rapor, b.devamsiz, b.aciklanmamis],
-      bicimler: [null, null, null, "tam", "iki", "iki", "iki", "iki", "bir", "tam", "tam", "iki"],
+      basliklar: [b.sicil, b.ad, b.ofis, b.gun, b.net, b.beklenen, b.fazla, b.onayli, b.tatil, b.izin, b.rapor, b.devamsiz, b.aciklanmamis],
+      bicimler: [null, null, null, "tam", "iki", "iki", "iki", "iki", "iki", "bir", "tam", "tam", "iki"],
       satirlar: r.kisiler.map((k) => {
         const t = k.toplam;
         return [k.crm_personel_id, k.ad_soyad, k.ofis, t.calisilan_gun, saat(t.net_calisma_sn), saat(t.beklenen_sn), saat(t.haftalik_fazla_sn),
-          saat(t.tatil_calismasi_sn), t.izin_gun, t.raporlu_gun, t.devamsiz_gun, saat(t.aciklanmamis_sn)];
+          saat(t.onayli_fazla_sn), saat(t.tatil_calismasi_sn), t.izin_gun, t.raporlu_gun, t.devamsiz_gun, saat(t.aciklanmamis_sn)];
       }),
     };
   }

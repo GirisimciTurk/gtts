@@ -85,15 +85,17 @@ describe.skipIf(!url)("GET /crm-reports/payroll", () => {
     const ali = r.kisiler.find((k: { crm_personel_id: string }) => k.crm_personel_id === "ali");
     expect(ali.gunler.map((g: { tarih: string }) => g.tarih)).not.toContain("2026-09-28");
     expect(ali.haftalar).toEqual([
-      { hafta_baslangic: "2026-09-28", net_calisma_sn: 50 * SAAT, fazla_sn: 5 * SAAT },
-      { hafta_baslangic: "2026-10-05", net_calisma_sn: 45 * SAAT, fazla_sn: 0 },
-      { hafta_baslangic: "2026-10-12", net_calisma_sn: 0, fazla_sn: 0 },
+      { hafta_baslangic: "2026-09-28", net_calisma_sn: 50 * SAAT, fazla_sn: 5 * SAAT, onayli_fazla_sn: null, onay_bekliyor: true },
+      { hafta_baslangic: "2026-10-05", net_calisma_sn: 45 * SAAT, fazla_sn: 0, onayli_fazla_sn: null, onay_bekliyor: false },
+      { hafta_baslangic: "2026-10-12", net_calisma_sn: 0, fazla_sn: 0, onayli_fazla_sn: null, onay_bekliyor: false },
     ]);
     expect(ali.toplam).toEqual({
       calisilan_gun: 12,
       net_calisma_sn: (2 * 10 + 5 * 9 + 5 * 12) * SAAT,
       beklenen_sn: 16 * 9 * SAAT,
       haftalik_fazla_sn: 5 * SAAT,
+      onayli_fazla_sn: 0,
+      onay_bekleyen_hafta: 1,
       tatil_calismasi_sn: 0,
       aciklanmamis_sn: 16 * 600,
       izin_gun: 1.5,
@@ -119,10 +121,10 @@ describe.skipIf(!url)("GET /crm-reports/payroll", () => {
     const satirlar = ozet.body.replace(/^﻿/, "").trimEnd().split("\r\n");
     expect(ozet.body.startsWith("﻿")).toBe(true);
     expect(satirlar[0]).toBe(
-      "Sicil no;Ad soyad;Ofis;Çalışılan gün;Net çalışma (sa);Beklenen (sa);Haftalık 45 saati aşan (sa);Tatilde çalışma (sa);İzinli gün;Raporlu gün;Devamsız gün;Açıklanmamış (sa, bilgi)",
+      "Sicil no;Ad soyad;Ofis;Çalışılan gün;Net çalışma (sa);Beklenen (sa);Haftalık 45 saati aşan (sa);Onaylı fazla çalışma (sa);Tatilde çalışma (sa);İzinli gün;Raporlu gün;Devamsız gün;Açıklanmamış (sa, bilgi)",
     );
-    expect(satirlar).toContain('ali;"Ali; Yılmaz";İstanbul;12;125,00;144,00;5,00;0,00;1,5;1;1;2,67');
-    expect(satirlar.find((s) => s.startsWith("john;"))).toBe("john;John Smith;Boston;5;50,00;45,00;;0,00;0;0;0;0,83");
+    expect(satirlar).toContain('ali;"Ali; Yılmaz";İstanbul;12;125,00;144,00;5,00;0,00;0,00;1,5;1;1;2,67');
+    expect(satirlar.find((s) => s.startsWith("john;"))).toBe("john;John Smith;Boston;5;50,00;45,00;;;0,00;0;0;0;0,83");
 
     await pool.query(`INSERT INTO employee_preferences (employee_id, dil, bolge, saat_sistemi, para_birimi, hafta_baslangici) VALUES ($1, 'en', 'en-US', 12, 'USD', 0)`, [id.muh]);
     const gunluk = await get("muh", "ay=2026-10&format=csv&gorunum=gunluk&ofis=IST", ["MUHASEBE"]);
@@ -165,7 +167,7 @@ describe.skipIf(!url)("GET /crm-reports/payroll", () => {
     // Ali ikinci satırda (ada göre sıralı): adındaki ; korunur, net 125 sa iki ondalık biçimli sayı.
     expect(ozet).toContain('<c r="B2" t="inlineStr"><is><t xml:space="preserve">Ali; Yılmaz</t></is></c>');
     expect(ozet).toContain('<c r="E2" s="4"><v>125</v></c>');
-    expect(ozet).toContain('<c r="I2" s="3"><v>1.5</v></c>');
+    expect(ozet).toContain('<c r="J2" s="3"><v>1.5</v></c>');
     // John için haftalık kural yok: hücre boş bırakılır.
     expect(ozet).not.toMatch(/<c r="G3"/);
     const gunluk = dosyalar.get("xl/worksheets/sheet2.xml")!;

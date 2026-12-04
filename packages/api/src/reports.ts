@@ -36,6 +36,10 @@ export const PayrollWeek = z.object({
   hafta_baslangic: z.iso.date(),
   net_calisma_sn: z.number().int(),
   fazla_sn: z.number().int(),
+  /** Yöneticinin onayladığı fazla çalışma (en çok fazla_sn); karar verilmemişse null. */
+  onayli_fazla_sn: z.number().int().nullable(),
+  /** Fazla çalışma var ve karar bekliyor (verilmedi ya da karardan sonra hesap değişti). */
+  onay_bekliyor: z.boolean(),
 });
 
 export const PayrollEmployee = z.object({
@@ -53,6 +57,10 @@ export const PayrollEmployee = z.object({
     beklenen_sn: z.number().int(),
     /** Haftalık 45 saati aşan süre; kural uygulanmıyorsa null. */
     haftalik_fazla_sn: z.number().int().nullable(),
+    /** Onaylanan fazla çalışma; kural uygulanmıyorsa null. Kararı bekleyen haftalar sayılmaz. */
+    onayli_fazla_sn: z.number().int().nullable(),
+    /** Fazla çalışması kararı bekleyen hafta sayısı. */
+    onay_bekleyen_hafta: z.number().int(),
     tatil_calismasi_sn: z.number().int(),
     aciklanmamis_sn: z.number().int(),
     izin_gun: z.number(),
