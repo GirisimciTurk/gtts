@@ -389,6 +389,9 @@ async function main() {
     }
   });
 
+  // İlk aktarımdan sonra personel GTTS'te yönetilir: organizasyon dosyasındaki eski liste (silinen ya da
+  // e-postası değişen kişiler) GTTS'ten ilk liste gelene kadar bile giriş yapamasın.
+  if (API_URL && DATA && existsSync(file("ilk-aktarim-tamam"))) USERS.clear();
   crm.listen(CRM_PORT, CRM_HOST);
   console.log(`sahte CRM:  ${ISSUER}  (${USERS.size} kullanıcı${DATA ? "" : `: ${[...USERS.keys()].join(", ")}, şifre: ${PASSWORD}`})`);
 
