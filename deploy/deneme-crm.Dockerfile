@@ -1,6 +1,6 @@
 # Deneme CRM'i imajı (tools/dev-crm + tools/deneme-panel). Bağlam: depo kökü. Yalnızca deneme ortamında
 # (compose profili "deneme").
-FROM node:24-alpine AS panel
+FROM node:24-alpine3.23@sha256:5628fc5dfc8988bba1d56977ef27a39c4d42e3f33f6cf59c207e19e1379c8b35 AS panel
 WORKDIR /app
 RUN corepack enable
 COPY package.json pnpm-workspace.yaml pnpm-lock.yaml tsconfig.base.json ./
@@ -10,7 +10,7 @@ RUN pnpm install --frozen-lockfile --filter @gtts/deneme-panel...
 COPY tools/deneme-panel tools/deneme-panel
 RUN pnpm --filter @gtts/deneme-panel build
 
-FROM node:24-alpine
+FROM node:24-alpine3.23@sha256:5628fc5dfc8988bba1d56977ef27a39c4d42e3f33f6cf59c207e19e1379c8b35
 WORKDIR /app
 RUN corepack enable
 COPY package.json pnpm-workspace.yaml pnpm-lock.yaml tsconfig.base.json ./

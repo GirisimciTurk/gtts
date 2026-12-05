@@ -1,0 +1,65 @@
+# Deneme ortamına kurulum: main'de CI başarıyla bitince Zaman Servisi deploy/kur.sh ile kurulur (sağlıksız
+# açılırsa önceki sürüme döner), sonra o çalışmanın Windows ajanı paket deposuna konur (ajanlar kendini
+# günceller). Elle de çalıştırılabilir.
+#
+# Gerekenler (Settings → Secrets and variables → Actions; README → Kurulum):
+#   gizli     GTTS_DEPLOY_SSH_KEY       sunucuya kurulum için ssh gizli anahtarı (yalnızca bu iş için)
+#   değişken  GTTS_DEPLOY_HOST          ör. root@179.67.227.16
+#   değişken  GTTS_DEPLOY_ALAN          ör. 179-67-227-16.sslip.io
+#   değişken  GTTS_DEPLOY_KNOWN_HOSTS   ssh-keyscan çıktısı (sunucunun ana anahtarı; ortadaki adama karşı)
+# Gizli yoksa iş bir not yazıp geçer.
+name: Kurulum (deneme ortamı)
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: kurulum
+  cancel-in-progress: false
+
+jobs:
+  kur:
+    name: Zaman Servisi ve Windows ajanı
+    if: github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
+    runs-on: ubuntu-latest
+    env:
+      GTTS_SUNUCU: ${{ vars.GTTS_DEPLOY_HOST }}
+      GTTS_ALAN: ${{ vars.GTTS_DEPLOY_ALAN }}
+      GTTS_SSH: ssh -i ~/.ssh/gtts_kurulum
+      GH_TOKEN: ${{ github.token }}
+      COMMIT: ${{ github.event.workflow_run.head_sha || github.sha }}
+      CALISMA: ${{ github.event.workflow_run.id }}
+    steps:
+      - name: Kurulum anahtarı
+        id: anahtar
+        env:
+          ANAHTAR: ${{ secrets.GTTS_DEPLOY_SSH_KEY }}
+          BILINEN: ${{ vars.GTTS_DEPLOY_KNOWN_HOSTS }}
+        run: |
+          if [ -z "$ANAHTAR" ] || [ -z "$BILINEN" ] || [ -z "$GTTS_SUNUCU" ] || [ -z "$GTTS_ALAN" ]; then
+            echo "::notice::GTTS_DEPLOY_SSH_KEY gizi ya da GTTS_DEPLOY_* değişkenleri yok: kurulum atlandı (README → Kurulum)"
+            echo "var=0" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$ANAHTAR" > ~/.ssh/gtts_kurulum && chmod 600 ~/.ssh/gtts_kurulum
+          printf '%s\n' "$BILINEN" > ~/.ssh/known_hosts
+          echo "var=1" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v7
+        if: steps.anahtar.outputs.var == '1'
+        with:
+          fetch-depth: 0 # geri dönüş için önceki commit'in kaynağı
+      - name: Zaman Servisi
+        if: steps.anahtar.outputs.var == '1'
+        run: deploy/kur.sh --ci-beklemeden "$COMMIT"
+      - name: Windows ajanı (paket deposu)
+        if: steps.anahtar.outputs.var == '1'
+        run: deploy/depo-yayinla.sh --deneme ${CALISMA:+-r "$CALISMA"} "$GTTS_SUNUCU:/opt/gtts/deploy/depo"

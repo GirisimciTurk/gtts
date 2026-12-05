@@ -102,6 +102,40 @@ docker compose up -d rustfs && docker compose run --rm bucket-init   # kova, nes
 docker compose up -d
 ```
 
+### Güncelleme ve geri dönüş
+
+Yeni sürüm yönetici bilgisayarından (ya da CI'dan, aşağıda) kurulur:
+
+```sh
+GTTS_SUNUCU=root@<sunucu> GTTS_ALAN=<alan> GTTS_SSH="ssh -i ~/.ssh/<anahtar>" deploy/kur.sh [COMMIT]
+```
+
+Betik commit'in CI'ı başarılı değilse kurmaz; kaynağı `/opt/gtts`'e açar, `.env`'e `GTTS_SURUM=<commit>`
+yazar, imajları bu etiketle derler (`gtts-server:<commit>`) ve servisleri yeniden başlatır. `/health`
+yanıtında yeni commit 3 dakika içinde "ok" görünmezse günlükleri yazar ve önceki commit'e döner (önceki
+imaj önbellekte). Son üç sürümün imajı saklanır. Migration'lar geri alınmaz; bu yüzden her migration
+bir önceki sürümün koduyla da çalışmalı: sütun ve tablo eklenir, kaldırma bir sonraki sürüme bırakılır.
+
+Dış imajlar (`postgres`, `caddy`, `redis`, `rustfs`, `clamav`, Dockerfile'lardaki `node`) özetle
+sabitlidir; Dependabot haftada bir güncelleme PR'ı açar (`.github/dependabot.yml`), bağımlılıklardaki
+bilinen açıklar "Güvenlik taraması" iş akışında (`cargo audit`, `pnpm audit`) her push'ta ve haftada
+bir denetlenir.
+
+CI'dan kurulum (`.github/workflows/kurulum.yml`): main'de CI başarıyla bitince deneme ortamına kurar ve o
+derlemenin Windows ajanını depoya koyar. Kurulum için ayrı bir ssh anahtarı üretilip sunucuya eklenir,
+gizli yarısı GitHub'a konur:
+
+```sh
+ssh-keygen -t ed25519 -N '' -f gtts_kurulum -C gtts-kurulum
+ssh-copy-id -i gtts_kurulum.pub root@<sunucu>
+gh secret set GTTS_DEPLOY_SSH_KEY < gtts_kurulum && rm gtts_kurulum
+gh variable set GTTS_DEPLOY_HOST --body root@<sunucu>
+gh variable set GTTS_DEPLOY_ALAN --body <alan>
+gh variable set GTTS_DEPLOY_KNOWN_HOSTS --body "$(ssh-keyscan -t ed25519 <sunucu-ip>)"
+```
+
+Gizli yokken iş bir not yazıp geçer.
+
 ### Ek deposu hesapları
 
 Uygulama kök anahtarla çalışmaz: kilitli eki silebilecek yetki yalnızca ayrı imha hesabındadır.

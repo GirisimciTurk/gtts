@@ -3,12 +3,16 @@
 # 4. aşamadan önce sunucu 8 GB'a yükseltilince sınırlar gevşetilir.
 #
 # Kullanım:  cp .env.example .env  →  değerleri doldur  →  docker compose up -d
+#
+# Dış imajlar özetle (sha256) sabitlidir: aynı etiket yeniden yayımlansa da kurulum değişmez; yenilerini
+# Dependabot önerir (.github/dependabot.yml). Yerel imajlar kurulan commit'le etiketlenir
+# (gtts-server:<commit>, deploy/kur.sh .env'e GTTS_SURUM yazar): geri dönüşte yeniden derlenmez.
 
 name: gtts
 
 services:
   postgres:
-    image: postgres:16-alpine
+    image: postgres:16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
     restart: unless-stopped
     environment:
       POSTGRES_DB: gtts
@@ -29,6 +33,7 @@ services:
   # Şemayı uygular ve çıkar. Tablo sahibi olarak (gtts_owner) çalışır.
   migrate:
     build: { context: .., dockerfile: deploy/server.Dockerfile }
+    image: gtts-server:${GTTS_SURUM:-yerel}
     command: ["node", "server/dist/db/migrate.js"]
     environment:
       MIGRATION_DATABASE_URL: postgres://gtts_owner:${POSTGRES_OWNER_PASSWORD}@postgres:5432/gtts
@@ -39,11 +44,14 @@ services:
 
   server:
     build: { context: .., dockerfile: deploy/server.Dockerfile }
+    image: gtts-server:${GTTS_SURUM:-yerel}
     restart: unless-stopped
     environment:
       DATABASE_URL: postgres://gtts_app_user:${GTTS_APP_PASSWORD}@postgres:5432/gtts
       PORT: 8080
       LOG_LEVEL: info
+      # Kurulan commit (deploy/kur.sh yazar); /health yanıtında görünür.
+      GTTS_SURUM: ${GTTS_SURUM:-}
       CRM_JWKS_URL: ${CRM_JWKS_URL:-}
       CRM_ISSUER: ${CRM_ISSUER:-}
       JOBS_ENABLED: "true"
@@ -88,6 +96,7 @@ services:
   # Ek kovasını nesne kilidi açık olarak oluşturur (yoksa) ve çıkar.
   bucket-init:
     build: { context: .., dockerfile: deploy/server.Dockerfile }
+    image: gtts-server:${GTTS_SURUM:-yerel}
     command: ["node", "server/dist/tools/attachment-bucket.js"]
     environment:
       S3_ENDPOINT: http://rustfs:9000
@@ -105,6 +114,7 @@ services:
   # anahtarına şifreli, BACKUP_HOST_DIR'e. Ofisteki cihaz oradan rsync ile çeker (deploy/ofis/yedek-cek.sh).
   backup:
     build: { context: .., dockerfile: deploy/server.Dockerfile }
+    image: gtts-server:${GTTS_SURUM:-yerel}
     command: ["node", "server/dist/tools/backup.js"]
     restart: unless-stopped
     environment:
@@ -127,7 +137,7 @@ services:
     mem_limit: 256m
 
   caddy:
-    image: caddy:2-alpine
+    image: caddy:2-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
     restart: unless-stopped
     environment:
       GTTS_DOMAIN: ${GTTS_DOMAIN:?}
@@ -146,7 +156,7 @@ services:
     mem_limit: 64m
 
   redis:
-    image: redis:7-alpine
+    image: redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
     restart: unless-stopped
     command: ["redis-server", "--maxmemory", "96mb", "--maxmemory-policy", "noeviction", "--appendonly", "yes"]
     volumes:
@@ -154,7 +164,7 @@ services:
     mem_limit: 128m
 
   rustfs:
-    image: rustfs/rustfs:1.0.7
+    image: rustfs/rustfs:1.0.7@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c
     restart: unless-stopped
     environment:
       RUSTFS_VOLUMES: /data
@@ -170,7 +180,7 @@ services:
     mem_limit: 512m
 
   clamav:
-    image: clamav/clamav:1.5-debian13-slim
+    image: clamav/clamav:1.5-debian13-slim@sha256:5d5e5c417136d53eb326985c8cb7b39427e8cd70f1d8d1ab039622d80322e7cf
     restart: unless-stopped
     volumes:
       - clamavdb:/var/lib/clamav
@@ -185,6 +195,7 @@ services:
   deneme-crm:
     profiles: ["deneme"]
     build: { context: .., dockerfile: deploy/deneme-crm.Dockerfile }
+    image: gtts-deneme-crm:${GTTS_SURUM:-yerel}
     restart: unless-stopped
     environment:
       DEV_DIR: /data

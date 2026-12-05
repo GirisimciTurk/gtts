@@ -19,7 +19,7 @@ export const healthRoutes = (db: Db): FastifyPluginAsyncZod =>
         }
         return reply
           .code(veritabani ? 200 : 503)
-          .send({ durum: veritabani ? "ok" : "bozuk", veritabani, surum: SERVICE_VERSION });
+          .send({ durum: veritabani ? "ok" : "bozuk", veritabani, surum: SERVICE_VERSION, commit: process.env.GTTS_SURUM || null });
       },
     );
   };

@@ -17,5 +17,7 @@ export const HealthResponse = z.object({
   durum: z.enum(["ok", "bozuk"]),
   veritabani: z.boolean(),
   surum: z.string(),
+  /** Kurulu commit (deploy/kur.sh yazar, GTTS_SURUM); geliştirmede null. */
+  commit: z.string().nullable(),
 });
 export type HealthResponse = z.infer<typeof HealthResponse>;

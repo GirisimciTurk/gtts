@@ -1,0 +1,39 @@
+# Bilinen güvenlik açıkları (RustSec veritabanı, npm danışma kayıtları): her push ve PR'da ve haftada bir
+# (yeni açıklanan açıklar kod değişmeden de çıkar). Açık bulunursa iş kırmızı olur; bakımı bırakılmış ya
+# da geri çekilmiş paket uyarıları yalnızca yazılır.
+name: Güvenlik taraması
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "0 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  rust:
+    name: Ajan bağımlılıkları (cargo audit)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-audit
+      - run: cargo audit
+        working-directory: agent
+
+  npm:
+    name: Sunucu ve panel bağımlılıkları (pnpm audit)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      # Yalnızca çalışırken yüklenen paketler; yüksek ve kritik açıklar işi kırar.
+      - run: pnpm audit --prod --audit-level high

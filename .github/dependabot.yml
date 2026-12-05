@@ -1,0 +1,46 @@
+# Bağımlılık güncellemeleri: haftada bir (pazartesi sabahı), küçük ve yama sürümleri ekosistem başına tek
+# PR'da toplanır; ana sürümler ayrı PR olur. Açık düzeltmeleri (security updates) depo ayarından açılır.
+# Veritabanı (postgres) ve Node ana sürümleri elle yükseltilir: yedekteki pg_dump ile aynı ana sürüm
+# olmalı (deploy/server.Dockerfile).
+version: 2
+updates:
+  - package-ecosystem: cargo
+    directory: /agent
+    schedule: { interval: weekly, day: monday, time: "06:00", timezone: Europe/Istanbul }
+    open-pull-requests-limit: 5
+    groups:
+      rust:
+        patterns: ["*"]
+        update-types: [minor, patch]
+
+  - package-ecosystem: npm
+    directory: /
+    schedule: { interval: weekly, day: monday, time: "06:00", timezone: Europe/Istanbul }
+    open-pull-requests-limit: 5
+    groups:
+      npm:
+        patterns: ["*"]
+        update-types: [minor, patch]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly, day: monday, time: "06:00", timezone: Europe/Istanbul }
+    groups:
+      actions:
+        patterns: ["*"]
+
+  # Dockerfile tabanları ve compose'daki sabit özetler (deploy/docker-compose.yml).
+  - package-ecosystem: docker
+    directory: /deploy
+    schedule: { interval: weekly, day: monday, time: "06:00", timezone: Europe/Istanbul }
+    ignore:
+      - dependency-name: node
+        update-types: [version-update:semver-major]
+  - package-ecosystem: docker-compose
+    directory: /deploy
+    schedule: { interval: weekly, day: monday, time: "06:00", timezone: Europe/Istanbul }
+    ignore:
+      - dependency-name: postgres
+        update-types: [version-update:semver-major]
+      - dependency-name: redis
+        update-types: [version-update:semver-major]
