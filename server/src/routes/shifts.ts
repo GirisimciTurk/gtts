@@ -23,8 +23,8 @@ import { requireUser, type UserAuthOptions } from "../auth/user-token.js";
 import { covers, hasAny } from "../auth/permissions.js";
 import { HttpError } from "../http-error.js";
 import { audit } from "../audit.js";
-import { addDays, businessDayOf, businessDayWindow } from "../compute/tz.js";
-import { enqueueDays } from "../compute/queue.js";
+import { addDays, businessDayOf } from "../compute/tz.js";
+import { enqueueDates, REQUEUE } from "../compute/queue.js";
 
 const errors = { 400: ErrorResponse, 401: ErrorResponse, 403: ErrorResponse, 404: ErrorResponse, 409: ErrorResponse, 503: ErrorResponse };
 const security = [{ crmKullanici: [] }];
@@ -141,7 +141,7 @@ export const shiftRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPlugin
               SELECT a.employee_id, a.tarih FROM shift_assignments a
               JOIN daily_summaries s ON s.employee_id = a.employee_id AND s.is_gunu = a.tarih
               WHERE a.shift_id = ${o.id}
-              ON CONFLICT (employee_id, is_gunu) DO UPDATE SET eklenme = clock_timestamp()`);
+              ON CONFLICT (employee_id, is_gunu) DO UPDATE SET ${REQUEUE}`);
           }
           await audit(tx, u.employeeId, "VARDIYA_SABLONU_DUZENLE", `shift_template:${o.id}`, { onceki: o, degisiklik: b });
           return res.rows[0]!;
@@ -236,7 +236,7 @@ export const shiftRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPlugin
                     WHERE shift_assignments.shift_id IS DISTINCT FROM EXCLUDED.shift_id`);
             n += res.rowCount ?? 0;
             const bugun = businessDayOf(new Date(), p.saat_dilimi);
-            await enqueueDays(tx, p.id, tarihler.filter((t) => t < bugun).map((t) => businessDayWindow(t, p.saat_dilimi).baslangic));
+            await enqueueDates(tx, p.id, tarihler.filter((t) => t < bugun));
           }
           await audit(tx, u.employeeId, "VARDIYA_ATAMA", `employees:${kisiler.length}`, {
             islem: b.islem,

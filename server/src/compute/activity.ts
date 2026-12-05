@@ -12,6 +12,16 @@ export const SHORT_BREAK_MS = 15 * 60 * 1000;
 /** Geliş kuralı: olaydan sonraki 10 dakikada en az 2 dakika aktiflik. */
 export const ARRIVAL_WINDOW_MS = 10 * 60 * 1000;
 export const ARRIVAL_MIN_ACTIVE_MS = 2 * 60 * 1000;
+/**
+ * Gün sınırını (yerel 05:00) aşan çalışma kümesinin sınırın bir yanında en fazla bu kadar kalan kısmı
+ * öbür yandaki güne katılır: 05:20'de biten gece çalışması önceki güne, 03:00'te başlayan gün sonraki güne.
+ */
+export const CARRYOVER_MAX_MS = 2 * 60 * 60 * 1000;
+/**
+ * Bir iş gününün etkin sınırları nominal pencereden en fazla CARRYOVER_MAX_MS kayar; sınırı bulmak için
+ * pencerenin iki yanında bu kadar daha olay okunur ve bu aralıktaki değişiklik komşu günü de yeniden hesaplatır.
+ */
+export const BOUNDARY_REACH_MS = CARRYOVER_MAX_MS + SHORT_BREAK_MS;
 
 export interface RawEvent {
   deviceId: string;
@@ -91,6 +101,48 @@ export function allRuns(events: readonly RawEvent[], asOf: Date): ActiveRun[] {
   return [...byDevice.values()].flatMap((list) => deviceRuns(list, asOf));
 }
 
+/** Sıralı ve birleşik aralıkları, aralarında 15 dakikadan kısa boşluk olanlar bir arada, kümelere ayırır. */
+function toClusters(merged: readonly Interval[]): Interval[][] {
+  const clusters: Interval[][] = [];
+  for (const m of merged) {
+    const current = clusters[clusters.length - 1];
+    const last = current?.[current.length - 1];
+    if (current && last && m.baslangic.getTime() - last.bitis.getTime() <= SHORT_BREAK_MS) current.push(m);
+    else clusters.push([m]);
+  }
+  return clusters;
+}
+
+/**
+ * İki iş günü arasındaki etkin sınır. Nominal sınır (yerel 05:00) bir çalışma kümesinin ortasına
+ * düşerse küme bölünmez:
+ * - Sınırdan sonraki kısım en fazla 2 saatse ve önceki kısımdan uzun değilse küme önceki güne yazılır
+ *   (gece 22:00–05:20 çalışması ertesi günün 05:00 gelişi olmaz): sınır kümenin sonudur.
+ * - Sınırdan önceki kısım en fazla 2 saatse ve sonraki kısımdan kısaysa küme sonraki güne yazılır
+ *   (03:00'te başlayıp 10:00'a süren gün): sınır kümenin başıdır.
+ * - Kümenin iki yanı da 2 saatten uzunsa sınır yerinde kalır, küme iki güne bölünür.
+ * Komşu iki gün aynı olaylardan aynı sınırı bulur; süre iki güne birden yazılmaz.
+ */
+export function dayBoundary(runs: readonly ActiveRun[], sinir: Date): Date {
+  const t = sinir.getTime();
+  for (const c of toClusters(union(runs))) {
+    const start = c[0]!.baslangic.getTime();
+    const end = c[c.length - 1]!.bitis.getTime();
+    if (start >= t || end <= t) continue;
+    const once = t - start;
+    const sonra = end - t;
+    if (sonra <= CARRYOVER_MAX_MS && sonra <= once) return new Date(end);
+    if (once <= CARRYOVER_MAX_MS && once < sonra) return new Date(start);
+    return sinir;
+  }
+  return sinir;
+}
+
+/** İş günü penceresinin, sınırı aşan çalışma kümelerine göre kaydırılmış hâli (bkz. dayBoundary). */
+export function effectiveWindow(runs: readonly ActiveRun[], window: Interval): Interval {
+  return { baslangic: dayBoundary(runs, window.baslangic), bitis: dayBoundary(runs, window.bitis) };
+}
+
 export interface WorkDay {
   /** Geliş: ilk gerçek çalışma kümesinin başı. */
   gelis: Date;
@@ -107,7 +159,8 @@ export interface WorkDay {
 }
 
 /**
- * Bir iş günü penceresindeki aktif aralıklardan geliş ve çıkışı bulur.
+ * Bir iş günü penceresindeki aktif aralıklardan geliş ve çıkışı bulur. Pencere, sınırı aşan
+ * çalışmaya göre kaydırılmış etkin penceredir (effectiveWindow).
  *
  * Aralarında 15 dakikadan kısa boşluk olan aktif aralıklar bir küme oluşturur. Kümenin ilk
  * 10 dakikasında en az 2 dakika aktiflik yoksa küme sahte uyanma sayılır ve atılır (gece
@@ -119,20 +172,15 @@ export function workDay(runs: readonly ActiveRun[], window: Interval): WorkDay |
   const inWindow = runs
     .flatMap((r) => {
       const c = intersect(r, window);
-      return c ? [{ ...r, ...c }] : [];
+      // Pencere sonunda kesilen aralık sonraki güne sürer: bu günün çıkışı "sürüyor" sayılmaz.
+      return c ? [{ ...r, ...c, kesildi: c.bitis < r.bitis }] : [];
     })
     .sort((a, b) => a.baslangic.getTime() - b.baslangic.getTime());
   const merged = union(inWindow);
   if (merged.length === 0) return null;
 
   // Kısa aralarla ayrılan aktif aralıkları kümelere ayır.
-  const clusters: Interval[][] = [];
-  for (const m of merged) {
-    const current = clusters[clusters.length - 1];
-    const last = current?.[current.length - 1];
-    if (current && last && m.baslangic.getTime() - last.bitis.getTime() <= SHORT_BREAK_MS) current.push(m);
-    else clusters.push([m]);
-  }
+  const clusters = toClusters(merged);
 
   const real = clusters.filter((c) => {
     const start = c[0]!.baslangic;
@@ -150,7 +198,7 @@ export function workDay(runs: readonly ActiveRun[], window: Interval): WorkDay |
 
   // Çıkışı belirleyen cihaz aralıkları (birden çok cihaz aynı anda bitebilir).
   const ending = inWindow.filter((r) => r.bitis.getTime() === cikis.getTime());
-  const devamEdiyor = ending.some((r) => r.son === "DEVAM" && r.bitis.getTime() !== window.bitis.getTime());
+  const devamEdiyor = ending.some((r) => r.son === "DEVAM" && !r.kesildi && r.bitis.getTime() !== window.bitis.getTime());
   const tahminiCikis = !devamEdiyor && ending.length > 0 && ending.every((r) => r.son === "TAHMINI");
   const gelisOfisi = inWindow.find((r) => r.baslangic.getTime() === gelis.getTime())?.officeId ?? null;
 

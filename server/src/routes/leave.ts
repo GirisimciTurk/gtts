@@ -130,7 +130,7 @@ async function enqueueRange(db: Pick<Db, "execute">, employeeId: string, a: Date
   const times: Date[] = [];
   for (let t = a.getTime(); t < b.getTime() && times.length <= MAX_DAYS + 1; t += DAY_MS) times.push(new Date(t));
   times.push(new Date(b.getTime() - 1));
-  await enqueueDays(db, employeeId, times);
+  await enqueueDays(db, employeeId, times, false);
 }
 
 export async function leaveBalance(db: Db, employeeId: string) {

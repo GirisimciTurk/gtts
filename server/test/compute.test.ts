@@ -287,6 +287,93 @@ describe("günlük hesaplama", () => {
   });
 });
 
+describe("gün sınırı (05:00)", () => {
+  const YARIN = "2026-12-02"; // Çarşamba
+  /** (a, b) arasında 5 dakikada bir HEARTBEAT. */
+  const nabiz = (a: Date, b: Date): RawEvent[] => {
+    const out: RawEvent[] = [];
+    for (let t = a.getTime() + 5 * 60_000; t < b.getTime(); t += 5 * 60_000) out.push({ deviceId: "d1", tip: "HEARTBEAT", zaman: new Date(t), officeId: 1 });
+    return out;
+  };
+  // 1 Aralık 22:00 – 2 Aralık 05:20 kesintisiz.
+  const gece = [ev("UNLOCK", "22:00"), ...nabiz(at("22:00"), at("05:20", YARIN)), ev("LOCK", "05:20", YARIN)];
+  const tatil = (date: string) => dayCalendar(date, businessDayWindow(date, TZ), emp, [{ kapsam: "TAM", baslangicSaati: null }], [], []);
+
+  it("05:00'i az aşan gece çalışması önceki günün çıkışını uzatır; ertesi gün çalışılmış sayılmaz", () => {
+    // Kapanmış gün pencere sonundan sınır payı kadar sonrasına kadar okunur.
+    const dun = computeDay(input({ events: gece, asOf: at("07:15", YARIN) })).totals;
+    expect(dun.gelis).toEqual(at("22:00"));
+    expect(dun.cikis).toEqual(at("05:20", YARIN));
+    expect(dun.mesaiSn).toBe(7 * H + 20 * M);
+    expect(dun.tahminiCikis).toBe(false);
+
+    const bugun = computeDay(input({ date: YARIN, events: gece, asOf: at("09:00", YARIN) }));
+    expect(bugun.totals.gelis).toBeNull();
+    expect(bugun.entries).toHaveLength(0);
+    expect(bugun.totals.beklenenSn).toBe(9 * H);
+  });
+
+  it("ertesi gün tatilse orada tatil çalışması doğmaz; tatil gecesinin taşan kısmı tatilde sayılır", () => {
+    const bugun = computeDay(input({ date: YARIN, calendar: tatil(YARIN), events: gece, asOf: at("09:00", YARIN) })).totals;
+    expect(bugun.gunDurumu).toBe("TATIL");
+    expect(bugun.gelis).toBeNull();
+    expect(bugun.tatilCalismasiSn).toBe(0);
+
+    const tatilGecesi = computeDay(input({ calendar: tatil(GUN), events: gece, asOf: at("07:15", YARIN) })).totals;
+    expect(tatilGecesi.tatilCalismasiSn).toBe(7 * H + 20 * M);
+  });
+
+  it("gün sürerken sınırı aşan çalışma sürüyorsa yeni gün henüz başlamamıştır", () => {
+    const suren = [ev("UNLOCK", "22:00"), ...nabiz(at("22:00"), at("05:40", YARIN))];
+    const bugun = computeDay(input({ date: YARIN, events: suren, asOf: at("05:42", YARIN) })).totals;
+    expect(bugun.gelis).toBeNull();
+    const dun = computeDay(input({ events: suren, asOf: at("05:42", YARIN) })).totals;
+    expect(dun.cikis).toEqual(at("05:42", YARIN));
+  });
+
+  it("03:00'te başlayıp süren çalışma sonraki günün gelişidir, önceki güne yazılmaz", () => {
+    const erken = [ev("UNLOCK", "03:00", YARIN), ...nabiz(at("03:00", YARIN), at("10:00", YARIN)), ev("LOCK", "10:00", YARIN)];
+    const events = [...normalDay, ...erken];
+    const dun = computeDay(input({ events, asOf: at("07:15", YARIN) })).totals;
+    expect(dun.gelis).toEqual(at("08:47"));
+    expect(dun.cikis).toEqual(at("18:00"));
+    const bugun = computeDay(input({ date: YARIN, events, asOf: at("12:00", YARIN) })).totals;
+    expect(bugun.gelis).toEqual(at("03:00", YARIN));
+    expect(bugun.cikis).toEqual(at("10:00", YARIN));
+    expect(bugun.mesaiSn).toBe(7 * H);
+  });
+
+  it("sınırın iki yanında da 2 saatten uzun süren çalışma 05:00'te bölünür", () => {
+    const uzun = [ev("UNLOCK", "01:00", YARIN), ...nabiz(at("01:00", YARIN), at("09:00", YARIN)), ev("LOCK", "09:00", YARIN)];
+    const dun = computeDay(input({ events: uzun, asOf: at("07:15", YARIN) })).totals;
+    expect(dun.gelis).toEqual(at("01:00", YARIN));
+    expect(dun.cikis).toEqual(at("05:00", YARIN));
+    expect(dun.devamEdiyor).toBe(false);
+    const bugun = computeDay(input({ date: YARIN, events: uzun, asOf: at("12:00", YARIN) })).totals;
+    expect(bugun.gelis).toEqual(at("05:00", YARIN));
+    expect(bugun.cikis).toEqual(at("09:00", YARIN));
+  });
+
+  it("zamanlayıcı ertesi iş gününe taşınmaz; gece çalışmasının taşan kısmı göreve yazılır", () => {
+    const timer = [{ taskId: "t1", zaman: at("22:05") }];
+    const sabah = [ev("UNLOCK", "09:00", YARIN), ...nabiz(at("09:00", YARIN), at("12:00", YARIN)), ev("LOCK", "12:00", YARIN)];
+    const events = [...gece, ...sabah];
+    const dun = computeDay(input({ events, timer, asOf: at("07:15", YARIN) })).totals;
+    expect(dun.gorevSn).toBe(7 * H + 15 * M);
+    const bugun = computeDay(input({ date: YARIN, events, timer, asOf: at("13:00", YARIN) })).totals;
+    expect(bugun.gelis).toEqual(at("09:00", YARIN));
+    expect(bugun.gorevSn).toBe(0);
+    expect(bugun.aktifSn).toBe(3 * H);
+  });
+
+  it("onaylı düzeltme sınırı kaymış günde etkin pencerede kalır", () => {
+    const { totals } = computeDay(
+      input({ date: YARIN, events: [...gece, ev("UNLOCK", "09:00", YARIN), ...nabiz(at("09:00", YARIN), at("12:00", YARIN)), ev("LOCK", "12:00", YARIN)], asOf: at("13:00", YARIN), mesaiDuzeltme: { gelis: at("05:10", YARIN), cikis: null } }),
+    );
+    expect(totals.gelis).toEqual(at("05:20", YARIN));
+  });
+});
+
 describe("beklenen çalışma takvimi", () => {
   const window = businessDayWindow(GUN, TZ);
 

@@ -7,11 +7,12 @@ import { sql } from "drizzle-orm";
 import { employeeForDay, loadShiftsForDays, withShift } from "./shifts.js";
 import type { AgentEventType } from "@gtts/api";
 import { queryRows, type Db } from "../db/client.js";
-import type { RawEvent } from "./activity.js";
+import { BOUNDARY_REACH_MS, type RawEvent } from "./activity.js";
 import { dayCalendar, type DayCalendar, type HolidayInput, type LeaveInput } from "./calendar.js";
 import { computeDay, type DayResult } from "./day.js";
 import { applyOverrides, personalWindow } from "./collection.js";
 import { meetingEnd } from "./meetings.js";
+import { enqueueDates } from "./queue.js";
 import { addDays, businessDayWindow, localRange, type Interval } from "./tz.js";
 
 /** Gün kapandıktan sonra geç gelen olaylar için bekleme payı. */
@@ -155,10 +156,12 @@ export async function computeEmployeeDay(
 ): Promise<{ result: DayResult; window: Interval; closed: boolean; calendar: DayCalendar }> {
   const window = businessDayWindow(isGunu, emp.saatDilimi);
   const closed = isDayClosed(window, now);
-  const asOf = now < window.bitis ? now : window.bitis;
+  // 05:00'i aşan çalışma en fazla BOUNDARY_REACH_MS sonra belli olur (bkz. dayBoundary); girdiler o kadar geniş okunur.
+  const sonAn = new Date(window.bitis.getTime() + BOUNDARY_REACH_MS);
+  const asOf = now < sonAn ? now : sonAn;
   const from = new Date(window.baslangic.getTime() - LOOKBACK_MS);
-  const ws = window.baslangic.toISOString();
-  const we = window.bitis.toISOString();
+  const ws = new Date(window.baslangic.getTime() - BOUNDARY_REACH_MS).toISOString();
+  const we = sonAn.toISOString();
 
   const [events, timer, classifications, meetings, allocations, { calendar, fieldIntervals }, mesaiFix] = await Promise.all([
     rows<{ deviceId: string; tip: AgentEventType; zaman: Date; officeId: number | null }>(
@@ -167,13 +170,11 @@ export async function computeEmployeeDay(
           FROM agent_events
           WHERE employee_id = ${emp.id} AND cihaz_zamani >= ${from.toISOString()} AND cihaz_zamani <= ${asOf.toISOString()}`,
     ),
+    // Önceki günden kalan zamanlayıcı okunmaz: zamanlayıcı iş günü sınırını geçmez.
     rows<{ taskId: string | null; zaman: Date }>(
       db,
-      sql`(SELECT task_id AS "taskId", cihaz_zamani AS zaman FROM timer_events
-           WHERE employee_id = ${emp.id} AND cihaz_zamani < ${ws} ORDER BY cihaz_zamani DESC LIMIT 1)
-          UNION ALL
-          (SELECT task_id, cihaz_zamani FROM timer_events
-           WHERE employee_id = ${emp.id} AND cihaz_zamani >= ${ws} AND cihaz_zamani < ${we})`,
+      sql`SELECT task_id AS "taskId", cihaz_zamani AS zaman FROM timer_events
+          WHERE employee_id = ${emp.id} AND cihaz_zamani >= ${ws} AND cihaz_zamani < ${we}`,
     ),
     rows<{ baslangic: Date; bitis: Date; kategori: "TOPLANTI" | "MOLA" | "DIGER"; zaman: Date }>(
       db,
@@ -229,8 +230,9 @@ export async function computeEmployeeDay(
 }
 
 /**
- * Kapanmış bir günü hesaplar ve türetilmiş tablolara yazar. Aynı gün için eşzamanlı
- * hesaplamalar advisory lock ile sıraya girer. Gün kapanmadıysa hiçbir şey yazmaz ve false döner.
+ * Kapanmış bir günü hesaplar ve türetilmiş tablolara yazar. Aynı kişinin eşzamanlı hesaplamaları
+ * advisory lock ile sıraya girer (komşu günlerin sınırı birbirini etkiler). Gün kapanmadıysa hiçbir
+ * şey yazmaz ve false döner.
  */
 export async function recomputeDay(db: Db, employeeId: string, isGunu: string, now = new Date()): Promise<boolean> {
   const emp = await loadEmployee(db, employeeId);
@@ -240,8 +242,18 @@ export async function recomputeDay(db: Db, employeeId: string, isGunu: string, n
   const t = result.totals;
 
   await db.transaction(async (tx) => {
-    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${employeeId}), hashtext(${isGunu}))`);
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`gun-hesabi:${employeeId}`}))`);
     await tx.execute(sql`DELETE FROM time_entries WHERE employee_id = ${employeeId} AND is_gunu = ${isGunu}`);
+    if (t.gelis && t.cikis && result.entries.length > 0) {
+      // Gün sınırı kaydıysa (05:00'i aşan çalışma) komşu günün eski aralıkları bu günle çakışabilir:
+      // silinir ve komşu gün yeni sınırla yeniden hesaplanmak üzere kuyruğa yazılır.
+      const { rows: komsu } = await tx.execute<{ is_gunu: string }>(sql`
+        DELETE FROM time_entries
+        WHERE employee_id = ${employeeId} AND is_gunu <> ${isGunu}::date
+          AND tstzrange(baslangic, bitis) && tstzrange(${t.gelis.toISOString()}::timestamptz, ${t.cikis.toISOString()}::timestamptz)
+        RETURNING is_gunu::text AS is_gunu`);
+      await enqueueDates(tx, employeeId, [...new Set(komsu.map((k) => k.is_gunu))]);
+    }
     if (result.entries.length > 0) {
       const values = result.entries.map(
         (e) =>

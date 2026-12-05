@@ -33,7 +33,7 @@ import { requireDevice, type AgentAuthOptions } from "../auth/agent-auth.js";
 import { CLASSIFY_MAP, taskQuery, toTask, type TaskRow } from "../agent/shared.js";
 import { ms, type Interval } from "../compute/intervals.js";
 import { computeEmployeeDay, loadEmployee, type EmployeeRow } from "../compute/recompute.js";
-import { enqueueDays } from "../compute/queue.js";
+import { enqueueDates } from "../compute/queue.js";
 import { addDays, businessDayOf, businessDayWindow, zonedToUtc } from "../compute/tz.js";
 import type { TimeEntry } from "../compute/day.js";
 import { HttpError } from "../http-error.js";
@@ -462,7 +462,7 @@ export const agentDayRoutes = (db: Db, auth: AgentAuthOptions | null): FastifyPl
             await tx.execute(sql`
               INSERT INTO collection_overrides (employee_id, is_gunu, tur, device_id) VALUES (${emp.id}, ${tarih}::date, 'KAPAT', ${device.id})`);
           }
-          await enqueueDays(tx, emp.id, [window.baslangic]);
+          await enqueueDates(tx, emp.id, [tarih]);
           return new Date(updated.rapor_zamani);
         });
         return { tarih, rapor_zamani: raporZamani.toISOString() };

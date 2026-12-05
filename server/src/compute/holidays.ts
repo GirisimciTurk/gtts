@@ -18,6 +18,7 @@ import type { Db } from "../db/client.js";
 import { audit } from "../audit.js";
 import { HALF_DAY_HOLIDAY_START } from "./calendar.js";
 import { addDays, isoWeekday, zonedToUtc } from "./tz.js";
+import { REQUEUE } from "./queue.js";
 import type { EmployeeRow } from "./recompute.js";
 
 type Executor = Pick<Db, "execute">;
@@ -188,7 +189,7 @@ export async function applyHolidayChanges(
     FROM ${degisen}
     JOIN employees e ON e.ulke = ${ulke} AND (c.office_id IS NULL OR e.office_id = c.office_id)
     JOIN daily_summaries s ON s.employee_id = e.id AND s.is_gunu = c.tarih
-    ON CONFLICT (employee_id, is_gunu) DO UPDATE SET eklenme = clock_timestamp()`);
+    ON CONFLICT (employee_id, is_gunu) DO UPDATE SET ${REQUEUE}`);
 
   // Değişen bir tarihi içeren, bakiyeden düşen gün ya da yarım gün izinler.
   const { rows } = await tx.execute<{
