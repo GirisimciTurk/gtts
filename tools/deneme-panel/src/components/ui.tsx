@@ -1,5 +1,5 @@
 import { ChevronLeft, ChevronRight, Inbox, Lock, RefreshCw, TriangleAlert, X } from "lucide-react";
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useId, useRef, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import type { ApiError, Loaded } from "../api";
 import { basHarfler, bugun, gunEkle, tarihUzun } from "../format";
 
@@ -95,6 +95,8 @@ export function Segmented<T extends string>({ value, options, onChange }: { valu
       {options.map((o) => (
         <button
           key={o.value}
+          type="button"
+          aria-pressed={o.value === value}
           onClick={() => onChange(o.value)}
           className={cx("h-7 rounded-md px-3 text-sm", o.value === value ? "bg-surface font-medium shadow-sm" : "text-ink-2 hover:text-ink")}
         >
@@ -111,7 +113,7 @@ export function DateNav({ value, onChange }: { value: string; onChange: (v: stri
   return (
     <div className="flex items-center gap-2">
       <div className="inline-flex h-9 items-center rounded-lg bg-surface ring-1 ring-black/10 dark:ring-white/15">
-        <button aria-label="Önceki gün" className="grid h-9 w-9 place-items-center text-ink-2 hover:text-ink" onClick={() => onChange(gunEkle(value, -1))}>
+        <button type="button" aria-label="Önceki gün" className="grid h-9 w-9 place-items-center text-ink-2 hover:text-ink" onClick={() => onChange(gunEkle(value, -1))}>
           <ChevronLeft size={16} />
         </button>
         <label className="relative cursor-pointer px-1 text-sm font-medium">
@@ -125,6 +127,7 @@ export function DateNav({ value, onChange }: { value: string; onChange: (v: stri
           />
         </label>
         <button
+          type="button"
           aria-label="Sonraki gün"
           disabled={value >= today}
           className="grid h-9 w-9 place-items-center text-ink-2 hover:text-ink disabled:opacity-30"
@@ -163,7 +166,7 @@ export function Empty({ title, children }: { title: string; children?: ReactNode
   );
 }
 
-export function ErrorState({ error }: { error: ApiError }) {
+export function ErrorState({ error, onRetry }: { error: ApiError; onRetry?: () => void }) {
   const yetki = error.status === 403;
   return (
     <div className="flex flex-col items-center justify-center rounded-xl bg-surface px-6 py-12 text-center ring-1 ring-black/5 dark:ring-white/10">
@@ -172,6 +175,13 @@ export function ErrorState({ error }: { error: ApiError }) {
       </div>
       <div className="mt-3 text-sm font-medium">{yetki ? "Bu ekranı görme yetkin yok" : "Veri alınamadı"}</div>
       <div className="mt-1 max-w-md text-sm text-ink-2">{error.message}</div>
+      {onRetry && !yetki && (
+        <div className="mt-4">
+          <Button onClick={onRetry}>
+            <RefreshCw size={14} /> Yeniden dene
+          </Button>
+        </div>
+      )}
     </div>
   );
 }
@@ -182,16 +192,20 @@ export function Skeleton({ className }: { className?: string }) {
 
 /** Yükleniyor / hata / veri: sayfaların ortak sarmalayıcısı. */
 export function Async<T>({ state, children, skeleton }: { state: Loaded<T>; children: (data: T) => ReactNode; skeleton?: ReactNode }) {
-  if (state.error) return <ErrorState error={state.error} />;
+  if (state.error) return <ErrorState error={state.error} onRetry={state.reload} />;
   if (state.data === null) return <>{skeleton ?? <Skeleton className="h-64" />}</>;
   return <>{children(state.data)}</>;
 }
 
-export function Table({ head, children, className }: { head: ReactNode[]; children: ReactNode; className?: string }) {
+/** Dar ekranda yığılan tablo: her satır bir kart, hücreler alt alta (Td'nin `label`'ı başlık olarak görünür). */
+const YIGIN =
+  "max-sm:block max-sm:[&_tbody]:block max-sm:[&_tr]:block max-sm:[&_tr]:py-3 max-sm:[&_td]:block max-sm:[&_td]:px-0 max-sm:[&_td]:py-0.5 max-sm:[&_td]:text-left";
+
+export function Table({ head, children, className, stack }: { head: ReactNode[]; children: ReactNode; className?: string; stack?: boolean }) {
   return (
-    <div className={cx("overflow-x-auto", className)}>
-      <table className="w-full text-sm">
-        <thead>
+    <div className={cx(stack ? "sm:overflow-x-auto" : "overflow-x-auto", className)}>
+      <table className={cx("w-full text-sm", stack && YIGIN)}>
+        <thead className={stack ? "max-sm:hidden" : undefined}>
           <tr className="border-b border-hairline text-left text-xs text-ink-2">
             {head.map((h, i) => (
               <th key={i} className="px-3 py-2.5 font-medium whitespace-nowrap first:pl-0 last:pr-0">
@@ -206,8 +220,27 @@ export function Table({ head, children, className }: { head: ReactNode[]; childr
   );
 }
 
-export function Td({ children, className }: { children?: ReactNode; className?: string }) {
-  return <td className={cx("px-3 py-2.5 align-middle first:pl-0 last:pr-0", className)}>{children}</td>;
+/** Tıklanınca ayrıntı açan tablo satırı: klavyeyle de (Tab, Enter ya da boşluk) açılır. */
+export function tiklanirSatir(onOpen: () => void) {
+  return {
+    tabIndex: 0,
+    onClick: onOpen,
+    onKeyDown: (e: ReactKeyboardEvent<HTMLElement>) => {
+      if (e.target !== e.currentTarget || (e.key !== "Enter" && e.key !== " ")) return;
+      e.preventDefault();
+      onOpen();
+    },
+    className: "cursor-pointer outline-none hover:bg-ink/[0.03] focus-visible:bg-accent/8 focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-inset",
+  };
+}
+
+export function Td({ children, className, label }: { children?: ReactNode; className?: string; label?: string }) {
+  return (
+    <td className={cx("px-3 py-2.5 align-middle first:pl-0 last:pr-0", className)}>
+      {label && <span className="mr-1.5 text-xs text-ink-2 sm:hidden">{label}:</span>}
+      {children}
+    </td>
+  );
 }
 
 export function Avatar({ name, size = 36 }: { name: string; size?: number }) {
@@ -236,7 +269,7 @@ export function Meter({ value, tone = "accent" }: { value: number; tone?: "accen
 // ---- Formlar ----
 
 const CONTROL =
-  "h-9 w-full rounded-lg bg-page px-3 text-sm ring-1 ring-black/10 outline-none focus:ring-2 focus:ring-accent disabled:opacity-60 dark:ring-white/15";
+  "h-9 w-full rounded-lg bg-page px-3 text-base sm:text-sm ring-1 ring-black/10 outline-none focus:ring-2 focus:ring-accent disabled:opacity-60 dark:ring-white/15";
 
 export function Field({ label, hint, children, className }: { label: string; hint?: ReactNode; children: ReactNode; className?: string }) {
   return (
@@ -248,8 +281,38 @@ export function Field({ label, hint, children, className }: { label: string; hin
   );
 }
 
+/**
+ * Birden çok denetimden oluşan alan (gün çipleri, seçenek düğmeleri, onay kutusu ve saatler): etiket
+ * <label> olmaz (tıklayınca ilk düğme seçilmesin); grup adı ekran okuyucuya aria-labelledby ile verilir.
+ */
+export function FieldGroup({ label, hint, children, className }: { label: string; hint?: ReactNode; children: ReactNode; className?: string }) {
+  const id = useId();
+  return (
+    <div role="group" aria-labelledby={id} className={cx("space-y-1.5", className)}>
+      <div id={id} className="text-sm font-medium">
+        {label}
+      </div>
+      {children}
+      {hint && <div className="text-xs text-ink-2">{hint}</div>}
+    </div>
+  );
+}
+
 export function Input(props: React.InputHTMLAttributes<HTMLInputElement>) {
   return <input {...props} className={cx(CONTROL, props.className)} />;
+}
+
+export function Textarea(props: React.TextareaHTMLAttributes<HTMLTextAreaElement>) {
+  return (
+    <textarea
+      rows={2}
+      {...props}
+      className={cx(
+        "w-full rounded-lg bg-page px-3 py-2 text-base ring-1 ring-black/10 outline-none focus:ring-2 focus:ring-accent disabled:opacity-60 sm:text-sm dark:ring-white/15",
+        props.className,
+      )}
+    />
+  );
 }
 
 export function Select({ value, onChange, options, disabled, placeholder }: {
@@ -317,7 +380,16 @@ export function Notice({ tone, children }: { tone: "critical" | "good" | "info";
   );
 }
 
-/** Sağdan açılan düzenleme paneli. */
+/** Panel dışında son odaklanan öğe: panel kapanınca odak onu açan düğmeye döner. */
+let sonOdakDisarida: HTMLElement | null = null;
+document.addEventListener("focusin", (e) => {
+  if (e.target instanceof HTMLElement && !e.target.closest("[role=dialog]")) sonOdakDisarida = e.target;
+});
+
+/**
+ * Sağdan açılan düzenleme paneli. Açılınca başlığa (ya da içerikte autoFocus'lu alana) odaklanır, Tab
+ * panel içinde döner, Esc kapatır; kapanınca odak paneli açan öğeye döner.
+ */
 export function Drawer({ open, onClose, title, subtitle, children }: {
   open: boolean;
   onClose: () => void;
@@ -325,23 +397,56 @@ export function Drawer({ open, onClose, title, subtitle, children }: {
   subtitle?: ReactNode;
   children: ReactNode;
 }) {
+  const baslikId = useId();
+  const panel = useRef<HTMLElement>(null);
+  const baslik = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     if (!open) return;
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") return onClose();
+      if (e.key !== "Tab" || !panel.current) return;
+      const odaklar = [
+        ...panel.current.querySelectorAll<HTMLElement>(
+          "a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex='-1'])",
+        ),
+      ];
+      const ilk = odaklar[0];
+      const son = odaklar[odaklar.length - 1];
+      if (!ilk || !son) return;
+      const icerde = panel.current.contains(document.activeElement);
+      if (e.shiftKey && (!icerde || document.activeElement === ilk || document.activeElement === baslik.current)) {
+        e.preventDefault();
+        son.focus();
+      } else if (!e.shiftKey && (!icerde || document.activeElement === son)) {
+        e.preventDefault();
+        ilk.focus();
+      }
+    };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [open, onClose]);
+  useEffect(() => {
+    if (!open) return;
+    // İçerikteki autoFocus'lu alan bu noktada odağı almış olabilir: paneli açan öğe ayrıca izlenir.
+    const onceki = sonOdakDisarida;
+    if (!panel.current?.contains(document.activeElement)) baslik.current?.focus();
+    return () => {
+      if (onceki?.isConnected) onceki.focus();
+    };
+  }, [open]);
   if (!open) return null;
   return (
     <div className="fixed inset-0 z-40 flex justify-end">
       <div className="absolute inset-0 bg-black/30" onClick={onClose} />
-      <aside role="dialog" aria-modal="true" className="relative flex h-full w-full max-w-xl flex-col bg-surface shadow-xl">
+      <aside ref={panel} role="dialog" aria-modal="true" aria-labelledby={baslikId} className="relative flex h-full w-full max-w-xl flex-col bg-surface shadow-xl">
         <header className="flex items-start justify-between gap-3 border-b border-hairline px-6 py-4">
           <div className="min-w-0">
-            <h2 className="truncate text-base font-semibold">{title}</h2>
+            <h2 ref={baslik} id={baslikId} tabIndex={-1} className="truncate text-base font-semibold outline-none">
+              {title}
+            </h2>
             {subtitle && <div className="mt-0.5 text-sm text-ink-2">{subtitle}</div>}
           </div>
-          <button aria-label="Kapat" onClick={onClose} className="grid h-8 w-8 place-items-center rounded-lg text-ink-2 hover:bg-ink/5 hover:text-ink">
+          <button type="button" aria-label="Kapat" onClick={onClose} className="grid h-8 w-8 place-items-center rounded-lg text-ink-2 hover:bg-ink/5 hover:text-ink">
             <X size={17} />
           </button>
         </header>
@@ -359,6 +464,8 @@ export function Tabs<T extends string>({ value, onChange, tabs }: { value: T; on
         .map((t) => (
           <button
             key={t.value}
+            type="button"
+            aria-current={t.value === value ? "page" : undefined}
             onClick={() => onChange(t.value)}
             className={cx(
               "-mb-px border-b-2 px-3 pb-2.5 text-sm",

@@ -9,7 +9,7 @@ export default defineConfig({
   plugins: [react(), tailwindcss()],
   server: {
     proxy: {
-      "^/(ben|api/|giris|cikis)": {
+      "^/(ben|api/|giris|cikis|sifre|personel-sifre)": {
         target: process.env.DENEME_CRM ?? "http://localhost:9100",
         changeOrigin: true,
         rewrite: (p) => `/panel${p}`,

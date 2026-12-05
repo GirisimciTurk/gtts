@@ -1,4 +1,4 @@
-import type { ManageMeResponse, Permission, PermissionScope } from "@gtts/api";
+import type { ManagedUnit, ManageMeResponse, Permission, PermissionScope } from "@gtts/api";
 
 /**
  * Yetki adları (sunucudaki PERMISSION_INFO ile aynı; değer olarak içe aktarılmaz ki panel paketine
@@ -42,6 +42,26 @@ export function can(me: Yetkim | null, yetki: Permission, birim: string | null |
 export function canAny(me: Yetkim | null, yetki: Permission): boolean {
   const s = me?.yetkiler.find((y) => y.yetki === yetki);
   return Boolean(s && (s.sirket || s.birimler.length > 0));
+}
+
+/** Birimleri ağaç sırasında, girintili (em boşluk) seçenekler olarak verir; filtre yalnızca listeyi süzer. */
+export function unitOptions<V extends string = string>(units: ManagedUnit[], filter?: (u: ManagedUnit) => boolean, value: (u: ManagedUnit) => V = (u) => u.id as V) {
+  const children = new Map<string | null, ManagedUnit[]>();
+  for (const u of units) children.set(u.ust_birim_id, [...(children.get(u.ust_birim_id) ?? []), u]);
+  const ids = new Set(units.map((u) => u.id));
+  const roots = units.filter((u) => u.ust_birim_id === null || !ids.has(u.ust_birim_id));
+  const out: { value: V; label: string }[] = [];
+  const walk = (u: ManagedUnit, depth: number) => {
+    if (!filter || filter(u)) out.push({ value: value(u), label: `${"\u2003".repeat(depth)}${u.ad}` });
+    for (const c of (children.get(u.id) ?? []).sort((a, b) => a.ad.localeCompare(b.ad, "tr"))) walk(c, depth + 1);
+  };
+  for (const r of roots) walk(r, 0);
+  return out;
+}
+
+/** Ekibi ya da İK görevi olan: onay kuyruğu, istisnalar ve ekip seçici bunlara görünür. */
+export function yonetirYaDaIk(y: Yetkim | null): boolean {
+  return Boolean(y && (y.genel_mudur || y.yetkiler.some((s) => s.yetki === "IK" || s.kaynaklar.includes("YONETICI"))));
 }
 
 export const GUNLER = [

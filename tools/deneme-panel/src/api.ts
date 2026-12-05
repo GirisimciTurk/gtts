@@ -20,46 +20,110 @@ export class ApiError extends Error {
   }
 }
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(path, { credentials: "same-origin", ...init });
-  const text = await res.text();
-  const body = text ? (JSON.parse(text) as unknown) : null;
-  if (!res.ok) {
-    const hata = (body as { hata?: string } | null)?.hata ?? res.statusText;
-    throw new ApiError(res.status, hata);
+export const ULASILAMADI = "Sunucuya ulaşılamadı, biraz sonra yeniden dene.";
+/** Sunucunun genel hata metinleri (ayrıntı taşımaz): kullanıcıya "ulaşılamadı" olarak gösterilir. */
+const GENEL_HATA = new Set(["Sunucu hatası", "Server error", "server_error", "Internal Server Error", "Bad Gateway", "Service Unavailable", "Gateway Timeout"]);
+const GECERSIZ = new Set(["Geçersiz istek", "Invalid request"]);
+/** Oturum kapanınca giriş ekranında gösterilecek neden (sayfa yenilenir). */
+const CIKIS_NEDENI = "gtts-cikis-nedeni";
+
+/**
+ * Hata gövdesinden kullanıcıya gösterilecek metin. Gövde JSON olmayabilir (vekil hatası, HTML); 5xx ve
+ * ağ hataları tek bir "ulaşılamadı" metnine, doğrulama hataları ilk ayrıntıya (alan yolu olmadan) çevrilir.
+ */
+export function hataMetni(status: number, body: unknown): string {
+  const b = body && typeof body === "object" ? (body as { hata?: unknown; error?: unknown; ayrinti?: unknown }) : null;
+  const hata = typeof b?.hata === "string" ? b.hata : typeof b?.error === "string" ? b.error : null;
+  if (status === 0 || b?.error === "server_error" || (status >= 500 && (!hata || GENEL_HATA.has(hata)))) return ULASILAMADI;
+  if (hata && GECERSIZ.has(hata) && Array.isArray(b?.ayrinti) && typeof b.ayrinti[0] === "string") {
+    // "/gorevler/0/baslik Too small…" ya da "body must have…": baştaki alan yolu atılır.
+    const ilk = (b.ayrinti[0] as string).replace(/^(\/\S*|body|querystring|params|headers)\s+/, "").trim();
+    return ilk ? `${hata}: ${ilk}` : hata;
   }
+  if (hata) return hata;
+  return status === 401 ? "Oturum yok" : status === 403 ? "Bu işlem için yetkin yok" : status === 404 ? "Bulunamadı" : `İstek yapılamadı (${status})`;
+}
+
+/** Oturum düştü (çerez süresi doldu ya da hesap kapandı): nedeni saklayıp giriş ekranına döner. */
+function oturumBitti(neden: string) {
+  try {
+    sessionStorage.setItem(CIKIS_NEDENI, neden === "Oturum yok" ? "Oturumun sona erdi; yeniden giriş yap." : neden);
+  } catch {
+    /* gizli sekme */
+  }
+  window.location.reload();
+}
+
+/** Giriş ekranında bir kez gösterilecek çıkış nedeni. */
+export function cikisNedeni(): string | null {
+  try {
+    const n = sessionStorage.getItem(CIKIS_NEDENI);
+    sessionStorage.removeItem(CIKIS_NEDENI);
+    return n;
+  } catch {
+    return null;
+  }
+}
+
+async function request<T>(path: string, init?: RequestInit, opts: { oturum?: boolean } = {}): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(path, { credentials: "same-origin", ...init });
+  } catch {
+    throw new ApiError(0, ULASILAMADI);
+  }
+  const text = await res.text().catch(() => "");
+  let body: unknown = null;
+  try {
+    body = text ? (JSON.parse(text) as unknown) : null;
+  } catch {
+    body = null;
+  }
+  if (!res.ok) {
+    const hata = new ApiError(res.status, hataMetni(res.status, body));
+    // Oturum gerektiren her istekte 401: giriş ekranına (giriş isteğinin kendi 401'i hariç).
+    if (res.status === 401 && opts.oturum !== false) oturumBitti(hata.message);
+    throw hata;
+  }
+  if (text && body === null) throw new ApiError(res.status, ULASILAMADI);
   return body as T;
 }
 
-export const getMe = () => request<Me>("ben");
+/** Oturumdaki kişi; 401'de giriş ekranı gösterilir (sayfa yenilenmez). */
+export const getMe = () => request<Me>("ben", undefined, { oturum: false });
+
+/** Giriş ve çıkış da panel başlığı ve JSON gövdeyle (başka sitenin formu tetikleyemesin). */
+const PANEL = { "content-type": "application/json", "x-gtts-panel": "1" };
 
 export async function login(email: string, password: string): Promise<void> {
-  await request("giris", {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ email, password }),
-  });
+  await request("giris", { method: "POST", headers: PANEL, body: JSON.stringify({ email, password }) }, { oturum: false });
 }
 
 export async function logout(): Promise<void> {
-  await request("cikis", { method: "POST" });
+  await request("cikis", { method: "POST", headers: PANEL, body: "{}" }, { oturum: false });
 }
 
 /** Şifreler deneme CRM'inde tutulur (gerçek CRM bağlanınca girişi o yapar); Zaman Servisine gitmez. */
-const sifreIstegi = (yol: string, govde: unknown) =>
-  request(yol, { method: "POST", headers: { "content-type": "application/json", "x-gtts-panel": "1" }, body: JSON.stringify(govde) });
+const sifreIstegi = (yol: string, govde: unknown) => request(yol, { method: "POST", headers: PANEL, body: JSON.stringify(govde) });
 
 /** Kişi kendi şifresini belirler. */
 export const changeMyPassword = (mevcut: string, yeni: string) => sifreIstegi("sifre", { mevcut, yeni });
 
-/** Yönetici kişiye geçici şifre verir (kişi Hesabım'dan değiştirir). */
+/**
+ * Yönetici kişiye geçici şifre verir (kişi Hesabım'dan değiştirir). Yetkiyi Zaman Servisi denetler ve
+ * denetim kaydına yazar; personel numarası, kişinin CRM rollerinin bulunması için gönderilir.
+ */
 export const setPersonPassword = (employeeId: string, sifre: string) => sifreIstegi("personel-sifre", { employee_id: employeeId, sifre });
 
 /** Okunaklı rastgele şifre: karışabilen harfler (0/O, 1/l/I) yok. */
 export function randomPassword(n = 10): string {
   const harfler = "abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-  const b = crypto.getRandomValues(new Uint8Array(n));
-  return Array.from(b, (x) => harfler[x % harfler.length]).join("");
+  const sinir = 256 - (256 % harfler.length);
+  let out = "";
+  while (out.length < n) {
+    for (const x of crypto.getRandomValues(new Uint8Array(n * 2))) if (x < sinir && out.length < n) out += harfler[x % harfler.length];
+  }
+  return out;
 }
 
 /**
@@ -101,13 +165,25 @@ export const send = <T,>(method: "POST" | "PATCH" | "PUT" | "DELETE", path: stri
 
 /** Zaman Servisinden dosya indirir (CSV, XLSX); adı yanıttaki content-disposition'dan alınır. */
 export async function download(path: string, yedekAd: string): Promise<void> {
-  const res = await fetch(`api/${path}`, { credentials: "same-origin" });
+  let res: Response;
+  try {
+    res = await fetch(`api/${path}`, { credentials: "same-origin" });
+  } catch {
+    throw new ApiError(0, ULASILAMADI);
+  }
   if (!res.ok) {
-    const body = (await res.json().catch(() => null)) as { hata?: string } | null;
-    throw new ApiError(res.status, body?.hata ?? res.statusText);
+    const body = (await res.json().catch(() => null)) as unknown;
+    const hata = new ApiError(res.status, hataMetni(res.status, body));
+    if (res.status === 401) oturumBitti(hata.message);
+    throw hata;
   }
   const ad = /filename="([^"]+)"/.exec(res.headers.get("content-disposition") ?? "")?.[1] ?? yedekAd;
-  const url = URL.createObjectURL(await res.blob());
+  saveBlob(await res.blob(), ad);
+}
+
+/** Tarayıcıda üretilen dosyayı indirir (CSV dışa aktarma, geçici şifre listesi). */
+export function saveBlob(blob: Blob, ad: string): void {
+  const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
   a.download = ad;
@@ -115,6 +191,15 @@ export async function download(path: string, yedekAd: string): Promise<void> {
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}
+
+/** Excel'in Türkçe sürümünde açılan CSV (UTF-8 BOM, `;`). */
+export function csvBlob(satirlar: (string | number | null | undefined)[][]): Blob {
+  const hucre = (v: string | number | null | undefined) => {
+    const s = v === null || v === undefined ? "" : String(v);
+    return /[;"\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  };
+  return new Blob(["\uFEFF" + satirlar.map((s) => s.map(hucre).join(";")).join("\r\n") + "\r\n"], { type: "text/csv;charset=utf-8" });
 }
 
 export interface Loaded<T> {
@@ -139,7 +224,6 @@ export function useApi<T>(path: string | null): Loaded<T> {
       .then((data) => alive && setState({ data, error: null, loading: false }))
       .catch((e: unknown) => {
         if (!alive) return;
-        if (e instanceof ApiError && e.status === 401 && e.message === "Oturum yok") window.location.reload();
         setState({ data: null, error: e instanceof ApiError ? e : new ApiError(0, String(e)), loading: false });
       });
     return () => {
@@ -148,4 +232,16 @@ export function useApi<T>(path: string | null): Loaded<T> {
   }, [path, tick]);
   const reload = useCallback(() => setTick((t) => t + 1), []);
   return { ...state, reload };
+}
+
+/** Okunmamış bildirim ve onay bekleyen talep sayıları (menüdeki rozetler); dakikada bir yenilenir. */
+export function usePoll<T>(path: string | null, ms = 60_000): Loaded<T> {
+  const s = useApi<T>(path);
+  const { reload } = s;
+  useEffect(() => {
+    if (path === null) return;
+    const z = setInterval(() => document.visibilityState === "visible" && reload(), ms);
+    return () => clearInterval(z);
+  }, [path, ms, reload]);
+  return s;
 }

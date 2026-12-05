@@ -15,26 +15,64 @@ export function saatKisa(sn: number): string {
   return `${(sn / 3600).toLocaleString("tr-TR", { maximumFractionDigits: 1 })} sa`;
 }
 
+/**
+ * Saatler ve günler şirketin saat diliminde gösterilir (tarayıcının saat dilimi farklı olsa da: yurt
+ * dışındaki yönetici İstanbul ekibinin gününe bakar). İş günü 05:00'te başlar (sunucuyla aynı).
+ */
+export const SAAT_DILIMI = "Europe/Istanbul";
+const IS_GUNU_BASI_SA = 5;
+
 export function saat(ts: string | null | undefined): string {
   if (!ts) return "—";
-  return new Date(ts).toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" });
+  return new Date(ts).toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit", timeZone: SAAT_DILIMI });
 }
+
+/** Takvim günü (YYYY-MM-DD) biçimleri: saat diliminden bağımsız, UTC öğlen üzerinden. */
+const gunBicimi = (tarih: string, o: Intl.DateTimeFormatOptions) =>
+  tarih ? new Date(`${tarih}T12:00:00Z`).toLocaleDateString("tr-TR", { ...o, timeZone: "UTC" }) : "—";
 
 export function tarihUzun(tarih: string): string {
-  return new Date(`${tarih}T12:00:00`).toLocaleDateString("tr-TR", { weekday: "long", day: "numeric", month: "long" });
+  return gunBicimi(tarih, { weekday: "long", day: "numeric", month: "long" });
 }
 
+/** "5 Ara Cum"; boş tarih → "—". */
 export function tarihKisa(tarih: string): string {
-  return new Date(`${tarih}T12:00:00`).toLocaleDateString("tr-TR", { day: "numeric", month: "short", weekday: "short" });
+  return gunBicimi(tarih, { day: "numeric", month: "short", weekday: "short" });
 }
 
 export function gunAdi(tarih: string): string {
-  return new Date(`${tarih}T12:00:00`).toLocaleDateString("tr-TR", { weekday: "short" });
+  return gunBicimi(tarih, { weekday: "short" });
 }
 
 export function zamanDamgasi(ts: string | null | undefined): string {
   if (!ts) return "—";
-  return new Date(ts).toLocaleString("tr-TR", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
+  return new Date(ts).toLocaleString("tr-TR", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: SAAT_DILIMI });
+}
+
+/** Anın şirket saat dilimindeki takvim günü (YYYY-MM-DD). */
+export function yerelTarih(ts: string | number | Date): string {
+  return new Date(ts).toLocaleDateString("sv-SE", { timeZone: SAAT_DILIMI });
+}
+
+/** Anın şirket saat dilimindeki saati ("HH:MM"). */
+export function yerelSaat(ts: string | number | Date): string {
+  return new Date(ts).toLocaleTimeString("sv-SE", { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: SAAT_DILIMI });
+}
+
+/** Saat diliminin verilen andaki UTC farkı (dakika). */
+function farkDk(an: number): number {
+  const p = Object.fromEntries(
+    new Intl.DateTimeFormat("en-US", { timeZone: SAAT_DILIMI, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" })
+      .formatToParts(new Date(an))
+      .map((x) => [x.type, x.value]),
+  ) as Record<string, string>;
+  return Math.round((Date.UTC(+p.year!, +p.month! - 1, +p.day!, +p.hour!, +p.minute!) - an) / 60_000);
+}
+
+/** Şirket saatiyle gün ve saat ("2026-12-05", "09:30") → ISO an (sunucuya gönderilir). */
+export function yerelAn(tarih: string, hhmm: string): string {
+  const utc = Date.parse(`${tarih}T${hhmm}:00Z`);
+  return new Date(utc - farkDk(utc - farkDk(utc) * 60_000) * 60_000).toISOString();
 }
 
 export function goreli(ts: string): string {
@@ -50,15 +88,14 @@ export function oran(v: number | null | undefined): string {
   return `%${Math.round(v * 100)}`;
 }
 
-/** Yerel tarih (YYYY-MM-DD). */
+/** Bugünkü iş günü (YYYY-MM-DD): şirket saatiyle 05:00'ten önce dünün iş günü sürer (sunucuyla aynı). */
 export function bugun(): string {
-  return new Date().toLocaleDateString("sv-SE");
+  return yerelTarih(Date.now() - IS_GUNU_BASI_SA * 3_600_000);
 }
 
 export function gunEkle(tarih: string, n: number): string {
-  const d = new Date(`${tarih}T12:00:00`);
-  d.setDate(d.getDate() + n);
-  return d.toLocaleDateString("sv-SE");
+  const [y, m, d] = tarih.split("-").map(Number);
+  return new Date(Date.UTC(y!, m! - 1, d! + n)).toISOString().slice(0, 10);
 }
 
 export function basHarfler(ad: string): string {
