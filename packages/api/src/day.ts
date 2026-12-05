@@ -55,6 +55,11 @@ export const WorkItem = z.object({
   baslik: z.string(),
   /** Yöneticinin atadığı iş. */
   atandi: z.boolean(),
+  /**
+   * Çalışanın kendi açtığı iş (atandi'nin tersi): yeniden adlandırılabilir ve iptal edilebilir
+   * (PATCH /agent/tasks/{id}, PATCH /me/tasks/{id}).
+   */
+  kendi: z.boolean(),
   atayan: z.object({ employee_id: z.uuid(), ad_soyad: z.string().nullable() }).nullable(),
   tamamlandi: z.boolean(),
   tamamlanma_zamani: Timestamp.nullable(),
@@ -65,9 +70,22 @@ export const WorkResponse = z.object({
   plan_girildi: z.boolean(),
   /** Gün akşam raporuyla kapatıldı; işaretler değişmez. */
   gun_kapali: z.boolean(),
+  /**
+   * Zamanlayıcının şu an çalıştığı görev (PUT /agent/timer ile başlatılan, bugün durdurulmamış); yalnızca
+   * bugün için, yoksa null. Zamanlayıcı iş günü sınırını (05:00) geçmez; iş yapıldı işaretlenince ya da
+   * gün kapatılınca durur.
+   */
+  calisan_gorev_id: z.uuid().nullable(),
   isler: z.array(WorkItem),
 });
 export type WorkResponse = z.infer<typeof WorkResponse>;
+
+/**
+ * POST /agent/day/{tarih}/work, POST /me/day/{tarih}/work — hızlı ekleme: çalışan kendine görev açar ve
+ * bugünün planının sonuna ekler (yalnızca bugün, gün kapanmadan). Plan henüz girilmediyse bu iş planı
+ * başlatır (plan girilmiş sayılır). Yanıt GET …/work ile aynıdır.
+ */
+export const WorkAddRequest = z.object({ baslik: z.string().trim().min(1).max(200) });
 
 export const WorkItemParams = DayParams.extend({ task_id: z.uuid() });
 
@@ -109,9 +127,13 @@ export const ReportResponse = z.object({
 });
 export type ReportResponse = z.infer<typeof ReportResponse>;
 
-/** POST /agent/day/{tarih}/close — raporu onaylar ve günü kapatır. */
+/**
+ * POST /agent/day/{tarih}/close, POST /me/day/{tarih}/close — raporu onaylar ve günü kapatır. Yalnızca
+ * bugün ve önceki 7 gün (400); kapatılmış gün yeniden kapatılmaz (409). Bugün kapatılınca çalışan
+ * zamanlayıcı durur. Diziler verilmezse boş sayılır.
+ */
 export const CloseRequest = z.object({
-  /** Her planlı görev için durum (zorunlu). */
+  /** Her planlı görev için durum (planda görev varsa zorunlu). */
   durumlar: z
     .array(
       z.object({
@@ -120,7 +142,8 @@ export const CloseRequest = z.object({
         bloke_nedeni: z.string().min(1).max(300).optional(),
       }),
     )
-    .max(20),
+    .max(100)
+    .default([]),
   /** GÖREVSİZ, AÇIKLANMAMIŞ ya da SAHA süresinin görevlere dağıtımı. */
   dagitimlar: z.array(Range.extend({ task_id: z.uuid() })).max(100).default([]),
   /** Açıklanmamış sürenin ya da öğle arası etiketinin kategoriye çevrilmesi. */

@@ -257,11 +257,47 @@ export const AgentTask = z.object({
   is_turu: z.enum(TASK_KINDS).nullable(),
   /** Görevi başkası (yönetici zinciri) atadıysa true: "X tarafından atandı". */
   atandi: z.boolean(),
+  /**
+   * Çalışan görevi kendisi açtı (atandi'nin tersi): yeniden adlandırılabilir ve iptal edilebilir
+   * (PATCH /agent/tasks/{id}, PATCH /me/tasks/{id}). Yöneticinin atadığı görevde false.
+   */
+  kendi: z.boolean(),
   atayan: z.object({ employee_id: z.uuid(), ad_soyad: z.string().nullable() }).nullable(),
   olusturma_zamani: Timestamp,
 });
 
 export type AgentTask = z.infer<typeof AgentTask>;
+
+export const OwnTaskParams = z.object({ id: z.uuid() });
+
+/**
+ * PATCH /agent/tasks/{id}, PATCH /me/tasks/{id} — çalışan kendi açtığı görevi yeniden adlandırır ya da
+ * iptal eder (yöneticinin atadığı görevde 403). İptal edilen görev açık listelerden ve bugünün planından
+ * kalkar (bugün yapıldı işaretlenmişse planda kalır); üzerinde çalışan zamanlayıcı durur; geçmiş plan,
+ * rapor ve sürelerde kalır. Tamamlanmış görev iptal edilemez (409). Yanıt güncel görevdir (AgentTask).
+ */
+export const OwnTaskUpdate = z
+  .object({
+    baslik: z.string().trim().min(1).max(200).optional(),
+    iptal: z.literal(true).optional(),
+  })
+  .refine((b) => b.baslik !== undefined || b.iptal !== undefined, "baslik ya da iptal verilmeli");
+
+/**
+ * GET /agent/meeting — "Toplantıya giriyorum" ile açılıp henüz bitirilmemiş toplantı (masaüstü yeniden
+ * açılınca "Toplantı bitti" düğmesini gösterebilsin). Bitirilmeyen toplantı başlangıcından 2 saat sonra
+ * bitmiş sayılır; o zaman null döner.
+ */
+export const OpenMeetingResponse = z.object({
+  toplanti: z
+    .object({
+      id: z.uuid(),
+      baslangic: Timestamp,
+      /** Önerilen ve reddetmemiş katılımcı sayısı (düzenleyen hariç). */
+      katilimci_sayisi: z.number().int().nonnegative(),
+    })
+    .nullable(),
+});
 
 /** GET /agent/tasks — kişiye atanmış açık görevler; yöneticinin atadıkları en üstte. */
 export const AgentTasksResponse = z.object({ gorevler: z.array(AgentTask) });

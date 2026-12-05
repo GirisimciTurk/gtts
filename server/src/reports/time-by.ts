@@ -278,7 +278,7 @@ export async function customerTime(db: Db, musteri: string, kapsam: string[], ay
                COALESCE(SUM(g.sn) FILTER (WHERE g.task_id IS NULL), 0)::int AS gorevsiz
         FROM ${kaynak} g WHERE g.musteri = ${musteri}`,
   );
-  const gorevler = await queryRows<{ task_id: string; baslik: string; durum: "ACIK" | "TAMAMLANDI"; atanan_id: string; ad_soyad: string | null; sure: number; bu_ay: number }>(
+  const gorevler = await queryRows<{ task_id: string; baslik: string; durum: "ACIK" | "TAMAMLANDI" | "IPTAL"; atanan_id: string; ad_soyad: string | null; sure: number; bu_ay: number }>(
     db,
     sql`SELECT t.id AS task_id, t.baslik, t.durum, t.atanan_id, e.ad_soyad, x.sure, x.bu_ay
         FROM (SELECT g.task_id, SUM(g.sn)::int AS sure,

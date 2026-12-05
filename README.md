@@ -750,13 +750,18 @@ Yapılan:
 - Zamanlanmış rapor dağıtımı (API anahtarıyla `GET/POST /ext/report-subscriptions`, `DELETE /ext/report-subscriptions/{id}`, `GET /ext/report-subscriptions/{id}/deliveries`; istemci başına en fazla 20 etkin abonelik): rapor türü, sıklık (`GUNLUK` dün, `HAFTALIK` Pazartesi–Pazar, `AYLIK` takvim ayı), hedef adres, biçim (json/csv), CSV dili. Hesaplama işi dönemi, son gününün ertesi günü 12:00 UTC'den sonra hedefe POST eder (`server/src/jobs/report-delivery.ts`). İmza: `X-GTTS-Signature: sha256=hex(HMAC-SHA256(imza_anahtari, X-GTTS-Timestamp + "." + gövde))`; ayrıca `X-GTTS-Delivery` (deneme kimliği), `X-GTTS-Subscription`, `X-GTTS-Period`. 2xx başarı, yönlendirme izlenmez; başarısızlıkta 15 dk, 1 sa, 4 sa, 16 sa sonra yeniden denenir, beşinci başarısızlıktan sonra o dönem atlanır; her deneme `report_deliveries`'e yazılır. Hedef yalnızca https ve genel internet adresi olabilir; ad bağlantı anında çözümlenip özel ağ, loopback ve link-local adresler reddedilir (geliştirmede `REPORT_DELIVERY_ALLOW_PRIVATE=true` http'ye ve özel adreslere izin verir)
 - `GET /me/leave-balance` (yıllık izin hak edişi İş Kanunu m.53'e göre günlük işte; TR çalışanları) ve `GET /me/access-log`
 - `GET /agent/config`, kişisel cihaz toplama pencereleri (ajan ve sunucu), birim bazında boşta eşiği, ağ geçidi MAC adresi (Linux)
-- Çalışan girdileri: `POST /agent/classify` (mola penceresi), `PUT /agent/timer`, `GET/POST /agent/tasks`,
-  `POST /agent/meeting` (başlat/bitir; bitirilmezse 2 saat sonra biter), katılımcı önerileri
+- Çalışan girdileri: `POST /agent/classify` (mola penceresi; yalnızca son 48 saat ve kapatılmamış gün),
+  `PUT /agent/timer` (zamanlayıcı iş günü sınırını geçmez; iş yapıldı işaretlenince, iptal edilince ya da gün
+  kapatılınca durur), `GET/POST /agent/tasks`, `PATCH /agent/tasks/{id}` ve `PATCH /me/tasks/{id}` (kendi
+  açtığı görevi yeniden adlandırma ya da iptal; yöneticinin atadığı görevde 403),
+  `POST /agent/meeting` (başlat/bitir; bitirilmezse 2 saat sonra biter), `GET /agent/meeting` (açık toplantı), katılımcı önerileri
   (`GET /agent/meeting/suggestions`, `POST /agent/meeting/suggestions/{id}`), `GET /agent/people`;
   `/agent/events` yanıtında öğle arası kuralı
 - `POST /sync/employees`: CRM servis hesabıyla personel kartı, birimler, ekip üyelikleri ve birim yöneticileri
-- Sabah planı ve akşam raporu: `GET/PUT /agent/day/{tarih}/plan`, Günlük işlerim `GET /agent/day/{tarih}/work`, `PUT /agent/day/{tarih}/work/{task_id}` (panelde `/me/day/…`, `server/src/daily-work.ts`), `GET /agent/day/{tarih}/report` (ön doldurulmuş),
-  `POST /agent/day/{tarih}/close` (durumlar, dağıtım, sınıflandırma, günü kapatma); saha bildirimi `GET/POST /agent/field-days`
+- Sabah planı ve akşam raporu: `GET/PUT /agent/day/{tarih}/plan`, Günlük işlerim `GET /agent/day/{tarih}/work`, `PUT /agent/day/{tarih}/work/{task_id}`, hızlı ekleme `POST /agent/day/{tarih}/work`, `GET /agent/day/{tarih}/report` (ön doldurulmuş),
+  `POST /agent/day/{tarih}/close` (durumlar, dağıtım, sınıflandırma, günü kapatma; yalnızca bugün ve önceki 7 gün). Panel aynılarını
+  `/me/day/{tarih}/…` altında kullanır (`server/src/day-plan.ts`, `server/src/daily-work.ts`). Saha bildirimi `GET/POST /agent/field-days`
+  (gerçekleşen saatler planlanan günde ve ±3 saat içinde, en geç 7 gün sonra; onaylıda 60 dakikadan fazla taşma yeniden onaya düşer)
 - Bütün hatalar ortak `{ hata, ayrinti? }` biçiminde döner
 - Hata kaydı (panelde Sistem → Hatalar; `server/src/error-log.ts`, migration 0042): uygulamanın kendi
   hataları kendiliğinden toplanır, çalışan bir şey yazmaz (o "Sorun bildir"dir). Kaynaklar: ajan servisi

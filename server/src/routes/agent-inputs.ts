@@ -3,6 +3,9 @@
  * Şartname v2 → API → Ajan. Bunlar ham olay değil, çalışanın kendi seçimleridir; ayrı tablolara
  * yazılır ve ilgili günü yeniden hesaplama kuyruğuna ekler. Her girdi istemcinin ürettiği bir
  * kimlik taşır; ağ kesintisinde tekrar gönderilirse çift kayıt oluşmaz.
+ *
+ * Mola penceresi yalnızca son 48 saatteki ve kapatılmamış günlerdeki aralıkları sınıflandırır; daha
+ * eskisi düzeltme talebiyle değişir.
  */
 import { randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
@@ -18,6 +21,9 @@ import {
   MeetingResponse,
   MeetingSuggestionDecision,
   MeetingSuggestionsResponse,
+  OpenMeetingResponse,
+  OwnTaskParams,
+  OwnTaskUpdate,
   PeopleResponse,
   SuggestionParams,
   TimerRequest,
@@ -26,15 +32,20 @@ import { queryRows, type Db } from "../db/client.js";
 import { requireDevice, type AgentAuthOptions } from "../auth/agent-auth.js";
 import { enqueueDays } from "../compute/queue.js";
 import { businessDayOf } from "../compute/tz.js";
+import { OPEN_MEETING_MAX_MS } from "../compute/meetings.js";
+import { loadEmployee } from "../compute/recompute.js";
 import { CLASSIFY_MAP, taskQuery, toTask, type TaskRow } from "../agent/shared.js";
+import { updateOwnTask } from "../daily-work.js";
 
 /** Cihaz saatinin ileride olabileceği pay (saat sapması 2 dk'ya kadar normal sayılır). */
 const FUTURE_TOLERANCE_MS = 5 * 60 * 1000;
 const MAX_CLASSIFY_MS = 24 * 60 * 60 * 1000;
+/** Mola penceresinin sınıflandırabileceği en eski aralık sonu. */
+const CLASSIFY_MAX_AGE_MS = 48 * 60 * 60 * 1000;
 
 
 
-const errors = { 400: ErrorResponse, 401: ErrorResponse, 403: ErrorResponse, 404: ErrorResponse, 503: ErrorResponse };
+const errors = { 400: ErrorResponse, 401: ErrorResponse, 403: ErrorResponse, 404: ErrorResponse, 409: ErrorResponse, 503: ErrorResponse };
 const security = [{ cihazSertifikasi: [], ajanToken: [] }];
 
 interface MeetingRow {
@@ -56,6 +67,9 @@ export const agentInputRoutes = (db: Db, auth: AgentAuthOptions | null): Fastify
         schema: {
           tags: ["ajan"],
           summary: "Boşta kalma ya da kilit aralığını sınıflandırır (mola penceresi)",
+          description:
+            "Aralık son 48 saat içinde bitmeli (400) ve akşam raporuyla kapatılmış bir güne düşmemeli (409); " +
+            "daha eskisi düzeltme talebiyle değişir. Aynı kimlikle tekrar gönderim kaydedildi: false döner.",
           security,
           body: ClassifyRequest,
           response: { 200: InputAck, ...errors },
@@ -68,6 +82,19 @@ export const agentInputRoutes = (db: Db, auth: AgentAuthOptions | null): Fastify
         if (bitis <= baslangic) return reply.code(400).send({ hata: "Bitiş başlangıçtan sonra olmalı" });
         if (bitis.getTime() > Date.now() + FUTURE_TOLERANCE_MS) return reply.code(400).send({ hata: "Gelecek bir aralık sınıflandırılamaz" });
         if (bitis.getTime() - baslangic.getTime() > MAX_CLASSIFY_MS) return reply.code(400).send({ hata: "Aralık 24 saatten uzun olamaz" });
+        // Ağ kesintisinden sonra tekrar gönderilen seçim, sınırlar sonradan aşılmış olsa da reddedilmez.
+        const [prev] = await queryRows<{ id: string }>(db, sql`SELECT id FROM classifications WHERE event_uuid = ${req.body.event_uuid}`);
+        if (prev) return { kaydedildi: false };
+        if (bitis.getTime() < Date.now() - CLASSIFY_MAX_AGE_MS) {
+          return reply.code(400).send({ hata: "Yalnızca son 48 saatteki aralıklar sınıflandırılabilir; daha eskisi için düzeltme talebi açın" });
+        }
+        const [emp] = await queryRows<{ saat_dilimi: string }>(db, sql`SELECT saat_dilimi FROM employees WHERE id = ${device.employeeId}`);
+        const gunler = [...new Set([baslangic, new Date(bitis.getTime() - 1)].map((t) => businessDayOf(t, emp!.saat_dilimi)))];
+        const [kapali] = await queryRows<{ id: string }>(
+          db,
+          sql`SELECT id FROM daily_plans WHERE employee_id = ${device.employeeId} AND is_gunu = ANY(${sql.param(gunler)}::date[]) AND onaylandi`,
+        );
+        if (kapali) return reply.code(409).send({ hata: "Gün kapatıldı; değişiklik için düzeltme talebi açın" });
 
         const { kategori, altTur } = CLASSIFY_MAP[req.body.secim];
         const inserted = await db.transaction(async (tx) => {
@@ -131,7 +158,7 @@ export const agentInputRoutes = (db: Db, auth: AgentAuthOptions | null): Fastify
           description: "Bitirilmeyen toplantı başlangıcından 2 saat sonra bitmiş sayılır.",
           security,
           body: MeetingRequest,
-          response: { 200: MeetingResponse, 409: ErrorResponse, ...errors },
+          response: { 200: MeetingResponse, ...errors },
         },
       },
       async (req, reply) => {
@@ -186,6 +213,36 @@ export const agentInputRoutes = (db: Db, auth: AgentAuthOptions | null): Fastify
         if (!m) return reply.code(404).send({ hata: "Toplantı bulunamadı" });
         if (!ended && !m.bitis) return reply.code(400).send({ hata: "Bitiş başlangıçtan sonra olmalı" });
         return { toplanti_id: m.id, baslangic: m.baslangic.toISOString(), bitis: iso(m.bitis), oneri_gonderilen: 0 };
+      },
+    );
+
+    app.get(
+      "/agent/meeting",
+      {
+        schema: {
+          tags: ["ajan"],
+          summary: "Açık toplantım: \"Toplantıya giriyorum\" ile açılıp henüz bitirilmemiş toplantı",
+          description:
+            "Masaüstü yeniden açılınca \"Toplantı bitti\" düğmesini gösterebilsin diye. Bitirilmeyen toplantı başlangıcından " +
+            "2 saat sonra bitmiş sayılır; o zaman toplanti null döner. Katılımcı olarak kabul edilen toplantılar sayılmaz.",
+          security,
+          response: { 200: OpenMeetingResponse, ...errors },
+        },
+      },
+      async (req) => {
+        const me = req.authDevice!.employeeId;
+        const now = Date.now();
+        const [m] = await queryRows<{ id: string; baslangic: Date; katilimci_sayisi: number }>(
+          db,
+          sql`SELECT c.id, c.baslangic,
+                     (SELECT count(*)::int FROM meeting_invites i WHERE i.calendar_event_id = c.id AND i.durum <> 'RED') AS katilimci_sayisi
+              FROM calendar_events c
+              WHERE c.employee_id = ${me} AND c.kaynak = 'ajan' AND c.kaynak_toplanti IS NULL AND c.bitis IS NULL
+                AND c.baslangic > ${new Date(now - OPEN_MEETING_MAX_MS).toISOString()}
+                AND c.baslangic <= ${new Date(now + FUTURE_TOLERANCE_MS).toISOString()}
+              ORDER BY c.baslangic DESC, c.id LIMIT 1`,
+        );
+        return { toplanti: m ? { id: m.id, baslangic: m.baslangic.toISOString(), katilimci_sayisi: m.katilimci_sayisi } : null };
       },
     );
 
@@ -311,7 +368,7 @@ export const agentInputRoutes = (db: Db, auth: AgentAuthOptions | null): Fastify
           summary: "Çalışan kendine görev açar (yalnızca başlık yeterli)",
           security,
           body: AgentTaskCreate,
-          response: { 200: AgentTask, 201: AgentTask, 409: ErrorResponse, ...errors },
+          response: { 200: AgentTask, 201: AgentTask, ...errors },
         },
       },
       async (req, reply) => {
@@ -337,6 +394,28 @@ export const agentInputRoutes = (db: Db, auth: AgentAuthOptions | null): Fastify
         const [task] = await queryRows<TaskRow>(db, taskQuery(sql`t.id = ${body.id} AND t.atanan_id = ${me}`));
         if (!task) return reply.code(409).send({ hata: "Bu görev kimliği başka bir kayıtta kullanılmış" });
         return reply.code(created.rowCount ? 201 : 200).send(toTask(task));
+      },
+    );
+
+    app.patch(
+      "/agent/tasks/:id",
+      {
+        schema: {
+          tags: ["ajan"],
+          summary: "Kendi açtığı görevi yeniden adlandırır ya da iptal eder",
+          description:
+            "Yöneticinin atadığı görev değiştirilemez (403); tamamlanmış görev iptal edilemez (409). İptal edilen görev açık " +
+            "listelerden ve bugünün planından kalkar (yapıldı işaretlenmişse kalır); zamanlayıcı bu görevde çalışıyorsa durur.",
+          security,
+          params: OwnTaskParams,
+          body: OwnTaskUpdate,
+          response: { 200: AgentTask, ...errors },
+        },
+      },
+      async (req) => {
+        const device = req.authDevice!;
+        const emp = (await loadEmployee(db, device.employeeId))!;
+        return updateOwnTask(db, emp, req.params.id, req.body, new Date(), device.id);
       },
     );
   };

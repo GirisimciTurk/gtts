@@ -8,7 +8,7 @@ import { computeEmployeeDay, loadDayCalendar, loadEmployee } from "./recompute.j
 import { subtract } from "./intervals.js";
 import { zonedToUtc } from "./tz.js";
 import { dayExceptions, WEEKLY_LIMIT_SN, type DayException } from "./exceptions.js";
-import { PLAN_DEADLINE_LOCAL } from "../routes/agent-day.js";
+import { PLAN_DEADLINE_LOCAL } from "../day-plan.js";
 import { breakAllowance } from "./break-allowance.js";
 
 /** Takvim yılında tarihe kadar haftalık 45 saati aşan net çalışmanın toplamı (sn). */

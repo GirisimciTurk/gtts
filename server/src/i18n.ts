@@ -74,6 +74,15 @@ export const EN: Record<string, string> = {
   "Bu iş bugünkü planında yok": "This item is not in today's plan",
   "Gün kapatıldı; plan değiştirilemez": "The day is closed; the plan can no longer be changed",
   "Gün zaten kapatıldı; değişiklik için düzeltme talebi açın": "The day is already closed; open a correction request to change it",
+  "Gün kapatıldı; değişiklik için düzeltme talebi açın": "The day is closed; open a correction request to change it",
+  "Gün yalnızca bugün ve önceki 7 gün için kapatılabilir; daha eskisi için düzeltme talebi açın":
+    "A day can only be closed today or within the previous 7 days; open a correction request for older days",
+  "Yalnızca son 48 saatteki aralıklar sınıflandırılabilir; daha eskisi için düzeltme talebi açın":
+    "Only intervals from the last 48 hours can be classified; open a correction request for older ones",
+  "İş yalnızca bugünün listesine eklenir": "Work items can only be added to today's list",
+  "Gün kapatıldı; iş eklenemez": "The day is closed; work items can no longer be added",
+  "Yöneticinin atadığı görev değiştirilemez": "A task assigned by a manager cannot be changed",
+  "Tamamlanmış görev iptal edilemez": "A completed task cannot be cancelled",
   "Her planlı görev için bir durum seçilmeli (ve yalnızca planlı görevler için)": "Select a status for every planned task (and only for planned tasks)",
   "Bloke görev için kısa bir neden yazılmalı": "Write a short reason for a blocked task",
   "Dağıtım ve sınıflandırma aralıkları günün içinde olmalı": "Allocation and classification intervals must be within the day",
