@@ -152,17 +152,25 @@ pub fn store_secret(state_dir: &Path, name: &str, file_name: &str, secret: &[u8]
         let _ = std::fs::remove_file(&file);
         Ok(())
     } else {
+        // Eski korumalı kopya kalırsa önce o okunurdu (Windows'ta DPAPI dosyası düz dosyadan önce gelir).
+        #[cfg(windows)]
+        let _ = std::fs::remove_file(state_dir.join(format!("{file_name}.dpapi")));
         write_private(&file, secret)
     }
 }
 
-/// Gizliyi okur: önce işletim sistemi deposu (systemd kimlik bilgisi / DPAPI), sonra düz dosya.
+/// Gizliyi okur: Windows'ta önce DPAPI; sonra düz dosya, en son systemd kimlik bilgisi.
+///
+/// Düz dosya varsa kimlik bilgisinden yenidir: korumalı depoya yazılınca dosya silinir, sertleştirilmiş
+/// servis ise (sertifika yenilemesi) `/etc/credstore.encrypted`'a yazamadığı için yeni anahtarı dosyaya
+/// yazar. Önce kimlik bilgisi okunsaydı yenilemeden sonra eski anahtar yeni sertifikayla eşleşir, ajan bir
+/// daha açılamazdı.
 pub fn load_secret(state_dir: &Path, name: &str, file_name: &str) -> Option<Vec<u8>> {
     #[cfg(windows)]
     if let Some(secret) = std::fs::read(state_dir.join(format!("{file_name}.dpapi"))).ok().and_then(|b| dpapi::unprotect(&b)) {
         return Some(secret);
     }
-    read_credential(name).or_else(|| std::fs::read(state_dir.join(file_name)).ok())
+    std::fs::read(state_dir.join(file_name)).ok().or_else(|| read_credential(name))
 }
 
 /// Kuyruk anahtarı; yoksa üretilir ve saklanır. Anahtar kaybolursa eski kuyruk okunamaz: o satırlar
