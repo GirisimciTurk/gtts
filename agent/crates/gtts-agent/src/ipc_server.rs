@@ -54,18 +54,20 @@ pub struct IpcState {
     /// Tüm bağlı tepsilere giden bildirimler (durum, mola penceresi).
     pub notify: broadcast::Sender<Message>,
     pub device_id: uuid::Uuid,
-    pub sahiplik: String,
 }
 
 impl IpcState {
     pub fn status(&self) -> Status {
+        let (mesaide, sonraki_mesai) = self.gate.work_window();
         Status {
             surum: PROTOCOL_VERSION,
             device_id: self.device_id,
-            sahiplik: self.sahiplik.clone(),
+            sahiplik: self.gate.ownership().as_str().to_owned(),
             toplaniyor: self.gate.is_open(),
             bosta_esigi_sn: self.gate.idle_threshold_sn(),
             sunucuya_bagli: self.sender.is_connected(),
+            mesaide,
+            sonraki_mesai,
         }
     }
 
@@ -77,6 +79,11 @@ impl IpcState {
             Remote::Deleted(mesaj) => Some(Message::Kapat { neden: CloseReason::Silindi, mesaj }),
         }
     }
+}
+
+/// Başarılı yanıttan sonra ajan ayarlarını yenileyen çağrılar.
+fn refreshes_settings(path: &str) -> bool {
+    path == "/agent/device/ownership" || (path.starts_with("/agent/day/") && (path.ends_with("/start") || path.ends_with("/close")))
 }
 
 /// "Sorun bildir" gövdesi: `tanilama_ekle` true ise ajanın tanılama bilgisi `tanilama`ya eklenir
@@ -331,12 +338,9 @@ async fn handle(req: Request, state: &Arc<IpcState>, reply: &mpsc::Sender<Messag
                     Ok((durum, govde)) => Message::ApiYanit { id, durum, govde },
                     Err(e) => Message::ApiYanit { id, durum: 502, govde: serde_json::json!({ "hata": e.to_string() }) },
                 };
-                // "Güne başla" ve günü kapatma kişisel cihazın toplama pencerelerini değiştirir:
-                // ayarlar hemen yenilenir ve yeni durum bütün tepsilere bildirilir.
-                if matches!(&msg, Message::ApiYanit { durum: 200, .. })
-                    && path.starts_with("/agent/day/")
-                    && (path.ends_with("/start") || path.ends_with("/close"))
-                {
+                // "Güne başla", günü kapatma ve sahiplik değişikliği toplama ve mesai pencerelerini
+                // değiştirir: ayarlar hemen yenilenir ve yeni durum bütün tepsilere bildirilir.
+                if matches!(&msg, Message::ApiYanit { durum: 200, .. }) && refreshes_settings(&path) {
                     if let Err(e) = state.sender.refresh_settings().await {
                         tracing::warn!(error = %e, "ayarlar yenilenemedi");
                     }
@@ -360,7 +364,18 @@ mod tests {
             toplaniyor: true,
             bosta_esigi_sn: 300,
             sunucuya_bagli: false,
+            mesaide: false,
+            sonraki_mesai: None,
         }
+    }
+
+    #[test]
+    fn ayarlari_yenileyen_cagrilar() {
+        assert!(refreshes_settings("/agent/device/ownership"));
+        assert!(refreshes_settings("/agent/day/bugun/start"));
+        assert!(refreshes_settings("/agent/day/2026-12-05/close"));
+        assert!(!refreshes_settings("/agent/day/bugun/plan"));
+        assert!(!refreshes_settings("/agent/tasks"));
     }
 
     #[test]

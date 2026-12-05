@@ -298,4 +298,66 @@ describe.skipIf(!url)("ajan uç noktaları", () => {
       expect(invalid.statusCode).toBe(400);
     });
   });
+
+  describe("mesai pencereleri ve bu bilgisayarın sahipliği", () => {
+    const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Istanbul" }).format(new Date());
+    const local = (hhmm: string) => new Date(`${today}T${hhmm}:00+03:00`).toISOString();
+    const config = async () => (await app.inject({ method: "GET", url: "/api/v1/agent/config", headers: device.headers })).json();
+    const sahiplik = (body: unknown) =>
+      app.inject({ method: "PUT", url: "/api/v1/agent/device/ownership", headers: device.headers, payload: body as object });
+
+    beforeAll(async () => {
+      await pool.query(
+        `UPDATE employees SET mesai_baslangic = '09:00', mesai_bitis = '18:00', calisma_gunleri = '{1,2,3,4,5,6,7}' WHERE id = $1`,
+        [employeeId],
+      );
+      // Kişisel cihaz testindeki bugünkü tatil kaldırılır (tatilde mesai penceresi yoktur).
+      await pool.query(`DELETE FROM holidays WHERE ad = 'Test tatili'`);
+    });
+
+    it("şirket cihazına da mesai penceresi verilir (mesaiden 1 saat önce – 2 saat sonra)", async () => {
+      const cfg = await config();
+      expect(cfg.toplama_pencereleri).toBeNull();
+      expect(cfg.mesai_pencereleri).toContainEqual({ baslangic: local("08:00"), bitis: local("20:00") });
+    });
+
+    it("çalışan sahipliği masaüstünden değiştirir; denetim kaydına yazılır", async () => {
+      const res = await sahiplik({ sahiplik: "KISISEL" });
+      expect(res.statusCode).toBe(200);
+      expect(res.json()).toEqual({ sahiplik: "KISISEL", degisti: true });
+      const cfg = await config();
+      expect(cfg.sahiplik).toBe("KISISEL");
+      expect(cfg.toplama_pencereleri).toContainEqual({ baslangic: local("08:00"), bitis: local("20:00") });
+      const { rows } = await pool.query(`SELECT yapan, hedef, ayrinti FROM audit_log WHERE islem = 'CIHAZ_SAHIPLIK'`);
+      expect(rows).toEqual([
+        { yapan: employeeId, hedef: `device:${device.deviceId}`, ayrinti: { eski: "SIRKET", yeni: "KISISEL", kaynak: "MASAUSTU" } },
+      ]);
+
+      expect((await sahiplik({ sahiplik: "KISISEL" })).json()).toEqual({ sahiplik: "KISISEL", degisti: false });
+      expect((await sahiplik({ sahiplik: "BASKA" })).statusCode).toBe(400);
+      expect((await sahiplik({ sahiplik: "SIRKET" })).json()).toEqual({ sahiplik: "SIRKET", degisti: true });
+      expect((await config()).toplama_pencereleri).toBeNull();
+      const kayit = await pool.query(`SELECT count(*)::int AS n FROM audit_log WHERE islem = 'CIHAZ_SAHIPLIK'`);
+      expect(kayit.rows[0].n).toBe(2);
+    });
+
+    it("günü kapatınca bugünün mesai penceresi kapanış anında biter", async () => {
+      const close = await app.inject({
+        method: "POST",
+        url: "/api/v1/agent/day/bugun/close",
+        headers: device.headers,
+        payload: { durumlar: [] },
+      });
+      expect(close.statusCode).toBe(200);
+      const sonra = new Date(Date.now() + 1000).toISOString();
+      const cfg = await config();
+      expect(cfg.mesai_pencereleri).not.toContainEqual({ baslangic: local("08:00"), bitis: local("20:00") });
+      const bugunku = cfg.mesai_pencereleri.filter(
+        (w: { baslangic: string; bitis: string }) => w.baslangic < local("20:00") && w.bitis > local("08:00"),
+      );
+      for (const w of bugunku) expect(w.bitis <= sonra).toBe(true);
+      // Yarının penceresi yerinde durur.
+      expect(cfg.mesai_pencereleri.some((w: { baslangic: string }) => w.baslangic > local("20:00"))).toBe(true);
+    });
+  });
 });

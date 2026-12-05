@@ -194,15 +194,20 @@ impl ksni::Tray for GttsTray {
                 ..Default::default()
             }
             .into(),
-            StandardItem {
-                label: tr("Çıkış").into(),
-                activate: Box::new(|t: &mut Self| {
-                    let _ = t.cmd.send(TrayCommand::Quit);
-                }),
-                ..Default::default()
-            }
-            .into(),
         ]);
+        // Mesai penceresinde "Çıkış" yoktur.
+        if crate::ui_common::can_quit(self.status.as_ref()) {
+            items.push(
+                StandardItem {
+                    label: tr("Çıkış").into(),
+                    activate: Box::new(|t: &mut Self| {
+                        let _ = t.cmd.send(TrayCommand::Quit);
+                    }),
+                    ..Default::default()
+                }
+                .into(),
+            );
+        }
         items
     }
 }

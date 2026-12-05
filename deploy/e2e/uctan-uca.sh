@@ -179,7 +179,13 @@ tepsi api POST /agent/feedback '{"aciklama":"Gece testi: masaüstünden bildirim
 printf '%%PDF-1.7\n%% GTTS gece testi\n' > "$is/ek.pdf"
 tepsi ek 'kayit_turu=GUNLUK_RAPOR&tarih=bugun' gece-testi.pdf "$is/ek.pdf" \
     | jq -e '.durum == 201' >/dev/null || hata "ek yüklenemedi (RustFS ya da ClamAV)"
-echo "    hesap, sorun bildirimi, ek: tamam"
+# Bu bilgisayar kimin: masaüstünden kişisel seçilir, ajan ayarlarını hemen yeniler; sonra şirkete döner.
+tepsi api PUT /agent/device/ownership '{"sahiplik":"KISISEL"}' | jq -e '.durum == 200 and .govde.degisti' >/dev/null \
+    || hata "sahiplik masaüstünden değiştirilemedi"
+tepsi durum | jq -e '.sahiplik == "KISISEL" and (.mesaide | type == "boolean")' >/dev/null || hata "ajan yeni sahipliği almadı"
+tepsi api PUT /agent/device/ownership '{"sahiplik":"SIRKET"}' | jq -e '.durum == 200' >/dev/null || hata "sahiplik geri alınamadı"
+tepsi durum | jq -e '.sahiplik == "SIRKET" and .toplaniyor' >/dev/null || hata "şirket bilgisayarında kayıt sürmüyor"
+echo "    hesap, sorun bildirimi, ek, sahiplik: tamam"
 
 adim "panel"
 panel admin/devices | jq -e --arg s "$surum" '[.cihazlar[] | select(.ajan_surumu == $s and .durum == "ETKIN")] | length == 1' >/dev/null \

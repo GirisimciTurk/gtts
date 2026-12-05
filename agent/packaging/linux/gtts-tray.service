@@ -12,8 +12,10 @@ Type=simple
 ExecStart=/usr/bin/gtts-tray
 Restart=always
 RestartSec=5
-# 75: tepsi kendi isteğiyle kapandı (menüde "Çıkış" ya da cihaz uzaktan devre dışı bırakıldı / silindi);
-# yeniden başlatılmaz, bir sonraki oturum açılışında gelir. Ajan servisi bundan etkilenmez.
+# 75: tepsi kendi isteğiyle kapandı (mesai dışında menüde "Çıkış" ya da cihaz uzaktan devre dışı bırakıldı /
+# silindi); yeniden başlatılmaz. Çıkış'tan sonra tepsinin kurduğu gtts-tepsi-donus.timer bir sonraki mesai
+# başında birimi başlatır; yoksa bir sonraki oturum açılışında gelir. Mesai içinde menüde Çıkış yoktur ve
+# başka her çıkışta (zorla kapatma dahil) birim yeniden başlar. Ajan servisi bundan etkilenmez.
 RestartPreventExitStatus=75
 Environment=RUST_LOG=info
 # Pencereler (gtts-ui ve WebKit süreçleri) tepsinin alt süreçleridir ve bu birimin bellek sınırını

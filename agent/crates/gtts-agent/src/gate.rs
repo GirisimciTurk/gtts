@@ -10,7 +10,7 @@ use std::sync::{
 use chrono::Utc;
 use gtts_agent_core::{
     register::Ownership,
-    settings::{AgentSettings, collecting},
+    settings::{AgentSettings, collecting, in_work_window, next_work_window},
 };
 
 use crate::identity::StateDir;
@@ -35,6 +35,22 @@ impl Gate {
     pub fn is_open(&self) -> bool {
         !self.disabled.load(Ordering::Relaxed)
             && collecting(self.registered, self.settings.read().expect("ayar kilidi").as_ref(), Utc::now())
+    }
+
+    /// Geçerli sahiplik: sunucudan ayar geldiyse o (çalışan ya da yönetici değiştirmiş olabilir), yoksa kayıttaki.
+    pub fn ownership(&self) -> Ownership {
+        self.settings.read().expect("ayar kilidi").as_ref().map_or(self.registered, |s| s.sahiplik)
+    }
+
+    /// Mesai penceresinde mi; değilse sonraki pencerenin başlangıcı. Devre dışı cihazda mesai yoktur.
+    pub fn work_window(&self) -> (bool, Option<chrono::DateTime<Utc>>) {
+        if self.disabled.load(Ordering::Relaxed) {
+            return (false, None);
+        }
+        let settings = self.settings.read().expect("ayar kilidi");
+        let now = Utc::now();
+        let mesaide = in_work_window(settings.as_ref(), now);
+        (mesaide, if mesaide { None } else { next_work_window(settings.as_ref(), now) })
     }
 
     /// Uzaktan devre dışı bırakma / yeniden etkinleştirme.

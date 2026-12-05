@@ -104,6 +104,7 @@ fn run_service() -> anyhow::Result<()> {
         // Servis kapalıyken komut satırından kayıt olunduysa eski kod kalmış olabilir.
         crate::config::registry::delete_hklm_key(KAYIT_ANAHTARI);
         // Kurulum/yükseltme tepsiyi kapatır; açık oturumlarda yeniden başlatılır (platform/tray_launch.rs).
+        crate::platform::tray_launch::SERVICE.store(true, std::sync::atomic::Ordering::Relaxed);
         crate::platform::tray_launch::ensure_tray_in_sessions();
         if crate::run(config).await? == crate::RunEnd::Deleted {
             // Servis temiz durur (çıkış kodu 0): kurtarma eylemi yeniden başlatmaz.

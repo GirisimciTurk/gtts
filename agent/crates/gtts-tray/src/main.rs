@@ -202,6 +202,36 @@ async fn close_app(tray: Option<&tray::Tray>, notice: Option<(&str, &str)>) -> !
     std::process::exit(EXIT_CLOSED)
 }
 
+/// Çıkış bildirimi: tepsi bir sonraki mesai penceresinin başında yeniden açılır.
+fn return_notice(at: chrono::DateTime<chrono::Utc>) -> String {
+    let fmt = if ui_common::twelve_hour() { "%d.%m %-I:%M %p" } else { "%d.%m %H:%M" };
+    ui_common::tr("Mesai başlayınca ({zaman}) kendiliğinden yeniden açılır.")
+        .replace("{zaman}", &at.with_timezone(&chrono::Local).format(fmt).to_string())
+}
+
+/// Linux: Çıkış'tan sonra tepsiyi bir sonraki mesai başında açan geçici systemd kullanıcı zamanlayıcısı
+/// (Windows'ta bunu ajan servisi yapar). Oturum kapanınca zamanlayıcı da gider; tepsi zaten oturum
+/// açılışında başlar. systemd altında çalışmıyorsa (geliştirme) kurulmaz.
+#[cfg(target_os = "linux")]
+fn schedule_return(at: chrono::DateTime<chrono::Utc>) {
+    const UNIT: &str = "gtts-tepsi-donus";
+    if std::env::var_os("INVOCATION_ID").is_none() {
+        return;
+    }
+    let sn = (at - chrono::Utc::now()).num_seconds().max(60);
+    // Önceki (henüz çalmamış) zamanlayıcı varsa adı çakışmasın.
+    let _ = std::process::Command::new("systemctl").args(["--user", "stop", &format!("{UNIT}.timer")]).output();
+    let sonuc = std::process::Command::new("systemd-run")
+        .args(["--user", "--quiet", "--collect", &format!("--unit={UNIT}"), &format!("--on-active={sn}s")])
+        .args(["--timer-property=AccuracySec=30s", "systemctl", "--user", "start", "gtts-tray.service"])
+        .output();
+    match sonuc {
+        Ok(o) if o.status.success() => tracing::info!(sn, "tepsi mesai başında yeniden açılacak"),
+        Ok(o) => tracing::warn!(hata = %String::from_utf8_lossy(&o.stderr), "dönüş zamanlayıcısı kurulamadı"),
+        Err(e) => tracing::warn!(error = %e, "dönüş zamanlayıcısı kurulamadı"),
+    }
+}
+
 /// Ajanın kapat talebinin bildirimi.
 fn close_notice(neden: CloseReason) -> (&'static str, &'static str) {
     match neden {
@@ -474,8 +504,20 @@ async fn main() {
             TrayCommand::Report => open_window("rapor", Some(serde_json::json!({ "tarih": "bugun" }))),
             TrayCommand::FieldDay => open_window("saha", None),
             TrayCommand::Quit => {
-                tracing::info!("çıkış: tepsi kapanıyor; ajan servisi arka planda çalışmayı sürdürüyor");
-                close_app(tray.as_ref(), None).await;
+                let durum = client.status.borrow().clone();
+                // Menü mesai başlamadan önce çizilmiş olabilir.
+                if !ui_common::can_quit(durum.as_ref()) {
+                    tracing::info!("mesai penceresinde Çıkış yok sayıldı");
+                    continue;
+                }
+                let donus = durum.as_ref().and_then(|s| s.sonraki_mesai);
+                #[cfg(target_os = "linux")]
+                if let Some(at) = donus {
+                    schedule_return(at);
+                }
+                tracing::info!(donus = ?donus, "çıkış: tepsi kapanıyor; ajan servisi arka planda çalışmayı sürdürüyor");
+                let govde = donus.map(return_notice);
+                close_app(tray.as_ref(), govde.as_deref().map(|g| (ui_common::tr("GTTS kapatıldı"), g))).await;
             }
             TrayCommand::StartDay => match client.api("POST", "/agent/day/bugun/start", None).await {
                 Ok((200, _)) => tracing::info!("güne başlandı"),

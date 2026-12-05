@@ -55,6 +55,7 @@ const ISLEM: Record<string, string> = {
   DIS_RAPOR: "Dış rapor",
   CIHAZ_ETKIN: "Cihaz etkinleştirme",
   CIHAZ_DEVRE_DISI: "Cihaz devre dışı",
+  CIHAZ_SAHIPLIK: "Cihaz sahipliği (şirket/kişisel)",
   TATIL_TAKVIMI_ONAY: "Tatil takvimi onayı",
   TATIL_TAKVIMI_DEGISIKLIK: "Tatil takvimi değişikliği",
   API_ISTEMCISI_TANIMI: "API istemcisi tanımı",

@@ -70,6 +70,8 @@ fn translate(english: bool, metin: &'static str) -> &'static str {
         "Toplantı" => "Meeting",
         "{dk} dk sonra toplantı: {baslik}" => "Meeting in {dk} min: {baslik}",
         "{bas}–{bit} · düzenleyen {ad}" => "{bas}–{bit} · organizer {ad}",
+        "GTTS kapatıldı" => "GTTS has been closed",
+        "Mesai başlayınca ({zaman}) kendiliğinden yeniden açılır." => "It reopens by itself when working hours start ({zaman}).",
         _ => metin,
     }
 }
@@ -86,6 +88,12 @@ pub fn status_text(status: Option<&Status>) -> &'static str {
 /// Kişisel cihazda kayıt yapılmıyorken (mesai dışı, günü kapattıktan sonra) "Güne başla" gösterilir.
 pub fn can_start_day(status: Option<&Status>) -> bool {
     status.is_some_and(|s| s.sahiplik == "KISISEL" && !s.toplaniyor)
+}
+
+/// "Çıkış" yalnızca mesai penceresi dışında vardır: mesai içinde tepsi kapatılamaz, kapatılırsa
+/// yeniden açılır (Windows'ta ajan servisi, Linux'ta systemd kullanıcı birimi).
+pub fn can_quit(status: Option<&Status>) -> bool {
+    !status.is_some_and(|s| s.mesaide)
 }
 
 /// Tepsi simgesinin boyutları (piksel).

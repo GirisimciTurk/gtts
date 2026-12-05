@@ -6,7 +6,7 @@
 //! yalnızca sistem sürecindedir. Tepsinin sunucu çağrıları `Api` mesajıyla sistem süreci üzerinden,
 //! izin verilen yollarla sınırlı olarak yapılır.
 
-use chrono::{DateTime, FixedOffset};
+use chrono::{DateTime, FixedOffset, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -91,6 +91,13 @@ pub struct Status {
     pub bosta_esigi_sn: u32,
     /// Son gönderim başarılı mı (bağlantı yoksa olaylar kuyrukta bekler).
     pub sunucuya_bagli: bool,
+    /// Mesai penceresinde mi (mesaiden 1 saat önce – 2 saat sonra, iş günleri; günü kapatınca biter):
+    /// tepside "Çıkış" yoktur, kapatılan tepsi yeniden açılır.
+    #[serde(default)]
+    pub mesaide: bool,
+    /// Mesai dışındayken bir sonraki mesai penceresinin başlangıcı: tepsi o an yeniden açılır.
+    #[serde(default)]
+    pub sonraki_mesai: Option<DateTime<Utc>>,
 }
 
 /// Tepsinin sistem süreci üzerinden çağırabileceği sunucu yolları (önek eşleşmesi).
@@ -110,6 +117,7 @@ pub const ALLOWED_API_PREFIXES: &[&str] = &[
     "/agent/preferences",
     "/agent/account",
     "/agent/feedback",
+    "/agent/device/ownership",
 ];
 
 /// Yol izinli mi: izinli bir önekle başlar, `..` ve sorgu dışı garip karakter içermez.

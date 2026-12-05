@@ -4,6 +4,8 @@
 //! - Kurulum ve yükseltme: MSI tepsiyi kapatır (util:CloseApplication), yeni servis yeniden başlatır.
 //!   Olmazsa boşta algılama (IDLE_START/IDLE_END) çalışan yeniden oturum açana kadar yapılmaz.
 //! - Servis çökerek yeniden başladığında tepsi de kapanmışsa.
+//! - Mesai penceresinde tepsi kapatılmışsa (Görev Yöneticisi'nden sonlandırma) ya da mesai dışında
+//!   "Çıkış"la kapanmışsa mesai başlayınca: ajan 30 sn'de bir bakar (main.rs).
 //!
 //! Tepsi oturum başına tek kopya çalışır (Local\GttsTepsi kilidi); Run ile aynı anda başlarsa biri
 //! kendiliğinden kapanır.
@@ -24,6 +26,10 @@ use windows_sys::Win32::{
 };
 
 const TRAY_EXE: &str = "gtts-tray.exe";
+
+/// Ajan Windows servisi olarak mı çalışıyor: başka bir oturumda süreç başlatmak LocalSystem yetkisi
+/// ister; komut satırından çalışırken mesai içi yeniden başlatma denenmez.
+pub static SERVICE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 fn wide(s: &OsStr) -> Vec<u16> {
     s.encode_wide().chain(std::iter::once(0)).collect()

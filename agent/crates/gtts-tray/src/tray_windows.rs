@@ -280,8 +280,10 @@ fn menu(status: Option<&Status>, meeting_open: bool, kayit: Option<&Kayit>) -> M
         &MenuItem::with_id("hesap", tr("Hesabım…"), true, None),
         &MenuItem::with_id("sorun", tr("Sorun bildir…"), connected, None),
         &MenuItem::with_id("hakkinda", tr("GTTS hakkında"), true, None),
-        &MenuItem::with_id("cikis", tr("Çıkış"), true, None),
     ]);
+    if crate::ui_common::can_quit(status) {
+        let _ = menu.append(&MenuItem::with_id("cikis", tr("Çıkış"), true, None));
+    }
     menu
 }
 

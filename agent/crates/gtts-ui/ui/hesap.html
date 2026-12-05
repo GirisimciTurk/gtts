@@ -15,6 +15,12 @@
   .etiket.iyi { background: color-mix(in srgb, #16a34a 14%, Canvas); color: #15803d; }
   .not { color: GrayText; font-size: 12px; margin: 6px 0 0; }
   .satir .sure { font-size: 12px; }
+  .sahiplik-sec { margin-top: 10px; display: grid; gap: 6px; }
+  .secenek { display: flex; gap: 8px; align-items: flex-start; padding: 8px 10px; cursor: pointer;
+    border: 1px solid color-mix(in srgb, CanvasText 12%, transparent); border-radius: 6px; }
+  .secenek:has(input:checked) { border-color: AccentColor; }
+  .secenek small { color: GrayText; }
+  .secenek input { margin-top: 3px; }
 </style>
 </head>
 <body>
@@ -30,6 +36,14 @@
   <section>
     <h2>Bu bilgisayar</h2>
     <dl id="bilgisayar"></dl>
+    <div class="sahiplik-sec" id="sahiplik-sec" hidden>
+      <strong>Bu bilgisayar kimin?</strong>
+      <label class="secenek"><input type="radio" name="sahiplik" value="SIRKET">
+        <span>Şirket bilgisayarı<br><small>Kayıt her zaman sürer.</small></span></label>
+      <label class="secenek"><input type="radio" name="sahiplik" value="KISISEL">
+        <span>Kişisel bilgisayarım<br><small>Yalnızca mesai saatlerinde kayıt yapılır (mesaiden 1 saat önce – 2 saat sonrasına kadar).</small></span></label>
+      <p class="not" id="sahiplik-sonuc">Değişiklik yöneticinizin göreceği kayda yazılır.</p>
+    </div>
   </section>
 
   <section>
@@ -107,6 +121,38 @@
       ["GTTS sürümü", yerel.surum, true],
       ["Cihaz kimliği", durum?.device_id ?? h?.bu_cihaz, true],
     ]);
+
+    // Bu bilgisayar kimin: çalışan şirket / kişisel seçer; ajan ayarlarını hemen yeniler (tepsi simgesi ve
+    // kayıt penceresi değişir). Sunucu değişikliği denetim kaydına yazar.
+    if (bu) {
+      const sec = $("sahiplik-sec");
+      const radyolar = [...sec.querySelectorAll("input[name=sahiplik]")];
+      let simdiki = bu.sahiplik;
+      const isaretle = () => radyolar.forEach((r) => (r.checked = r.value === simdiki));
+      isaretle();
+      sec.hidden = false;
+      for (const r of radyolar) {
+        r.addEventListener("change", async () => {
+          radyolar.forEach((x) => (x.disabled = true));
+          $("hata").textContent = "";
+          const yanit = await api("PUT", "/agent/device/ownership", { sahiplik: r.value });
+          radyolar.forEach((x) => (x.disabled = false));
+          if (yanit.durum !== 200) {
+            isaretle();
+            $("hata").textContent = yanit.govde?.hata ?? t("Kaydedilemedi; yeniden deneyin.");
+            return;
+          }
+          simdiki = yanit.govde.sahiplik;
+          const metin = t(SAHIPLIK[simdiki]);
+          const dt = [...$("bilgisayar").querySelectorAll("dt")].find((d) => d.textContent === t("Sahiplik"));
+          if (dt) dt.nextElementSibling.textContent = metin;
+          const bolum = kopya.find(([b]) => b === "Bu bilgisayar");
+          const satir = bolum?.[1].find(([e]) => e === t("Sahiplik"));
+          if (satir) satir[1] = metin;
+          $("sahiplik-sonuc").textContent = t("Kaydedildi: {s}. Değişiklik yöneticinizin göreceği kayda yazıldı.", { s: metin });
+        });
+      }
+    }
 
     // Ağ: dış IP ve modem (ağ geçidi) sunucudan, bağdaştırıcılar bilgisayardan.
     const gecit = h?.ag

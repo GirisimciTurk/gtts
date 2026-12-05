@@ -24,7 +24,21 @@ pub struct AgentSettings {
     pub sahiplik: Ownership,
     /// Kişisel cihazda toplama aralıkları; şirket cihazında `None` (sınır yok).
     pub toplama_pencereleri: Option<Vec<Window>>,
+    /// Mesai pencereleri (her cihazda): bu aralıklarda tepside "Çıkış" yoktur ve kapatılan tepsi yeniden
+    /// açılır. Eski sunucu göndermezse boştur: Çıkış her zaman serbest kalır.
+    #[serde(default)]
+    pub mesai_pencereleri: Vec<Window>,
     pub gecerlilik_bitis: DateTime<FixedOffset>,
+}
+
+/// Şu an mesai penceresinde mi (ayar yoksa hayır).
+pub fn in_work_window(settings: Option<&AgentSettings>, now: DateTime<Utc>) -> bool {
+    settings.is_some_and(|s| s.mesai_pencereleri.iter().any(|w| w.baslangic <= now && now < w.bitis))
+}
+
+/// `now`dan sonra başlayan ilk mesai penceresinin başlangıcı.
+pub fn next_work_window(settings: Option<&AgentSettings>, now: DateTime<Utc>) -> Option<DateTime<Utc>> {
+    settings?.mesai_pencereleri.iter().map(|w| w.baslangic.to_utc()).filter(|b| *b > now).min()
 }
 
 /// Şu an olay toplanabilir mi. `registered` kayıttaki sahipliktir; sunucudan gelen ayar varsa o geçerlidir
@@ -62,6 +76,7 @@ mod tests {
             saat_dilimi: "Europe/Istanbul".into(),
             sahiplik: Ownership::Kisisel,
             toplama_pencereleri: windows,
+            mesai_pencereleri: vec![window()],
             gecerlilik_bitis: (at(23, 0) + chrono::TimeDelta::days(3)).fixed_offset(),
         }
     }
@@ -107,5 +122,23 @@ mod tests {
             "gecerlilik_bitis":"2026-12-04T10:00:00.000Z"}"#;
         let s: AgentSettings = serde_json::from_str(body).unwrap();
         assert_eq!(s.toplama_pencereleri.unwrap()[0], window());
+    }
+
+    #[test]
+    fn mesai_penceresi_ve_sonraki_baslangic() {
+        let s = personal(None);
+        assert!(in_work_window(Some(&s), at(9, 0)));
+        assert!(!in_work_window(Some(&s), at(21, 0)));
+        assert!(!in_work_window(None, at(9, 0)), "ayar yoksa mesai bilinmez: Çıkış serbest");
+        assert_eq!(next_work_window(Some(&s), at(7, 0)), Some(at(8, 0)));
+        assert_eq!(next_work_window(Some(&s), at(9, 0)), None, "pencerenin içindeyken sonraki yok");
+    }
+
+    #[test]
+    fn eski_sunucu_mesai_penceresi_gondermezse_bos() {
+        let json = serde_json::json!({ "bosta_esigi_sn": 900, "heartbeat_sn": 300, "saat_dilimi": "Europe/Istanbul",
+            "sahiplik": "SIRKET", "toplama_pencereleri": null, "gecerlilik_bitis": "2026-12-04T20:00:00+03:00" });
+        let s: AgentSettings = serde_json::from_value(json).unwrap();
+        assert!(s.mesai_pencereleri.is_empty());
     }
 }

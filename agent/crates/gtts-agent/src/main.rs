@@ -194,13 +194,15 @@ pub async fn run(config: config::Config) -> anyhow::Result<RunEnd> {
             idle: idle.clone(),
             notify: notify.clone(),
             device_id: device.device_id,
-            sahiplik: device.sahiplik.clone(),
         });
         let endpoint = config.socket_path.as_ref().map_or_else(ipc_server::default_endpoint, |p| p.to_string_lossy().into_owned());
         if let Err(e) = ipc_server::spawn(&endpoint, ipc.clone()) {
             tracing::warn!(error = format!("{e:#}"), "tepsi kanalı açılamadı; boşta algılama ve tepsi menüsü çalışmayacak");
         }
-        // Durum değişikliklerini (toplama penceresi, sunucu bağlantısı) bağlı tepsilere bildir.
+        // Durum değişikliklerini (toplama ve mesai penceresi, sunucu bağlantısı) bağlı tepsilere bildir.
+        // Windows'ta mesai penceresinde kapatılmış (ya da mesai dışında Çıkış'la kapanmış) tepsi açık
+        // oturumlarda yeniden başlatılır; Linux'ta bunu systemd kullanıcı birimi ve tepsinin kurduğu
+        // dönüş zamanlayıcısı yapar.
         let watcher = ipc.clone();
         tokio::spawn(async move {
             let mut last = None;
@@ -208,6 +210,10 @@ pub async fn run(config: config::Config) -> anyhow::Result<RunEnd> {
             loop {
                 tick.tick().await;
                 let status = watcher.status();
+                #[cfg(windows)]
+                if status.mesaide && platform::tray_launch::SERVICE.load(std::sync::atomic::Ordering::Relaxed) {
+                    let _ = tokio::task::spawn_blocking(platform::tray_launch::ensure_tray_in_sessions).await;
+                }
                 if last.as_ref() != Some(&status) {
                     let _ = watcher.notify.send(Message::Durum(status.clone()));
                     last = Some(status);

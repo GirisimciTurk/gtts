@@ -445,10 +445,21 @@ akşam raporu. Plan ve raporun ne zaman açılacağına sunucu karar verir: `/ag
 kilitten dönüş ve rapor onaylanmamış; tatil/izin günlerinde gelmez). Tepsi menüsünden de açılır
 (`/agent/day/bugun/...`). "Ertele" ile kapanan plan penceresi (çıkış kodu 10) 30 dk sonra bir kez daha açılır.
 
-**Çıkış:** tepsi menüsündeki "Çıkış" tepsiyi ve açık pencereleri kapatır (çıkış kodu 75; Linux kullanıcı
-birimi `RestartPreventExitStatus=75` ile yeniden başlatmaz). Ajan servisi arka planda oturum, kilit ve uyku
-olaylarını kaydetmeyi sürdürür; boşta algılama tepside olduğu için tepsi bir sonraki oturum açılışında
-gelene kadar çalışmaz.
+**Çıkış:** mesai penceresinde (iş günlerinde mesai başlangıcından 1 saat önce – bitişinden 2 saat sonra;
+Güne başla ile açılır, akşam raporu onaylanınca o anda biter) tepsi menüsünde "Çıkış" yoktur, şirket ve
+kişisel bilgisayarda aynı. Bu sırada tepsi zorla kapatılırsa yeniden açılır: Windows'ta ajan servisi 30 sn'de
+bir bakar ve açık oturumlarda başlatır, Linux'ta kullanıcı birimi (`Restart=always`) başlatır. Mesai dışında
+"Çıkış" tepsiyi ve açık pencereleri kapatır (çıkış kodu 75; Linux birimi `RestartPreventExitStatus=75` ile
+yeniden başlatmaz) ve tepsi bir sonraki mesai penceresinin başında kendiliğinden açılır: Windows'ta ajan
+servisi, Linux'ta tepsinin kurduğu geçici systemd kullanıcı zamanlayıcısı (`gtts-tepsi-donus.timer`)
+açar. Ajan servisi arka planda oturum, kilit ve uyku olaylarını kaydetmeyi sürdürür. Pencereler ajan
+durumunda (`mesaide`, `sonraki_mesai`) gelir; ayarların `mesai_pencereleri` alanından hesaplanır.
+
+**Bu bilgisayar kimin:** çalışan Hesabım penceresinde "Şirket bilgisayarı" ya da "Kişisel bilgisayarım"
+seçer (`PUT /agent/device/ownership`). Kişisel bilgisayarda yalnızca mesai penceresinde kayıt yapılır,
+şirket bilgisayarında her zaman. Ajan ayarlarını hemen yeniler (tepsi simgesi ve Güne başla değişir).
+Değişiklik denetim kaydına `CIHAZ_SAHIPLIK` olarak eski ve yeni değerle yazılır; yönetici cihaz listesinde
+güncel sahipliği görür.
 
 **Boşta algılama:** Wayland'de `ext-idle-notify-v1` (COSMIC, KDE, wlroots; uyku engellemelerine uyar),
 GNOME'da Mutter IdleMonitor (15 sn'de bir; oturum yöneticisinin boşta engellemesine bakılır), diğer X11
@@ -653,7 +664,8 @@ Ajan pencere dışında olay yazmaz, HEARTBEAT göndermez, MAC okumaz; ayar hiç
 eskiyse kişisel cihaz hiç toplamaz. Sunucu da pencere dışından gelen olayları kaydetmez (`yok_sayilan`).
 Tepsideki **Güne başla** (`POST /agent/day/bugun/start`) toplamayı o andan gün sonuna açar; kişisel
 cihazdan akşam raporunu onaylamak (**Günü kapat**) o andan sonrasını kapatır (`collection_overrides`).
-Ajan bu iki çağrıdan sonra ayarları hemen yeniler.
+Ajan bu iki çağrıdan sonra ayarları hemen yeniler. Her cihaza ayrıca `mesai_pencereleri` gider (aynı
+hesap, şirket bilgisayarında da; günü kapatınca o anda kesilir): tepside Çıkış'ın görünmesi buna bağlıdır.
 
 **Ofis doğrulaması:** varsayılan ağ geçidinin MAC adresi `/proc/net/route` + `/proc/net/arp`'tan okunur
 ve her gönderimde iletilir; sunucu ofisin kayıtlı adresleriyle karşılaştırır (`ag_eslesti`).

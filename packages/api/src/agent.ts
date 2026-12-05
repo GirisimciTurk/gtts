@@ -127,6 +127,13 @@ export const AgentConfigResponse = z.object({
    * sınır yoktur. Ajan bu aralıkların dışında olay toplamaz ve ağ geçidi MAC adresini okumaz.
    */
   toplama_pencereleri: z.array(ClassifyInterval).nullable(),
+  /**
+   * Mesai pencereleri (dün – 3 gün sonrası), her cihaz için: iş günlerinde mesai başlangıcından 1 saat önce
+   * ile bitişinden 2 saat sonrası; "Güne başla" ve "Günü kapat" dahil, akşam raporu onaylanınca o anda biter.
+   * Bu aralıklarda tepsi menüsünde "Çıkış" yoktur ve kapatılan tepsi yeniden açılır (Windows'ta ajan
+   * servisi açar). Kişisel cihazda toplama pencereleriyle aynıdır.
+   */
+  mesai_pencereleri: z.array(ClassifyInterval),
   /** Bu ana kadar yeniden çekilmezse kişisel cihaz toplamayı durdurur. */
   gecerlilik_bitis: Timestamp,
   /**
@@ -137,6 +144,18 @@ export const AgentConfigResponse = z.object({
   guncelleme: z.object({ surum: z.string(), yol: z.string(), sha256: z.string() }).nullable(),
 });
 export type AgentConfigResponse = z.infer<typeof AgentConfigResponse>;
+
+/**
+ * PUT /agent/device/ownership — çalışan bu bilgisayarın şirket bilgisayarı mı kişisel bilgisayar mı olduğunu
+ * masaüstü uygulamasından (Hesabım) belirtir. Kişisel bilgisayarda yalnızca mesai pencerelerinde kayıt
+ * tutulur; şirket bilgisayarında her zaman. Değişiklik denetim kaydına yazılır (CIHAZ_SAHIPLIK).
+ */
+export const DeviceOwnershipRequest = z.object({ sahiplik: z.enum(DEVICE_OWNERSHIP) });
+export const DeviceOwnershipResponse = z.object({
+  sahiplik: z.enum(DEVICE_OWNERSHIP),
+  /** false: zaten bu sahiplikteydi. */
+  degisti: z.boolean(),
+});
 
 // ───────────── Çalışan girdileri (tepsi menüsü ve pencereler) ─────────────
 

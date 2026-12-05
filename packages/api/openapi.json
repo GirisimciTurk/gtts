@@ -749,7 +749,7 @@
     },
     "/agent/config": {
       "get": {
-        "summary": "Ajan ayarları ve kişisel cihaz toplama pencereleri",
+        "summary": "Ajan ayarları, kişisel cihaz toplama pencereleri ve mesai pencereleri",
         "tags": [
           "ajan"
         ],
@@ -875,6 +875,29 @@
                         }
                       ]
                     },
+                    "mesai_pencereleri": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "baslangic": {
+                            "type": "string",
+                            "format": "date-time",
+                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                          },
+                          "bitis": {
+                            "type": "string",
+                            "format": "date-time",
+                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                          }
+                        },
+                        "required": [
+                          "baslangic",
+                          "bitis"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
                     "gecerlilik_bitis": {
                       "type": "string",
                       "format": "date-time",
@@ -917,6 +940,7 @@
                     "ogle_arasi",
                     "sahiplik",
                     "toplama_pencereleri",
+                    "mesai_pencereleri",
                     "gecerlilik_bitis",
                     "guncelleme"
                   ],
@@ -6963,6 +6987,210 @@
                     "ag",
                     "baglanti_ip",
                     "bu_cihaz"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "hata": {
+                      "type": "string"
+                    },
+                    "kod": {
+                      "type": "string"
+                    },
+                    "ayrinti": {}
+                  },
+                  "required": [
+                    "hata"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "hata": {
+                      "type": "string"
+                    },
+                    "kod": {
+                      "type": "string"
+                    },
+                    "ayrinti": {}
+                  },
+                  "required": [
+                    "hata"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "hata": {
+                      "type": "string"
+                    },
+                    "kod": {
+                      "type": "string"
+                    },
+                    "ayrinti": {}
+                  },
+                  "required": [
+                    "hata"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "hata": {
+                      "type": "string"
+                    },
+                    "kod": {
+                      "type": "string"
+                    },
+                    "ayrinti": {}
+                  },
+                  "required": [
+                    "hata"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "hata": {
+                      "type": "string"
+                    },
+                    "kod": {
+                      "type": "string"
+                    },
+                    "ayrinti": {}
+                  },
+                  "required": [
+                    "hata"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "hata": {
+                      "type": "string"
+                    },
+                    "kod": {
+                      "type": "string"
+                    },
+                    "ayrinti": {}
+                  },
+                  "required": [
+                    "hata"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/agent/device/ownership": {
+      "put": {
+        "summary": "Bu bilgisayar şirket bilgisayarı mı kişisel mi (çalışan Hesabım'dan belirtir)",
+        "tags": [
+          "ajan"
+        ],
+        "description": "Kişisel bilgisayarda yalnızca mesai pencerelerinde kayıt tutulur, şirket bilgisayarında her zaman. Ajan değişiklikten sonra ayarlarını hemen yeniler. Değişiklik denetim kaydına (CIHAZ_SAHIPLIK) eski ve yeni değerle yazılır; sistem yöneticisi panelde cihaz listesinde görür.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "sahiplik": {
+                    "type": "string",
+                    "enum": [
+                      "SIRKET",
+                      "KISISEL"
+                    ]
+                  }
+                },
+                "required": [
+                  "sahiplik"
+                ]
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "cihazSertifikasi": [],
+            "ajanToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "sahiplik": {
+                      "type": "string",
+                      "enum": [
+                        "SIRKET",
+                        "KISISEL"
+                      ]
+                    },
+                    "degisti": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "sahiplik",
+                    "degisti"
                   ],
                   "additionalProperties": false
                 }

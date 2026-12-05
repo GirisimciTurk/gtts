@@ -3,8 +3,9 @@
 
   tepsi.py SOKET api YÖNTEM YOL [GÖVDE_JSON]      sunucu çağrısı (Request::Api)
   tepsi.py SOKET ek SORGU DOSYA_ADI DOSYA          ek yükleme (Request::Ek, tek parça)
+  tepsi.py SOKET durum                             ajanın bağlantıda gönderdiği durum (Message::Durum)
 
-Çıktı: {"durum": ..., "govde": ...}. Protokol: gtts-agent-core/src/ipc.rs (satır başına bir JSON).
+Çıktı: {"durum": ..., "govde": ...}; durum için Status nesnesi. Protokol: gtts-agent-core/src/ipc.rs (satır başına bir JSON).
 """
 import base64
 import json
@@ -29,6 +30,8 @@ def main() -> None:
     if tur == "api":
         yontem, yol, *govde = arg
         yaz({"tur": "API", "id": 1, "method": yontem, "path": yol, "govde": json.loads(govde[0]) if govde else None})
+    elif tur == "durum":
+        pass
     elif tur == "ek":
         sorgu, ad, yol = arg
         with open(yol, "rb") as d:
@@ -39,6 +42,9 @@ def main() -> None:
 
     for satir in f:
         m = json.loads(satir)
+        if tur == "durum" and m.get("tur") == "DURUM":
+            print(json.dumps({k: v for k, v in m.items() if k != "tur"}, ensure_ascii=False))
+            return
         if m.get("tur") == "API_YANIT" and m.get("id") == 1:
             print(json.dumps({"durum": m["durum"], "govde": m["govde"]}, ensure_ascii=False))
             return

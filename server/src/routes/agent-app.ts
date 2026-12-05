@@ -27,6 +27,8 @@ import {
   AgentHistoryResponse,
   AgentMeetingsQuery,
   AgentMeetingsResponse,
+  DeviceOwnershipRequest,
+  DeviceOwnershipResponse,
   ErrorResponse,
   MeetingAnswerRequest,
   MeetingCreate,
@@ -39,6 +41,7 @@ import {
 import { queryRows, type Db } from "../db/client.js";
 import { requireDevice, type AgentAuthOptions } from "../auth/agent-auth.js";
 import { accountOf, requestIp } from "../account.js";
+import { audit } from "../audit.js";
 import { computeEmployeeDay, loadEmployee, type EmployeeRow } from "../compute/recompute.js";
 import { subtract } from "../compute/intervals.js";
 import { LATE_TOLERANCE_MS } from "../compute/exceptions.js";
@@ -306,6 +309,35 @@ export const agentAppRoutes = (db: Db, auth: AgentAuthOptions | null): FastifyPl
         },
       },
       async (req) => accountOf(db, req.authDevice!.employeeId, { buCihaz: req.authDevice!.id, ip: requestIp(req) }),
+    );
+
+    app.put(
+      "/agent/device/ownership",
+      {
+        schema: {
+          tags: ["ajan"],
+          summary: "Bu bilgisayar şirket bilgisayarı mı kişisel mi (çalışan Hesabım'dan belirtir)",
+          description:
+            "Kişisel bilgisayarda yalnızca mesai pencerelerinde kayıt tutulur, şirket bilgisayarında her zaman. Ajan değişiklikten sonra ayarlarını hemen yeniler. Değişiklik denetim kaydına (CIHAZ_SAHIPLIK) eski ve yeni değerle yazılır; sistem yöneticisi panelde cihaz listesinde görür.",
+          security,
+          body: DeviceOwnershipRequest,
+          response: { 200: DeviceOwnershipResponse, ...errors },
+        },
+      },
+      async (req) => {
+        const device = req.authDevice!;
+        const yeni = req.body.sahiplik;
+        return db.transaction(async (tx) => {
+          const [row] = (
+            await tx.execute(sql`SELECT sahiplik FROM devices WHERE id = ${device.id} FOR UPDATE`)
+          ).rows as { sahiplik: "SIRKET" | "KISISEL" }[];
+          if (!row) throw new HttpError(404, "Cihaz bulunamadı");
+          if (row.sahiplik === yeni) return { sahiplik: yeni, degisti: false };
+          await tx.execute(sql`UPDATE devices SET sahiplik = ${yeni} WHERE id = ${device.id}`);
+          await audit(tx, device.employeeId, "CIHAZ_SAHIPLIK", `device:${device.id}`, { eski: row.sahiplik, yeni, kaynak: "MASAUSTU" });
+          return { sahiplik: yeni, degisti: true };
+        });
+      },
     );
 
     app.get(
