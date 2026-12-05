@@ -23,13 +23,26 @@ const client = new S3Client({
   },
 });
 
-let exists = true;
-try {
-  await client.send(new HeadBucketCommand({ Bucket: bucket }));
-} catch {
-  exists = false;
+/**
+ * Kova var mı. Depo kapsayıcısı aynı anda yeniden başlatılıyorsa (kurulumda imaj değişince) bağlantıyı
+ * kabul edene kadar 2 dakika beklenir: 5 Aralık 2026'da kova kurulumu depodan önce koştu, bağlantı
+ * reddedildi ve bütün servisler başlamadı. Yanıt veren her hata (404, 403) "kova yok" sayılır.
+ */
+async function bucketExists(): Promise<boolean> {
+  for (let i = 0; ; i++) {
+    try {
+      await client.send(new HeadBucketCommand({ Bucket: bucket }));
+      return true;
+    } catch (e) {
+      if ((e as { $metadata?: { httpStatusCode?: number } }).$metadata?.httpStatusCode) return false;
+      if (i >= 60) throw e;
+      if (i === 0) console.log(`ek deposu bekleniyor: ${env("S3_ENDPOINT")}`);
+      await new Promise((r) => setTimeout(r, 2000));
+    }
+  }
 }
-if (!exists) {
+
+if (!(await bucketExists())) {
   await client.send(new CreateBucketCommand({ Bucket: bucket, ObjectLockEnabledForBucket: true }));
   console.log(`kova oluşturuldu (nesne kilidi açık): ${bucket}`);
 } else {

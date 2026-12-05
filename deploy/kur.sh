@@ -33,9 +33,10 @@ fi
 uzak() { $ssh_cmd "$sunucu" "$@"; }
 
 # Kaynağı açar, .env'deki GTTS_SURUM'u yazar, derler (imaj yoksa) ve başlatır.
+# Hata verirse 1 döner (çağıran geri döner; set -e burada kesmez, çünkü kur bir if içinde çağrılır).
 kur() {
     c="$1"
-    git archive "$c" | uzak "tar -x -C $kok && echo $c > $kok/SURUM"
+    git archive "$c" | uzak "tar -x -C $kok && echo $c > $kok/SURUM" || return 1
     uzak "cd $kok/deploy && { grep -q '^GTTS_SURUM=' .env && sed -i 's/^GTTS_SURUM=.*/GTTS_SURUM=$c/' .env || printf '\nGTTS_SURUM=$c\n' >> .env; } \
         && docker compose build -q && docker compose up -d"
 }
@@ -65,8 +66,7 @@ onceki="$(uzak "cat $kok/SURUM 2>/dev/null" || true)"
 echo "==> $sunucu: ${onceki:-?} → $commit"
 if [ "$onceki" = "$commit" ]; then echo "zaten kurulu"; exit 0; fi
 
-kur "$commit"
-if saglikli "$commit"; then
+if kur "$commit" && saglikli "$commit"; then
     # Eski etiketli imajlardan son üçü kalır; etiketsiz katmanlar silinir.
     uzak "for r in gtts-server gtts-deneme-crm; do docker image ls \$r --format '{{.CreatedAt}}\t{{.Tag}}' | sort -r | tail -n +4 | cut -f2 \
         | grep -v '^yerel$' | xargs -r -I{} docker image rm \$r:{} >/dev/null 2>&1; done; docker image prune -f >/dev/null" || true
@@ -81,9 +81,8 @@ if [ -z "$onceki" ] || ! git cat-file -e "$onceki^{commit}" 2>/dev/null; then
     exit 1
 fi
 echo "==> geri dönülüyor: $onceki" >&2
-kur "$onceki"
 # Önceki sürüm /health'te commit bildirmiyor olabilir: yalnızca durum denetlenir.
-if saglikli ""; then
+if kur "$onceki" && saglikli ""; then
     echo "==> $onceki geri kuruldu; $commit kurulamadı" >&2
 else
     echo "==> geri dönüş de sağlıklı açılmadı: sunucuya bakın" >&2
