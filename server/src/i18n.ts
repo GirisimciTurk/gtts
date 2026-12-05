@@ -257,6 +257,8 @@ export const EN: Record<string, string> = {
   "Vardiya şablonlarını yalnızca mesai düzenleme yetkisi olan yönetir": "Only users who can edit working hours manage shift templates",
   "Bu adla bir vardiya şablonu var": "A shift template with this name already exists",
   "Vardiya şablonu bulunamadı": "Shift template not found",
+  "Bu şablon yetki kapsamın dışındaki birimlerde de kullanılıyor; saatlerini şirket genelinde mesai düzenleme yetkisi olan değiştirir":
+    "This template is also used in units outside your scope; only users who can edit working hours company-wide can change its hours",
   "{kisi}: vardiyasını değiştirme yetkin yok": "{kisi}: you are not allowed to change this person's shifts",
   "Pasif vardiya şablonu atanamaz": "An inactive shift template cannot be assigned",
   "Birim bulunamadı": "Unit not found",
