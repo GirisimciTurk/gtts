@@ -10,6 +10,7 @@ import { buildApp } from "../src/app.js";
 import { issueDeviceCertificate } from "../src/auth/device-ca.js";
 import { createDb } from "../src/db/client.js";
 import { migrate } from "../src/db/migrate.js";
+import { addDays } from "../src/compute/tz.js";
 import {
   CERT_HEADER,
   certHeaderValue,
@@ -197,7 +198,9 @@ describe.skipIf(!url)("ajan uç noktaları", () => {
     let kisisel: RegisteredDevice;
     // Bugün (İstanbul) yerel saatle: pencere 08:00–20:00 (mesai 09:00–18:00).
     const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Istanbul" }).format(new Date());
-    const local = (hhmm: string) => new Date(`${today}T${hhmm}:00+03:00`).toISOString();
+    const local = (hhmm: string, gun = today) => new Date(`${gun}T${hhmm}:00+03:00`).toISOString();
+    // Olaylar geçmişte olmalı (10 dakikadan fazla ileri tarihli olay atlanır): dünün saatleri kullanılır.
+    const dun = addDays(today, -1);
     const send = (times: string[]) =>
       post(
         {
@@ -224,13 +227,16 @@ describe.skipIf(!url)("ajan uç noktaları", () => {
     });
 
     it("pencere dışındaki olayları kaydetmez", async () => {
-      const res = await send([local("10:00"), local("21:30"), local("07:59")]);
+      const res = await send([local("10:00", dun), local("21:30", dun), local("07:59", dun)]);
       expect(res.json()).toMatchObject({ kabul: 1, yok_sayilan: 2, tekrar: 0 });
     });
 
     it("resmi tatilde hiç olay kaydetmez", async () => {
-      await pool.query(`INSERT INTO holidays (id, tarih, ad, tur) VALUES ($1, $2, 'Test tatili', 'RESMI')`, [randomUUID(), today]);
-      const res = await send([local("11:00")]);
+      await pool.query(
+        `INSERT INTO holidays (id, tarih, ad, tur) VALUES ($1, $2, 'Test tatili', 'RESMI'), ($3, $4, 'Test tatili', 'RESMI')`,
+        [randomUUID(), today, randomUUID(), dun],
+      );
+      const res = await send([local("11:00", dun)]);
       expect(res.json()).toMatchObject({ kabul: 0, yok_sayilan: 1 });
       const cfg = (await app.inject({ method: "GET", url: "/api/v1/agent/config", headers: kisisel.headers })).json();
       expect(cfg.toplama_pencereleri).not.toContainEqual({ baslangic: local("08:00"), bitis: local("20:00") });
@@ -308,6 +314,44 @@ describe.skipIf(!url)("ajan uç noktaları", () => {
     it("geçersiz gövdeyi 400 ile döner", async () => {
       const invalid = await post({ device_id: device.deviceId, gonderim_zamani: now(), events: [] });
       expect(invalid.statusCode).toBe(400);
+    });
+
+    it("olayları tek tek doğrular: geçersiz, 14 günden eski ve 10 dakikadan ileri olanı atlar, öbürlerini kaydeder", async () => {
+      const iyi = randomUUID();
+      const eski = randomUUID();
+      const ileri = randomUUID();
+      const bozuk = randomUUID();
+      const res = await post({
+        device_id: device.deviceId,
+        gonderim_zamani: now(),
+        events: [
+          { event_uuid: iyi, tip: "HEARTBEAT", cihaz_zamani: minutesAgo(2) },
+          { event_uuid: eski, tip: "HEARTBEAT", cihaz_zamani: minutesAgo(15 * 24 * 60) },
+          { event_uuid: ileri, tip: "HEARTBEAT", cihaz_zamani: minutesAgo(-11) },
+          { event_uuid: bozuk, tip: "YOK_BOYLE", cihaz_zamani: minutesAgo(1) },
+          { tip: "HEARTBEAT" },
+          // Sınırların içi kabul edilir.
+          { event_uuid: randomUUID(), tip: "HEARTBEAT", cihaz_zamani: minutesAgo(13 * 24 * 60) },
+          { event_uuid: randomUUID(), tip: "HEARTBEAT", cihaz_zamani: minutesAgo(-9) },
+        ],
+      });
+      expect(res.statusCode).toBe(202);
+      const body = res.json();
+      expect(body).toMatchObject({ kabul: 3, tekrar: 0, yok_sayilan: 0 });
+      expect(body.atlanan).toEqual([
+        { event_uuid: eski, neden: "Olay kabul süresinden (14 gün) eski" },
+        { event_uuid: ileri, neden: "Olay zamanı 10 dakikadan fazla ileride" },
+        { event_uuid: bozuk, neden: "Geçersiz olay (tip)" },
+        { event_uuid: null, neden: "Geçersiz olay (event_uuid, cihaz_zamani)" },
+      ]);
+      const { rows } = await pool.query(`SELECT event_uuid FROM agent_events WHERE event_uuid = ANY($1::uuid[])`, [[iyi, eski, ileri, bozuk]]);
+      expect(rows.map((r) => r.event_uuid)).toEqual([iyi]);
+
+      // Hepsi atlanırsa da 202; atlanan yoksa alan gelmez.
+      const hepsi = await post({ device_id: device.deviceId, gonderim_zamani: now(), events: [{ event_uuid: randomUUID(), tip: "HEARTBEAT", cihaz_zamani: "2020-01-01T00:00:00Z" }] });
+      expect(hepsi.statusCode).toBe(202);
+      expect(hepsi.json()).toMatchObject({ kabul: 0, tekrar: 0, atlanan: [expect.objectContaining({ neden: "Olay kabul süresinden (14 gün) eski" })] });
+      expect(Object.keys((await post(heartbeat())).json())).not.toContain("atlanan");
     });
   });
 
