@@ -237,6 +237,20 @@ jobs:
           }
           $c = [Security.Cryptography.X509Certificates.X509Certificate2]::new($pfx, $parola, "EphemeralKeySet")
           Write-Host "Sertifika: $($c.Subject) ($($c.Thumbprint)), $($c.NotAfter)'e kadar"
+          if ($env:PFX_B64) {
+            # Şirket bilgisayarları kur.ps1'deki açık sertifikaya güvenir (packaging/windows/gtts-imza.cer):
+            # giz başka bir sertifikaysa o bilgisayarlarda paket ve güncellemeler reddedilir.
+            $acik = [Security.Cryptography.X509Certificates.X509Certificate2]::new((Resolve-Path packaging/windows/gtts-imza.cer).Path)
+            if ($acik.Thumbprint -ne $c.Thumbprint) { throw "GTTS_WINDOWS_SIGN_PFX ($($c.Thumbprint)) packaging/windows/gtts-imza.cer ($($acik.Thumbprint)) ile aynı değil" }
+            # Şirket içi (kendinden imzalı) sertifika: şirket bilgisayarlarında olduğu gibi burada da güvenilir.
+            if ($c.Subject -eq $c.Issuer) {
+              foreach ($depo in "Root", "TrustedPublisher") {
+                $st = [Security.Cryptography.X509Certificates.X509Store]::new($depo, "LocalMachine")
+                $st.Open("ReadWrite"); $st.Add($acik); $st.Close()
+              }
+              "IMZA_GUVENILIR=1" >> $env:GITHUB_ENV
+            }
+          }
           "GTTS_SIGN_PFX=$pfx" >> $env:GITHUB_ENV
           "GTTS_SIGN_PASSWORD=$parola" >> $env:GITHUB_ENV
           "IMZA_PARMAK_IZI=$($c.Thumbprint)" >> $env:GITHUB_ENV
@@ -427,7 +441,7 @@ jobs:
           cp msi/gtts-agent-msi-deneme-ortami/gtts-agent.msi surum/gtts-agent-windows-deneme-ortami.msi
           if [ -d msi/gtts-agent-msi ]; then
             cp msi/gtts-agent-msi/gtts-agent.msi surum/gtts-agent-windows.msi
-            imza="şirket sertifikasıyla imzalı"
+            imza="şirket sertifikasıyla imzalı (şirket bilgisayarlarına sunucudaki kur.ps1 ile kurulur)"
           else
             cp msi/gtts-agent-msi-deneme/gtts-agent.msi surum/gtts-agent-windows.msi
             imza="deneme sertifikasıyla imzalı (Windows kurulumda uyarı gösterir)"

@@ -24,6 +24,10 @@
 	# sunucuda deploy/depo klasörüne konur). Yalnızca dosya sunulur, Zaman Servisine gitmez.
 	handle_path /depo/* {
 		root * /srv/depo
+		# Windows kurulum betiği (irm … | iex): türü bilinmeyen dosyaya Caddy Content-Type vermez,
+		# Windows PowerShell de o zaman Türkçe karakterleri bozar.
+		@betik path *.ps1
+		header @betik Content-Type "text/plain; charset=utf-8"
 		file_server
 	}
 

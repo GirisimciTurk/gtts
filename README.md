@@ -508,6 +508,31 @@ Kurulum: paketi kurun, `/etc/gtts-agent/agent.env` içine `GTTS_SERVER_URL` ve `
 oturumunda (`systemctl --global enable gtts-tray`) açılır. Ajan ayarları ortamda yoksa
 `/etc/gtts-agent/agent.env`'den okur (`GTTS_CONFIG_FILE` ile değiştirilir).
 
+### Şirket bilgisayarlarına kurulum (Windows)
+
+Paket şirketin kendi kod imzalama sertifikasıyla imzalanır (2026-12-05 kararı: yalnızca şirket içine
+dağıtılır, Store ya da ücretli sertifika yok). Her bilgisayarda bir kez, yönetici PowerShell'de:
+
+```powershell
+irm https://<alan>/depo/windows/kur.ps1 | iex
+# kişisel bilgisayarda önce: $env:GTTS_SAHIPLIK = "KISISEL"
+```
+
+Betik (`agent/packaging/windows/kur.ps1`) sertifikayı bilgisayarın Güvenilen Kök ve Güvenilen
+Yayımcılar deposuna ekler, depodaki güncel MSI'ı indirir (PowerShell indirdiği için SmartScreen
+sormaz), SHA-256 özetini ve şirket sertifikasıyla imzalı olduğunu denetler, sessizce kurar; kuruluysa
+yalnızca sertifikayı ekler. Sonraki güncellemeleri ajan kendisi kurar ve imzacının aynı olduğunu denetler.
+
+- Sertifika: kendinden imzalı, `CN=GTTS`, yalnızca kod imzalama, 2031-12-05'e kadar. Açık kısmı
+  `agent/packaging/windows/gtts-imza.cer`; gizli anahtar `GTTS_WINDOWS_SIGN_PFX` ve
+  `GTTS_WINDOWS_SIGN_PASSWORD` gizlerinde, yedeği sistem yöneticisinde. CI ikisinin aynı sertifika
+  olduğunu denetler.
+- İmzalar zaman damgasız: sertifikanın süresi dolmadan yenilenmeli. Yenilerken konu adı `CN=GTTS`
+  kalmalı ve yeni `gtts-imza.cer` önce bütün bilgisayarlara `kur.ps1` ile eklenmeli; yoksa ajan yeni
+  imzalı güncellemeyi reddeder.
+- Akıllı Uygulama Denetimi (Windows 11) açık olan bilgisayarda şirket sertifikası yetmez; kapatılmalı.
+- Betik depoya `deploy/depo-yayinla.sh --alan <alan>` ile konur (aşağıda).
+
 ### Ajan güncellemesi
 
 Paketlerin sürümü CI'da derleme numarasıdır (`0.1.<çalışma no>`, `agent/packaging/surum-ayarla.sh`);
@@ -535,8 +560,8 @@ Yeni sürümü yayınlamak (Windows paketi olan son başarılı çalışmanın �
 sunucuya koyar; `surum.json` en son yazılır):
 
 ```sh
-deploy/depo-yayinla.sh root@<sunucu>:/opt/gtts/deploy/depo             # şirket imzalı paket
-deploy/depo-yayinla.sh --deneme root@<sunucu>:/opt/gtts/deploy/depo    # deneme ortamının paketi
+deploy/depo-yayinla.sh --alan <alan> --crm <crm issuer> root@<sunucu>:/opt/gtts/deploy/depo   # şirket imzalı paket ve kur.ps1
+deploy/depo-yayinla.sh --deneme --alan <alan> root@<sunucu>:/opt/gtts/deploy/depo            # deneme ortamının paketi
 # belirli bir CI çalışması: -r <çalışma no>; ssh anahtarı: GTTS_SSH="ssh -i ~/.ssh/anahtar"
 ```
 
