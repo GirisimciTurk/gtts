@@ -172,6 +172,10 @@ impl StateDir {
     /// ayarlar, anahtarlar (düz dosya ya da DPAPI) ve gönderilmemiş olay kuyruğu. Linux'ta systemd kimlik
     /// bilgisi deposundaki şifreli anahtarlar (/etc/credstore.encrypted) sertleştirilmiş servisten
     /// silinemez; sertifika olmadan işe yaramazlar, yeniden kayıtta üzerlerine yazılır.
+    ///
+    /// Windows'ta açık kuyruk veritabanı (`queue.db*`) silinemez. Çağıran kuyruğu önceden boşaltır; kuyruğun
+    /// anahtarı da burada silindiyse kalan dosya okunamaz ve yeni kayıt onu yeni anahtarla kullanır. Bu
+    /// durumda kuyruk dosyaları kalanlara sayılmaz (yönetici ekranına boşuna hata düşmesin).
     pub fn wipe(&self) -> Vec<String> {
         let mut kalan = Vec::new();
         let names = [
@@ -192,6 +196,10 @@ impl StateDir {
             match std::fs::remove_file(self.path(name)) {
                 Ok(()) => {}
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                // Anahtar dosyaları listede kuyruktan önce gelir: buraya gelindiğinde silinip silinmedikleri bellidir.
+                Err(e) if name.starts_with("queue.db") && !kalan.iter().any(|k: &String| k.starts_with("queue.key")) => {
+                    tracing::info!(dosya = name, error = %e, "kuyruk dosyası kullanımda; boşaltıldı ve anahtarı silindi, yeni kayıtla yeniden kullanılır");
+                }
                 Err(e) => {
                     tracing::warn!(dosya = name, error = %e, "silinemedi");
                     kalan.push(name.to_owned());
@@ -266,5 +274,20 @@ mod tests {
         assert!(state.identity_pem().is_err());
         assert!(!dir.path().join("gtts/queue.db").exists());
         assert!(dir.path().join("gtts/baska.txt").exists(), "yalnızca GTTS kimlik dosyaları silinir");
+    }
+
+    #[test]
+    fn silinemeyen_kuyruk_anahtari_silindiyse_kalan_sayilmaz() {
+        // Windows'ta açık dosya silinemez; burada silinemeyen dosya yerine aynı adlı klasör kullanılır.
+        let dir = tempfile::tempdir().unwrap();
+        let state = StateDir::new(dir.path().join("gtts"));
+        std::fs::create_dir_all(dir.path().join("gtts/queue.db")).unwrap();
+        std::fs::write(dir.path().join("gtts/queue.key"), b"k").unwrap();
+        assert!(state.wipe().is_empty(), "anahtarı silinen kuyruk okunamaz: hata sayılmaz");
+        assert!(!dir.path().join("gtts/queue.key").exists());
+
+        // Anahtar da silinemediyse kuyruk okunabilir kalır: ikisi de kalanlara yazılır.
+        std::fs::create_dir_all(dir.path().join("gtts/queue.key")).unwrap();
+        assert_eq!(state.wipe(), vec!["queue.key".to_owned(), "queue.db".to_owned()]);
     }
 }
