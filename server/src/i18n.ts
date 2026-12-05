@@ -161,6 +161,10 @@ export const EN: Record<string, string> = {
   "Başlamış ya da geçmiş saha günü için gerekçe yazılmalı": "A reason is required for a field day that has started or is in the past",
   "Gerçekleşen saatler gelecekte olamaz": "Actual times cannot be in the future",
   "Saha aralığı 24 saatten uzun olamaz": "A field interval cannot be longer than 24 hours",
+  "Gerçekleşen saatler planlanan saha günüyle aynı iş gününde olmalı": "The actual hours must be on the same business day as the planned field day",
+  "Gerçekleşen saatler planlanandan en fazla 3 saat önce başlayıp 3 saat sonra bitebilir":
+    "The actual hours may start at most 3 hours before and end at most 3 hours after the planned hours",
+  "Gerçekleşen saatler saha gününden sonra en fazla 7 gün içinde girilebilir": "The actual hours can be entered up to 7 days after the field day",
   "Başlangıç tarihi bitişten sonra olamaz": "The start date cannot be after the end date",
   "Bu raporu yalnızca yöneticiler alır": "Only managers can view this report",
   "API istemcilerini yalnızca genel müdür tanımlar": "Only the general manager can manage API clients",

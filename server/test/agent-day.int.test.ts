@@ -8,12 +8,20 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { buildApp } from "../src/app.js";
 import { createDb } from "../src/db/client.js";
 import { migrate } from "../src/db/migrate.js";
-import { addDays, businessDayOf, zonedToUtc } from "../src/compute/tz.js";
+import { addDays, businessDayOf, isoWeekday, zonedToUtc } from "../src/compute/tz.js";
 import { createTestAuth, registerDevice, type RegisteredDevice } from "./helpers/auth.js";
 
 const url = process.env.TEST_DATABASE_URL;
 const TZ = "Europe/Istanbul";
-const GECMIS = "2026-11-25"; // Çarşamba; rapor testleri saatten bağımsız olsun diye geçmiş bir gün
+/**
+ * Rapor testleri saatten bağımsız olsun diye geçmiş bir iş günü: dünden önceki son hafta içi günü. Günü
+ * kapatma ve saha gerçekleşen saatleri son 7 günle sınırlı olduğundan sabit bir tarih kullanılmaz.
+ */
+const GECMIS = (() => {
+  let d = addDays(businessDayOf(new Date(), TZ), -2);
+  while (isoWeekday(d) > 5) d = addDays(d, -1);
+  return d;
+})();
 const at = (hhmm: string, date = GECMIS) => zonedToUtc(date, hhmm, TZ).toISOString();
 
 describe.skipIf(!url)("plan, rapor ve saha", () => {
@@ -265,7 +273,7 @@ describe.skipIf(!url)("plan, rapor ve saha", () => {
         (
           await close({
             durumlar: [{ task_id: task.kendi, durum: "TAMAMLANDI" }, { task_id: task.atanan, durum: "DEVAM" }],
-            dagitimlar: [{ baslangic: at("10:00", "2026-11-24"), bitis: at("11:00", "2026-11-24"), task_id: task.dunden }],
+            dagitimlar: [{ baslangic: at("10:00", addDays(GECMIS, -1)), bitis: at("11:00", addDays(GECMIS, -1)), task_id: task.dunden }],
           })
         ).statusCode,
       ).toBe(400);
@@ -348,6 +356,85 @@ describe.skipIf(!url)("plan, rapor ve saha", () => {
       const list = (await call(ayse, "GET", "/agent/field-days")).json().saha_gunleri;
       expect(list.map((f: { id: string }) => f.id)).toContain(past.id);
       expect((await call(ali, "GET", "/agent/field-days")).json().saha_gunleri).toEqual([]);
+    });
+
+    describe("gerçekleşen saatlerin sınırları", () => {
+      const gun = addDays(GECMIS, -1);
+      const saat = (hhmm: string, date = gun) => at(hhmm, date);
+      const saha = { id: randomUUID(), baslangic: saat("10:00"), bitis: saat("14:00") };
+      const gir = (baslangic: string, bitis: string, fieldId = saha.id) =>
+        call(ayse, "POST", "/agent/field-days", { islem: "GERCEKLESEN", id: fieldId, baslangic, bitis });
+      const kayit = async () =>
+        (await pool.query(`SELECT durum, onaylayan, karar_zamani FROM field_days WHERE id = $1`, [saha.id])).rows[0];
+      const denetim = async () =>
+        (
+          await pool.query(`SELECT yapan, ayrinti FROM audit_log WHERE islem = 'SAHA_GERCEKLESEN' AND hedef = $1 ORDER BY id`, [
+            `field_day:${saha.id}`,
+          ])
+        ).rows;
+
+      beforeAll(async () => {
+        expect((await call(ayse, "POST", "/agent/field-days", { islem: "BILDIR", ...saha, not_metni: "Müşteri kurulumu" })).statusCode).toBe(201);
+        await pool.query(`UPDATE field_days SET durum = 'ONAYLANDI', onaylayan = $2, karar_zamani = now() WHERE id = $1`, [saha.id, id.mudur]);
+      });
+
+      it("başka iş gününe ya da planlanandan 3 saatten fazla sapan aralığa taşınamaz", async () => {
+        const baskaGun = await gir(saat("10:00", GECMIS), saat("14:00", GECMIS));
+        expect(baskaGun.statusCode).toBe(400);
+        expect(baskaGun.json().hata).toBe("Gerçekleşen saatler planlanan saha günüyle aynı iş gününde olmalı");
+        // Ertesi güne taşan bitiş de aynı gün sayılmaz (gün 05:00'te biter).
+        expect((await gir(saat("16:00"), saat("05:30", GECMIS))).statusCode).toBe(400);
+        const erken = await gir(saat("06:30"), saat("14:00"));
+        expect(erken.statusCode).toBe(400);
+        expect(erken.json().hata).toBe("Gerçekleşen saatler planlanandan en fazla 3 saat önce başlayıp 3 saat sonra bitebilir");
+        expect((await gir(saat("10:00"), saat("17:30"))).statusCode).toBe(400);
+        expect(await denetim()).toEqual([]);
+        expect(await kayit()).toMatchObject({ durum: "ONAYLANDI", onaylayan: id.mudur });
+      });
+
+      it("onaylı bildirimde 60 dakikaya kadar taşma onayı korur; değişiklik denetime ve kuyruğa yazılır", async () => {
+        await pool.query(`DELETE FROM recompute_queue WHERE employee_id = $1`, [id.ayse]);
+        const res = await gir(saat("09:30"), saat("14:20")); // 30 + 20 dk taşma
+        expect(res.statusCode).toBe(200);
+        expect(res.json()).toMatchObject({ durum: "ONAYLANDI", gerceklesen: { baslangic: saat("09:30"), bitis: saat("14:20") } });
+        expect(await kayit()).toMatchObject({ durum: "ONAYLANDI", onaylayan: id.mudur });
+        expect(await denetim()).toEqual([
+          {
+            yapan: id.ayse,
+            ayrinti: { onceki: null, yeni: { baslangic: saat("09:30"), bitis: saat("14:20") }, durum: "ONAYLANDI" },
+          },
+        ]);
+        const { rows } = await pool.query(`SELECT to_char(is_gunu, 'YYYY-MM-DD') AS gun FROM recompute_queue WHERE employee_id = $1`, [id.ayse]);
+        expect(rows.map((r: { gun: string }) => r.gun)).toContain(gun);
+        // Aynı saatlerin tekrar gönderimi yeni denetim kaydı açmaz.
+        expect((await gir(saat("09:30"), saat("14:20"))).statusCode).toBe(200);
+        expect(await denetim()).toHaveLength(1);
+      });
+
+      it("60 dakikadan fazla taşma bildirimi yeniden onaya düşürür", async () => {
+        const res = await gir(saat("08:00"), saat("15:30")); // 120 + 90 dk taşma
+        expect(res.statusCode).toBe(200);
+        expect(res.json()).toMatchObject({ durum: "BEKLIYOR", gerceklesen: { baslangic: saat("08:00"), bitis: saat("15:30") } });
+        expect(await kayit()).toEqual({ durum: "BEKLIYOR", onaylayan: null, karar_zamani: null });
+        expect((await denetim()).at(-1)!.ayrinti).toEqual({
+          onceki: { baslangic: saat("09:30"), bitis: saat("14:20") },
+          yeni: { baslangic: saat("08:00"), bitis: saat("15:30") },
+          durum: "BEKLIYOR",
+          onceki_durum: "ONAYLANDI",
+          tasma_dk: 210,
+        });
+        // Beklemedeki bildirimde saatler yine sınırlar içinde değiştirilebilir.
+        expect((await gir(saat("09:00"), saat("15:00"))).json()).toMatchObject({ durum: "BEKLIYOR" });
+      });
+
+      it("saha gününden 7 gün sonra gerçekleşen saat girilemez", async () => {
+        const eski = addDays(businessDayOf(new Date(), TZ), -8);
+        const f = { id: randomUUID(), baslangic: at("10:00", eski), bitis: at("12:00", eski) };
+        expect((await call(ayse, "POST", "/agent/field-days", { islem: "BILDIR", ...f, not_metni: "Geç bildirim" })).statusCode).toBe(201);
+        const res = await gir(f.baslangic, f.bitis, f.id);
+        expect(res.statusCode).toBe(409);
+        expect(res.json().hata).toBe("Gerçekleşen saatler saha gününden sonra en fazla 7 gün içinde girilebilir");
+      });
     });
   });
 });
