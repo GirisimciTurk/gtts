@@ -99,6 +99,10 @@ printf %s "$sifre" > secrets/deneme-crm-sifre
 cp deneme/deneme-crm.caddy caddy-ek/
 eposta="$(jq -r '.personel[] | select(.roller // [] | index("SISTEM_YONETICISI")) | .eposta' secrets/deneme-crm.json | head -n 1)"
 [ -n "$eposta" ] || hata "deneme verisinde sistem yöneticisi yok"
+sifresiz_eposta="$(jq -r --arg e "$eposta" '[.personel[] | select(.eposta != $e and (.aktif // true))][0].eposta' secrets/deneme-crm.json)"
+# Ortak deneme şifresi (secrets/deneme-crm-sifre) geçiş kipi kapalıyken kimseyi sokmaz; yöneticiye operatör
+# komutuyla kişiye özel şifre verilir (README → Deneme ortamı).
+yonetici_sifre="Yonetici-$(openssl rand -hex 6)"
 
 adim "imajlar"
 dc build -q
@@ -129,13 +133,23 @@ done
 echo "    sağlık: $(curl -fsS $ca https://localhost/api/v1/health)"
 
 adim "panel girişi ($eposta)"
+# giris <e-posta> <şifre> <çerez dosyası> → HTTP durum kodu
+giris() {
+    curl -sS -o /dev/null -w '%{http_code}' $ca -c "$3" -H 'x-gtts-panel: 1' -H 'content-type: application/json' \
+        -d "$(jq -n --arg e "$1" --arg p "$2" '{email: $e, password: $p}')" https://localhost/deneme-crm/panel/giris
+}
+i=0
+until printf '%s\n' "$yonetici_sifre" | dc exec -T deneme-crm node_modules/.bin/tsx src/sifre.ts "$eposta" >/dev/null 2>&1; do
+    # Deneme CRM'i personeli ilk açılışta Zaman Servisine aktarır; komut kişiyi oradan bulur.
+    i=$((i + 1)); [ $i -lt 30 ] || hata "yöneticiye operatör komutuyla şifre verilemedi"; sleep 2
+done
 cerez="$is/cerez"
 i=0
-until curl -fsS $ca -c "$cerez" -H 'content-type: application/json' \
-    -d "$(jq -n --arg e "$eposta" --arg p "$sifre" '{email: $e, password: $p}')" https://localhost/deneme-crm/panel/giris >/dev/null 2>&1; do
-    # Deneme CRM'i personeli ilk açılışta Zaman Servisine aktarır.
+until [ "$(giris "$eposta" "$yonetici_sifre" "$cerez")" = 200 ]; do
     i=$((i + 1)); [ $i -lt 30 ] || hata "panel girişi olmadı"; sleep 2
 done
+[ "$(giris "$eposta" "$sifre" "$is/cop")" = 401 ] || hata "ortak deneme şifresi geçiş kipi kapalıyken geçti"
+[ "$(giris "$sifresiz_eposta" "$sifre" "$is/cop")" = 401 ] || hata "kişiye özel şifresi olmayan ortak şifreyle girebildi"
 panel() { curl -fsS $ca -b "$cerez" "https://localhost/deneme-crm/panel/api/$1"; }
 panel_yaz() { curl -fsS $ca -b "$cerez" -H 'x-gtts-panel: 1' -H 'content-type: application/json' -X "$1" -d "$3" "https://localhost/deneme-crm/panel/api/$2"; }
 i=0
@@ -144,6 +158,19 @@ until panel manage/me >/dev/null 2>&1; do
 done
 
 adim "ajan kaydı (cihaz girişi)"
+# cihaz_onayla <kod> <e-posta> <şifre> [onay sayfasının yazılacağı dosya]: kod ve şifre, sonra Onayla.
+cihaz_onayla() {
+    jar="$is/cihaz-cerez"; rm -f "$jar"
+    sayfa="${4:-$is/onay-sayfasi.html}"
+    csrf="$(curl -fsS $ca -c "$jar" "https://localhost/deneme-crm/device?user_code=$1" | sed -n 's/.*name="csrf" value="\([^"]*\)".*/\1/p' | head -n 1)"
+    [ -n "$csrf" ] || return 1
+    curl -fsS $ca -b "$jar" --data-urlencode adim=giris --data-urlencode "csrf=$csrf" --data-urlencode "user_code=$1" \
+        --data-urlencode "email=$2" --data-urlencode "password=$3" https://localhost/deneme-crm/device > "$sayfa" || return 1
+    onay="$(sed -n 's/.*name="onay" value="\([^"]*\)".*/\1/p' "$sayfa" | head -n 1)"
+    [ -n "$onay" ] || return 1
+    curl -fsS $ca -b "$jar" --data-urlencode adim=karar --data-urlencode "csrf=$csrf" --data-urlencode "onay=$onay" \
+        --data-urlencode karar=onayla https://localhost/deneme-crm/device | grep -q 'Cihaz onaylandı'
+}
 export GTTS_SERVER_URL=https://localhost/api/v1 GTTS_CRM_ISSUER=https://localhost/deneme-crm \
     GTTS_STATE_DIR="$is/ajan" GTTS_SERVER_CA_FILE="$is/caddy-kok.pem" GTTS_SOCKET="$is/ajan.sock" \
     GTTS_FLUSH_SECS=5 RUST_LOG=info
@@ -155,10 +182,11 @@ while [ -z "$kod" ]; do
     i=$((i + 1)); [ $i -lt 60 ] || hata "ajan cihaz kodu yazmadı"; sleep 1
     kod="$(sed -n 's/^Kod: \([A-Z0-9-]*\).*/\1/p' "$is/kayit.log")"
 done
-curl -fsS $ca --data-urlencode "user_code=$kod" --data-urlencode "email=$eposta" --data-urlencode "password=$sifre" \
-    https://localhost/deneme-crm/device | grep -q 'Cihaz onaylandı' || hata "cihaz kodu onaylanmadı"
+cihaz_onayla "$kod" "$eposta" "$yonetici_sifre" "$is/onay-sayfasi.html" || hata "cihaz kodu onaylanmadı"
+# Onay sayfası kodu isteyen bilgisayarın adını gösterir (ajan cihaz akışında bildirir).
+grep -qF "<strong>$(hostname)</strong>" "$is/onay-sayfasi.html" || hata "onay sayfasında bilgisayarın adı yok"
 wait "$kayit_pid" || hata "ajan kaydı başarısız"
-echo "    kayıtlı"
+echo "    kayıtlı; onay sayfasında bilgisayarın adı göründü"
 
 adim "ajan ve tepsi kanalı"
 "$ajan" > "$is/ajan.log" 2>&1 &
@@ -237,11 +265,6 @@ panel_yaz PUT "me/day/bugun/work/$is_id" '{"tamamlandi":false}' \
 echo "    plan, masaüstünden tik, panelde görme ve geri alma: tamam"
 
 adim "kişiye özel şifre"
-# giris <e-posta> <şifre> <çerez dosyası> → HTTP durum kodu
-giris() {
-    curl -sS -o /dev/null -w '%{http_code}' $ca -c "$3" -H 'content-type: application/json' \
-        -d "$(jq -n --arg e "$1" --arg p "$2" '{email: $e, password: $p}')" https://localhost/deneme-crm/panel/giris
-}
 ben() { curl -fsS $ca -b "$1" https://localhost/deneme-crm/panel/ben; }
 sifre_yaz() { curl -sS -o /dev/null -w '%{http_code}' $ca -b "$1" -H 'x-gtts-panel: 1' -H 'content-type: application/json' -d "$3" "https://localhost/deneme-crm/panel/$2"; }
 yeni_eposta="gece-$commit@deneme.test"
@@ -289,8 +312,7 @@ cihaz_kaydet() { # <e-posta> <şifre> <günlük>
         i=$((i + 1)); [ $i -lt 60 ] || hata "ikinci ajan cihaz kodu yazmadı"; sleep 1
         k="$(sed -n 's/^Kod: \([A-Z0-9-]*\).*/\1/p' "$3")"
     done
-    curl -fsS $ca --data-urlencode "user_code=$k" --data-urlencode "email=$1" --data-urlencode "password=$2" \
-        https://localhost/deneme-crm/device | grep -q 'Cihaz onaylandı' || hata "ikinci cihaz kodu onaylanmadı ($1)"
+    cihaz_onayla "$k" "$1" "$2" || hata "ikinci cihaz kodu onaylanmadı ($1)"
     wait "$kp" || hata "ikinci ajan kaydı başarısız ($1)"
 }
 cihaz_kaydet "$yeni_eposta" "$gecici" "$is/kayit2.log"
@@ -312,7 +334,7 @@ done
 ajan2_pid=""
 grep -q 'çalışanın kaydı kapalı' "$is/ajan2.log" || hata "ajan ayrılma nedenini yazmadı"
 [ ! -e "$is/ajan2/device.json" ] || hata "ayrılanın cihaz kimliği silinmedi"
-cihaz_kaydet "$eposta" "$sifre" "$is/kayit3.log"
+cihaz_kaydet "$eposta" "$yonetici_sifre" "$is/kayit3.log"
 [ -e "$is/ajan2/device.json" ] || hata "bilgisayarı devralan kaydedemedi"
 echo "    ayrılanın kimliği silindi, bilgisayar yeniden kaydedildi: tamam"
 

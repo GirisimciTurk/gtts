@@ -221,6 +221,13 @@ export const EN: Record<string, string> = {
 
   // Yönetim (/manage)
   "Bu kişi yetkinin kapsamında değil": "This person is outside the scope of your permission",
+  "Personel numarası bu kişiyle uyuşmuyor": "The personnel number does not match this person",
+  "Kendi şifreni Hesabım'dan değiştirirsin": "Change your own password under My account",
+  "Ayrılmış personele şifre verilmez": "A former employee cannot be given a password",
+  "Genel müdürün şifresi sıfırlanamaz": "The general manager's password cannot be reset",
+  "Yöneticinin şifresini sıfırlayamazsın": "You cannot reset your manager's password",
+  "Bu kişinin sende olmayan yetkisi var: {yetkiler}. Şifresini bu yetkileri kapsayan biri sıfırlar":
+    "This person has permissions you do not hold: {yetkiler}. Someone who holds them must reset the password",
   "Kendi kaydında bu işlemi yapamazsın": "You cannot do this on your own record",
   "Genel müdürün kaydını yalnızca kendisi değiştirir": "Only the general manager can change their own record",
   "Mesai başlangıcı ve bitişi birlikte verilmeli": "Working hours start and end must be given together",

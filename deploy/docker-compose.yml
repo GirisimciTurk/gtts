@@ -204,7 +204,10 @@ services:
       DEV_CRM_PROXY: "0"
       DEV_CRM_DEV_TOKEN: "0"
       DEV_CRM_DATA_FILE: /run/gtts/deneme-crm.json
+      # Ortak deneme şifresi yalnızca geçişte (.env'de DENEME_ORTAK_SIFRE_GECIS=1): kişiye özel şifresi
+      # olmayan hesap onunla girer. Herkes kendi şifresini belirleyince .env'den kaldırılır.
       DEV_CRM_PASSWORD_FILE: /run/gtts/deneme-crm-sifre
+      DENEME_ORTAK_SIFRE_GECIS: ${DENEME_ORTAK_SIFRE_GECIS:-}
       DEV_CRM_API_URL: http://server:8080/api/v1
     volumes:
       - ./secrets/deneme-crm.json:/run/gtts/deneme-crm.json:ro
