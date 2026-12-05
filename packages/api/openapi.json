@@ -9826,6 +9826,203 @@
         }
       }
     },
+    "/agent/errors": {
+      "post": {
+        "summary": "Masaüstü uygulamasının hataları (ajan servisi, tepsi, pencereler), toplu",
+        "tags": [
+          "ajan"
+        ],
+        "description": "Ajan WARN/ERROR günlük satırlarını, çökmeleri (bir sonraki açılışta) ve tepsi ile pencerelerden gelen hataları birleştirip dakikada bir gönderir. Sürüm ve işletim sistemini ajan ekler.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "hatalar": {
+                    "minItems": 1,
+                    "maxItems": 50,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "duzey": {
+                          "type": "string",
+                          "enum": [
+                            "UYARI",
+                            "HATA",
+                            "COKME"
+                          ]
+                        },
+                        "bilesen": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200
+                        },
+                        "mesaj": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 2000
+                        },
+                        "ayrinti": {
+                          "type": "object",
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "additionalProperties": {}
+                        },
+                        "zaman": {
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                        },
+                        "adet": {
+                          "default": 1,
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 1000000
+                        },
+                        "kaynak": {
+                          "type": "string",
+                          "enum": [
+                            "AJAN",
+                            "TEPSI",
+                            "PENCERE"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "duzey",
+                        "bilesen",
+                        "mesaj",
+                        "zaman",
+                        "kaynak"
+                      ]
+                    }
+                  },
+                  "surum": {
+                    "type": "string",
+                    "maxLength": 50
+                  },
+                  "isletim_sistemi": {
+                    "type": "string",
+                    "maxLength": 200
+                  }
+                },
+                "required": [
+                  "hatalar"
+                ]
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "cihazSertifikasi": [],
+            "ajanToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "kabul": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "atlanan": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "kabul",
+                    "atlanan"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "hata": {
+                      "type": "string"
+                    },
+                    "kod": {
+                      "type": "string"
+                    },
+                    "ayrinti": {}
+                  },
+                  "required": [
+                    "hata"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "hata": {
+                      "type": "string"
+                    },
+                    "kod": {
+                      "type": "string"
+                    },
+                    "ayrinti": {}
+                  },
+                  "required": [
+                    "hata"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "hata": {
+                      "type": "string"
+                    },
+                    "kod": {
+                      "type": "string"
+                    },
+                    "ayrinti": {}
+                  },
+                  "required": [
+                    "hata"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/agent/leave": {
       "get": {
         "summary": "İzin türleri, taleplerim ve bakiyem",
@@ -16218,6 +16415,954 @@
             }
           },
           "409": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "hata": {
+                      "type": "string"
+                    },
+                    "kod": {
+                      "type": "string"
+                    },
+                    "ayrinti": {}
+                  },
+                  "required": [
+                    "hata"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/me/errors": {
+      "post": {
+        "summary": "Panelin tarayıcıda yakaladığı hatalar (yakalanmamış istisna, başarısız yükleme)",
+        "tags": [
+          "benim günüm"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "hatalar": {
+                    "minItems": 1,
+                    "maxItems": 20,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "duzey": {
+                          "type": "string",
+                          "enum": [
+                            "UYARI",
+                            "HATA",
+                            "COKME"
+                          ]
+                        },
+                        "bilesen": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200
+                        },
+                        "mesaj": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 2000
+                        },
+                        "ayrinti": {
+                          "type": "object",
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "additionalProperties": {}
+                        },
+                        "zaman": {
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                        },
+                        "adet": {
+                          "default": 1,
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 1000000
+                        }
+                      },
+                      "required": [
+                        "duzey",
+                        "bilesen",
+                        "mesaj",
+                        "zaman"
+                      ]
+                    }
+                  }
+                },
+                "required": [
+                  "hatalar"
+                ]
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "crmKullanici": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "kabul": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "atlanan": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "kabul",
+                    "atlanan"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "hata": {
+                      "type": "string"
+                    },
+                    "kod": {
+                      "type": "string"
+                    },
+                    "ayrinti": {}
+                  },
+                  "required": [
+                    "hata"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "hata": {
+                      "type": "string"
+                    },
+                    "kod": {
+                      "type": "string"
+                    },
+                    "ayrinti": {}
+                  },
+                  "required": [
+                    "hata"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/errors": {
+      "get": {
+        "summary": "Hata kaydı: gruplar (aynı hata tek satır), en ağır ve en yeni önce, en fazla 300",
+        "tags": [
+          "yönetim"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "AJAN",
+                "TEPSI",
+                "PENCERE",
+                "PANEL",
+                "SUNUCU"
+              ]
+            },
+            "in": "query",
+            "name": "kaynak",
+            "required": false
+          },
+          {
+            "schema": {
+              "default": "ACIK",
+              "type": "string",
+              "enum": [
+                "ACIK",
+                "TUMU"
+              ]
+            },
+            "in": "query",
+            "name": "durum",
+            "required": false
+          },
+          {
+            "schema": {
+              "default": 7,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 90
+            },
+            "in": "query",
+            "name": "gun",
+            "required": false
+          }
+        ],
+        "security": [
+          {
+            "crmKullanici": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "gruplar": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "parmak_izi": {
+                            "type": "string"
+                          },
+                          "kaynak": {
+                            "type": "string",
+                            "enum": [
+                              "AJAN",
+                              "TEPSI",
+                              "PENCERE",
+                              "PANEL",
+                              "SUNUCU"
+                            ]
+                          },
+                          "duzey": {
+                            "type": "string",
+                            "enum": [
+                              "UYARI",
+                              "HATA",
+                              "COKME"
+                            ]
+                          },
+                          "bilesen": {
+                            "type": "string"
+                          },
+                          "mesaj": {
+                            "type": "string"
+                          },
+                          "adet": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "cihaz_sayisi": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "kisi_sayisi": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "ilk_zaman": {
+                            "type": "string",
+                            "format": "date-time",
+                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                          },
+                          "son_zaman": {
+                            "type": "string",
+                            "format": "date-time",
+                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                          },
+                          "surumler": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
+                          "cozuldu": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "zaman": {
+                                    "type": "string",
+                                    "format": "date-time",
+                                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                                  },
+                                  "cozen": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
+                                  "not": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "zaman",
+                                  "cozen",
+                                  "not"
+                                ],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "yeniden_cikti": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "parmak_izi",
+                          "kaynak",
+                          "duzey",
+                          "bilesen",
+                          "mesaj",
+                          "adet",
+                          "cihaz_sayisi",
+                          "kisi_sayisi",
+                          "ilk_zaman",
+                          "son_zaman",
+                          "surumler",
+                          "cozuldu",
+                          "yeniden_cikti"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "acik_grup": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "son_24_saat": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "gruplar",
+                    "acik_grup",
+                    "son_24_saat"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "hata": {
+                      "type": "string"
+                    },
+                    "kod": {
+                      "type": "string"
+                    },
+                    "ayrinti": {}
+                  },
+                  "required": [
+                    "hata"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "hata": {
+                      "type": "string"
+                    },
+                    "kod": {
+                      "type": "string"
+                    },
+                    "ayrinti": {}
+                  },
+                  "required": [
+                    "hata"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/errors/{parmak_izi}": {
+      "get": {
+        "summary": "Bir hata grubunun cihaz ve gün bazında kayıtları (ayrıntı, yığın izi, sürüm)",
+        "tags": [
+          "yönetim"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{16}$"
+            },
+            "in": "path",
+            "name": "parmak_izi",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "crmKullanici": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "grup": {
+                      "type": "object",
+                      "properties": {
+                        "parmak_izi": {
+                          "type": "string"
+                        },
+                        "kaynak": {
+                          "type": "string",
+                          "enum": [
+                            "AJAN",
+                            "TEPSI",
+                            "PENCERE",
+                            "PANEL",
+                            "SUNUCU"
+                          ]
+                        },
+                        "duzey": {
+                          "type": "string",
+                          "enum": [
+                            "UYARI",
+                            "HATA",
+                            "COKME"
+                          ]
+                        },
+                        "bilesen": {
+                          "type": "string"
+                        },
+                        "mesaj": {
+                          "type": "string"
+                        },
+                        "adet": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "cihaz_sayisi": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "kisi_sayisi": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "ilk_zaman": {
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                        },
+                        "son_zaman": {
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                        },
+                        "surumler": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "cozuldu": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "zaman": {
+                                  "type": "string",
+                                  "format": "date-time",
+                                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                                },
+                                "cozen": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                },
+                                "not": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "zaman",
+                                "cozen",
+                                "not"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "yeniden_cikti": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "parmak_izi",
+                        "kaynak",
+                        "duzey",
+                        "bilesen",
+                        "mesaj",
+                        "adet",
+                        "cihaz_sayisi",
+                        "kisi_sayisi",
+                        "ilk_zaman",
+                        "son_zaman",
+                        "surumler",
+                        "cozuldu",
+                        "yeniden_cikti"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "kayitlar": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "gun": {
+                            "type": "string",
+                            "format": "date",
+                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                          },
+                          "ilk_zaman": {
+                            "type": "string",
+                            "format": "date-time",
+                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                          },
+                          "son_zaman": {
+                            "type": "string",
+                            "format": "date-time",
+                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                          },
+                          "adet": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "mesaj": {
+                            "type": "string"
+                          },
+                          "ayrinti": {
+                            "type": "object",
+                            "propertyNames": {
+                              "type": "string"
+                            },
+                            "additionalProperties": {}
+                          },
+                          "surum": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "platform": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "cihaz": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "string",
+                                    "format": "uuid",
+                                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                  },
+                                  "cihaz_adi": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
+                                  "platform": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "cihaz_adi",
+                                  "platform"
+                                ],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "kisi": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "employee_id": {
+                                    "type": "string",
+                                    "format": "uuid",
+                                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                  },
+                                  "crm_personel_id": {
+                                    "type": "string"
+                                  },
+                                  "ad_soyad": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "employee_id",
+                                  "crm_personel_id",
+                                  "ad_soyad"
+                                ],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "gun",
+                          "ilk_zaman",
+                          "son_zaman",
+                          "adet",
+                          "mesaj",
+                          "ayrinti",
+                          "surum",
+                          "platform",
+                          "cihaz",
+                          "kisi"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "grup",
+                    "kayitlar"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "hata": {
+                      "type": "string"
+                    },
+                    "kod": {
+                      "type": "string"
+                    },
+                    "ayrinti": {}
+                  },
+                  "required": [
+                    "hata"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "hata": {
+                      "type": "string"
+                    },
+                    "kod": {
+                      "type": "string"
+                    },
+                    "ayrinti": {}
+                  },
+                  "required": [
+                    "hata"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "hata": {
+                      "type": "string"
+                    },
+                    "kod": {
+                      "type": "string"
+                    },
+                    "ayrinti": {}
+                  },
+                  "required": [
+                    "hata"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/errors/{parmak_izi}/resolve": {
+      "post": {
+        "summary": "Hata grubunu çözüldü işaretle (isteğe bağlı not); yeniden görülürse açık sayılır",
+        "tags": [
+          "yönetim"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "not": {
+                    "type": "string",
+                    "maxLength": 2000
+                  }
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{16}$"
+            },
+            "in": "path",
+            "name": "parmak_izi",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "crmKullanici": []
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Default Response"
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "hata": {
+                      "type": "string"
+                    },
+                    "kod": {
+                      "type": "string"
+                    },
+                    "ayrinti": {}
+                  },
+                  "required": [
+                    "hata"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "hata": {
+                      "type": "string"
+                    },
+                    "kod": {
+                      "type": "string"
+                    },
+                    "ayrinti": {}
+                  },
+                  "required": [
+                    "hata"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "hata": {
+                      "type": "string"
+                    },
+                    "kod": {
+                      "type": "string"
+                    },
+                    "ayrinti": {}
+                  },
+                  "required": [
+                    "hata"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "Çözüldü işaretini kaldır",
+        "tags": [
+          "yönetim"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{16}$"
+            },
+            "in": "path",
+            "name": "parmak_izi",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "crmKullanici": []
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Default Response"
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "hata": {
+                      "type": "string"
+                    },
+                    "kod": {
+                      "type": "string"
+                    },
+                    "ayrinti": {}
+                  },
+                  "required": [
+                    "hata"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "403": {
             "description": "Default Response",
             "content": {
               "application/json": {
@@ -31842,6 +32987,32 @@
                         "oran"
                       ],
                       "additionalProperties": false
+                    },
+                    "hatalar": {
+                      "type": "object",
+                      "properties": {
+                        "son_24_saat": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "acik_grup": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "cokme_24_saat": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "son_24_saat",
+                        "acik_grup",
+                        "cokme_24_saat"
+                      ],
+                      "additionalProperties": false
                     }
                   },
                   "required": [
@@ -31853,7 +33024,8 @@
                     "kuyruk",
                     "imha",
                     "yedek",
-                    "depo"
+                    "depo",
+                    "hatalar"
                   ],
                   "additionalProperties": false
                 }

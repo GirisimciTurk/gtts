@@ -25,6 +25,7 @@ import {
   Table2,
   TriangleAlert,
   X,
+  Bug,
 } from "lucide-react";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import isaret from "./assets/isaret.svg";
@@ -35,6 +36,7 @@ import { PermissionsPage, PersonnelPage, TasksPage, UnitsPage } from "./pages/ma
 import { Avatar, Button, cx, Notice, Skeleton } from "./components/ui";
 import { DevicesPage, HealthPage, OfficesPage } from "./pages/admin";
 import { FeedbackDrawer, IssueReportsPage } from "./pages/feedback";
+import { ErrorsPage } from "./pages/errors";
 import { AccessLogPage, MyDayPage, MyWeekPage } from "./pages/me";
 import { AccountPage } from "./pages/account";
 import { ApprovalsPage, LeavePage, PayrollPage, showApprovals } from "./pages/hr";
@@ -93,6 +95,7 @@ const ROUTES: Route[] = [
   { id: "ofisler", ad: "Ofisler", icon: <Building2 size={16} />, grup: "Sistem", goster: sistem, render: () => <OfficesPage /> },
   { id: "saglik", ad: "Sistem sağlığı", icon: <HeartPulse size={16} />, grup: "Sistem", goster: sistem, render: () => <HealthPage /> },
   { id: "sorunlar", ad: "Sorun bildirimleri", icon: <MessageSquareWarning size={16} />, grup: "Sistem", goster: sistem, render: () => <IssueReportsPage /> },
+  { id: "hatalar", ad: "Hatalar", icon: <Bug size={16} />, grup: "Sistem", goster: sistem, render: () => <ErrorsPage /> },
 ];
 
 function unvan(y: Yetkim | null): string {

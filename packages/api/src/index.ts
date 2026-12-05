@@ -21,3 +21,4 @@ export * from "./manage.js";
 export * from "./shifts.js";
 export * from "./account.js";
 export * from "./feedback.js";
+export * from "./errors.js";

@@ -40,6 +40,8 @@ import { agentDayRoutes } from "./routes/agent-day.js";
 import { agentAppRoutes } from "./routes/agent-app.js";
 import { adminRoutes } from "./routes/admin.js";
 import { agentFeedbackRoutes, feedbackRoutes } from "./routes/feedback.js";
+import { agentErrorRoutes, errorRoutes } from "./routes/errors.js";
+import { logCaptureHook, ServerErrorSink } from "./error-log.js";
 import { destructionRoutes } from "./routes/destructions.js";
 import { RequestStats } from "./metrics.js";
 import { reportRoutes } from "./routes/reports.js";
@@ -67,6 +69,8 @@ export interface AppDeps {
   agentUpdates?: UpdateManifest | null;
   /** Kurulum hazırlık listesi için: alarm e-postası ve yedek servisi tanımlı mı (sunucu ayarlarından). */
   readiness?: { alarmEmail: boolean; backupExpected: boolean };
+  /** Sunucunun kendi hatalarının kaydı (Sistem → Hatalar); verilmezse uygulama kendininkini kurar. */
+  errorSink?: ServerErrorSink;
 }
 
 /** Şartname v2 → Operasyon: dosya deposu için 200 GB ayrılır. */
@@ -87,7 +91,15 @@ async function istekDili(db: Db, req: FastifyRequest): Promise<Preferences["dil"
 }
 
 export async function buildApp(db: Db, opts: FastifyServerOptions = {}, deps: AppDeps = {}) {
+  // Günlükçüye error/fatal düzeyinde yazılan her şey (arka plan işleri dahil) hata kaydına da gider.
+  const errorSink = deps.errorSink ?? new ServerErrorSink(db);
+  if (opts.logger && typeof opts.logger === "object" && !("child" in opts.logger)) {
+    opts = { ...opts, logger: { ...opts.logger, hooks: { logMethod: logCaptureHook(errorSink) } } as FastifyServerOptions["logger"] };
+  }
   const app = Fastify(opts).withTypeProvider<ZodTypeProvider>();
+  app.addHook("onClose", async () => {
+    await errorSink.close();
+  });
   app.setValidatorCompiler(validatorCompiler);
   app.setSerializerCompiler(serializerCompiler);
 
@@ -99,7 +111,18 @@ export async function buildApp(db: Db, opts: FastifyServerOptions = {}, deps: Ap
     }
     const status = err.statusCode ?? 500;
     if (status >= 500) {
-      req.log.error({ err }, "beklenmeyen hata");
+      // Hata kaydına istek bağlamıyla (rota, kişi, cihaz) yazılır; günlük kancası bu satırı atlar.
+      errorSink.record(
+        {
+          kaynak: "SUNUCU",
+          duzey: "HATA",
+          bilesen: `${req.method} ${req.routeOptions?.url ?? "?"}`,
+          mesaj: err.message || "beklenmeyen hata",
+          ayrinti: { istek: req.id, durum: status, tur: err.name, yigin: err.stack?.split("\n").slice(0, 25).join("\n") },
+        },
+        { employeeId: req.authUser?.employeeId ?? req.authDevice?.employeeId ?? null, deviceId: req.authDevice?.id ?? null },
+      );
+      req.log.error({ err, hata_kaydedildi: true }, "beklenmeyen hata");
       return reply.code(500).send({ hata: "Sunucu hatası" });
     }
     return reply.code(status).send({ hata: err.message });
@@ -185,12 +208,14 @@ export async function buildApp(db: Db, opts: FastifyServerOptions = {}, deps: Ap
       await v1.register(agentDayRoutes(db, deps.agentAuth ?? null));
       await v1.register(agentAppRoutes(db, deps.agentAuth ?? null));
       await v1.register(agentFeedbackRoutes(db, deps.agentAuth ?? null));
+      await v1.register(agentErrorRoutes(db, deps.agentAuth ?? null));
       await v1.register(agentLeaveRoutes(db, deps.agentAuth ?? null));
       await v1.register(agentNotificationRoutes(db, deps.agentAuth ?? null));
       await v1.register(agentAttachmentRoutes(db, deps.agentAuth ?? null, deps.attachments ?? null));
       await v1.register(agentEkypRoutes(db, deps.agentAuth ?? null));
       await v1.register(meRoutes(db, deps.userAuth ?? null));
       await v1.register(feedbackRoutes(db, deps.userAuth ?? null));
+      await v1.register(errorRoutes(db, deps.userAuth ?? null));
       await v1.register(presenceRoutes(db, deps.userAuth ?? null));
       await v1.register(planRoutes(db, deps.userAuth ?? null));
       await v1.register(taskRoutes(db, deps.userAuth ?? null));

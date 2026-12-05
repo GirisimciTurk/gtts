@@ -17,7 +17,13 @@ tracing = { version = "0.1.44", optional = true }
 anyhow = { version = "1.0.105", optional = true }
 chacha20poly1305 = "0.11.0"
 base64 = { version = "0.22", optional = true }
+tracing-subscriber = { version = "0.3.23", optional = true, default-features = false, features = ["std"] }
+
+[dev-dependencies]
+tracing-subscriber = { version = "0.3.23", default-features = false, features = ["std", "registry"] }
 
 [features]
 # Kullanıcı süreçlerinin (tepsi, pencereler) ajan servisine bağlanan istemcisi.
 client = ["dep:tokio", "dep:tracing", "dep:anyhow", "dep:base64"]
+# Hata kaydı: WARN/ERROR satırlarını ve çökmeleri toplayan günlük katmanı (ajan servisi ve tepsi).
+errors = ["dep:tracing", "dep:tracing-subscriber"]

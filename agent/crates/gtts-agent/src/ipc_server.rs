@@ -81,6 +81,28 @@ impl IpcState {
     }
 }
 
+/// Tepsiden gelen hatalar (`{"hatalar": [ErrorEntry…]}`, en fazla 50) ajanın hata kaydına alınır. Kaynak
+/// yalnızca TEPSI ya da PENCERE olabilir; iletiler kısaltılır.
+fn accept_client_errors(govde: Option<&serde_json::Value>) -> usize {
+    let Some(list) = govde.and_then(|g| g.get("hatalar")).and_then(|h| h.as_array()) else { return 0 };
+    let mut n = 0;
+    for v in list.iter().take(gtts_agent_core::errors::MAX_BATCH) {
+        let Ok(mut e) = serde_json::from_value::<gtts_agent_core::errors::ErrorEntry>(v.clone()) else { continue };
+        if e.kaynak != "PENCERE" {
+            e.kaynak = "TEPSI".into();
+        }
+        if !matches!(e.duzey.as_str(), "UYARI" | "HATA" | "COKME") || e.bilesen.is_empty() || e.mesaj.is_empty() {
+            continue;
+        }
+        e.bilesen = e.bilesen.chars().take(200).collect();
+        e.mesaj = e.mesaj.chars().take(2000).collect();
+        e.adet = e.adet.max(1);
+        crate::ERRORS.add(e);
+        n += 1;
+    }
+    n
+}
+
 /// Başarılı yanıttan sonra ajan ayarlarını yenileyen çağrılar.
 fn refreshes_settings(path: &str) -> bool {
     path == "/agent/device/ownership" || (path.starts_with("/agent/day/") && (path.ends_with("/start") || path.ends_with("/close")))
@@ -325,6 +347,14 @@ async fn handle(req: Request, state: &Arc<IpcState>, reply: &mpsc::Sender<Messag
                 let _ = reply.send(Message::ApiYanit { id, durum: 403, govde: serde_json::json!({ "hata": "Bu yol tepsiden çağrılamaz" }) }).await;
                 return;
             }
+            // Tepsi ve pencerelerin hataları ajanın hata kaydına alınır; çevrimdışıyken de kaybolmaz.
+            if path == "/agent/errors" {
+                let kabul = accept_client_errors(govde.as_ref());
+                let _ = reply
+                    .send(Message::ApiYanit { id, durum: 200, govde: serde_json::json!({ "kabul": kabul, "atlanan": 0 }) })
+                    .await;
+                return;
+            }
             // "Sorun bildir": tanılama bilgisini ajan ekler (tepsi günlüğü okuyamaz).
             let govde = if path == "/agent/feedback" {
                 govde.map(|g| feedback_body(g, &state.status(), &crate::recent::snapshot(), &crate::recent::os_description()))
@@ -367,6 +397,24 @@ mod tests {
             mesaide: false,
             sonraki_mesai: None,
         }
+    }
+
+    #[test]
+    fn tepsi_hatalari_ajanin_kaydina_alinir() {
+        let g = serde_json::json!({ "hatalar": [
+            { "kaynak": "PENCERE", "duzey": "HATA", "bilesen": "plan", "mesaj": "TypeError: x", "zaman": "2026-12-05T09:00:00Z", "adet": 2,
+              "ayrinti": { "yigin": "plan.html:12" } },
+            { "kaynak": "AJAN", "duzey": "UYARI", "bilesen": "gtts_tray", "mesaj": "simge", "zaman": "2026-12-05T09:00:00Z", "adet": 1 },
+            { "kaynak": "TEPSI", "duzey": "BILGI", "bilesen": "x", "mesaj": "y", "zaman": "2026-12-05T09:00:00Z", "adet": 1 },
+            { "bozuk": true },
+        ]});
+        assert_eq!(accept_client_errors(Some(&g)), 2);
+        assert_eq!(accept_client_errors(None), 0);
+        let alinan: Vec<_> = std::iter::from_fn(|| Some(crate::ERRORS.take())).take_while(|l| !l.is_empty()).flatten().collect();
+        let pencere = alinan.iter().find(|e| e.bilesen == "plan").expect("pencere hatası");
+        assert_eq!((pencere.kaynak.as_str(), pencere.adet), ("PENCERE", 2));
+        let tepsi = alinan.iter().find(|e| e.bilesen == "gtts_tray").expect("tepsi hatası");
+        assert_eq!(tepsi.kaynak, "TEPSI", "tepsi AJAN adına yazamaz");
     }
 
     #[test]

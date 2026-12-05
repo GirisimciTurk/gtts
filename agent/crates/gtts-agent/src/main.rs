@@ -23,7 +23,7 @@ use std::sync::{Arc, Mutex};
 
 use anyhow::{Context, bail};
 use gtts_agent_core::{
-    HEARTBEAT_INTERVAL, QUEUE_RETENTION_DAYS,
+    HEARTBEAT_INTERVAL, QUEUE_RETENTION_DAYS, errors,
     event::{AgentEvent, EventType},
     ipc::{CloseReason, Message},
     queue::Queue,
@@ -69,11 +69,21 @@ fn main() -> anyhow::Result<()> {
     tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build()?.block_on(cli(args))
 }
 
+/// Hata kaydı (panelde Sistem → Hatalar): ajanın uyarı ve hataları, tepsi ile pencerelerden gelenler;
+/// dakikada bir gönderilir (`send_errors`).
+pub static ERRORS: errors::ErrorBuffer = errors::ErrorBuffer::new("AJAN");
+/// Hata gönderiminin kendi günlük hedefi: hata kaydına alınmaz (döngü olmasın).
+const ERRORS_TARGET: &str = "gtts_agent::hata_gonderimi";
+const ERRORS_INTERVAL: std::time::Duration = std::time::Duration::from_secs(60);
+
 fn init_logging(file: Option<&std::path::Path>) {
     use tracing_subscriber::prelude::*;
     let filter = tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into());
-    // Son uyarılar "Sorun bildir"in tanılama bilgisi için bellekte de tutulur.
-    let registry = tracing_subscriber::registry().with(filter).with(recent::RecentWarnings);
+    // Son uyarılar "Sorun bildir"in tanılama bilgisi için bellekte de tutulur; uyarı ve hatalar hata kaydına gider.
+    let registry = tracing_subscriber::registry()
+        .with(filter)
+        .with(recent::RecentWarnings)
+        .with(errors::CaptureLayer::new(&ERRORS, &[ERRORS_TARGET]));
     match file.and_then(|p| std::fs::OpenOptions::new().create(true).append(true).open(p).ok()) {
         Some(f) => registry.with(tracing_subscriber::fmt::layer().with_ansi(false).with_writer(Mutex::new(f))).init(),
         None => registry.with(tracing_subscriber::fmt::layer()).init(),
@@ -113,8 +123,42 @@ async fn cli(args: Vec<String>) -> anyhow::Result<()> {
     }
 }
 
+/// Biriken hataları sunucuya gönderir; gönderilemezse (çevrimdışı, sunucu hatası) bir sonraki tura kalır.
+async fn send_errors(sender: &sender::Sender, isletim_sistemi: &str) {
+    loop {
+        let list = ERRORS.take();
+        if list.is_empty() {
+            return;
+        }
+        let body = errors::request_body(&list, update::VERSION, isletim_sistemi);
+        match sender.api("POST", "/agent/errors", Some(body)).await {
+            Ok((200, _)) => {}
+            // Sunucu gövdeyi reddetti: yeniden göndermenin anlamı yok.
+            Ok((400, govde)) => {
+                tracing::debug!(target: ERRORS_TARGET, %govde, "hata kaydı reddedildi");
+            }
+            Ok((durum, _)) => {
+                tracing::debug!(target: ERRORS_TARGET, durum, "hata kaydı gönderilemedi");
+                ERRORS.restore(list);
+                return;
+            }
+            Err(e) => {
+                tracing::debug!(target: ERRORS_TARGET, error = %e, "hata kaydı gönderilemedi");
+                ERRORS.restore(list);
+                return;
+            }
+        }
+    }
+}
+
 pub async fn run(config: config::Config) -> anyhow::Result<RunEnd> {
     let state = Arc::new(identity::StateDir::new(&config.state_dir));
+    // Çökme kaydı durum klasörüne yazılır; bir önceki çalışmanınki varsa gönderilecekler arasına alınır.
+    let crash_file = state.root().join("cokme.json");
+    for e in errors::take_crashes(&crash_file) {
+        ERRORS.add(e);
+    }
+    errors::install_panic_hook("AJAN", crash_file);
     let device = state.load_device()?;
     let tokens = state.load_tokens()?.context("tokens.json yok; `gtts-agent register` ile yeniden giriş yapın")?;
     let oidc = oauth::Oidc::discover(http::crm_client(&config)?, &config.crm_issuer).await?;
@@ -150,6 +194,19 @@ pub async fn run(config: config::Config) -> anyhow::Result<RunEnd> {
         Queue::open(&queue_path, &queue_key).with_context(|| format!("kuyruk açılamadı: {}", queue_path.display()))?,
     ));
     tracing::info!(sunucu = %config.server_url, cihaz = %device.device_id, sahiplik = %device.sahiplik, "ajan başladı");
+
+    // Hata kaydı: dakikada bir.
+    {
+        let sender = sender.clone();
+        tokio::spawn(async move {
+            let isletim_sistemi = recent::os_description();
+            let mut tick = tokio::time::interval(ERRORS_INTERVAL);
+            loop {
+                tick.tick().await;
+                send_errors(&sender, &isletim_sistemi).await;
+            }
+        });
+    }
 
     // Ayarlar (boşta eşiği, kişisel cihaz toplama pencereleri): açılışta ve saatte bir. Cihaz uzaktan devre
     // dışı bırakıldıysa 5 dakikada bir: yeniden etkinleştirilince yanıt başarılı olur ve kayıt sürer.

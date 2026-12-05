@@ -75,6 +75,7 @@ export const SECTIONS: Section[] = [
   },
   by("notifications", "alici_id", "bildirimler", "Size gönderilen bildirimler", "olusturma"),
   by("issue_reports", "employee_id", "sorun_bildirimleri", "Bildirdiğiniz sorunlar ve eklenen tanılama bilgisi", "olusturma"),
+  by("error_reports", "employee_id", "hata_kayitlari", "Uygulamanın cihazınızda ya da oturumunuzda kendiliğinden kaydettiği hatalar", "son_zaman"),
   by("access_log", "hedef_employee", "verinizi_goruntuleyenler", "Verinizi kimin, ne zaman ve neden görüntülediği", "zaman"),
 ];
 
@@ -96,6 +97,7 @@ export const NOT_EXPORTED: Record<string, string> = {
   "recompute_queue.employee_id": "iç hesaplama kuyruğu",
   "shift_assignments.atayan": "başkasına atanan vardiya: o kişinin verisi",
   "issue_reports.kapatan": "başkasının sorun bildirimini kapatması: o kişinin verisi",
+  "error_resolutions.cozen": "yönetim işlemi (hatayı çözüldü işaretleme)",
   "tasks.olusturan_id": "başkasına atanan görev: o kişinin verisi; kendine atadıkları 'gorevler' bölümünde",
 };
 

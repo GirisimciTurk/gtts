@@ -44,6 +44,7 @@ use std::sync::Arc;
 
 use chrono::Local;
 use gtts_agent_core::{
+    errors,
     event::WindowKind,
     ipc::{CloseReason, Request},
 };
@@ -142,7 +143,8 @@ async fn run_window(name: &str, data: Option<serde_json::Value>) -> Option<(Opti
         Some(exe) => {
             let mut cmd = tokio::process::Command::new(&exe);
             // Tepsi kapanırken pencere de kapanır: bekleyen çıktı future'ı düşünce süreç sonlandırılır.
-            cmd.arg(name).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::null()).kill_on_drop(true);
+            // Standart hata yalnızca pencere beklenmedik biçimde kapanırsa hata kaydına eklenir.
+            cmd.arg(name).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).kill_on_drop(true);
             if let Some(d) = data {
                 cmd.arg(d.to_string());
             }
@@ -156,6 +158,11 @@ async fn run_window(name: &str, data: Option<serde_json::Value>) -> Option<(Opti
                         .lines()
                         .rev()
                         .find_map(|l| serde_json::from_str::<serde_json::Value>(l).ok());
+                    if !matches!(out.status.code(), Some(0 | EXIT_POSTPONE)) {
+                        let stderr = String::from_utf8_lossy(&out.stderr);
+                        let son = stderr.char_indices().rev().nth(3000).map_or(&*stderr, |(i, _)| &stderr[i..]);
+                        tracing::warn!(pencere = name, durum = %out.status, son_satirlar = son.trim(), "pencere beklenmedik biçimde kapandı");
+                    }
                     (out.status.code(), value)
                 }
                 Err(e) => {
@@ -287,11 +294,56 @@ async fn toggle_meeting(client: &AgentClient, open: Option<uuid::Uuid>) -> Optio
     }
 }
 
+/// Hata kaydı (panelde Sistem → Hatalar): tepsinin uyarı ve hataları dakikada bir ajana gider; ajan
+/// kendi kaydıyla birlikte sunucuya gönderir (çevrimdışıyken ajanda bekler).
+static ERRORS: errors::ErrorBuffer = errors::ErrorBuffer::new("TEPSI");
+const ERRORS_TARGET: &str = "gtts_tray::hata_gonderimi";
+
+/// Tepsinin çökme kaydı: kullanıcının yerel klasöründe (ajanın klasörüne yazma izni yok).
+fn crash_file() -> Option<std::path::PathBuf> {
+    #[cfg(windows)]
+    let dir = std::env::var_os("LOCALAPPDATA").map(|d| std::path::PathBuf::from(d).join("GTTS"));
+    #[cfg(not(windows))]
+    let dir = std::env::var_os("XDG_CACHE_HOME")
+        .map(std::path::PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".cache")))
+        .map(|d| d.join("gtts"));
+    let dir = dir?;
+    std::fs::create_dir_all(&dir).ok()?;
+    Some(dir.join("tepsi-cokme.json"))
+}
+
+/// Biriken hataları ajana verir; ajana bağlı değilse bir sonraki tura kalır.
+async fn send_errors(client: &AgentClient) {
+    let list = ERRORS.take();
+    if list.is_empty() {
+        return;
+    }
+    match client.api("POST", "/agent/errors", Some(serde_json::json!({ "hatalar": list }))).await {
+        Ok((200, _)) => {}
+        _ => {
+            tracing::debug!(target: ERRORS_TARGET, "hatalar ajana verilemedi; sonra yeniden denenecek");
+            ERRORS.restore(list);
+        }
+    }
+}
+
 #[tokio::main(flavor = "current_thread")]
 async fn main() {
-    tracing_subscriber::fmt()
-        .with_env_filter(tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()))
-        .init();
+    {
+        use tracing_subscriber::prelude::*;
+        tracing_subscriber::registry()
+            .with(tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()))
+            .with(tracing_subscriber::fmt::layer())
+            .with(errors::CaptureLayer::new(&ERRORS, &[ERRORS_TARGET]))
+            .init();
+    }
+    if let Some(path) = crash_file() {
+        for e in errors::take_crashes(&path) {
+            ERRORS.add(e);
+        }
+        errors::install_panic_hook("TEPSI", path);
+    }
 
     #[cfg(windows)]
     if !tray_windows::single_instance() {
@@ -308,6 +360,16 @@ async fn main() {
 
     let client = AgentClient::spawn(client::socket_path());
     let (cmd_tx, mut cmd_rx) = mpsc::unbounded_channel::<TrayCommand>();
+
+    // Hata kaydı: dakikada bir ajana.
+    let errors_client = client.clone();
+    tokio::spawn(async move {
+        let mut tick = tokio::time::interval(std::time::Duration::from_secs(60));
+        loop {
+            tick.tick().await;
+            send_errors(&errors_client).await;
+        }
+    });
 
     let tray = tray::spawn(cmd_tx.clone()).await;
 

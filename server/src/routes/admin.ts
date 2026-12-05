@@ -32,6 +32,7 @@ import { readiness, type ReadinessConfig } from "../jobs/readiness.js";
 import type { UpdateManifest } from "../agent/update-manifest.js";
 import { RETENTION_YEARS } from "../destruction/person.js";
 import { currentNetwork } from "../agent/current-network.js";
+import { errorCounts } from "./errors.js";
 
 /** Ofis ağı önerisi için en az farklı çalışan (ev ağı öneriye düşmesin) ve bakılan gün sayısı. */
 export const NETWORK_SUGGESTION_MIN_PEOPLE = 3;
@@ -89,7 +90,7 @@ export const adminRoutes = (db: Db, auth: UserAuthOptions | null, health: AdminH
       async () => {
         const now = new Date();
         const n = now.toISOString();
-        const [hazirlik, acik, kapanan, [ajan], [kuyruk], [imha], kullanilan, [kisi], yedek] = await Promise.all([
+        const [hazirlik, acik, kapanan, [ajan], [kuyruk], [imha], kullanilan, [kisi], yedek, hatalar] = await Promise.all([
           readiness(db, health.readiness, now),
           queryRows<AlarmRow>(db, sql`
             SELECT id::text, tur, hedef, baslangic, bitis, ayrinti FROM system_alarms
@@ -135,6 +136,7 @@ export const adminRoutes = (db: Db, auth: UserAuthOptions | null, health: AdminH
                       AND (ayrilis + make_interval(years => ${RETENTION_YEARS}))::date <= (${n}::timestamptz AT TIME ZONE saat_dilimi)::date) AS bekleyen,
                    (SELECT max(imha_zamani) FROM person_destructions) AS son`),
           backupStatus(db),
+          errorCounts(db, now),
         ]);
         return {
           olcum_zamani: n,
@@ -155,6 +157,7 @@ export const adminRoutes = (db: Db, auth: UserAuthOptions | null, health: AdminH
             kota_bayt: health.quotaBytes,
             oran: health.quotaBytes > 0 ? Math.round((kullanilan / health.quotaBytes) * 1000) / 1000 : 0,
           },
+          hatalar,
         };
       },
     );

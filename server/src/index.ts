@@ -112,5 +112,13 @@ const shutdown = async () => {
 };
 process.on("SIGINT", shutdown);
 process.on("SIGTERM", shutdown);
+// Yakalanmamış hatalar günlüğe ve hata kaydına (Sistem → Hatalar) gider. İstisnadan sonra süreç kapanır
+// (kayıt önce yazılır); Docker yeniden başlatır.
+process.on("unhandledRejection", (err) => app.log.error({ err }, "yakalanmamış söz reddi"));
+process.on("uncaughtException", (err) => {
+  app.log.fatal({ err }, "yakalanmamış istisna");
+  setTimeout(() => process.exit(1), 5000).unref();
+  void app.close().finally(() => process.exit(1));
+});
 
 await app.listen({ host: config.HOST, port: config.PORT });

@@ -634,7 +634,15 @@ export function HealthPage() {
                 )}
               </Card>
               <Hazirlik maddeler={h.hazirlik} />
-              <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
+              <div className="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-5">
+                <a href="#/hatalar" className="contents" title="Sistem → Hatalar">
+                  <Stat
+                    label="Hatalar (24 sa)"
+                    value={h.hatalar.son_24_saat.toLocaleString("tr-TR")}
+                    hint={`${h.hatalar.acik_grup} açık grup${h.hatalar.cokme_24_saat > 0 ? ` · ${h.hatalar.cokme_24_saat} çökme` : ""}`}
+                    tone={h.hatalar.cokme_24_saat > 0 ? "critical" : h.hatalar.acik_grup > 0 ? "warning" : undefined}
+                  />
+                </a>
                 <Stat
                   label="API hata oranı (60 dk)"
                   value={h.api.hata_orani === null ? "—" : `%${(h.api.hata_orani * 100).toLocaleString("tr-TR", { maximumFractionDigits: 2 })}`}

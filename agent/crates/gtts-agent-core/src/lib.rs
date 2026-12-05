@@ -5,6 +5,8 @@
 
 #[cfg(feature = "client")]
 pub mod client;
+#[cfg(feature = "errors")]
+pub mod errors;
 pub mod event;
 pub mod ipc;
 pub mod presence;

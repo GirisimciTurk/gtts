@@ -750,6 +750,21 @@ Yapılan:
 - Sabah planı ve akşam raporu: `GET/PUT /agent/day/{tarih}/plan`, Günlük işlerim `GET /agent/day/{tarih}/work`, `PUT /agent/day/{tarih}/work/{task_id}` (panelde `/me/day/…`, `server/src/daily-work.ts`), `GET /agent/day/{tarih}/report` (ön doldurulmuş),
   `POST /agent/day/{tarih}/close` (durumlar, dağıtım, sınıflandırma, günü kapatma); saha bildirimi `GET/POST /agent/field-days`
 - Bütün hatalar ortak `{ hata, ayrinti? }` biçiminde döner
+- Hata kaydı (panelde Sistem → Hatalar; `server/src/error-log.ts`, migration 0042): uygulamanın kendi
+  hataları kendiliğinden toplanır, çalışan bir şey yazmaz (o "Sorun bildir"dir). Kaynaklar: ajan servisi
+  (WARN/ERROR günlük satırları ve çökmeler: çökme durum klasörüne `cokme.json` olarak yazılır, bir sonraki
+  açılışta gider), tepsi (aynısı, çökme kullanıcının yerel klasöründe; beklenmedik kapanan pencere standart
+  hata çıktısıyla), masaüstü pencereleri (yakalanmamış JavaScript hatası, başarısız sunucu çağrısı), panel
+  (tarayıcı hataları, `POST /me/errors`) ve sunucu (beklenmeyen 5xx rota, kişi ve yığın iziyle; günlüğe
+  error/fatal düzeyinde yazılan her şey, arka plan işleri ve yakalanmamış istisnalar dahil). Masaüstünde
+  tepsi ve pencereler hatalarını ajana verir; ajan hepsini birleştirip dakikada bir `POST /agent/errors`
+  ile gönderir, çevrimdışıyken bekletir (en fazla 100 ayrı hata, tekrarlar sayılır). Aynı hata (parmak izi:
+  kaynak, düzey, bileşen, sayı ve kimliklerden arındırılmış ileti) aynı kaynaktan aynı gün tek satırda
+  sayılır; kaynak başına günde en fazla 300 ayrı hata; 90 gün tutulur. Sistem yöneticisi grupları
+  (`GET /admin/errors?kaynak=&durum=ACIK|TUMU&gun=`), cihaz/kişi/sürüm/yığın izi ayrıntısını
+  (`GET /admin/errors/{parmak_izi}`) görür ve "çözüldü" işaretler (`POST|DELETE /admin/errors/{parmak_izi}/resolve`);
+  işaretten sonra yeniden görülen grup açılır. Sistem sağlığında son 24 saatin hata ve çökme sayısı.
+  Kişinin cihazından ya da oturumundan gelen kayıtlar "Verilerimi indir"de yer alır, kişi imhasında silinir
 
 Sıradaki:
 - Gerçek Windows makinesinde uçtan uca deneme (oturum, kilit, uyku olayları, tepsi, bildirim balonu, pencereler)

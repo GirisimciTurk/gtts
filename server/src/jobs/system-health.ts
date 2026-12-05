@@ -17,6 +17,7 @@
  * taşımaz: ofis kodu ve sayılar.
  */
 import { sql } from "drizzle-orm";
+import { purgeOldErrors } from "../error-log.js";
 import type { FastifyBaseLogger } from "fastify";
 import { queryRows, type Db } from "../db/client.js";
 import { loadDayCalendars, loadEmployees } from "../compute/recompute.js";
@@ -188,7 +189,14 @@ interface OpenAlarm {
   hedef: string;
 }
 
+/** Hata kaydı temizliği en fazla saatte bir (90 günden eski kayıtlar). */
+let lastErrorPurge = 0;
+
 async function runLocked(db: Db, opts: HealthOptions, now: Date, log: FastifyBaseLogger | undefined): Promise<HealthRunResult> {
+  if (now.getTime() - lastErrorPurge >= 3_600_000) {
+    lastErrorPurge = now.getTime();
+    await purgeOldErrors(db, now);
+  }
   const open = await queryRows<OpenAlarm>(db, sql`SELECT id::text, tur, hedef FROM system_alarms WHERE bitis IS NULL`);
   const isOpen = (tur: AlarmType, hedef: string) => open.some((a) => a.tur === tur && a.hedef === hedef);
 

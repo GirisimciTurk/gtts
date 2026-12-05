@@ -62,6 +62,32 @@ export function randomPassword(n = 10): string {
   return Array.from(b, (x) => harfler[x % harfler.length]).join("");
 }
 
+/**
+ * Hata kaydı (Sistem → Hatalar): panelin tarayıcıda yakaladığı hatalar Zaman Servisine gider. Sayfa başına
+ * en fazla 20 ayrı hata; oturum yoksa (401) sessizce düşer.
+ */
+const bildirilenHatalar = new Set<string>();
+export function reportError(duzey: "UYARI" | "HATA", mesaj: string, ayrinti: Record<string, unknown> = {}): void {
+  const anahtar = `${duzey}|${mesaj}`;
+  if (bildirilenHatalar.has(anahtar) || bildirilenHatalar.size >= 20) return;
+  bildirilenHatalar.add(anahtar);
+  const sayfa = window.location.hash.replace(/^#\/?/, "") || "ana sayfa";
+  const hata = {
+    duzey,
+    bilesen: sayfa.slice(0, 200),
+    mesaj: mesaj.slice(0, 2000) || "?",
+    ayrinti: { ...ayrinti, tarayici: navigator.userAgent, ekran: `${window.innerWidth}x${window.innerHeight}` },
+    zaman: new Date().toISOString(),
+    adet: 1,
+  };
+  void fetch("api/me/errors", {
+    method: "POST",
+    credentials: "same-origin",
+    headers: { "x-gtts-panel": "1", "content-type": "application/json" },
+    body: JSON.stringify({ hatalar: [hata] }),
+  }).catch(() => {});
+}
+
 /** Zaman Servisine GET (deneme CRM'i oturumdaki kişinin token'ıyla iletir). */
 export const api = <T,>(path: string) => request<T>(`api/${path}`);
 

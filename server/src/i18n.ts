@@ -38,6 +38,7 @@ export const EN: Record<string, string> = {
   "Bugün çok sayıda sorun bildirdiniz; yarın yeniden deneyin ya da yöneticinize yazın":
     "You have reported many problems today; try again tomorrow or contact your manager",
   "Bildirim bulunamadı": "Report not found",
+  "Hata kaydı bulunamadı": "Error record not found",
   "Bildirim zaten kapalı": "The report is already closed",
 
   // Genel

@@ -7,10 +7,44 @@ export const kapat = () => invoke("kapat");
 
 /** Sunucu çağrısı; { durum, govde } döner. Ağ ya da servis hatasında durum 0. */
 export function api(method, path, govde = null) {
-  const p = invoke("api", { method, path, govde }).catch((e) => ({ durum: 0, govde: { hata: String(e) } }));
+  const p = invoke("api", { method, path, govde })
+    .catch((e) => ({ durum: 0, govde: { hata: String(e) } }))
+    .then((y) => {
+      // Ajan servisine ulaşılamadı (0), sunucuya ulaşılamadı (502) ya da sunucu hatası: hata kaydına.
+      if (y.durum === 0 || y.durum >= 500) {
+        const yol = path.split("?")[0].replace(/[0-9a-f]{8}-[0-9a-f-]{27}/gi, ":id").replace(/\d{4}-\d{2}-\d{2}/g, ":tarih");
+        hataBildir("UYARI", `sunucu çağrısı başarısız: ${method} ${yol}`, { durum: y.durum, hata: y.govde?.hata ?? null });
+      }
+      return y;
+    });
   acilisCagrisi(p);
   return p;
 }
+
+// ───────────── Hata kaydı ─────────────
+// Pencerede yakalanmayan JavaScript hataları ve başarısız sunucu çağrıları ajanın hata kaydına gider
+// (panelde Sistem → Hatalar); ajan dakikada bir sunucuya gönderir. Pencere başına en fazla 20 ayrı hata.
+const PENCERE = location.pathname.split("/").pop()?.replace(/\.html$/, "") || "?";
+const bildirilen = new Set();
+export function hataBildir(duzey, mesaj, ayrinti = {}) {
+  const anahtar = `${duzey}|${mesaj}`;
+  if (bildirilen.has(anahtar) || bildirilen.size >= 20) return;
+  bildirilen.add(anahtar);
+  const hata = {
+    kaynak: "PENCERE",
+    duzey,
+    bilesen: PENCERE,
+    mesaj: String(mesaj).slice(0, 2000) || "?",
+    ayrinti,
+    zaman: new Date().toISOString(),
+    adet: 1,
+  };
+  invoke("api", { method: "POST", path: "/agent/errors", govde: { hatalar: [hata] } }).catch(() => {});
+}
+addEventListener("error", (e) =>
+  hataBildir("HATA", e.message || "betik hatası", { dosya: e.filename?.split("/").pop(), satir: e.lineno, sutun: e.colno, yigin: e.error?.stack }));
+addEventListener("unhandledrejection", (e) =>
+  hataBildir("HATA", e.reason?.message ?? String(e.reason), { tur: "yakalanmamış söz reddi", yigin: e.reason?.stack }));
 
 // ───────────── Tercihler (Ayarlar) ─────────────
 // Dil, bölge biçimi, saat sistemi, para birimi ve haftanın ilk günü sunucuda kişi başına saklanır

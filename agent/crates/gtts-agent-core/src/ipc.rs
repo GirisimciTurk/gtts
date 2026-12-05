@@ -118,6 +118,8 @@ pub const ALLOWED_API_PREFIXES: &[&str] = &[
     "/agent/account",
     "/agent/feedback",
     "/agent/device/ownership",
+    // Tepsi ve pencerelerin hataları: sunucuya gitmez, ajan kendi hata kaydına alır ve dakikada bir gönderir.
+    "/agent/errors",
 ];
 
 /// Yol izinli mi: izinli bir önekle başlar, `..` ve sorgu dışı garip karakter içermez.

@@ -185,7 +185,11 @@ tepsi api PUT /agent/device/ownership '{"sahiplik":"KISISEL"}' | jq -e '.durum =
 tepsi durum | jq -e '.sahiplik == "KISISEL" and (.mesaide | type == "boolean")' >/dev/null || hata "ajan yeni sahipliği almadı"
 tepsi api PUT /agent/device/ownership '{"sahiplik":"SIRKET"}' | jq -e '.durum == 200' >/dev/null || hata "sahiplik geri alınamadı"
 tepsi durum | jq -e '.sahiplik == "SIRKET" and .toplaniyor' >/dev/null || hata "şirket bilgisayarında kayıt sürmüyor"
-echo "    hesap, sorun bildirimi, ek, sahiplik: tamam"
+# Hata kaydı: pencerenin hatası ajana verilir; ajan dakikada bir sunucuya gönderir (panel adımında bakılır).
+simdi="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+tepsi api POST /agent/errors "{\"hatalar\":[{\"kaynak\":\"PENCERE\",\"duzey\":\"HATA\",\"bilesen\":\"plan\",\"mesaj\":\"Gece testi: pencere hatası\",\"zaman\":\"$simdi\",\"adet\":1,\"ayrinti\":{\"yigin\":\"plan.html:1\"}}]}" \
+    | jq -e '.durum == 200 and .govde.kabul == 1' >/dev/null || hata "pencere hatası ajana verilemedi"
+echo "    hesap, sorun bildirimi, ek, sahiplik, hata kaydı: tamam"
 
 adim "panel"
 panel admin/devices | jq -e --arg s "$surum" '[.cihazlar[] | select(.ajan_surumu == $s and .durum == "ETKIN")] | length == 1' >/dev/null \
@@ -200,7 +204,18 @@ panel me/export | jq -e '(.bolumler[] | select(.ad == "sorun_bildirimleri") | .s
     and (.bolumler[] | select(.ad == "cihazlar") | .satirlar | length) == 1
     and (.bolumler[] | select(.ad == "ekler") | .satirlar | length) == 1' >/dev/null \
     || hata "Verilerimi indir eksik"
-echo "    cihazlar, sorun bildirimleri, sağlık, verilerim: tamam"
+panel_yaz POST me/errors "{\"hatalar\":[{\"duzey\":\"HATA\",\"bilesen\":\"bugun\",\"mesaj\":\"Gece testi: panel hatası\",\"zaman\":\"$simdi\"}]}" \
+    | jq -e '.kabul == 1' >/dev/null || hata "panel hatası kaydedilemedi"
+# Ajan biriken hataları dakikada bir gönderir.
+i=0
+until panel 'admin/errors?gun=1' | jq -e --arg s "$surum" '[.gruplar[] | select(.kaynak == "PENCERE" and .mesaj == "Gece testi: pencere hatası"
+        and .cihaz_sayisi == 1 and (.surumler | index($s)))] | length == 1' >/dev/null; do
+    i=$((i + 1)); [ $i -lt 30 ] || hata "masaüstü hatası Sistem → Hatalar'da görünmedi"; sleep 5
+done
+panel 'admin/errors?gun=1&kaynak=PANEL' | jq -e '[.gruplar[] | select(.mesaj == "Gece testi: panel hatası")] | length == 1' >/dev/null \
+    || hata "panel hatası Sistem → Hatalar'da yok"
+panel admin/health | jq -e '.hatalar.acik_grup >= 2' >/dev/null || hata "sağlıkta hata sayısı yok"
+echo "    cihazlar, sorun bildirimleri, sağlık, verilerim, hatalar: tamam"
 
 adim "günlük işlerim"
 # Sabah planına madde madde iş girilir; masaüstünde tiklenen iş panelde de yapıldı görünür, panelden geri alınır.

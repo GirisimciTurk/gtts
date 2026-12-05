@@ -159,4 +159,13 @@ export const AdminHealthResponse = z.object({
     kota_bayt: z.number().int(),
     oran: z.number(),
   }),
+  /** Hata kaydı (Sistem → Hatalar): uygulamanın kendiliğinden topladığı hatalar. */
+  hatalar: z.object({
+    /** Son 24 saatte görülen hata ve uyarı sayısı (tekrarlar dahil). */
+    son_24_saat: z.number().int(),
+    /** Çözüldü işaretlenmemiş (ya da yeniden çıkmış) hata grubu sayısı. */
+    acik_grup: z.number().int(),
+    /** Son 24 saatte çöken (COKME) süreç kaydı sayısı. */
+    cokme_24_saat: z.number().int(),
+  }),
 });
