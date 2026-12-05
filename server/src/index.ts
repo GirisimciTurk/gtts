@@ -62,6 +62,7 @@ const app = await buildApp(
   {
     userAuth, agentAuth, attachments, reportDeliveryAllowPrivate: config.REPORT_DELIVERY_ALLOW_PRIVATE, ekypHookSecret,
     attachmentQuotaBytes: config.ATTACHMENT_QUOTA_GB * 1024 ** 3,
+    readiness: { alarmEmail: !!config.SMTP_HOST && config.ALARM_EMAIL.length > 0, backupExpected: config.BACKUP_EXPECTED },
   },
 );
 if (!userAuth) app.log.warn("CRM_JWKS_URL tanımlı değil: CRM uç noktaları 503 döner");

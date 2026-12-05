@@ -95,12 +95,17 @@ export interface HealthRunResult {
   kapanan: { tur: AlarmType; hedef: string }[];
 }
 
-/** Ofisin şu an sessiz olup olmadığı: beklenen çalışan sayısı ve son 15 dakikadaki olay sayısı. */
+/**
+ * Ofisin şu an sessiz olup olmadığı: beklenen çalışan sayısı ve son 15 dakikadaki olay sayısı. Kayıtlı
+ * (etkin, silinmemiş) bilgisayarı olmayan çalışan beklenmez: olay gönderemez, eksikliği ağ kesintisi
+ * değil kurulum eksiğidir ve kurulum hazırlık listesinde görünür.
+ */
 export async function officeSilence(db: Db, now: Date): Promise<Map<string, Detail>> {
   const people = await queryRows<{ id: string; kod: string }>(
     db,
     sql`SELECT e.id, o.kod FROM employees e JOIN offices o ON o.id = e.office_id
         WHERE o.tur = 'OFIS' AND o.kod IS NOT NULL AND e.aktif
+          AND EXISTS (SELECT 1 FROM devices d WHERE d.employee_id = e.id AND d.aktif AND d.silinme_zamani IS NULL)
           AND (e.ayrilis IS NULL OR e.ayrilis >= (${now.toISOString()}::timestamptz AT TIME ZONE e.saat_dilimi)::date)
           AND (e.ise_giris IS NULL OR e.ise_giris <= (${now.toISOString()}::timestamptz AT TIME ZONE e.saat_dilimi)::date)`,
   );

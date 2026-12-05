@@ -491,6 +491,59 @@ export function OfficesPage() {
   );
 }
 
+const HAZIRLIK_ADI: Record<Health["hazirlik"][number]["kod"], string> = {
+  ALARM_EPOSTA: "Alarm e-postası",
+  VIRUS_TARAMASI: "Virüs taraması",
+  YEDEK: "Günlük yedek",
+  OFIS_AGI: "Ofis ağ adresleri",
+  CIHAZSIZ_CALISAN: "Bilgisayarı kayıtlı olmayan çalışanlar",
+  TATIL_TAKVIMI: "Tatil takvimi",
+};
+
+/** Kurulum hazırlık listesi: eksikler ve uyarılar açık, tamamlananlar tek satırda. */
+function Hazirlik({ maddeler }: { maddeler: Health["hazirlik"] }) {
+  const eksik = maddeler.filter((m) => m.durum !== "TAMAM");
+  const tamam = maddeler.filter((m) => m.durum === "TAMAM");
+  return (
+    <Card title={`Kurulum durumu · ${eksik.length ? `${eksik.length} eksik` : "tamam"}`}>
+      <ul className="space-y-3">
+        {eksik.map((m) => (
+          <li key={m.kod} className={`flex items-start gap-3 rounded-lg p-3 ${m.durum === "EKSIK" ? "bg-critical/8" : "bg-warning/10"}`}>
+            {m.durum === "EKSIK" ? (
+              <OctagonAlert size={16} className="mt-0.5 shrink-0 text-critical-ink" />
+            ) : (
+              <TriangleAlert size={16} className="mt-0.5 shrink-0 text-warning-ink" />
+            )}
+            <div className="min-w-0 flex-1 text-sm">
+              <div className="font-medium">{HAZIRLIK_ADI[m.kod]}</div>
+              <div className="mt-0.5 text-ink-2">{m.mesaj}</div>
+              {m.hedefler.length > 0 && (
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  {m.hedefler.map((h) => (
+                    <Badge key={h.ad} tone="neutral">
+                      {h.ad}
+                      {h.sayi !== null && ` · ${h.sayi} kişi`}
+                    </Badge>
+                  ))}
+                </div>
+              )}
+            </div>
+          </li>
+        ))}
+      </ul>
+      {tamam.length > 0 && (
+        <div className={`flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-good-ink ${eksik.length ? "mt-3" : ""}`}>
+          {tamam.map((m) => (
+            <span key={m.kod} className="inline-flex items-center gap-1.5" title={m.mesaj}>
+              <CircleCheck size={14} /> {HAZIRLIK_ADI[m.kod]}
+            </span>
+          ))}
+        </div>
+      )}
+    </Card>
+  );
+}
+
 const ALARM = {
   OFIS_SESSIZ: "Ofisten olay gelmiyor",
   DEPO_DOLULUK: "Ek deposu doluyor",
@@ -551,6 +604,7 @@ export function HealthPage() {
                   </ul>
                 )}
               </Card>
+              <Hazirlik maddeler={h.hazirlik} />
               <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
                 <Stat
                   label="API hata oranı (60 dk)"

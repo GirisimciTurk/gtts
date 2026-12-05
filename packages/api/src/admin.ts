@@ -90,8 +90,22 @@ export const SystemAlarm = z.object({
 });
 
 /** GET /admin/health — sistem yöneticisinin sağlık özeti. Kişi bazında veri yoktur; yalnızca sayılar. */
+/** Kurulum hazırlığı: eksik ayar ya da kayıt, sonuçlarıyla birlikte (kişi verisi yok; ofis kodları, sayılar). */
+export const READINESS_CHECKS = ["ALARM_EPOSTA", "VIRUS_TARAMASI", "YEDEK", "OFIS_AGI", "CIHAZSIZ_CALISAN", "TATIL_TAKVIMI"] as const;
+export const ReadinessItem = z.object({
+  kod: z.enum(READINESS_CHECKS),
+  durum: z.enum(["TAMAM", "UYARI", "EKSIK"]),
+  /** Ne eksik ve etkisi ne; TAMAM'da kısa durum. */
+  mesaj: z.string(),
+  /** Etkilenenler: ofis kodu ("ofissiz" ofisi olmayanlar), ülke ve yıl; sayı varsa kaç kişi. */
+  hedefler: z.array(z.object({ ad: z.string(), sayi: z.number().int().nullable() })),
+});
+export type ReadinessItem = z.infer<typeof ReadinessItem>;
+
 export const AdminHealthResponse = z.object({
   olcum_zamani: Timestamp,
+  /** Kurulum hazırlık listesi: önce EKSIK, sonra UYARI, sonra TAMAM. */
+  hazirlik: z.array(ReadinessItem),
   alarmlar: z.object({
     acik: z.array(SystemAlarm),
     /** Son 30 günde kapanan alarmlar (en yeni önce, en fazla 50). */

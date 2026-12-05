@@ -8,6 +8,7 @@ import { buildApp } from "../src/app.js";
 import { createDb, type Db } from "../src/db/client.js";
 import { migrate } from "../src/db/migrate.js";
 import { runHealthChecks, ScannerWatch } from "../src/jobs/system-health.js";
+import { readiness } from "../src/jobs/readiness.js";
 import type { MailMessage, Mailer } from "../src/jobs/email-digest.js";
 import { createTestAuth, type TestAuth } from "./helpers/auth.js";
 
@@ -32,6 +33,8 @@ describe.skipIf(!url)("sistem sağlığı", () => {
   const ali = randomUUID();
   const ayse = randomUUID();
   const boston = randomUUID();
+  const can = randomUUID();
+  const admin = randomUUID();
   const device = randomUUID();
   const opts = () => ({ quotaBytes: 1000, mailer, recipients: ["bt@sirket.com"] });
 
@@ -60,8 +63,16 @@ describe.skipIf(!url)("sistem sağlığı", () => {
         ($1, 'CRM-1', 'Ali Kaya', 1, '09:00', '18:00', 'Europe/Istanbul', 'TR'),
         ($2, 'CRM-2', 'Ayşe Demir', 1, '09:00', '18:00', 'Europe/Istanbul', 'TR'),
         ($3, 'CRM-3', 'John Doe', 2, '09:00', '17:00', 'America/New_York', 'US'),
-        ($4, 'CRM-ADMIN', 'Sistem Yöneticisi', NULL, NULL, NULL, 'Europe/Istanbul', 'TR')`,
-      [ali, ayse, boston, randomUUID()],
+        ($4, 'CRM-ADMIN', 'Sistem Yöneticisi', NULL, NULL, NULL, 'Europe/Istanbul', 'TR'),
+        ($5, 'CRM-4', 'Can Öz', 1, '09:00', '18:00', 'Europe/Istanbul', 'TR')`,
+      [ali, ayse, boston, admin, can],
+    );
+    // Can'ın kayıtlı bilgisayarı yok (silinmiş olanı sayılmaz): ofis sessizliğinde beklenmez.
+    await pool.query(
+      `INSERT INTO devices (id, employee_id, platform, sahiplik, sertifika_parmakizi, aktif, silinme_zamani) VALUES
+        ($1, $2, 'windows', 'SIRKET', 'p1', true, NULL), ($3, $4, 'linux', 'SIRKET', 'p2', true, NULL),
+        ($5, $6, 'macos', 'SIRKET', 'p3', true, NULL), ($7, $8, 'windows', 'SIRKET', 'p4', false, now())`,
+      [device, ali, randomUUID(), ayse, randomUUID(), boston, randomUUID(), can],
     );
     auth = await createTestAuth();
     app = await buildApp(db, { logger: false }, { userAuth: auth.userAuth, attachmentQuotaBytes: 1000 });
@@ -166,6 +177,45 @@ describe.skipIf(!url)("sistem sağlığı", () => {
     const hicYok = new ScannerWatch({ ping: () => Promise.reject(new Error("yok")) }, at("07:00"));
     expect((await runHealthChecks(db, { ...opts(), scanner: hicYok }, at("07:04"))).acilan).toEqual([]);
     expect((await runHealthChecks(db, { ...opts(), scanner: hicYok }, at("07:05"))).acilan).toEqual([{ tur: "VIRUS_TARAYICI", hedef: "clamav" }]);
+  });
+
+  it("kurulum hazırlık listesi eksik ayarları, ağ adresi olmayan ofisi, cihazı olmayanları ve onaysız takvimi gösterir", async () => {
+    const cfg = { alarmEmail: false, virusScan: null, backupExpected: false } as const;
+    const liste = await readiness(db, cfg, at("10:00"));
+    const by = Object.fromEntries(liste.map((m) => [m.kod, m]));
+    expect(by.ALARM_EPOSTA).toMatchObject({ durum: "EKSIK" });
+    expect(by.VIRUS_TARAMASI).toMatchObject({ durum: "EKSIK" });
+    expect(by.YEDEK).toMatchObject({ durum: "UYARI" });
+    expect(by.OFIS_AGI).toMatchObject({ durum: "UYARI", hedefler: [{ ad: "IST", sayi: 3 }] });
+    expect(by.CIHAZSIZ_CALISAN).toMatchObject({
+      durum: "UYARI",
+      hedefler: [
+        { ad: "IST", sayi: 1 },
+        { ad: "ofissiz", sayi: 1 },
+      ],
+    });
+    // Aralıkta gelecek yılın takvimi de istenir; bu yılınki onaysızsa EKSIK.
+    expect(by.TATIL_TAKVIMI!.durum).toBe("EKSIK");
+    expect(by.TATIL_TAKVIMI!.hedefler.map((h) => h.ad)).toEqual(["TR 2026", "US 2026", "TR 2027", "US 2027"]);
+    // Önce EKSIK, sonra UYARI.
+    expect(liste.map((m) => m.durum)).toEqual([...liste.map((m) => m.durum)].sort((a, b) => ["EKSIK", "UYARI", "TAMAM"].indexOf(a) - ["EKSIK", "UYARI", "TAMAM"].indexOf(b)));
+    expect(JSON.stringify(liste)).not.toMatch(/Ali|Ayşe|Can|CRM-/);
+
+    await pool.query(`UPDATE offices SET ag_gecidi_maclari = '{aa:bb:cc:dd:ee:ff}' WHERE kod = 'IST'`);
+    await pool.query(
+      `INSERT INTO holiday_calendars (yil, ulke, onaylayan, onay_zamani) VALUES (2026, 'TR', $1, now()), (2026, 'US', $1, now())`,
+      [admin],
+    );
+    const sonra = Object.fromEntries(
+      (await readiness(db, { alarmEmail: true, virusScan: "clamav", backupExpected: true }, at("10:00"))).map((m) => [m.kod, m]),
+    );
+    expect(sonra.ALARM_EPOSTA!.durum).toBe("TAMAM");
+    expect(sonra.VIRUS_TARAMASI!.durum).toBe("TAMAM");
+    expect(sonra.YEDEK!.durum).toBe("TAMAM");
+    expect(sonra.OFIS_AGI!.durum).toBe("TAMAM");
+    expect(sonra.TATIL_TAKVIMI).toMatchObject({ durum: "UYARI", hedefler: [{ ad: "TR 2027" }, { ad: "US 2027" }] });
+    await pool.query(`UPDATE offices SET ag_gecidi_maclari = '{}' WHERE kod = 'IST'`);
+    await pool.query(`DELETE FROM holiday_calendars`);
   });
 
   it("GET /admin/health yalnızca sistem yöneticisine açıktır ve kişi verisi döndürmez", async () => {

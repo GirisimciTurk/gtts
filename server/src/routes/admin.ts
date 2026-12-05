@@ -28,6 +28,7 @@ import { audit } from "../audit.js";
 import type { RequestStats } from "../metrics.js";
 import { lastClosedDay } from "../jobs/daily-compute.js";
 import { backupStatus, storageUsage, type AlarmType } from "../jobs/system-health.js";
+import { readiness, type ReadinessConfig } from "../jobs/readiness.js";
 import { RETENTION_YEARS } from "../destruction/person.js";
 import { currentNetwork } from "../agent/current-network.js";
 
@@ -41,6 +42,8 @@ export interface AdminHealthDeps {
   stats: RequestStats;
   /** Ek deposuna ayrılan alan (bayt). */
   quotaBytes: number;
+  /** Kurulum hazırlık listesinin sunucu ayarlarından gelen kısmı. */
+  readiness: ReadinessConfig;
 }
 
 interface AlarmRow {
@@ -83,7 +86,8 @@ export const adminRoutes = (db: Db, auth: UserAuthOptions | null, health: AdminH
       async () => {
         const now = new Date();
         const n = now.toISOString();
-        const [acik, kapanan, [ajan], [kuyruk], [imha], kullanilan, [kisi], yedek] = await Promise.all([
+        const [hazirlik, acik, kapanan, [ajan], [kuyruk], [imha], kullanilan, [kisi], yedek] = await Promise.all([
+          readiness(db, health.readiness, now),
           queryRows<AlarmRow>(db, sql`
             SELECT id::text, tur, hedef, baslangic, bitis, ayrinti FROM system_alarms
             WHERE bitis IS NULL ORDER BY baslangic DESC`),
@@ -131,6 +135,7 @@ export const adminRoutes = (db: Db, auth: UserAuthOptions | null, health: AdminH
         ]);
         return {
           olcum_zamani: n,
+          hazirlik,
           alarmlar: { acik: acik.map(alarm), kapanan: kapanan.map(alarm) },
           api: health.stats.snapshot(),
           ajan: { heartbeat_kesintisi: ajan?.kesinti ?? 0, kesinti_olan_cihaz: ajan?.cihaz ?? 0, ajan_durdurma: ajan?.durdurma ?? 0 },

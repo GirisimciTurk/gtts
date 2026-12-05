@@ -27,6 +27,7 @@ import { leaveRoutes } from "./routes/leave.js";
 import { holidayRoutes } from "./routes/holidays.js";
 import { agentLeaveRoutes } from "./routes/agent-leave.js";
 import { attachmentRoutes, type AttachmentDeps } from "./routes/attachments.js";
+import { noScanner } from "./attachments/scanner.js";
 import { agentAttachmentRoutes } from "./routes/agent-attachments.js";
 import multipart from "@fastify/multipart";
 import { agentRegisterRoutes } from "./routes/agent-register.js";
@@ -60,6 +61,8 @@ export interface AppDeps {
   requestStats?: RequestStats;
   /** Ek deposuna ayrılan alan (bayt); varsayılan 200 GB. */
   attachmentQuotaBytes?: number;
+  /** Kurulum hazırlık listesi için: alarm e-postası ve yedek servisi tanımlı mı (sunucu ayarlarından). */
+  readiness?: { alarmEmail: boolean; backupExpected: boolean };
 }
 
 /** Şartname v2 → Operasyon: dosya deposu için 200 GB ayrılır. */
@@ -199,6 +202,11 @@ export async function buildApp(db: Db, opts: FastifyServerOptions = {}, deps: Ap
       await v1.register(adminRoutes(db, deps.userAuth ?? null, {
         stats: requestStats,
         quotaBytes: deps.attachmentQuotaBytes ?? DEFAULT_ATTACHMENT_QUOTA_BYTES,
+        readiness: {
+          alarmEmail: deps.readiness?.alarmEmail ?? false,
+          backupExpected: deps.readiness?.backupExpected ?? false,
+          virusScan: !deps.attachments ? null : deps.attachments.scanner === noScanner ? "yok" : "clamav",
+        },
       }));
       await v1.register(reportRoutes(db, deps.userAuth ?? null));
       await v1.register(apiClientRoutes(db, deps.userAuth ?? null));
