@@ -142,7 +142,7 @@ async fn register_until_done(
             .unwrap_or(Ownership::Sirket);
         let started = tokio::time::Instant::now();
         let attempt = async {
-            let oidc = crate::oauth::Oidc::discover(crate::http::crm_client()?, &config.crm_issuer)
+            let oidc = crate::oauth::Oidc::discover(crate::http::crm_client(config)?, &config.crm_issuer)
                 .await?;
             let auth = oidc.start_device_flow().await?;
             let adres = auth

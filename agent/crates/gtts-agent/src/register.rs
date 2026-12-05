@@ -31,7 +31,7 @@ pub async fn run(config: &Config, sahiplik: Ownership) -> anyhow::Result<()> {
         eprintln!("eski cihaz yönetim ekranından devre dışı bırakılmalıdır.");
     }
 
-    let oidc = Oidc::discover(http::crm_client()?, &config.crm_issuer).await?;
+    let oidc = Oidc::discover(http::crm_client(config)?, &config.crm_issuer).await?;
     let auth = oidc.start_device_flow().await?;
     println!();
     println!("GTTS girişi: tarayıcıda şu adresi açın ve şirket e-postanız ile CRM şifrenizle giriş yapın:");

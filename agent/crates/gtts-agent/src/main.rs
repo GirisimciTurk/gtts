@@ -117,7 +117,7 @@ pub async fn run(config: config::Config) -> anyhow::Result<RunEnd> {
     let state = Arc::new(identity::StateDir::new(&config.state_dir));
     let device = state.load_device()?;
     let tokens = state.load_tokens()?.context("tokens.json yok; `gtts-agent register` ile yeniden giriş yapın")?;
-    let oidc = oauth::Oidc::discover(http::crm_client()?, &config.crm_issuer).await?;
+    let oidc = oauth::Oidc::discover(http::crm_client(&config)?, &config.crm_issuer).await?;
     let token_manager = Arc::new(oauth::TokenManager::new(oidc, state.clone(), tokens));
     let ownership: Ownership = device.sahiplik.parse().map_err(anyhow::Error::msg)?;
     let gate = Arc::new(gate::Gate::new(ownership, state.clone()));

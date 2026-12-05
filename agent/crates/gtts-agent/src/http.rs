@@ -14,7 +14,8 @@ fn base() -> ClientBuilder {
         .https_only(false) // adresler Config'de https (localhost hariç) olarak doğrulanır
 }
 
-/// Geliştirmede sunucu sertifikasını imzalayan ek kök CA (GTTS_SERVER_CA_FILE).
+/// Geliştirmede ve uçtan uca testte sunucunun ve CRM'in sertifikasını imzalayan ek kök CA
+/// (GTTS_SERVER_CA_FILE; deneme CRM'i sunucuyla aynı alan adındadır).
 fn with_extra_root(builder: ClientBuilder, config: &Config) -> anyhow::Result<ClientBuilder> {
     let Some(path) = &config.server_ca_file else { return Ok(builder) };
     let pem = std::fs::read(path).with_context(|| format!("{} okunamadı", path.display()))?;
@@ -22,8 +23,8 @@ fn with_extra_root(builder: ClientBuilder, config: &Config) -> anyhow::Result<Cl
     Ok(builder.tls_certs_merge(certs))
 }
 
-pub fn crm_client() -> anyhow::Result<Client> {
-    base().build().context("HTTP istemcisi kurulamadı")
+pub fn crm_client(config: &Config) -> anyhow::Result<Client> {
+    with_extra_root(base(), config)?.build().context("HTTP istemcisi kurulamadı")
 }
 
 /// Kayıttan önce: istemci sertifikası olmadan Zaman Servisi.
