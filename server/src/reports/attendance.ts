@@ -2,18 +2,26 @@
  * Dış sistemlere mesai ve izin raporları. Kaynak kapanmış günlerin özetleridir (`daily_summaries`);
  * her gün, o tarihte çalışanın üyesi olduğu birime yazılır. Mesai raporu açıklanmamış süreyi,
  * mola ve toplantı ayrıntısını içermez (İK kapsamı: yalnızca mesai saatleri). İzin raporu izin türünü
- * vermez: raporlu gün de "izinli" sayılır.
+ * vermez: raporlu gün de "izinli" sayılır, ikisi de iş günüyle (hafta tatili ve resmi tatil sayılmaz, arife
+ * yarım gün).
  */
 import { sql } from "drizzle-orm";
 import type { LeaveReport, Preferences, WorkHoursReport } from "@gtts/api";
 import { queryRows, type Db } from "../db/client.js";
 import type { Sayfa } from "./xlsx.js";
-import { halfDayHolidaySql } from "../compute/holidays.js";
+import { halfDayHolidaySql, holidaySql } from "../compute/holidays.js";
 
 type Row = {
   employee_id: string; crm_personel_id: string; ad_soyad: string | null; unit_id: string; unit_ad: string; son_gun: string;
   calisilan_gun: number; net: number; beklenen: number; tatil: number; izinli: number;
 };
+
+/**
+ * Tam gün izin ya da rapor gününün izinli gün payı: resmi tatilde 0 (rapor tatile denk gelince gün RAPORLU
+ * kalır; olağan izin orada TATIL'dir), arifede 0,5, yoksa 1. Rapor olağan izinden ayırt edilmesin.
+ */
+const izinGunuSql = sql`CASE WHEN ${holidaySql(sql`s.is_gunu`, "e", "TAM")} THEN 0
+                             WHEN ${halfDayHolidaySql(sql`s.is_gunu`, "e")} THEN 0.5 ELSE 1 END`;
 
 async function rows(db: Db, from: string, to: string, kapsam: string[]): Promise<Row[]> {
   const birimler = sql`ARRAY[${sql.join(kapsam.map((u) => sql`${u}::uuid`).concat(sql`NULL::uuid`), sql`, `)}]`;
@@ -25,9 +33,8 @@ async function rows(db: Db, from: string, to: string, kapsam: string[]): Promise
                COALESCE(SUM(s.net_calisma_sn), 0)::int AS net,
                COALESCE(SUM(s.beklenen_sn), 0)::int AS beklenen,
                COALESCE(SUM(s.tatil_calismasi_sn), 0)::int AS tatil,
-               COALESCE(SUM(CASE s.gun_durumu
-                              WHEN 'IZIN' THEN CASE WHEN ${halfDayHolidaySql(sql`s.is_gunu`, "e")} THEN 0.5 ELSE 1 END
-                              WHEN 'RAPORLU' THEN 1 WHEN 'YARIM_GUN_IZIN' THEN 0.5 ELSE 0 END), 0)::float AS izinli
+               COALESCE(SUM(CASE WHEN s.gun_durumu IN ('IZIN', 'RAPORLU') THEN ${izinGunuSql}
+                                 WHEN s.gun_durumu = 'YARIM_GUN_IZIN' THEN 0.5 ELSE 0 END), 0)::float AS izinli
         FROM daily_summaries s
         JOIN employees e ON e.id = s.employee_id
         JOIN unit_memberships m ON m.employee_id = s.employee_id AND m.baslangic <= s.is_gunu AND (m.bitis IS NULL OR m.bitis > s.is_gunu)

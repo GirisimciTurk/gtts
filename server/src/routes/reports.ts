@@ -52,6 +52,8 @@ type SummaryRow = {
   gunluk_sinir_asildi: boolean;
   /** Arifeye denk gelen tam gün izin: yarım gün sayılır. */
   yarim_tatil: boolean;
+  /** Gün sağlık raporu içinde (hafta tatili ve resmi tatil dahil; gün durumu yalnızca çalışma gününde RAPORLU). */
+  raporlu: boolean;
 };
 
 /** İzinli gün payı: tam gün izin 1 (arifede 0,5), yarım gün izin 0,5; hafta tatili ve resmi tatil izin sayılmaz. */
@@ -81,7 +83,12 @@ export async function payroll(db: Db, ay: string, ofis: string | undefined, now:
       db,
       sql`SELECT s.employee_id, s.is_gunu::text, s.gun_durumu, s.gelis, s.cikis, s.tahmini_cikis, s.net_calisma_sn, s.beklenen_sn,
                  s.tatil_calismasi_sn, s.aciklanmamis_sn, s.gunluk_sinir_asildi,
-                 (s.gun_durumu = 'IZIN' AND ${halfDayHolidaySql(sql`s.is_gunu`, "e")}) AS yarim_tatil
+                 (s.gun_durumu = 'IZIN' AND ${halfDayHolidaySql(sql`s.is_gunu`, "e")}) AS yarim_tatil,
+                 (s.gun_durumu = 'RAPORLU' OR EXISTS (
+                   SELECT 1 FROM leave_requests r JOIN leave_types t ON t.id = r.leave_type_id
+                   WHERE r.employee_id = s.employee_id AND t.ozel_nitelikli AND r.durum IN ('ONAYLANDI', 'BEKLIYOR')
+                     AND r.baslangic < ((s.is_gunu + 1) + time '05:00') AT TIME ZONE e.saat_dilimi
+                     AND r.bitis > (s.is_gunu + time '05:00') AT TIME ZONE e.saat_dilimi)) AS raporlu
           FROM daily_summaries s JOIN employees e ON e.id = s.employee_id
           WHERE s.employee_id = ANY(${sql.param(ids)}::uuid[]) AND s.is_gunu BETWEEN ${ilk}::date AND ${son}::date
           ORDER BY s.is_gunu`,
@@ -119,7 +126,6 @@ export async function payroll(db: Db, ay: string, ofis: string | undefined, now:
           })
       : [];
     const sum = (f: (r: SummaryRow) => number | null) => g.reduce((s, r) => s + (f(r) ?? 0), 0);
-    const say = (...d: DayStatus[]) => g.filter((r) => d.includes(r.gun_durumu)).length;
     return {
       employee_id: k.id,
       crm_personel_id: k.crm_personel_id,
@@ -149,7 +155,8 @@ export async function payroll(db: Db, ay: string, ofis: string | undefined, now:
         tatil_calismasi_sn: sum((r) => r.tatil_calismasi_sn),
         aciklanmamis_sn: sum((r) => r.aciklanmamis_sn),
         izin_gun: g.reduce((n, r) => n + izinPayi(r), 0),
-        raporlu_gun: say("RAPORLU"),
+        // Sağlık raporu takvim günüyle: rapordaki hafta tatili ve resmi tatil de raporlu gündür.
+        raporlu_gun: g.filter((r) => r.raporlu).length,
         devamsiz_gun: g.filter((r) => r.gelis === null && (r.beklenen_sn ?? 0) > 0 && r.gun_durumu === "NORMAL").length,
       },
     };

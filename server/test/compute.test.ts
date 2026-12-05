@@ -437,9 +437,13 @@ describe("beklenen çalışma takvimi", () => {
     expect(cumartesi("YARIM_GUN")).toBe("HAFTA_TATILI");
   });
 
-  it("sağlık raporu takvim günüyle sayılır: hafta tatili de raporlu gündür", () => {
+  it("sağlık raporu da yalnızca çalışma gününde RAPORLU: rapordaki hafta sonu olağan izindeki gibi görünür", () => {
+    // Raporlu gün yetkisi olmayana IZIN görünür; hafta sonu RAPORLU kalsaydı rapor olağan izinden ayırt edilirdi.
     const rapor = { aralik: { baslangic: at("05:00", "2026-12-04"), bitis: at("05:00", "2026-12-08") }, birim: "GUN" as const, ozelNitelikli: true };
-    expect(dayCalendar("2026-12-05", businessDayWindow("2026-12-05", TZ), emp, [], [rapor], []).gunDurumu).toBe("RAPORLU");
+    const gun = (d: string) => dayCalendar(d, businessDayWindow(d, TZ), emp, [], [rapor], []);
+    expect(gun("2026-12-04").gunDurumu).toBe("RAPORLU");
+    expect(gun("2026-12-05")).toMatchObject({ gunDurumu: "HAFTA_TATILI", beklenenMs: 0 });
+    expect(gun("2026-12-07").gunDurumu).toBe("RAPORLU");
   });
 });
 

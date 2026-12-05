@@ -44,8 +44,9 @@ export interface DayCalendar {
  *
  * İzin yalnızca çalışma gününde izin günüdür: izin aralığındaki hafta tatili HAFTA_TATILI, resmi tatil
  * TATIL kalır (bakiyeden düşülen gün sayısıyla aynı: holidays.ts workdayShares). Arifedeki tam gün izin
- * IZIN görünür ama yarım gün sayılır (bordro ve izin raporu). Sağlık raporu (RAPORLU) takvim günüyle
- * sayılır: hafta tatili ve resmi tatil de raporlu gündür.
+ * IZIN görünür ama yarım gün sayılır (bordro ve izin raporu). Sağlık raporu da yalnızca çalışma gününde
+ * RAPORLU'dur: raporlu gün yetkisi olmayana IZIN gösterilir; rapordaki hafta sonu olağan izindekinden farklı
+ * görünseydi rapor anlaşılırdı. Bordronun raporlu gün sayısı yine takvim günüyledir (routes/reports.ts).
  */
 export function dayCalendar(
   isGunu: string,
@@ -75,7 +76,7 @@ export function dayCalendar(
   const beklenenMs = mesai ? totalMs(subtract(mesai, calisilmayan)) : 0;
 
   let gunDurumu: DayStatus;
-  if (dayLeaves.some((l) => l.ozelNitelikli)) gunDurumu = "RAPORLU";
+  if (calismaGunu && dayLeaves.some((l) => l.ozelNitelikli)) gunDurumu = "RAPORLU";
   else if (holidays.some((h) => h.kapsam === "TAM")) gunDurumu = "TATIL";
   else if (fullDayLeave) gunDurumu = "IZIN";
   else if (holidays.length > 0) gunDurumu = "YARIM_GUN_TATIL";
