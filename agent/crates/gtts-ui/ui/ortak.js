@@ -5,7 +5,11 @@ const { invoke } = window.__TAURI__.core;
 export const pencereVerisi = () => invoke("pencere_verisi");
 export const kapat = () => invoke("kapat");
 
-/** Sunucu çağrısı; { durum, govde } döner. Ağ ya da servis hatasında durum 0. */
+/**
+ * Sunucu çağrısı; { durum, govde } döner. GTTS servisine (ajan) ulaşılamazsa durum 0; ajan sunucuya
+ * ulaşamazsa ya da çağrı ajanda kalırsa durum 502 ve govde.kod (CEVRIMDISI, OTURUM_BITTI …). Bu
+ * durumlarda govde.hata kişinin anlayacağı metindir; ham teknik metin yalnızca hata kaydına gider.
+ */
 export function api(method, path, govde = null) {
   const p = invoke("api", { method, path, govde })
     .catch((e) => ({ durum: 0, govde: { hata: String(e) } }))
@@ -13,13 +17,47 @@ export function api(method, path, govde = null) {
       // Ajan servisine ulaşılamadı (0), sunucuya ulaşılamadı (502) ya da sunucu hatası: hata kaydına.
       if (y.durum === 0 || y.durum >= 500) {
         const yol = path.split("?")[0].replace(/[0-9a-f]{8}-[0-9a-f-]{27}/gi, ":id").replace(/\d{4}-\d{2}-\d{2}/g, ":tarih");
-        hataBildir("UYARI", `sunucu çağrısı başarısız: ${method} ${yol}`, { durum: y.durum, hata: y.govde?.hata ?? null });
+        hataBildir("UYARI", `sunucu çağrısı başarısız: ${method} ${yol}`, {
+          durum: y.durum, kod: y.govde?.kod ?? null, hata: y.govde?.hata ?? null, ayrinti: y.govde?.ayrinti ?? null,
+        });
       }
-      return y;
+      return anlasilir(y);
     });
   acilisCagrisi(p);
   return p;
 }
+
+/** Ajanın bildirdiği bağlantı ve kimlik sorunları; metinler t() ile çevrilir. */
+const KOD_METNI = {
+  CEVRIMDISI: "Sunucuya ulaşılamadı; bağlantı gelince yeniden dene. Kayıtların bilgisayarında bekliyor.",
+  OTURUM_BITTI: "GTTS oturumun sona erdi; tepsideki GTTS simgesinden yeniden giriş yap.",
+  CIHAZ_DEVRE_DISI: "Bu bilgisayar sistem yöneticisi tarafından devre dışı bırakıldı; GTTS kayıt yapmıyor. Yanlışlık varsa sistem yöneticisine başvur.",
+  CIHAZ_SILINDI: "Bu bilgisayarın GTTS kaydı sistem yöneticisi tarafından silindi. Yanlışlık varsa sistem yöneticisine başvur.",
+  CALISAN_KAYDI_KAPALI: "Çalışan kaydın kapatıldığı için GTTS bu bilgisayarda kayıt yapmıyor. Yanlışlık varsa İK'ya başvur.",
+  REDDEDILDI: "Sunucu bu bilgisayarın isteğini kabul etmedi; sürerse Sorun bildir.",
+};
+const SERVIS_YOK = "GTTS servisine ulaşılamadı; bilgisayarı yeniden başlatmayı dene, sürerse Sorun bildir.";
+const kodMetni = (k) => (typeof k === "string" && Object.prototype.hasOwnProperty.call(KOD_METNI, k) ? KOD_METNI[k] : null);
+
+/** Yanıtın hata metnini kişinin anlayacağı hâle getirir (bkz. api). */
+function anlasilir(y) {
+  const g = y.govde && typeof y.govde === "object" && !Array.isArray(y.govde) ? y.govde : {};
+  if (y.durum === 0) return { durum: 0, govde: { hata: t(SERVIS_YOK) } };
+  if (y.durum === 502 || (y.durum >= 400 && kodMetni(g.kod))) {
+    return { durum: y.durum, govde: { kod: g.kod ?? null, hata: t(kodMetni(g.kod) ?? KOD_METNI.CEVRIMDISI) } };
+  }
+  // Doğrulama hatası: "Geçersiz istek" yanında ilk ayrıntı ("/durumlar/0/bloke_nedeni Too small …" → yolsuz).
+  if (y.durum === 400 && Array.isArray(g.ayrinti) && typeof g.ayrinti[0] === "string") {
+    const ilk = g.ayrinti[0].replace(/^(\/\S*|body|params|querystring|headers)\s+/, "").trim();
+    if (ilk) return { durum: 400, govde: { ...g, hata: `${g.hata ?? t("Geçersiz istek")}: ${ilk}` } };
+  }
+  return y;
+}
+
+/** Hata yanıtının gösterilecek metni; sunucu metin vermediyse `varsayilan` (Türkçe kaynak, çevrilir). */
+export const hataMetni = (r, varsayilan) => r?.govde?.hata ?? r?.govde?.message ?? t(varsayilan);
+/** Sunucuya ya da GTTS servisine ulaşılamadı (veri yenilenemedi; eldeki gösterilmeye devam eder). */
+export const ulasilamadi = (r) => r?.durum === 0 || r?.durum === 502;
 
 // ───────────── Hata kaydı ─────────────
 // Pencerede yakalanmayan JavaScript hataları ve başarısız sunucu çağrıları ajanın hata kaydına gider
@@ -62,12 +100,13 @@ function depodan() {
 }
 export let tercih = depodan();
 
-let saat, gunBicimi, ayBicimi, kisaBicim;
+let saat, gunBicimi, ayBicimi, kisaBicim, yilliBicim;
 function bicimleriKur() {
   saat = saatBicimi(tercih);
   gunBicimi = new Intl.DateTimeFormat(tercih.bolge, { day: "numeric", month: "long", weekday: "long" });
   ayBicimi = new Intl.DateTimeFormat(tercih.bolge, { month: "long", year: "numeric" });
   kisaBicim = new Intl.DateTimeFormat(tercih.bolge, { day: "numeric", month: "short" });
+  yilliBicim = new Intl.DateTimeFormat(tercih.bolge, { day: "numeric", month: "long", year: "numeric" });
   document.documentElement.lang = tercih.dil;
 }
 /** Verilen tercihlerle saat biçimi (Ayarlar önizlemesi de kullanır). */
@@ -129,8 +168,8 @@ export function cevir(kok = document.body) {
   if (tercih.dil === "tr") return;
   const yuru = document.createTreeWalker(kok, NodeFilter.SHOW_TEXT);
   for (let n = yuru.nextNode(); n; n = yuru.nextNode()) {
-    const ham = n.nodeValue.trim();
-    if (ham && EN[ham]) n.nodeValue = n.nodeValue.replace(ham, EN[ham]);
+    const metin = n.nodeValue.trim();
+    if (metin && EN[metin]) n.nodeValue = n.nodeValue.replace(metin, EN[metin]);
   }
   for (const e of kok.querySelectorAll("[placeholder],[title],[aria-label]")) {
     for (const a of ["placeholder", "title", "aria-label"]) {
@@ -138,10 +177,16 @@ export function cevir(kok = document.body) {
       if (v && EN[v]) e.setAttribute(a, EN[v]);
     }
   }
-  if (EN[document.title]) {
-    document.title = EN[document.title];
-    invoke("baslik", { metin: document.title }).catch(() => {});
-  }
+}
+
+/**
+ * Pencere başlığı sayfanın <title>'ından ("GTTS — Akşam raporu"), seçili dilde. Tepsinin verdiği
+ * başlık yalnızca sayfa yüklenene kadar görünür; böylece başlık metni tek yerde (sayfada) durur.
+ */
+function basligiYaz() {
+  const b = sozluk(document.title);
+  document.title = b;
+  invoke("baslik", { metin: b.includes("GTTS") ? b : `GTTS — ${b}` }).catch(() => {});
 }
 
 /** Para tutarı, seçili bölge ve para birimiyle. */
@@ -156,6 +201,8 @@ export function haftaGunleri(p = tercih) {
 }
 export const ayMetni = (ay) => ayBicimi.format(new Date(`${ay}-15T12:00:00`));
 export const kisaTarihMetni = (d) => kisaBicim.format(new Date(d));
+/** Yıllı tarih ("5 Aralık 2026"): yıl geçince de anlaşılsın diye kayıt tarihleri gibi eski olabilecek günler için. */
+export const yilliTarihMetni = (d) => yilliBicim.format(new Date(d));
 
 export const saatMetni = (iso) => saat.format(new Date(iso));
 export const dakika = (a, b) => Math.round((new Date(b) - new Date(a)) / 60000);
@@ -187,6 +234,108 @@ export function el(tag, attrs = {}, ...children) {
   }
   for (const c of children.flat()) if (c != null) e.append(typeof c === "string" ? sozluk(c) : c);
   return e;
+}
+/** Kişinin ya da sunucunun yazdığı metin (görev adı, kişi adı): el() içinde sözlükten çevrilmeden kalır. */
+export const ham = (s) => document.createTextNode(s ?? "");
+
+// ───────────── Klavye ve kısa uyarı ─────────────
+// Esc pencereyi kapatır; sayfa başka bir şey isterse escIslemi ile verir (mola: "Daha sonra", ana
+// pencere: önce bildirim paneli). Yazılmış ama kaydedilmemiş bir metin varsa ilk Esc uyarır, 3 sn
+// içinde ikinci Esc kapatır (taslağı saklanan alanlar `data-taslak` taşır, uyarı istemez).
+let escIs = () => kapat();
+export const escIslemi = (f) => (escIs = f);
+let escUyarisi = 0;
+addEventListener("keydown", (e) => {
+  if (e.key !== "Escape" || e.defaultPrevented || e.isComposing) return;
+  const yazilmis = [...document.querySelectorAll("textarea")].some(
+    (a) => !a.disabled && !a.dataset.taslak && a.offsetParent !== null && a.value.trim() && a.value.trim() !== a.defaultValue.trim(),
+  );
+  if (yazilmis && Date.now() - escUyarisi > 3000) {
+    escUyarisi = Date.now();
+    ipucu(t("Yazdıkların kaybolacak; kapatmak için yeniden Esc'ye bas."));
+    return;
+  }
+  e.preventDefault();
+  escIs();
+});
+
+let ipucuKutusu = null;
+let ipucuZamani = null;
+/** Pencerenin altında birkaç saniye görünen kısa bilgi. */
+export function ipucu(metin, ms = 3000) {
+  ipucuKutusu ??= document.body.appendChild(el("div", { class: "ipucu", role: "status" }));
+  ipucuKutusu.textContent = metin;
+  ipucuKutusu.hidden = false;
+  clearTimeout(ipucuZamani);
+  ipucuZamani = setTimeout(() => (ipucuKutusu.hidden = true), ms);
+}
+
+// ───────────── Kendi işini düzenleme ─────────────
+/**
+ * Kendi açtığın işin adını değiştirir ya da işi iptal eder (PATCH /agent/tasks/{id}); yöneticinin
+ * atadığı iş değiştirilemez (sunucu 403 döner). Satırın görünen içeriği gizlenir (işaret kutusu
+ * DOM'da kalır), yerine düzenleme alanı gelir. Bitince alan kalkar ve `bitti` çağrılır:
+ * { baslik } (ad değişti), { iptal: true } (iş iptal edildi) ya da null (vazgeçildi).
+ */
+export function isDuzenle(satir, gorev, bitti) {
+  const gorunen = [...satir.children].filter((c) => !c.hidden);
+  const giris = el("input", { type: "text", maxlength: "200", "aria-label": "İşin adı" });
+  giris.value = gorev.baslik;
+  const kaydet = el("button", { type: "button", class: "ana kucuk" }, "Kaydet");
+  const iptal = el("button", { type: "button", class: "kucuk", title: "İş, iş listelerinden kalkar" }, "İşi iptal et");
+  const vazgec = el("button", { type: "button", class: "kucuk" }, "Vazgeç");
+  const hata = el("div", { class: "hata", role: "alert" });
+  const alan = el("div", { class: "is-duzenle" }, giris, el("div", { class: "is-duzenle-dugmeler" }, kaydet, iptal, vazgec), hata);
+  const kapa = (sonuc) => {
+    alan.remove();
+    for (const c of gorunen) c.hidden = false;
+    satir.classList.remove("duzenleniyor");
+    bitti(sonuc);
+  };
+  async function gonder(govde) {
+    hata.textContent = "";
+    for (const x of [giris, kaydet, iptal, vazgec]) x.disabled = true;
+    const r = await api("PATCH", `/agent/tasks/${gorev.id}`, govde);
+    for (const x of [giris, kaydet, iptal, vazgec]) x.disabled = false;
+    if (r.durum >= 200 && r.durum < 300) return kapa(govde.iptal ? { iptal: true } : { baslik: govde.baslik });
+    // Sunucu yöneticinin atadığı işe 403 döner. Ajanın yol süzgecinin 403'ü (PATCH'e izin vermeyen eski
+    // ajan) başka bir şeydir: o metin olduğu gibi gösterilir.
+    hata.textContent = r.durum === 403 && r.govde?.hata !== "Bu yol tepsiden çağrılamaz"
+      ? t("Bu işi yöneticin atadı; adını ya da durumunu yalnızca o değiştirebilir.")
+      : hataMetni(r, "İş değiştirilemedi.");
+  }
+  kaydet.addEventListener("click", () => {
+    const baslik = giris.value.trim();
+    if (!baslik) return (hata.textContent = t("İşin adını yaz."));
+    if (baslik === gorev.baslik) return kapa(null);
+    gonder({ baslik });
+  });
+  // İki adımlı onay (tarayıcı iletişim kutusu yok).
+  iptal.addEventListener("click", () => {
+    if (!iptal.dataset.emin) {
+      iptal.dataset.emin = "1";
+      iptal.textContent = t("Emin misin? İşi iptal et");
+      return;
+    }
+    gonder({ iptal: true });
+  });
+  vazgec.addEventListener("click", () => kapa(null));
+  giris.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      kaydet.click();
+    } else if (e.key === "Escape") {
+      // Pencere kapanmasın; yalnızca düzenleme kapanır.
+      e.preventDefault();
+      e.stopPropagation();
+      kapa(null);
+    }
+  });
+  for (const c of gorunen) c.hidden = true;
+  satir.classList.add("duzenleniyor");
+  satir.append(alan);
+  giris.focus();
+  giris.select();
 }
 
 /** ISO zaman damgasından yerel gün metni (ör. "3 Aralık Perşembe"). */
@@ -275,9 +424,10 @@ export async function ekYukle(dosya, sorgu) {
       bytes = await yenidenKodla(dosya);
       if (!/\.jpe?g$/i.test(ad)) ad += ".jpg";
     }
-    return await invoke("ek_yukle", bytes, { headers: { "x-sorgu": q, "x-dosya-adi": encodeURIComponent(ad) } });
+    return anlasilir(await invoke("ek_yukle", bytes, { headers: { "x-sorgu": q, "x-dosya-adi": encodeURIComponent(ad) } }));
   } catch (e) {
-    return { durum: 0, govde: { hata: String(e) } };
+    hataBildir("UYARI", "dosya yüklenemedi", { hata: String(e) });
+    return anlasilir({ durum: 0, govde: { hata: String(e) } });
   }
 }
 
@@ -302,9 +452,15 @@ export function ekBolumu(sorgu) {
           e.cekim_farki_uyarisi ? el("span", { class: "etiket uyari", title: "Çekim ve yükleme arasında 24 saatten fazla var" }, "eski fotoğraf?") : null,
           DURUM[e.durum] ? el("span", { class: "etiket" }, DURUM[e.durum]) : null,
           e.geri_cekilebilir
-            ? el("button", { onclick: async () => {
+            ? el("button", { onclick: async (olay) => {
+                const dugme = olay.currentTarget;
+                dugme.disabled = true; // çift tık iki istek göndermesin
                 const g = await api("POST", `/agent/attachments/${e.id}/withdraw`);
-                if (g.durum === 200) yukle(); else hata.textContent = g.govde?.hata ?? t("Geri çekilemedi.");
+                if (g.durum === 200) yukle();
+                else {
+                  hata.textContent = hataMetni(g, "Geri çekilemedi.");
+                  dugme.disabled = false;
+                }
               } }, "Geri çek")
             : null)),
     );
@@ -316,7 +472,7 @@ export function ekBolumu(sorgu) {
     if (!dosya) return;
     hata.textContent = t("{ad} yükleniyor…", { ad: dosya.name });
     const r = await ekYukle(dosya, sorgu);
-    hata.textContent = r.durum === 201 ? "" : (r.govde?.hata ?? t("Dosya yüklenemedi."));
+    hata.textContent = r.durum === 201 ? "" : hataMetni(r, "Dosya yüklenemedi.");
     yukle();
   });
 
@@ -348,3 +504,4 @@ if (acilis) {
   setTimeout(() => acilisBekleyen.size === 0 && acilisZamanlayici === null && acilisiKaldir(), 300);
 }
 cevir();
+basligiYaz();
