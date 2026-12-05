@@ -37,3 +37,23 @@ pub fn device_client(config: &Config, identity_pem: &[u8]) -> anyhow::Result<Cli
     let identity = Identity::from_pem(identity_pem).context("cihaz sertifikası ya da anahtarı okunamadı")?;
     with_extra_root(base().identity(identity), config)?.build().context("HTTP istemcisi kurulamadı")
 }
+
+#[cfg(test)]
+mod tests {
+    use rcgen::{CertificateParams, KeyPair, PKCS_ECDSA_P256_SHA256};
+
+    /// Yarıda kalan sertifika yenilemesinin kurtarılması buna dayanır (main.rs `device_client`): anahtarla
+    /// uyuşmayan sertifikayla istemci kurulamaz, eşleşen çiftle kurulur.
+    #[test]
+    fn uyusmayan_anahtar_ve_sertifika_reddedilir() {
+        let a = KeyPair::generate_for(&PKCS_ECDSA_P256_SHA256).unwrap();
+        let b = KeyPair::generate_for(&PKCS_ECDSA_P256_SHA256).unwrap();
+        let cert = CertificateParams::new(vec!["gtts-ajan".into()]).unwrap().self_signed(&a).unwrap().pem();
+        let build = |key: &KeyPair| {
+            let pem = format!("{cert}{}", key.serialize_pem());
+            reqwest::Identity::from_pem(pem.as_bytes()).and_then(|id| super::base().identity(id).build())
+        };
+        assert!(build(&a).is_ok());
+        assert!(build(&b).is_err(), "uyuşmayan çift kabul edilmemeli");
+    }
+}

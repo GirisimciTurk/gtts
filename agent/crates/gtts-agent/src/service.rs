@@ -18,8 +18,17 @@ pub const SERVICE_NAME: &str = "GttsAgent";
 const REGISTRATION_POLL: Duration = Duration::from_secs(10);
 /// Giriş başlatılamazsa (CRM'e ulaşılamıyor) yeniden deneme aralığı.
 const REGISTRATION_RETRY: Duration = Duration::from_secs(60);
+/// Sunucu kaydı reddettiyse (giriş yapan aktif çalışan değil) yeni kod için bekleme.
+const REGISTRATION_REJECTED_WAIT: Duration = Duration::from_secs(5 * 60);
+/// Bu kadar kod üst üste kullanılmadan dolarsa CRM `SLOW_POLL` aralığıyla yoklanır: kimsenin kaydetmediği
+/// bilgisayar CRM'e beş saniyede bir istek göndermesin (kayıt yine en geç bu kadar gecikir).
+const IDLE_CODES: u32 = 3;
+const SLOW_POLL: Duration = Duration::from_secs(30);
+/// Durdurma isteğinden sonra servis yöneticisine bildirilen bekleme süresi (son gönderim 5 sn ile sınırlı).
+const STOP_WAIT_HINT: Duration = Duration::from_secs(15);
 /// Servisin bekleyen giriş kodunu tepsiye bildirdiği anahtar: HKLM'de, kullanıcılar okur, yalnızca
-/// yöneticiler ve servis yazar. Değerler: Adres (doğrulama sayfası, kod ekli), Kod.
+/// yöneticiler ve servis yazar. Değerler: Adres (doğrulama sayfası, kod ekli), Kod; sunucu son girişi
+/// reddettiyse Hata (çalışana gösterilir; kayıt tamamlanınca anahtarla birlikte silinir).
 pub const KAYIT_ANAHTARI: &str = "SOFTWARE\\GTTS\\Kayit";
 /// Yönetici cihazı uzaktan sildiğinde servis buraya silinme zamanını (`Zaman`) yazar. Varken servis
 /// kendiliğinden kayda girmez ve tepsi açılmaz: silinen bilgisayar yeniden başlayınca giriş sayfası
@@ -28,6 +37,9 @@ pub const KAYIT_ANAHTARI: &str = "SOFTWARE\\GTTS\\Kayit";
 pub const SILINDI_ANAHTARI: &str = "SOFTWARE\\GTTS\\Silindi";
 
 define_windows_service!(ffi_service_main, service_main);
+
+/// Servis durum tutamacı: durdurma isteğinde denetim işleyicisi "duruyor" bildirir.
+static HANDLE: std::sync::OnceLock<service_control_handler::ServiceStatusHandle> = std::sync::OnceLock::new();
 
 pub fn run() -> anyhow::Result<()> {
     service_dispatcher::start(SERVICE_NAME, ffi_service_main)?;
@@ -62,6 +74,14 @@ fn run_service() -> anyhow::Result<()> {
     let handler = move |control: ServiceControl| -> ServiceControlHandlerResult {
         match control {
             ServiceControl::Stop | ServiceControl::Shutdown | ServiceControl::Preshutdown => {
+                // Servis yöneticisi (ve güncelleme kurulumu) servisin durmakta olduğunu bilsin; son gönderim sürerken
+                // "yanıt vermiyor" sayılıp kurulum geri alınmasın.
+                if let Some(h) = HANDLE.get() {
+                    let mut st = status(ServiceState::StopPending, ServiceControlAccept::empty(), 0);
+                    st.checkpoint = 1;
+                    st.wait_hint = STOP_WAIT_HINT;
+                    let _ = h.set_service_status(st);
+                }
                 stop.notify_one();
                 ServiceControlHandlerResult::NoError
             }
@@ -78,6 +98,8 @@ fn run_service() -> anyhow::Result<()> {
         }
     };
     let handle = service_control_handler::register(SERVICE_NAME, handler)?;
+    let _ = HANDLE.set(handle);
+    register_display_notifications(&handle);
     let accept = ServiceControlAccept::STOP | ServiceControlAccept::SHUTDOWN | ServiceControlAccept::SESSION_CHANGE | ServiceControlAccept::POWER_EVENT;
     handle.set_service_status(status(ServiceState::Running, accept, 0))?;
 
@@ -106,7 +128,9 @@ fn run_service() -> anyhow::Result<()> {
         // Kurulum/yükseltme tepsiyi kapatır; açık oturumlarda yeniden başlatılır (platform/tray_launch.rs).
         crate::platform::tray_launch::SERVICE.store(true, std::sync::atomic::Ordering::Relaxed);
         crate::platform::tray_launch::ensure_tray_in_sessions();
-        match crate::run(config).await? {
+        // Ajan açılamazsa (yerel bir sorun) servis durmaz, artan aralıklarla yeniden dener: hata koduyla duran
+        // servisi servis yöneticisi yeniden başlatmaz ve bilgisayar bir sonraki açılışa kadar kayıt yapmazdı.
+        match crate::run_until_stopped(&config).await? {
             crate::RunEnd::Deleted => {
                 // Servis temiz durur (çıkış kodu 0): kurtarma eylemi yeniden başlatmaz.
                 if let Err(e) = crate::config::registry::write_hklm_string(SILINDI_ANAHTARI, "Zaman", &chrono::Utc::now().to_rfc3339()) {
@@ -128,14 +152,41 @@ fn run_service() -> anyhow::Result<()> {
     result
 }
 
+/// Konsol ekranının açılıp kapanma bildirimleri (modern bekleme kipinde uyku bildirimi gelmez). Kayıt
+/// sırasında Windows ekranın o anki durumunu da bildirir.
+fn register_display_notifications(handle: &service_control_handler::ServiceStatusHandle) {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::{
+        System::{Power::RegisterPowerSettingNotification, SystemServices::GUID_CONSOLE_DISPLAY_STATE},
+        UI::WindowsAndMessaging::DEVICE_NOTIFY_SERVICE_HANDLE,
+    };
+    // SAFETY: tutamaç bu servisin durum tutamacıdır ve servis boyunca geçerlidir; GUID statiktir.
+    let h = unsafe { RegisterPowerSettingNotification(handle.as_raw_handle(), &GUID_CONSOLE_DISPLAY_STATE, DEVICE_NOTIFY_SERVICE_HANDLE) };
+    if h == 0 {
+        tracing::warn!(error = %std::io::Error::last_os_error(), "ekran durumu bildirimlerine kaydolunamadı");
+    }
+}
+
 fn registered(state: &crate::identity::StateDir) -> bool {
     state.load_device().is_ok() && matches!(state.load_tokens(), Ok(Some(_)))
 }
 
+/// Kayıt denemesinin neden tamamlanmadığı.
+enum Failure {
+    /// CRM'e ulaşılamadı ya da cihaz akışı başlatılamadı.
+    Crm(anyhow::Error),
+    /// Kod kullanılmadan süresi doldu ya da çalışan girişi reddetti.
+    Unused(anyhow::Error),
+    /// Giriş yapıldı ama Zaman Servisi kaydı reddetti (ya da ulaşılamadı).
+    Server(anyhow::Error),
+}
+
 /// Cihaz kaydını servis içinden yapar: CRM'de cihaz akışını başlatır, adresi ve kodu tepsinin okuyacağı
 /// anahtara yazar (tepsi tarayıcıyı açar), giriş yapılınca cihazı kaydeder. Kodun süresi dolarsa yenisi
-/// alınır. Kayıt komut satırından da yapılabilir (`gtts-agent register`); o zaman bekleyen akış bırakılır.
-/// Sahiplik kurulumun `Sahiplik` ayarından (yoksa şirket cihazı). Durdurma istenirse `false`.
+/// alınır; birkaç kod üst üste kullanılmazsa CRM daha seyrek yoklanır. Sunucu kaydı reddederse nedeni
+/// tepsiye bildirilir (`Hata`). Kayıt komut satırından da yapılabilir (`gtts-agent register`); o zaman
+/// bekleyen akış bırakılır. Sahiplik kurulumun `Sahiplik` ayarından (yoksa şirket cihazı). Durdurma
+/// istenirse `false`.
 async fn register_until_done(
     config: &crate::config::Config,
     state: &crate::identity::StateDir,
@@ -144,30 +195,28 @@ async fn register_until_done(
     use crate::config::registry;
     use gtts_agent_core::register::Ownership;
 
-    tracing::info!(
-        "cihaz kaydedilmemiş; tepsideki giriş ya da `gtts-agent register --sahiplik ...` bekleniyor"
-    );
+    tracing::info!("cihaz kaydedilmemiş; tepsideki giriş ya da `gtts-agent register --sahiplik ...` bekleniyor");
+    let mut unused = 0;
     while !registered(state) {
         let sahiplik = registry::read_hklm_string("SOFTWARE\\GTTS", "Sahiplik")
             .and_then(|s| s.trim().parse::<Ownership>().ok())
             .unwrap_or(Ownership::Sirket);
-        let started = tokio::time::Instant::now();
+        let poll_min = if unused >= IDLE_CODES { SLOW_POLL } else { Duration::ZERO };
         let attempt = async {
-            let oidc = crate::oauth::Oidc::discover(crate::http::crm_client(config)?, &config.crm_issuer)
-                .await?;
-            let auth = oidc.start_device_flow().await?;
-            let adres = auth
-                .verification_uri_complete
-                .as_deref()
-                .unwrap_or(&auth.verification_uri);
+            let oidc = crate::oauth::Oidc::discover(crate::http::crm_client(config).map_err(Failure::Crm)?, &config.crm_issuer)
+                .await
+                .map_err(Failure::Crm)?;
+            let auth = oidc.start_device_flow().await.map_err(Failure::Crm)?;
+            let adres = auth.verification_uri_complete.as_deref().unwrap_or(&auth.verification_uri);
             for (ad, deger) in [("Adres", adres), ("Kod", auth.user_code.as_str())] {
                 if let Err(e) = registry::write_hklm_string(KAYIT_ANAHTARI, ad, deger) {
                     tracing::warn!(error = %e, "giriş kodu tepsiye bildirilemedi");
                 }
             }
             tracing::info!(kod = %auth.user_code, "giriş kodu tepsiye bildirildi");
-            let tokens = crate::oauth::to_tokens(oidc.poll(&auth).await?, None)?;
-            crate::register::complete(config, state, sahiplik, tokens).await
+            let resp = oidc.poll_every(&auth, poll_min).await.map_err(Failure::Unused)?;
+            let tokens = crate::oauth::to_tokens(resp, None).map_err(Failure::Server)?;
+            crate::register::complete(config, state, sahiplik, tokens).await.map_err(Failure::Server)
         };
         let console = async {
             loop {
@@ -185,25 +234,49 @@ async fn register_until_done(
             () = console => None,
             r = attempt => Some(r),
         };
-        registry::delete_hklm_key(KAYIT_ANAHTARI);
-        match result {
+        let wait = match result {
             Some(Ok(info)) => {
-                tracing::info!(cihaz = %info.device_id, sahiplik = %info.sahiplik, "cihaz kaydedildi")
+                registry::delete_hklm_key(KAYIT_ANAHTARI);
+                tracing::info!(cihaz = %info.device_id, sahiplik = %info.sahiplik, "cihaz kaydedildi");
+                continue;
             }
-            Some(Err(e)) => {
-                tracing::warn!(
-                    error = format!("{e:#}"),
-                    "cihaz kaydı tamamlanamadı; yeniden denenecek"
-                );
-                // Süresi dolan kodun yerine hemen yenisi; giriş hiç başlatılamadıysa bir dakika sonra.
-                if started.elapsed() < REGISTRATION_RETRY {
-                    tokio::select! {
-                        () = stop.notified() => return false,
-                        () = tokio::time::sleep(REGISTRATION_RETRY) => {}
-                    }
+            None => {
+                registry::delete_hklm_key(KAYIT_ANAHTARI);
+                continue;
+            }
+            Some(Err(Failure::Crm(e))) => {
+                tracing::warn!(error = format!("{e:#}"), "kayıt için CRM'e ulaşılamadı; bir dakika sonra yeniden denenecek");
+                // Eski kod tepside kalmasın (süresi dolmuş olabilir); son kayıt hatası kalır.
+                for ad in ["Adres", "Kod"] {
+                    registry::delete_hklm_value(KAYIT_ANAHTARI, ad);
                 }
+                REGISTRATION_RETRY
             }
-            None => {}
+            Some(Err(Failure::Unused(e))) => {
+                unused += 1;
+                tracing::info!(error = format!("{e:#}"), "giriş kodu kullanılmadı; yenisi alınıyor");
+                Duration::ZERO
+            }
+            Some(Err(Failure::Server(e))) => {
+                unused = 0;
+                tracing::warn!(error = format!("{e:#}"), "giriş yapıldı ama cihaz kaydedilemedi");
+                // Kod kullanıldı: silinir; neden tepside görünür ve yeni kod gelene kadar kalır.
+                registry::delete_hklm_key(KAYIT_ANAHTARI);
+                let neden = match e.downcast_ref::<crate::register::Rejected>() {
+                    Some(r) => format!("Kayıt tamamlanamadı: {}", r.0),
+                    None => "Kayıt tamamlanamadı: GTTS sunucusuna ulaşılamadı; birazdan yeniden dene.".to_owned(),
+                };
+                if let Err(e) = registry::write_hklm_string(KAYIT_ANAHTARI, "Hata", &neden) {
+                    tracing::warn!(error = %e, "kayıt hatası tepsiye bildirilemedi");
+                }
+                REGISTRATION_REJECTED_WAIT
+            }
+        };
+        if !wait.is_zero() {
+            tokio::select! {
+                () = stop.notified() => return false,
+                () = tokio::time::sleep(wait) => {}
+            }
         }
     }
     true

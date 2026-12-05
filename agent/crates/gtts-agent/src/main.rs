@@ -14,6 +14,7 @@ mod oauth;
 mod platform;
 mod recent;
 mod register;
+mod relogin;
 mod sender;
 mod update;
 #[cfg(windows)]
@@ -36,6 +37,11 @@ const SETTINGS_REFRESH: std::time::Duration = std::time::Duration::from_secs(60 
 const DISABLED_PROBE: std::time::Duration = std::time::Duration::from_secs(5 * 60);
 /// Kapat talebinin bağlı tepsilere ulaşması için silmeden önce beklenen süre.
 const CLOSE_DELIVERY: std::time::Duration = std::time::Duration::from_secs(2);
+/// Durdurulurken son gönderime ayrılan süre (servis yöneticisi ve kurulum durmayı bekler).
+const FINAL_FLUSH: std::time::Duration = std::time::Duration::from_secs(5);
+/// Yeni sürüm çalışan bilgisayar başındayken en fazla bu kadar ertelenir.
+#[cfg(windows)]
+const UPDATE_MAX_DEFER: std::time::Duration = std::time::Duration::from_secs(2 * 24 * 60 * 60);
 
 /// Ajanın neden durduğu.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -86,9 +92,56 @@ fn init_logging(file: Option<&std::path::Path>) {
         .with(filter)
         .with(recent::RecentWarnings)
         .with(errors::CaptureLayer::new(&ERRORS, &[ERRORS_TARGET]));
-    match file.and_then(|p| std::fs::OpenOptions::new().create(true).append(true).open(p).ok()) {
+    match file.and_then(|p| RotatingFile::open(p, LOG_LIMIT).ok()) {
         Some(f) => registry.with(tracing_subscriber::fmt::layer().with_ansi(false).with_writer(Mutex::new(f))).init(),
         None => registry.with(tracing_subscriber::fmt::layer()).init(),
+    }
+}
+
+/// Günlük dosyasının en fazla boyutu; aşılınca `.1` adıyla bir önceki saklanır (toplam en fazla iki kat).
+const LOG_LIMIT: u64 = 5 * 1024 * 1024;
+
+/// Boyutu sınırlı günlük dosyası: uzun süre çevrimdışı kalan bilgisayarda diski doldurmaz.
+struct RotatingFile {
+    path: std::path::PathBuf,
+    file: std::fs::File,
+    size: u64,
+    limit: u64,
+}
+
+impl RotatingFile {
+    fn open(path: &std::path::Path, limit: u64) -> std::io::Result<Self> {
+        let file = std::fs::OpenOptions::new().create(true).append(true).open(path)?;
+        let size = file.metadata()?.len();
+        let mut f = Self { path: path.to_owned(), file, size, limit };
+        if f.size >= limit {
+            f.rotate()?;
+        }
+        Ok(f)
+    }
+
+    fn rotate(&mut self) -> std::io::Result<()> {
+        let old = self.path.with_extension("log.1");
+        std::fs::rename(&self.path, &old)?;
+        self.file = std::fs::OpenOptions::new().create(true).append(true).open(&self.path)?;
+        self.size = 0;
+        Ok(())
+    }
+}
+
+impl std::io::Write for RotatingFile {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        if self.size + buf.len() as u64 > self.limit && self.size > 0 {
+            // Döndürülemezse (dosya başka süreçte açık) aynı dosyaya yazmaya devam edilir.
+            let _ = self.rotate();
+        }
+        let n = self.file.write(buf)?;
+        self.size += n as u64;
+        Ok(n)
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.file.flush()
     }
 }
 
@@ -104,7 +157,10 @@ async fn cli(args: Vec<String>) -> anyhow::Result<()> {
     let config = config::Config::from_env().context("yapılandırma okunamadı")?;
 
     match args.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
-        [] => run(config).await.map(|_| ()),
+        [] => {
+            wait_for_registration(&config).await?;
+            run_until_stopped(&config).await.map(|_| ())
+        }
         ["register", "--sahiplik", s] => register::run(&config, s.parse::<Ownership>().map_err(anyhow::Error::msg)?).await,
         // Otomatik güncellemenin kurulum adımı, elle (ve CI'daki MSI denemesinde): imza denetimi ve
         // ajandan bağımsız msiexec. Kurulum arka planda sürer; günlüğü durum klasöründedir.
@@ -122,6 +178,28 @@ async fn cli(args: Vec<String>) -> anyhow::Result<()> {
             Ok(())
         }
         _ => bail!("{USAGE}"),
+    }
+}
+
+/// Kayıtsız bilgisayarda (Linux'ta kayıt komut satırından: `sudo gtts-agent register`) kayıt yapılana kadar
+/// bekler; servis sürekli yeniden başlayıp günlüğü doldurmaz. Durdurulursa hata döner.
+async fn wait_for_registration(config: &config::Config) -> anyhow::Result<()> {
+    let state = identity::StateDir::new(&config.state_dir);
+    if state.is_registered() {
+        return Ok(());
+    }
+    tracing::warn!("bu bilgisayar kayıtlı değil; `sudo gtts-agent register --sahiplik SIRKET|KISISEL` bekleniyor");
+    let wait = async {
+        while !(state.is_registered() && matches!(state.load_tokens(), Ok(Some(_)))) {
+            tokio::time::sleep(std::time::Duration::from_secs(10)).await;
+        }
+    };
+    tokio::select! {
+        () = wait => {
+            tracing::info!("cihaz kaydı bulundu; ajan başlıyor");
+            Ok(())
+        }
+        () = shutdown_signal() => bail!("kayıt beklenirken durduruldu"),
     }
 }
 
@@ -161,89 +239,41 @@ pub async fn run(config: config::Config) -> anyhow::Result<RunEnd> {
         ERRORS.add(e);
     }
     errors::install_panic_hook("AJAN", crash_file);
+
+    // Önce yalnızca yerel adımlar (kimlik, sertifika, kuyruk): ağ gerekmez. Biri başarısız olursa hiçbir
+    // görev başlamadan hata döner; çağıran bir süre sonra yeniden dener (`run_until_stopped`).
     let device = state.load_device()?;
     let tokens = state.load_tokens()?.context("tokens.json yok; `gtts-agent register` ile yeniden giriş yapın")?;
-    let oidc = oauth::Oidc::discover(http::crm_client(&config)?, &config.crm_issuer).await?;
-    let token_manager = Arc::new(oauth::TokenManager::new(oidc, state.clone(), tokens));
     let ownership: Ownership = device.sahiplik.parse().map_err(anyhow::Error::msg)?;
-    let gate = Arc::new(gate::Gate::new(ownership, state.clone()));
-    let (notify, _) = tokio::sync::broadcast::channel::<gtts_agent_core::ipc::Message>(64);
-    let sender = Arc::new(sender::Sender::new(
-        http::device_client(&config, &state.identity_pem()?)?,
-        &config.server_url,
-        device.device_id,
-        token_manager,
-        gate.clone(),
-        notify.clone(),
-    ));
-    // Sertifika yenileme: bitişe 30 günden az kaldıysa açılışta ve günde bir.
-    {
-        let (sender, state, config) = (sender.clone(), state.clone(), config.clone());
-        tokio::spawn(async move {
-            let mut tick = tokio::time::interval(std::time::Duration::from_secs(24 * 60 * 60));
-            loop {
-                tick.tick().await;
-                if let Err(e) = renew_if_due(&sender, &state, &config).await {
-                    tracing::warn!(error = %e, "cihaz sertifikası yenilenemedi; yarın tekrar denenecek");
-                }
-            }
-        });
-    }
-
+    let device_http = device_client(&config, &state)?;
     let queue_path = config.queue_path();
     let queue_key = keystore::queue_key(state.root())?;
     let queue = Arc::new(Mutex::new(
         Queue::open(&queue_path, &queue_key).with_context(|| format!("kuyruk açılamadı: {}", queue_path.display()))?,
     ));
-    tracing::info!(sunucu = %config.server_url, cihaz = %device.device_id, sahiplik = %device.sahiplik, "ajan başladı");
 
-    // Hata kaydı: dakikada bir.
-    {
-        let sender = sender.clone();
-        tokio::spawn(async move {
-            let isletim_sistemi = recent::os_description();
-            let mut tick = tokio::time::interval(ERRORS_INTERVAL);
-            loop {
-                tick.tick().await;
-                send_errors(&sender, &isletim_sistemi).await;
-            }
-        });
-    }
+    // CRM'in adresleri ilk gerektiğinde öğrenilir: açılışta CRM'e ulaşılamasa da (otel ağı, VPN kapalı)
+    // kayıt başlar, olaylar kuyrukta bekler.
+    let oidc = oauth::Oidc::new(http::crm_client(&config)?, &config.crm_issuer);
+    let token_manager = Arc::new(oauth::TokenManager::new(oidc, state.clone(), tokens));
+    let gate = Arc::new(gate::Gate::new(ownership, state.clone()));
+    let (notify, _) = tokio::sync::broadcast::channel::<gtts_agent_core::ipc::Message>(64);
+    let sender = Arc::new(sender::Sender::new(
+        device_http,
+        &config.server_url,
+        device.device_id,
+        token_manager.clone(),
+        gate.clone(),
+        notify.clone(),
+    ));
+    tracing::info!(sunucu = %config.server_url, cihaz = %device.device_id, sahiplik = %device.sahiplik, surum = update::VERSION, "ajan başladı");
 
-    // Ayarlar (boşta eşiği, kişisel cihaz toplama pencereleri): açılışta ve saatte bir. Cihaz uzaktan devre
-    // dışı bırakıldıysa 5 dakikada bir: yeniden etkinleştirilince yanıt başarılı olur ve kayıt sürer.
-    let settings_sender = sender.clone();
-    #[cfg(windows)]
-    let (update_server, update_root) = (config.server_url.clone(), state.root().to_path_buf());
-    tokio::spawn(async move {
-        let mut tick = tokio::time::interval(DISABLED_PROBE);
-        let mut last: Option<tokio::time::Instant> = None;
-        loop {
-            tick.tick().await;
-            let disabled = matches!(settings_sender.remote_now(), sender::Remote::Disabled(_));
-            if !disabled && last.is_some_and(|t| t.elapsed() < SETTINGS_REFRESH) {
-                continue;
-            }
-            last = Some(tokio::time::Instant::now());
-            match settings_sender.refresh_settings().await {
-                // Windows'ta yeni ajan sürümü duyurulduysa indirilip kurulur (Linux'ta paket deposundan).
-                #[cfg(windows)]
-                Ok(Some(offer)) => {
-                    if let Err(e) = update::apply(&settings_sender.http_client(), &update_server, &update_root, &offer).await {
-                        tracing::warn!(error = format!("{e:#}"), surum = %offer.surum, "ajan güncellenemedi; sonra yeniden denenecek");
-                    }
-                }
-                Ok(_) => {}
-                Err(sender::SendError::Disabled(_) | sender::SendError::Deleted(_) | sender::SendError::Departed(_)) => {}
-                Err(e) => tracing::warn!(error = %e, "ajan ayarları alınamadı; son bilinen ayarlar geçerli"),
-            }
-        }
-    });
-
+    // Toplayıcılar ve tepsi kanalı ağdan önce: çevrimdışı açılışta da olaylar kuyruğa yazılır, tepsi bağlanır.
     let (tx, mut rx) = mpsc::channel::<AgentEvent>(256);
     let present = platform::spawn_collectors(tx.clone());
-    // Tepsinin bildirdiği boşta durumu: boştayken HEARTBEAT gönderilmez.
-    let idle = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    // Tepsilerin bildirdiği boşta durumu: boştayken HEARTBEAT gönderilmez.
+    let idle = Arc::new(ipc_server::Idle::default());
+    let relogin = Arc::new(relogin::Relogin::default());
 
     let ipc = {
         let ipc = Arc::new(ipc_server::IpcState {
@@ -253,6 +283,9 @@ pub async fn run(config: config::Config) -> anyhow::Result<RunEnd> {
             idle: idle.clone(),
             notify: notify.clone(),
             device_id: device.device_id,
+            queue: queue.clone(),
+            relogin: relogin.clone(),
+            session_ended: token_manager.session_ended(),
         });
         let endpoint = config.socket_path.as_ref().map_or_else(ipc_server::default_endpoint, |p| p.to_string_lossy().into_owned());
         if let Err(e) = ipc_server::spawn(&endpoint, ipc.clone()) {
@@ -282,64 +315,168 @@ pub async fn run(config: config::Config) -> anyhow::Result<RunEnd> {
         ipc
     };
 
+    // Toplayıcılardan gelen her olay önce kuyruğa yazılır. Kişisel cihazda toplama penceresi
+    // dışındaki olaylar hiç yazılmaz.
+    {
+        let (q, q_gate) = (queue.clone(), gate.clone());
+        tokio::spawn(async move {
+            while let Some(ev) = rx.recv().await {
+                if !q_gate.is_open() {
+                    tracing::debug!(olay = ev.tip.as_str(), "toplama penceresi dışında; kaydedilmedi");
+                    continue;
+                }
+                if let Err(e) = q.lock().expect("kuyruk kilidi").push(&ev) {
+                    tracing::error!(error = %e, "olay kuyruğa yazılamadı");
+                }
+            }
+        });
+    }
+
     // HEARTBEAT: kullanıcı başındayken 5 dakikada bir. Ekran kilitliyken, uykudayken ya da boştayken
     // (tepsi bildirir) gönderilmez; aksi halde sunucu o süreyi aktif sayardı. Durum 30 sn'de bir
     // yoklanır, böylece ajan yeniden başladığında ilk HEARTBEAT 5 dakika beklemez.
-    let hb_tx = tx.clone();
-    let hb_gate = gate.clone();
-    let hb_idle = idle.clone();
-    tokio::spawn(async move {
-        let mut tick = tokio::time::interval(std::time::Duration::from_secs(30));
-        let mut last: Option<tokio::time::Instant> = None;
-        loop {
-            tick.tick().await;
-            if !present.load(std::sync::atomic::Ordering::Relaxed)
-                || hb_idle.load(std::sync::atomic::Ordering::Relaxed)
-                || !hb_gate.is_open()
-            {
-                last = None; // dönüşte (UNLOCK/WAKE) sayaç sıfırdan başlar
-                continue;
+    {
+        let (hb_tx, hb_gate, hb_idle, hb_present) = (tx.clone(), gate.clone(), idle.clone(), present.clone());
+        tokio::spawn(async move {
+            let mut tick = tokio::time::interval(std::time::Duration::from_secs(30));
+            let mut last: Option<tokio::time::Instant> = None;
+            loop {
+                tick.tick().await;
+                if !hb_present.load(std::sync::atomic::Ordering::Relaxed) || hb_idle.is_idle() || !hb_gate.is_open() {
+                    last = None; // dönüşte (UNLOCK/WAKE) sayaç sıfırdan başlar
+                    continue;
+                }
+                if last.is_some_and(|t| t.elapsed() < HEARTBEAT_INTERVAL) {
+                    continue;
+                }
+                if hb_tx.send(AgentEvent::now(EventType::Heartbeat)).await.is_err() {
+                    break;
+                }
+                last = Some(tokio::time::Instant::now());
             }
-            if last.is_some_and(|t| t.elapsed() < HEARTBEAT_INTERVAL) {
-                continue;
-            }
-            if hb_tx.send(AgentEvent::now(EventType::Heartbeat)).await.is_err() {
-                break;
-            }
-            last = Some(tokio::time::Instant::now());
-        }
-    });
+        });
+    }
 
-    // Toplayıcılardan gelen her olay önce kuyruğa yazılır. Kişisel cihazda toplama penceresi
-    // dışındaki olaylar hiç yazılmaz.
-    let q = queue.clone();
-    let q_gate = gate.clone();
-    tokio::spawn(async move {
-        while let Some(ev) = rx.recv().await {
-            if !q_gate.is_open() {
-                tracing::debug!(olay = ev.tip.as_str(), "toplama penceresi dışında; kaydedilmedi");
-                continue;
+    // Çalışan bilgisayarın başında mı: ekran açık ve kilitsiz, tepsiler boşta bildirmemiş.
+    let at_desk = {
+        let (present, idle) = (present.clone(), idle.clone());
+        move || present.load(std::sync::atomic::Ordering::Relaxed) && !idle.is_idle()
+    };
+
+    // CRM oturumu bitince yeniden giriş: kod tepsiye bildirilir, çalışan tarayıcıda giriş yapar.
+    {
+        let (tokens, sender, relogin, ipc) = (token_manager.clone(), sender.clone(), relogin.clone(), ipc.clone());
+        let at_desk = at_desk.clone();
+        tokio::spawn(async move {
+            relogin::run(tokens, sender, relogin, at_desk, move || {
+                let _ = ipc.notify.send(Message::Durum(ipc.status()));
+            })
+            .await;
+        });
+    }
+
+    // Sertifika yenileme: bitişe 30 günden az kaldıysa açılışta ve günde bir (çevrimdışıysa saatte bir denenir).
+    {
+        let (sender, state, config) = (sender.clone(), state.clone(), config.clone());
+        tokio::spawn(async move {
+            loop {
+                let wait = match renew_if_due(&sender, &state, &config).await {
+                    Ok(()) => std::time::Duration::from_secs(24 * 60 * 60),
+                    Err(e) => {
+                        tracing::warn!(error = %e, "cihaz sertifikası yenilenemedi; bir saat sonra yeniden denenecek");
+                        std::time::Duration::from_secs(60 * 60)
+                    }
+                };
+                tokio::time::sleep(wait).await;
             }
-            if let Err(e) = q.lock().expect("kuyruk kilidi").push(&ev) {
-                tracing::error!(error = %e, "olay kuyruğa yazılamadı");
+        });
+    }
+
+    // Hata kaydı: dakikada bir.
+    {
+        let sender = sender.clone();
+        tokio::spawn(async move {
+            let isletim_sistemi = recent::os_description();
+            let mut tick = tokio::time::interval(ERRORS_INTERVAL);
+            loop {
+                tick.tick().await;
+                send_errors(&sender, &isletim_sistemi).await;
             }
-        }
-    });
+        });
+    }
+
+    // Ayarlar (boşta eşiği, kişisel cihaz toplama pencereleri): açılışta ve saatte bir; çevrimdışıyken ve cihaz
+    // uzaktan devre dışı bırakıldıysa 5 dakikada bir (bağlantı gelince ya da yeniden etkinleştirilince hemen).
+    // Windows'ta duyurulan yeni ajan sürümü çalışan bilgisayarın başında değilken kurulur (kurulum açık
+    // pencereleri kapatır): ekran kilitli, boşta ya da mesai penceresi dışında; en geç iki gün sonra.
+    {
+        let settings_sender = sender.clone();
+        #[cfg(windows)]
+        let (update_server, update_root, update_gate, at_desk) =
+            (config.server_url.clone(), state.root().to_path_buf(), gate.clone(), at_desk.clone());
+        tokio::spawn(async move {
+            let mut tick = tokio::time::interval(DISABLED_PROBE);
+            let mut last: Option<tokio::time::Instant> = None;
+            #[cfg(windows)]
+            let mut pending: Option<(update::UpdateOffer, tokio::time::Instant)> = None;
+            loop {
+                tick.tick().await;
+                let disabled = matches!(settings_sender.remote_now(), sender::Remote::Disabled(_));
+                let due = disabled || !settings_sender.is_connected() || last.is_none_or(|t| t.elapsed() >= SETTINGS_REFRESH);
+                if due {
+                    last = Some(tokio::time::Instant::now());
+                    match settings_sender.refresh_settings().await {
+                        #[cfg(windows)]
+                        Ok(Some(offer)) => {
+                            if pending.as_ref().is_none_or(|(o, _)| *o != offer) {
+                                pending = Some((offer, tokio::time::Instant::now()));
+                            }
+                        }
+                        Ok(_) => {}
+                        Err(sender::SendError::Disabled(_) | sender::SendError::Deleted(_) | sender::SendError::Departed(_)) => {}
+                        Err(e) => tracing::debug!(error = %e, "ajan ayarları alınamadı; son bilinen ayarlar geçerli"),
+                    }
+                }
+                #[cfg(windows)]
+                if let Some((offer, since)) = &pending {
+                    let quiet = !at_desk() || !update_gate.work_window().0;
+                    if quiet || since.elapsed() >= UPDATE_MAX_DEFER {
+                        if let Err(e) = update::apply(&settings_sender.http_client(), &update_server, &update_root, offer).await {
+                            tracing::warn!(error = format!("{e:#}"), surum = %offer.surum, "ajan güncellenemedi; sonra yeniden denenecek");
+                        }
+                        pending = None;
+                    }
+                }
+            }
+        });
+    }
 
     let mut flush = tokio::time::interval(config.flush_interval);
     let mut purge = tokio::time::interval(std::time::Duration::from_secs(6 * 60 * 60));
     let mut remote = sender.remote();
+    // Durdurma sinyali bir kez kurulur: gönderim sürerken gelen SIGTERM kaybolmasın.
+    let shutdown = shutdown_signal();
+    tokio::pin!(shutdown);
+    let mut failures = RepeatLog::default();
 
     loop {
         tokio::select! {
             _ = flush.tick() => {
                 match sender.flush(&queue).await {
-                    Ok(()) => {}
+                    Ok(()) => failures.reset(),
                     Err(sender::SendError::Disabled(_) | sender::SendError::Deleted(_) | sender::SendError::Departed(_)) => {}
-                    Err(e @ (sender::SendError::Rejected(..) | sender::SendError::Token(oauth::TokenError::SessionEnded))) => {
-                        tracing::error!(error = %e, "gönderim reddedildi; olaylar kuyrukta bekliyor");
+                    // Yeniden giriş bekleniyor: tepside gösterilir, her turda yazılmaz.
+                    Err(sender::SendError::Token(oauth::TokenError::SessionEnded)) => {}
+                    Err(e @ sender::SendError::Rejected(..)) => {
+                        if failures.should_log(&e.to_string()) {
+                            tracing::error!(error = %e, "gönderim reddedildi; olaylar kuyrukta bekliyor");
+                        }
                     }
-                    Err(e) => tracing::warn!(error = %e, "gönderim başarısız; olaylar kuyrukta bekliyor"),
+                    Err(e) => {
+                        if failures.should_log(&e.to_string()) {
+                            tracing::warn!(error = %e, "gönderim başarısız; olaylar kuyrukta bekliyor");
+                        }
+                    }
                 }
             }
             Ok(()) = remote.changed() => {
@@ -399,19 +536,88 @@ pub async fn run(config: config::Config) -> anyhow::Result<RunEnd> {
                 if discarded > 0 {
                     tracing::warn!(atilan = discarded, "çözülemeyen kuyruk satırları atıldı (anahtar değişmiş olabilir)");
                 }
+                // Yeniden giriş beklenirken kayıtlar silinmez: giriş yapılınca gönderilirler.
+                if *token_manager.session_ended().borrow() {
+                    continue;
+                }
                 match queue.lock().expect("kuyruk kilidi").purge_older_than(QUEUE_RETENTION_DAYS) {
                     Ok(0) => {}
                     Ok(n) => tracing::warn!(silinen = n, "7 günden eski gönderilemeyen olaylar silindi"),
                     Err(e) => tracing::error!(error = %e, "kuyruk temizlenemedi"),
                 }
             }
-            _ = shutdown_signal() => {
+            () = &mut shutdown => {
                 tracing::info!("durduruluyor");
                 if gate.is_open() {
                     let _ = queue.lock().expect("kuyruk kilidi").push(&AgentEvent::now(EventType::AgentStop));
                 }
-                let _ = sender.flush(&queue).await;
+                // Son gönderim kısa tutulur: servis yöneticisi (ve güncelleme kurulumu) durmayı bekliyor;
+                // gönderilemeyenler bir sonraki açılışta gider.
+                let _ = tokio::time::timeout(FINAL_FLUSH, sender.flush(&queue)).await;
                 return Ok(RunEnd::Stopped);
+            }
+        }
+    }
+}
+
+/// Cihaz sertifikalı istemci. Sertifika yenilemesi yarıda kaldıysa (yeni sertifika `.yeni` adıyla duruyor)
+/// anahtarla eşleşen sertifika seçilir: TLS kütüphanesi anahtarla uyuşmayan sertifikayı kabul etmez.
+fn device_client(config: &config::Config, state: &identity::StateDir) -> anyhow::Result<reqwest::Client> {
+    if let Some(pem) = state.pending_identity_pem() {
+        match http::device_client(config, &pem) {
+            Ok(client) => {
+                state.commit_pending_cert()?;
+                tracing::warn!("yarıda kalan sertifika yenilemesi tamamlandı");
+                return Ok(client);
+            }
+            Err(e) => {
+                tracing::warn!(error = format!("{e:#}"), "yarıda kalan sertifika yenilemesi geri alındı; eski sertifika kullanılıyor");
+                state.discard_pending_cert();
+            }
+        }
+    }
+    http::device_client(config, &state.identity_pem()?)
+}
+
+/// Aynı hatanın günlüğe her turda (30 sn) yazılmaması için: ileti değişince ya da yarım saatte bir yazılır.
+#[derive(Default)]
+struct RepeatLog {
+    last: Option<(String, tokio::time::Instant)>,
+}
+
+impl RepeatLog {
+    const EVERY: std::time::Duration = std::time::Duration::from_secs(30 * 60);
+
+    fn should_log(&mut self, message: &str) -> bool {
+        if self.last.as_ref().is_some_and(|(m, t)| m == message && t.elapsed() < Self::EVERY) {
+            return false;
+        }
+        self.last = Some((message.to_owned(), tokio::time::Instant::now()));
+        true
+    }
+
+    fn reset(&mut self) {
+        if self.last.take().is_some() {
+            tracing::info!("gönderim yeniden başarılı");
+        }
+    }
+}
+
+/// Ajanı çalıştırır; açılamazsa (bozuk ya da kilitli dosya gibi yerel bir sorun) durdurulana kadar artan
+/// aralıklarla yeniden dener. Windows servisi hata koduyla durunca servis yöneticisi yeniden başlatmaz;
+/// Linux'ta systemd'nin 5 saniyelik döngüsü yerine burada beklenir.
+pub async fn run_until_stopped(config: &config::Config) -> anyhow::Result<RunEnd> {
+    let mut wait = std::time::Duration::from_secs(30);
+    loop {
+        match run(config.clone()).await {
+            Ok(end) => return Ok(end),
+            Err(e) => {
+                tracing::error!(error = format!("{e:#}"), sonra_sn = wait.as_secs(), "ajan başlatılamadı; yeniden denenecek");
+                tokio::select! {
+                    () = shutdown_signal() => return Ok(RunEnd::Stopped),
+                    () = tokio::time::sleep(wait) => {}
+                }
+                wait = (wait * 2).min(std::time::Duration::from_secs(15 * 60));
             }
         }
     }
@@ -451,5 +657,38 @@ async fn shutdown_signal() {
             _ = tokio::signal::ctrl_c() => {}
             _ = async { match stop { Some(s) => s.notified().await, None => std::future::pending().await } } => {}
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::Write;
+
+    use super::*;
+
+    #[test]
+    fn gunluk_boyutu_sinirli() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("agent.log");
+        let mut f = RotatingFile::open(&path, 100).unwrap();
+        for _ in 0..30 {
+            f.write_all(b"0123456789\n").unwrap();
+        }
+        assert!(std::fs::metadata(&path).unwrap().len() <= 100);
+        assert!(std::fs::metadata(dir.path().join("agent.log.1")).unwrap().len() <= 100);
+        // Açılışta sınırı aşmış dosya hemen döndürülür.
+        std::fs::write(&path, vec![b'x'; 200]).unwrap();
+        let _ = RotatingFile::open(&path, 100).unwrap();
+        assert_eq!(std::fs::metadata(&path).unwrap().len(), 0);
+    }
+
+    #[test]
+    fn ayni_hata_tekrar_tekrar_yazilmaz() {
+        let mut r = RepeatLog::default();
+        assert!(r.should_log("sunucuya ulaşılamadı"));
+        assert!(!r.should_log("sunucuya ulaşılamadı"));
+        assert!(r.should_log("sunucu 500 döndü"));
+        r.reset();
+        assert!(r.should_log("sunucu 500 döndü"));
     }
 }

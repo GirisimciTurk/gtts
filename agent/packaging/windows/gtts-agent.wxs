@@ -83,13 +83,14 @@
     </StandardDirectory>
 
     <Feature Id="Ajan" Title="GTTS ajanı" Level="1" AllowAbsent="no">
-      <!-- Sistem servisi (LocalSystem): oturum, kilit ve güç olayları. Çökerse yeniden başlar. -->
+      <!-- Sistem servisi (LocalSystem): oturum, kilit ve güç olayları. Çökerse ya da hata koduyla durursa
+           (FailureActionsWhen) yeniden başlar; ajan açılamazsa kendisi de artan aralıklarla yeniden dener. -->
       <Component Id="AgentExe" Directory="INSTALLFOLDER">
         <File Id="AgentExe" Source="$(BinDir)\gtts-agent.exe" KeyPath="yes" />
         <ServiceInstall Id="AgentService" Name="GttsAgent" DisplayName="GTTS çalışma süresi ajanı"
                         Description="Oturum, kilit ve uyku olaylarını kaydeder; içerik toplamaz."
                         Type="ownProcess" Start="auto" ErrorControl="normal" Account="LocalSystem" Arguments="service" Vital="yes">
-          <ServiceConfig DelayedAutoStart="yes" OnInstall="yes" OnReinstall="yes" />
+          <ServiceConfig DelayedAutoStart="yes" FailureActionsWhen="failedToStopOrReturnedError" OnInstall="yes" OnReinstall="yes" />
           <util:ServiceConfig FirstFailureActionType="restart" SecondFailureActionType="restart" ThirdFailureActionType="restart"
                               RestartServiceDelayInSeconds="5" ResetPeriodInDays="1" />
         </ServiceInstall>

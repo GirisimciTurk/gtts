@@ -18,6 +18,9 @@ pub enum Signal {
     ActiveChanged { id: String, active: bool },
     /// true: uykuya geçiliyor, false: uyanıldı.
     PrepareForSleep(bool),
+    /// Konsol ekranı açıldı (true) ya da kapandı (false). Olay üretmez; ekran kapalıyken kullanıcı başında
+    /// sayılmaz. Windows'un modern bekleme kipinde (kapak kapalı) uyku bildirimi gelmez, yalnızca bu gelir.
+    DisplayChanged(bool),
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -31,6 +34,7 @@ pub struct Tracker {
     /// Yalnızca yerel grafik kullanıcı oturumları izlenir (SSH, giriş ekranı vb. değil).
     sessions: HashMap<String, SessionState>,
     sleeping: bool,
+    display_off: bool,
 }
 
 impl Tracker {
@@ -70,13 +74,17 @@ impl Tracker {
                 vec![if start { EventType::Sleep } else { EventType::Wake }]
             }
             Signal::PrepareForSleep(_) => vec![],
+            Signal::DisplayChanged(on) => {
+                self.display_off = !on;
+                vec![]
+            }
         }
     }
 
     /// Ön planda, kilidi açık bir grafik oturum var ve bilgisayar uykuda değil.
     /// HEARTBEAT yalnızca bu durumda gönderilir; aksi halde sunucu kilitli ekranı aktif sayardı.
     pub fn present(&self) -> bool {
-        !self.sleeping && self.sessions.values().any(|s| s.active && !s.locked)
+        !self.sleeping && !self.display_off && self.sessions.values().any(|s| s.active && !s.locked)
     }
 }
 
@@ -132,6 +140,16 @@ mod tests {
         assert!(!t.present());
         assert_eq!(t.apply(Signal::PrepareForSleep(true)), vec![]);
         assert_eq!(t.apply(Signal::PrepareForSleep(false)), vec![Wake]);
+        assert!(t.present());
+    }
+
+    #[test]
+    fn ekran_kapaliyken_basinda_sayilmaz() {
+        let mut t = Tracker::new();
+        t.apply(appeared("3", false, true));
+        assert_eq!(t.apply(Signal::DisplayChanged(false)), vec![]);
+        assert!(!t.present());
+        assert_eq!(t.apply(Signal::DisplayChanged(true)), vec![]);
         assert!(t.present());
     }
 

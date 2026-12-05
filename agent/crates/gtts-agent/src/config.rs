@@ -88,7 +88,9 @@ fn load_registry() {
 
 #[cfg(windows)]
 pub mod registry {
-    use windows_sys::Win32::System::Registry::{HKEY_LOCAL_MACHINE, REG_SZ, RRF_RT_REG_SZ, RegDeleteTreeW, RegGetValueW, RegSetKeyValueW};
+    use windows_sys::Win32::System::Registry::{
+        HKEY_LOCAL_MACHINE, REG_SZ, RRF_RT_REG_SZ, RegDeleteKeyValueW, RegDeleteTreeW, RegGetValueW, RegSetKeyValueW,
+    };
 
     fn wide(s: &str) -> Vec<u16> {
         s.encode_utf16().chain(std::iter::once(0)).collect()
@@ -136,6 +138,13 @@ pub mod registry {
         } else {
             Err(std::io::Error::from_raw_os_error(rc as i32))
         }
+    }
+
+    /// HKLM altındaki bir değeri siler; yoksa bir şey yapmaz.
+    pub fn delete_hklm_value(subkey: &str, name: &str) {
+        let (subkey, name) = (wide(subkey), wide(name));
+        // SAFETY: dizeler sıfırla biter.
+        unsafe { RegDeleteKeyValueW(HKEY_LOCAL_MACHINE, subkey.as_ptr(), name.as_ptr()) };
     }
 
     /// HKLM altındaki bir anahtarı alt anahtarlarıyla siler; yoksa bir şey yapmaz.

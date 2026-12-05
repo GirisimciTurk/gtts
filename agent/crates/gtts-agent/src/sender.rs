@@ -52,6 +52,28 @@ pub enum SendError {
     Other(#[from] anyhow::Error),
 }
 
+/// Bu kadar saniyeden fazla saat sapması tepside gösterilir (sunucunun `saat_sapmasi` eşiğiyle aynı).
+const CLOCK_TOLERANCE_SECS: i64 = 120;
+
+/// Sunucunun hata gövdesinden kısa açıklama (`hata`; yoksa durum kodu).
+fn server_message(status: StatusCode, body: &str) -> String {
+    serde_json::from_str::<serde_json::Value>(body)
+        .ok()
+        .and_then(|v| v["hata"].as_str().map(str::to_owned))
+        .filter(|m| !m.is_empty())
+        .unwrap_or_else(|| format!("sunucu {} döndü", status.as_u16()))
+}
+
+/// 400 gövdesi (`{"hata":"Geçersiz istek","ayrinti":["/events/3/tip …"]}`) olaylardan birine işaret ediyorsa
+/// ilk işaret edilen olayın sırası. İsteğin bütünüyle ilgili hatada `None`.
+fn rejected_event_index(body: &str) -> Option<usize> {
+    let v: serde_json::Value = serde_json::from_str(body).ok()?;
+    v["ayrinti"].as_array()?.iter().filter_map(|a| a.as_str()).find_map(|a| {
+        let rest = a.strip_prefix("/events/")?;
+        rest.split(['/', ' ']).next()?.parse().ok()
+    })
+}
+
 /// Sunucunun uzaktan komutları (bkz. server auth/agent-auth.ts).
 const DISABLED_CODE: &str = "CIHAZ_DEVRE_DISI";
 const DELETED_CODE: &str = "CIHAZ_SILINDI";
@@ -117,6 +139,11 @@ pub struct Sender {
     gate: Arc<Gate>,
     /// Son gönderim başarılı oldu mu (tepsi durumunda gösterilir).
     connected: AtomicBool,
+    /// Sunucuya ulaşılıyor ama istekler reddediliyor (401/403, uzaktan komut değil): sunucunun açıklaması.
+    problem: Mutex<Option<String>>,
+    /// Bilgisayar saatinin sunucudan sapması (sn; artı: bilgisayar ileride), son yanıtın `Date` başlığından.
+    clock_offset: std::sync::atomic::AtomicI64,
+    has_clock_offset: AtomicBool,
     /// Tepsilere bildirim (mola penceresi aralıkları).
     notify: broadcast::Sender<Message>,
     /// Sunucunun son bildirdiği cihaz durumu (uzaktan devre dışı bırakma / silme).
@@ -139,6 +166,9 @@ impl Sender {
             tokens,
             gate,
             connected: AtomicBool::new(false),
+            problem: Mutex::new(None),
+            clock_offset: std::sync::atomic::AtomicI64::new(0),
+            has_clock_offset: AtomicBool::new(false),
             notify,
             remote: watch::Sender::new(Remote::Normal),
         }
@@ -163,6 +193,54 @@ impl Sender {
     }
     pub fn is_connected(&self) -> bool {
         self.connected.load(Ordering::Relaxed)
+    }
+
+    /// Sunucuya ulaşılıyor ama istekler reddediliyorsa sunucunun açıklaması.
+    pub fn problem(&self) -> Option<String> {
+        self.problem.lock().expect("sorun kilidi").clone()
+    }
+
+    /// Bilgisayar saati sunucudan 2 dakikadan fazla sapmışsa sapma (sn).
+    pub fn clock_offset(&self) -> Option<i64> {
+        let off = self.clock_offset.load(Ordering::Relaxed);
+        (self.has_clock_offset.load(Ordering::Relaxed) && off.abs() > CLOCK_TOLERANCE_SECS).then_some(off)
+    }
+
+    /// Gönderim ya da ayar isteğinin sonucu: bağlantı ve sorun durumu (tepsi bunları gösterir).
+    fn record_outcome(&self, status: Option<StatusCode>, body: &str) {
+        let (connected, problem) = match status {
+            None => (false, None),
+            Some(s) if s.is_success() => (true, None),
+            Some(s @ (StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN)) => (false, Some(server_message(s, body))),
+            // Sunucu ya da önündeki vekil çalışmıyor: çevrimdışı gibi.
+            Some(s) if s.is_server_error() => (false, None),
+            // 400, 404, 409…: bağlantı var; tek tek isteklerin sorunu.
+            Some(_) => (true, None),
+        };
+        self.connected.store(connected, Ordering::Relaxed);
+        if status.is_some() {
+            *self.problem.lock().expect("sorun kilidi") = problem;
+        }
+    }
+
+    /// Yanıtın `Date` başlığından saat sapmasını günceller (1 sn çözünürlük; ağ gecikmesi önemsiz).
+    fn record_clock(&self, headers: &reqwest::header::HeaderMap) {
+        let Some(server) = headers
+            .get(reqwest::header::DATE)
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| chrono::DateTime::parse_from_rfc2822(v).ok())
+        else {
+            return;
+        };
+        let off = (chrono::Utc::now() - server.to_utc()).num_seconds();
+        let before = self.clock_offset();
+        self.clock_offset.store(off, Ordering::Relaxed);
+        self.has_clock_offset.store(true, Ordering::Relaxed);
+        match (before, self.clock_offset()) {
+            (None, Some(off)) => tracing::warn!(sapma_sn = off, "bilgisayar saati sunucudan 2 dakikadan fazla sapmış"),
+            (Some(_), None) => tracing::info!("bilgisayar saati düzeldi"),
+            _ => {}
+        }
     }
 
     /// Cihazın sunucudaki durumu; değişince haber verir.
@@ -228,6 +306,7 @@ impl Sender {
             };
             let res = req.send().await.context("sunucuya ulaşılamadı")?;
             let status = res.status();
+            self.record_clock(res.headers());
             let body = res.bytes().await.context("sunucu yanıtı okunamadı")?.to_vec();
             match classify(status, &body) {
                 Some(Remote::Deleted(m)) => {
@@ -269,9 +348,25 @@ impl Sender {
     }
 
     /// Cihaz sertifikalı istemci (güncelleme indirmesi de aynı sunucudan bununla yapılır).
-    #[cfg_attr(not(windows), allow(dead_code))]
     pub fn http_client(&self) -> reqwest::Client {
         self.http.read().expect("istemci kilidi").clone()
+    }
+
+    /// Yeniden girişte alınan token bu cihazın sahibine mi ait: `None` evet; `Some(açıklama)` sunucu reddetti
+    /// (başka çalışanın hesabı, kaydı kapalı çalışan). Sunucuya ulaşılamazsa hata.
+    pub async fn check_owner(&self, access_token: &str) -> anyhow::Result<Option<String>> {
+        let url = format!("{}/agent/config", self.server_url);
+        let res = self.http_client().get(&url).bearer_auth(access_token).send().await.context("sunucuya ulaşılamadı")?;
+        let status = res.status();
+        let body = res.text().await.unwrap_or_default();
+        Ok(match status {
+            s if s.is_success() => None,
+            StatusCode::FORBIDDEN if body.contains("sahibine ait değil") => Some(
+                "Giriş yaptığın hesap bu bilgisayarın kayıtlı olduğu çalışana ait değil; bilgisayarın sahibi giriş yapmalı.".into(),
+            ),
+            StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => Some(server_message(status, &body)),
+            s => anyhow::bail!("sunucu {s} döndü"),
+        })
     }
 
     /// Ajan ayarlarını çeker ve kapıyı günceller. Sunucu yeni bir Windows ajanı sürümü duyurduysa döndürür.
@@ -282,28 +377,37 @@ impl Sender {
         let res = match self.send(|http| http.get(&url)).await {
             Ok(r) => r,
             Err(e) => {
-                self.connected.store(false, Ordering::Relaxed);
+                self.record_outcome(None, "");
                 return Err(e);
             }
         };
-        self.connected.store(true, Ordering::Relaxed);
         let status = res.status();
         if status != StatusCode::OK {
             let text = res.text().await.unwrap_or_default();
+            self.record_outcome(Some(status), &text);
             return Err(match status {
                 StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => SendError::Rejected(status, text),
                 _ => anyhow::anyhow!("ayarlar alınamadı ({status}): {text}").into(),
             });
         }
+        self.record_outcome(Some(status), "");
         let body: ConfigResponse = res.json().await.context("ayar yanıtı okunamadı")?;
         self.gate.update(body.settings);
         Ok(body.guncelleme)
     }
 
     /// Kuyruk boşalana kadar 500'lük gruplar halinde gönderir.
+    ///
+    /// Sunucu bir grubu olaylardan biri yüzünden reddederse (400, ayrıntıda `/events/N`) önce ondan öncekiler
+    /// gönderilir, sonra sorunlu olay atılır: tek bir bozuk olay arkasındaki bütün kayıtları sonsuza dek
+    /// bekletmesin. Olaylara işaret etmeyen 400 (isteğin bütünü) hiçbir olayı silmez; bir gönderimde
+    /// `MAX_DROPPED`'dan fazla olay reddedilirse sorun tek tek olaylarda değildir: kalanlar kuyrukta bekler.
     pub async fn flush(&self, queue: &Arc<Mutex<Queue>>) -> Result<(), SendError> {
+        const MAX_DROPPED: usize = 20;
+        let mut limit = MAX_BATCH;
+        let mut dropped = 0;
         loop {
-            let pending = queue.lock().expect("kuyruk kilidi").peek(MAX_BATCH).map_err(anyhow::Error::from)?;
+            let pending = queue.lock().expect("kuyruk kilidi").peek(limit).map_err(anyhow::Error::from)?;
             if pending.is_empty() {
                 return Ok(());
             }
@@ -320,26 +424,46 @@ impl Sender {
             let res = match self.send(|http| http.post(&url).json(&body)).await {
                 Ok(r) => r,
                 Err(e) => {
-                    self.connected.store(false, Ordering::Relaxed);
+                    self.record_outcome(None, "");
                     return Err(e);
                 }
             };
-            self.connected.store(true, Ordering::Relaxed);
             let status = res.status();
             if status != StatusCode::ACCEPTED {
                 let text = res.text().await.unwrap_or_default();
+                self.record_outcome(Some(status), &text);
+                if status == StatusCode::BAD_REQUEST
+                    && dropped < MAX_DROPPED
+                    && let Some(i) = rejected_event_index(&text).filter(|&i| i < pending.len())
+                {
+                    if i == 0 {
+                        let p = &pending[0];
+                        tracing::error!(olay = p.event.tip.as_str(), uuid = %p.event.event_uuid, yanit = %text, "sunucunun kabul etmediği olay atıldı");
+                        queue.lock().expect("kuyruk kilidi").ack(&[p.rowid]).map_err(anyhow::Error::from)?;
+                        dropped += 1;
+                        limit = MAX_BATCH;
+                    } else {
+                        // Sorunlu olaydan öncekiler gönderilir; sonra o olay başa gelir (i < grup: grup küçülür).
+                        limit = i;
+                    }
+                    continue;
+                }
                 return Err(match status {
                     StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => SendError::Rejected(status, text),
                     _ => anyhow::anyhow!("sunucu {status} döndü: {text}").into(),
                 });
             }
+            self.record_outcome(Some(status), "");
             let resp: EventsResponse = res.json().await.context("sunucu yanıtı okunamadı")?;
 
             let rowids: Vec<i64> = pending.iter().map(|p| p.rowid).collect();
             queue.lock().expect("kuyruk kilidi").ack(&rowids).map_err(anyhow::Error::from)?;
             tracing::debug!(kabul = resp.kabul, tekrar = resp.tekrar, "olaylar gönderildi");
-            if resp.saat_sapmasi {
-                tracing::warn!("cihaz saati sunucudan 2 dakikadan fazla sapmış");
+            for a in &resp.atlanan {
+                tracing::warn!(uuid = ?a.event_uuid, neden = %a.neden, "sunucu bir olayı almadı");
+            }
+            if resp.saat_sapmasi && self.clock_offset().is_none() {
+                tracing::debug!("sunucu cihaz saatinin saptığını bildirdi");
             }
             for p in &resp.pencereler {
                 tracing::info!(pencere = ?p.tur, tarih = %p.tarih, "pencere açılmalı; tepsiye iletiliyor");
@@ -374,5 +498,22 @@ mod tests {
         assert_eq!(classify(StatusCode::BAD_GATEWAY, b""), None);
         assert_eq!(classify(StatusCode::ACCEPTED, b"{}"), Some(Remote::Normal));
         assert_eq!(classify(StatusCode::NOT_FOUND, b"{}"), Some(Remote::Normal));
+    }
+
+    #[test]
+    fn reddedilen_olay_bulunur() {
+        let b = |a: &str| serde_json::json!({ "hata": "Geçersiz istek", "ayrinti": [a] }).to_string();
+        assert_eq!(rejected_event_index(&b("/events/3/tip must be equal to one of the allowed values")), Some(3));
+        assert_eq!(rejected_event_index(&b("/events/0 must have required property 'tip'")), Some(0));
+        // İsteğin bütünüyle ilgili hata hiçbir olayı silmez.
+        assert_eq!(rejected_event_index(&b("/gonderim_zamani must match format \"date-time\"")), None);
+        assert_eq!(rejected_event_index(&b("/events must NOT have more than 500 items")), None);
+        assert_eq!(rejected_event_index("<html>"), None);
+    }
+
+    #[test]
+    fn sunucu_aciklamasi() {
+        assert_eq!(server_message(StatusCode::FORBIDDEN, r#"{"hata":"Token cihazın sahibine ait değil"}"#), "Token cihazın sahibine ait değil");
+        assert_eq!(server_message(StatusCode::UNAUTHORIZED, ""), "sunucu 401 döndü");
     }
 }

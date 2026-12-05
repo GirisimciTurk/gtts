@@ -20,7 +20,7 @@ use gtts_agent_core::{
     presence::{Signal, Tracker},
 };
 use tokio::sync::mpsc;
-use windows_service::service::{PowerEventParam, SessionChangeReason};
+use windows_service::service::{DisplayState, PowerBroadcastSetting, PowerEventParam, SessionChangeReason};
 use windows_sys::Win32::System::RemoteDesktop::{
     WTS_CURRENT_SERVER_HANDLE, WTS_SESSION_INFOW, WTSActive, WTSClientProtocolType, WTSEnumerateSessionsW, WTSFreeMemory,
     WTSINFOEXW, WTSQuerySessionInformationW, WTSSessionInfoEx,
@@ -114,6 +114,8 @@ fn translate(sig: ServiceSignal) -> Option<Signal> {
         ServiceSignal::Power(p) => match p {
             PowerEventParam::Suspend => Signal::PrepareForSleep(true),
             PowerEventParam::ResumeSuspend | PowerEventParam::ResumeAutomatic => Signal::PrepareForSleep(false),
+            // Modern bekleme (kapak kapalı): uyku bildirimi gelmez; ekran kapalıyken HEARTBEAT gönderilmesin.
+            PowerEventParam::PowerSettingChange(PowerBroadcastSetting::ConsoleDisplayState(d)) => Signal::DisplayChanged(d != DisplayState::Off),
             _ => return None,
         },
     })

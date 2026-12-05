@@ -9,9 +9,12 @@
 //! (güvenlik tanımlayıcısı) ve bağlanan sürecin etkileşimli bir oturumda (session 0 değil) olduğu denetlenir.
 //! Tepsi yalnızca izinli `/agent/...` yollarını çağırabilir; kayıt ve olay gönderimi yapamaz.
 
-use std::sync::{
-    Arc,
-    atomic::{AtomicBool, Ordering},
+use std::{
+    collections::HashMap,
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicU64, Ordering},
+    },
 };
 
 use anyhow::Context;
@@ -29,7 +32,9 @@ use tokio::{
 
 use crate::{
     gate::Gate,
-    sender::{Remote, Sender},
+    oauth::TokenError,
+    relogin::Relogin,
+    sender::{Remote, SendError, Sender},
 };
 
 /// Bir mesajın en fazla boyutu (bayt); daha uzun satır bağlantıyı kapatır.
@@ -45,20 +50,79 @@ struct Upload {
     data: Vec<u8>,
 }
 
+/// Tepsilerin bildirdiği boşta durumu, bağlantı başına. Kullanıcı bağlı tepsilerden en az birinde etkinse
+/// etkin sayılır; bağlı tepsi yoksa boşta sayılmaz (kilit ve uyku olayları yine geçerlidir). Bağlantı
+/// kapanınca kaydı silinir: oturumu kapanan ya da çöken tepsinin son "boşta" bildirimi kalıcı olmaz ve yeni
+/// oturumda HEARTBEAT'leri durdurmaz.
+#[derive(Default)]
+pub struct Idle {
+    conns: Mutex<HashMap<u64, bool>>,
+    next: AtomicU64,
+}
+
+impl Idle {
+    pub fn is_idle(&self) -> bool {
+        let conns = self.conns.lock().expect("boşta kilidi");
+        !conns.is_empty() && conns.values().all(|&idle| idle)
+    }
+
+    fn connect(&self) -> u64 {
+        let id = self.next.fetch_add(1, Ordering::Relaxed);
+        self.conns.lock().expect("boşta kilidi").insert(id, false);
+        id
+    }
+
+    fn set(&self, conn: u64, idle: bool) {
+        if let Some(v) = self.conns.lock().expect("boşta kilidi").get_mut(&conn) {
+            *v = idle;
+        }
+    }
+
+    fn disconnect(&self, conn: u64) {
+        self.conns.lock().expect("boşta kilidi").remove(&conn);
+    }
+}
+
+/// Bağlantı kapanınca (hata ya da tepsinin çıkışı) boşta kaydını siler.
+struct Connection<'a> {
+    idle: &'a Idle,
+    id: u64,
+}
+
+impl Drop for Connection<'_> {
+    fn drop(&mut self) {
+        self.idle.disconnect(self.id);
+    }
+}
+
 pub struct IpcState {
     pub sender: Arc<Sender>,
     pub gate: Arc<Gate>,
     pub events: mpsc::Sender<AgentEvent>,
-    /// Tepsinin bildirdiği boşta durumu (HEARTBEAT boştayken gönderilmez).
-    pub idle: Arc<AtomicBool>,
+    /// Tepsilerin bildirdiği boşta durumu (HEARTBEAT boştayken gönderilmez).
+    pub idle: Arc<Idle>,
     /// Tüm bağlı tepsilere giden bildirimler (durum, mola penceresi).
     pub notify: broadcast::Sender<Message>,
     pub device_id: uuid::Uuid,
+    /// Gönderilmeyi bekleyen kayıtlar (sayısı tepside gösterilir).
+    pub queue: Arc<Mutex<gtts_agent_core::queue::Queue>>,
+    /// CRM oturumu bittiyse yeniden giriş.
+    pub relogin: Arc<Relogin>,
+    pub session_ended: tokio::sync::watch::Receiver<bool>,
 }
 
 impl IpcState {
     pub fn status(&self) -> Status {
         let (mesaide, sonraki_mesai) = self.gate.work_window();
+        let ended = *self.session_ended.borrow();
+        let giris = if ended { self.relogin.current() } else { None };
+        let sorun = self.relogin.rejected().or_else(|| {
+            if ended && giris.is_none() {
+                Some("GTTS oturumun sona erdi; bilgisayarın başındayken yeni bir giriş kodu gelecek.".to_owned())
+            } else {
+                self.sender.problem()
+            }
+        });
         Status {
             surum: PROTOCOL_VERSION,
             device_id: self.device_id,
@@ -68,10 +132,10 @@ impl IpcState {
             sunucuya_bagli: self.sender.is_connected(),
             mesaide,
             sonraki_mesai,
-            giris: None,
-            sorun: None,
-            saat_farki_sn: None,
-            bekleyen: 0,
+            giris,
+            sorun,
+            saat_farki_sn: self.sender.clock_offset(),
+            bekleyen: self.queue.lock().expect("kuyruk kilidi").len().map_or(0, |n| n as u64),
         }
     }
 
@@ -85,6 +149,24 @@ impl IpcState {
             Remote::Departed(_) => None,
         }
     }
+}
+
+/// Sunucuya ulaşılamayan ya da ajanın reddettiği çağrının pencereye dönen gövdesi (502): pencere `kod`a göre
+/// anlaşılır bir ileti gösterir; teknik ayrıntı yalnızca hata kaydı içindir.
+fn error_body(e: &SendError) -> serde_json::Value {
+    let (kod, hata) = match e {
+        SendError::Token(TokenError::SessionEnded) => {
+            ("OTURUM_BITTI", "GTTS oturumun sona erdi; saatin yanındaki GTTS simgesinden yeniden giriş yap.")
+        }
+        SendError::Disabled(_) => ("CIHAZ_DEVRE_DISI", "Bu bilgisayar yönetici tarafından devre dışı bırakıldı."),
+        SendError::Deleted(_) => ("CIHAZ_SILINDI", "Bu bilgisayarın GTTS kaydı yönetici tarafından silindi."),
+        SendError::Departed(_) => ("CALISAN_KAYDI_KAPALI", "Bu bilgisayarın kayıtlı olduğu çalışanın kaydı kapalı."),
+        SendError::Rejected(..) => ("REDDEDILDI", "Sunucu bu bilgisayarın isteğini kabul etmedi."),
+        SendError::Token(TokenError::Other(_)) | SendError::Other(_) => {
+            ("CEVRIMDISI", "Sunucuya ulaşılamadı; bağlantı gelince yeniden dene. Kayıtların bilgisayarında bekliyor.")
+        }
+    };
+    serde_json::json!({ "hata": hata, "kod": kod, "ayrinti": e.to_string() })
 }
 
 /// Tepsiden gelen hatalar (`{"hatalar": [ErrorEntry…]}`, en fazla 50) ajanın hata kaydına alınır. Kaynak
@@ -241,7 +323,8 @@ async fn serve<S: AsyncRead + AsyncWrite + Send + 'static>(stream: S, state: Arc
     let mut lines = BufReader::new(read).lines();
     let mut notify = state.notify.subscribe();
     let (reply_tx, mut reply_rx) = mpsc::channel::<Message>(32);
-    let mut uploads = std::collections::HashMap::<u64, Upload>::new();
+    let mut uploads = HashMap::<u64, Upload>::new();
+    let conn = Connection { idle: &state.idle, id: state.idle.connect() };
 
     send(&mut write, &Message::Durum(state.status())).await?;
     // Devre dışı cihazda tepsi her bağlandığında (oturum açılışı, yeniden başlatma) kapanır.
@@ -262,7 +345,7 @@ async fn serve<S: AsyncRead + AsyncWrite + Send + 'static>(stream: S, state: Arc
                             let _ = reply_tx.send(Message::ApiYanit { id, durum: 400, govde: serde_json::json!({ "hata": hata }) }).await;
                         }
                     }
-                    Ok(req) => handle(req, &state, &reply_tx).await,
+                    Ok(req) => handle(req, &state, conn.id, &reply_tx).await,
                     Err(e) => send(&mut write, &Message::Hata { mesaj: format!("mesaj okunamadı: {e}") }).await?,
                 }
             }
@@ -279,7 +362,7 @@ async fn serve<S: AsyncRead + AsyncWrite + Send + 'static>(stream: S, state: Arc
 /// Ek parçasını birleştirir; son parçada yüklemeyi başlatır. Hata metni tepsiye 400 olarak döner.
 #[allow(clippy::too_many_arguments)]
 fn attachment_part(
-    uploads: &mut std::collections::HashMap<u64, Upload>,
+    uploads: &mut HashMap<u64, Upload>,
     state: &Arc<IpcState>,
     reply: &mpsc::Sender<Message>,
     id: u64,
@@ -321,7 +404,7 @@ fn attachment_part(
         tokio::spawn(async move {
             let msg = match state.sender.upload(&up.sorgu, &up.dosya_adi, up.data).await {
                 Ok((durum, govde)) => Message::ApiYanit { id, durum, govde },
-                Err(e) => Message::ApiYanit { id, durum: 502, govde: serde_json::json!({ "hata": e.to_string() }) },
+                Err(e) => Message::ApiYanit { id, durum: 502, govde: error_body(&e) },
             };
             let _ = reply.send(msg).await;
         });
@@ -329,7 +412,7 @@ fn attachment_part(
     Ok(())
 }
 
-async fn handle(req: Request, state: &Arc<IpcState>, reply: &mpsc::Sender<Message>) {
+async fn handle(req: Request, state: &Arc<IpcState>, conn: u64, reply: &mpsc::Sender<Message>) {
     match req {
         Request::Merhaba { surum } => {
             let msg = if surum == PROTOCOL_VERSION {
@@ -340,11 +423,11 @@ async fn handle(req: Request, state: &Arc<IpcState>, reply: &mpsc::Sender<Messag
             let _ = reply.send(msg).await;
         }
         Request::Bosta { son_girdi } => {
-            state.idle.store(true, Ordering::Relaxed);
+            state.idle.set(conn, true);
             let _ = state.events.send(AgentEvent::at(EventType::IdleStart, son_girdi)).await;
         }
         Request::Dondu { zaman } => {
-            state.idle.store(false, Ordering::Relaxed);
+            state.idle.set(conn, false);
             let _ = state.events.send(AgentEvent::at(EventType::IdleEnd, zaman)).await;
         }
         Request::Ek { .. } => unreachable!("ek parçaları bağlantı döngüsünde işlenir"),
@@ -372,7 +455,7 @@ async fn handle(req: Request, state: &Arc<IpcState>, reply: &mpsc::Sender<Messag
             tokio::spawn(async move {
                 let msg = match state.sender.api(&method, &path, govde).await {
                     Ok((durum, govde)) => Message::ApiYanit { id, durum, govde },
-                    Err(e) => Message::ApiYanit { id, durum: 502, govde: serde_json::json!({ "hata": e.to_string() }) },
+                    Err(e) => Message::ApiYanit { id, durum: 502, govde: error_body(&e) },
                 };
                 // "Güne başla", günü kapatma ve sahiplik değişikliği toplama ve mesai pencerelerini
                 // değiştirir: ayarlar hemen yenilenir ve yeni durum bütün tepsilere bildirilir.
@@ -425,6 +508,32 @@ mod tests {
         assert_eq!((pencere.kaynak.as_str(), pencere.adet), ("PENCERE", 2));
         let tepsi = alinan.iter().find(|e| e.bilesen == "gtts_tray").expect("tepsi hatası");
         assert_eq!(tepsi.kaynak, "TEPSI", "tepsi AJAN adına yazamaz");
+    }
+
+    #[test]
+    fn bosta_durumu_baglanti_basina() {
+        let idle = Idle::default();
+        assert!(!idle.is_idle(), "bağlı tepsi yokken boşta sayılmaz");
+        let a = idle.connect();
+        let b = idle.connect();
+        idle.set(a, true);
+        assert!(!idle.is_idle(), "bir tepside etkinse kullanıcı etkin");
+        idle.set(b, true);
+        assert!(idle.is_idle());
+        // Tepsilerden biri kapanınca (oturum kapandı) kalan tepsinin durumu geçerli; hepsi kapanınca boşta değil.
+        idle.disconnect(a);
+        assert!(idle.is_idle());
+        idle.disconnect(b);
+        assert!(!idle.is_idle());
+    }
+
+    #[test]
+    fn pencereye_donen_hata_kodlu() {
+        let g = error_body(&SendError::Other(anyhow::anyhow!("sunucuya ulaşılamadı: dns")));
+        assert_eq!(g["kod"], "CEVRIMDISI");
+        assert!(g["ayrinti"].as_str().unwrap().contains("dns"));
+        assert_eq!(error_body(&SendError::Token(TokenError::SessionEnded))["kod"], "OTURUM_BITTI");
+        assert_eq!(error_body(&SendError::Departed("x".into()))["kod"], "CALISAN_KAYDI_KAPALI");
     }
 
     #[test]

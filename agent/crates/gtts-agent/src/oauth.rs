@@ -58,32 +58,56 @@ pub enum TokenError {
     Other(#[from] anyhow::Error),
 }
 
+/// CRM'in OIDC uç noktaları. Adresler ilk gerektiğinde öğrenilir: ajan açılırken CRM'e ulaşılamasa da
+/// (otel ağı, VPN kapalı, CRM bakımda) kayıt başlar; öğrenme başarısız olursa bir sonraki çağrıda yeniden denenir.
 pub struct Oidc {
     http: reqwest::Client,
-    device_endpoint: String,
-    token_endpoint: String,
+    issuer: String,
+    endpoints: tokio::sync::OnceCell<Discovery>,
 }
 
 impl Oidc {
-    pub async fn discover(http: reqwest::Client, issuer: &str) -> anyhow::Result<Self> {
-        let url = format!("{issuer}/.well-known/openid-configuration");
-        let d: Discovery = http
-            .get(&url)
-            .send()
-            .await
-            .with_context(|| format!("CRM'e ulaşılamadı: {url}"))?
-            .error_for_status()?
-            .json()
-            .await
-            .context("CRM OIDC yapılandırması okunamadı")?;
-        Ok(Self { http, device_endpoint: d.device_authorization_endpoint, token_endpoint: d.token_endpoint })
+    pub fn new(http: reqwest::Client, issuer: &str) -> Self {
+        Self { http, issuer: issuer.to_owned(), endpoints: tokio::sync::OnceCell::new() }
     }
 
+    /// Uç noktaları hemen öğrenir (komut satırı kaydı: CRM'e ulaşılamıyorsa hemen söylensin).
+    pub async fn discover(http: reqwest::Client, issuer: &str) -> anyhow::Result<Self> {
+        let oidc = Self::new(http, issuer);
+        oidc.endpoints().await?;
+        Ok(oidc)
+    }
+
+    async fn endpoints(&self) -> anyhow::Result<&Discovery> {
+        self.endpoints
+            .get_or_try_init(|| async {
+                let url = format!("{}/.well-known/openid-configuration", self.issuer);
+                self.http
+                    .get(&url)
+                    .send()
+                    .await
+                    .with_context(|| format!("CRM'e ulaşılamadı: {url}"))?
+                    .error_for_status()?
+                    .json::<Discovery>()
+                    .await
+                    .context("CRM OIDC yapılandırması okunamadı")
+            })
+            .await
+    }
+
+    /// Cihaz akışını başlatır. Bilgisayarın adı ve platformu da gönderilir: CRM'in onay sayfası kodun hangi
+    /// bilgisayardan istendiğini gösterir (başkasının kodunu onaylamaya karşı). Tanımayan CRM bu alanları yok sayar.
     pub async fn start_device_flow(&self) -> anyhow::Result<DeviceAuthorization> {
+        let hostname = gethostname::gethostname().to_string_lossy().into_owned();
+        let platform = gtts_agent_core::register::current_platform();
+        let mut form = vec![("client_id", CLIENT_ID), ("scope", SCOPE), ("platform", platform)];
+        if !hostname.is_empty() {
+            form.push(("cihaz_adi", hostname.as_str()));
+        }
         let res = self
             .http
-            .post(&self.device_endpoint)
-            .form(&[("client_id", CLIENT_ID), ("scope", SCOPE)])
+            .post(&self.endpoints().await?.device_authorization_endpoint)
+            .form(&form)
             .send()
             .await
             .context("cihaz akışı başlatılamadı")?;
@@ -94,7 +118,8 @@ impl Oidc {
     }
 
     async fn token_request(&self, form: &[(&str, &str)]) -> anyhow::Result<Result<TokenResponse, OAuthError>> {
-        let res = self.http.post(&self.token_endpoint).form(form).send().await.context("CRM'e ulaşılamadı")?;
+        let url = &self.endpoints().await?.token_endpoint;
+        let res = self.http.post(url).form(form).send().await.context("CRM'e ulaşılamadı")?;
         if res.status().is_success() {
             Ok(Ok(res.json().await.context("token yanıtı okunamadı")?))
         } else {
@@ -106,8 +131,14 @@ impl Oidc {
 
     /// Kullanıcı onaylayana kadar token uç noktasını yoklar (RFC 8628 §3.4–3.5).
     pub async fn poll(&self, auth: &DeviceAuthorization) -> anyhow::Result<TokenResponse> {
+        self.poll_every(auth, Duration::ZERO).await
+    }
+
+    /// `poll`, ama en az `min_interval` arayla (CRM'in istediğinden seyrek yoklamak serbesttir): uzun süre
+    /// kimsenin kaydetmediği bilgisayar CRM'e her beş saniyede istek göndermesin.
+    pub async fn poll_every(&self, auth: &DeviceAuthorization, min_interval: Duration) -> anyhow::Result<TokenResponse> {
         let deadline = tokio::time::Instant::now() + Duration::from_secs(auth.expires_in);
-        let mut interval = Duration::from_secs(auth.interval.unwrap_or(5));
+        let mut interval = Duration::from_secs(auth.interval.unwrap_or(5)).max(min_interval);
         loop {
             if tokio::time::Instant::now() >= deadline {
                 bail!("kodun süresi doldu; yeniden deneyin");
@@ -151,25 +182,41 @@ pub fn to_tokens(resp: TokenResponse, previous_refresh: Option<&str>) -> anyhow:
 }
 
 /// Geçerli bir erişim token'ı sağlar; gerektiğinde yeniler ve yeni token'ları diske yazar.
+///
+/// CRM yenileme token'ını reddederse (oturum iptal edildi, uzun süre çevrimdışı kalındı) oturum "bitti"
+/// sayılır: CRM'e yeniden sorulmaz, ajan yeniden giriş başlatır (`session_ended`) ve yeni token'lar
+/// `replace` ile gelene kadar istekler token'sız gider (sunucu uzaktan komutları yine bildirir).
 pub struct TokenManager {
     oidc: Oidc,
     state: Arc<StateDir>,
     tokens: Mutex<Tokens>,
+    ended: tokio::sync::watch::Sender<bool>,
 }
 
 impl TokenManager {
     pub fn new(oidc: Oidc, state: Arc<StateDir>, tokens: Tokens) -> Self {
-        Self { oidc, state, tokens: Mutex::new(tokens) }
+        Self { oidc, state, tokens: Mutex::new(tokens), ended: tokio::sync::watch::Sender::new(false) }
     }
 
     pub async fn access_token(&self) -> Result<String, TokenError> {
+        if *self.ended.borrow() {
+            return Err(TokenError::SessionEnded);
+        }
         let mut t = self.tokens.lock().await;
         if let (Some(token), Some(exp)) = (&t.access_token, t.access_expires)
             && exp - REFRESH_MARGIN > Utc::now()
         {
             return Ok(token.clone());
         }
-        let resp = self.oidc.refresh(&t.refresh_token).await?;
+        let resp = match self.oidc.refresh(&t.refresh_token).await {
+            Err(TokenError::SessionEnded) => {
+                if !self.ended.send_replace(true) {
+                    tracing::warn!("CRM oturumu sona erdi; yeniden giriş bekleniyor, kayıtlar bilgisayarda birikiyor");
+                }
+                return Err(TokenError::SessionEnded);
+            }
+            r => r?,
+        };
         *t = to_tokens(resp, Some(&t.refresh_token))?;
         self.state.save_tokens(&t)?;
         tracing::debug!("erişim token'ı yenilendi");
@@ -179,6 +226,24 @@ impl TokenManager {
     /// Sunucu token'ı reddettiyse bir sonraki çağrıda yenilensin.
     pub async fn invalidate(&self) {
         self.tokens.lock().await.access_token = None;
+    }
+
+    /// CRM oturumu bitti mi; değişince haber verir.
+    pub fn session_ended(&self) -> tokio::sync::watch::Receiver<bool> {
+        self.ended.subscribe()
+    }
+
+    /// Yeniden girişle alınan token'ları diske yazar ve kullanmaya başlar.
+    pub async fn replace(&self, tokens: Tokens) -> anyhow::Result<()> {
+        let mut t = self.tokens.lock().await;
+        self.state.save_tokens(&tokens)?;
+        *t = tokens;
+        self.ended.send_replace(false);
+        Ok(())
+    }
+
+    pub fn oidc(&self) -> &Oidc {
+        &self.oidc
     }
 }
 
@@ -295,5 +360,37 @@ mod tests {
             Tokens { refresh_token: "iptal".into(), access_token: None, access_expires: None },
         );
         assert!(matches!(mgr.access_token().await, Err(TokenError::SessionEnded)));
+        assert!(*mgr.session_ended().borrow());
+        // Oturum bitince CRM'e yeniden sorulmaz.
+        assert!(matches!(mgr.access_token().await, Err(TokenError::SessionEnded)));
+        assert_eq!(server.received_requests().await.unwrap().iter().filter(|r| r.url.path() == "/token").count(), 1);
+
+        let yeni = Tokens {
+            refresh_token: "yeni".into(),
+            access_token: Some("yeni-at".into()),
+            access_expires: Some(Utc::now() + TimeDelta::hours(1)),
+        };
+        mgr.replace(yeni).await.unwrap();
+        assert!(!*mgr.session_ended().borrow());
+        assert_eq!(mgr.access_token().await.unwrap(), "yeni-at");
+    }
+
+    #[tokio::test]
+    async fn crm_ilk_gerektiginde_bulunur() {
+        // Açılışta CRM'e ulaşılamasa da ajan başlar; adresler ilk istekte öğrenilir.
+        let oidc = Oidc::new(reqwest::Client::new(), "http://127.0.0.1:9");
+        assert!(oidc.refresh("x").await.is_err());
+        let (server, _) = crm().await;
+        Mock::given(method("POST"))
+            .and(path("/device"))
+            .and(body_string_contains("cihaz_adi="))
+            .and(body_string_contains("platform="))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "device_code": "dc", "user_code": "ABCD-EFGH", "verification_uri": "http://crm/device", "expires_in": 600
+            })))
+            .mount(&server)
+            .await;
+        let oidc = Oidc::new(reqwest::Client::new(), &server.uri());
+        assert_eq!(oidc.start_device_flow().await.unwrap().user_code, "ABCD-EFGH");
     }
 }

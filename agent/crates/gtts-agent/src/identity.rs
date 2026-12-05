@@ -43,6 +43,9 @@ pub struct StateDir {
     root: PathBuf,
 }
 
+/// Yenilemede anahtar yazılana kadar yeni sertifikanın adı.
+const PENDING_CERT: &str = "device-cert.pem.yeni";
+
 /// Dosyayı önce geçici bir ada yazar, sonra yerine taşır; yarım yazılmış dosya kalmaz.
 fn write_atomic(path: &Path, data: &[u8], secret: bool) -> anyhow::Result<()> {
     let tmp = path.with_extension("tmp");
@@ -109,11 +112,34 @@ impl StateDir {
         write_atomic(&self.path("device.json"), &serde_json::to_vec_pretty(info)?, false)
     }
 
-    /// Yenilenen sertifikayı ve yeni anahtarı yazar (önce anahtar, sonra sertifika, en son bitiş tarihi).
+    /// Yenilenen sertifikayı ve yeni anahtarı yazar. Anahtar ile sertifika iki ayrı yazmadır; arada süreç
+    /// kesilirse (kapanış, güncelleme, elektrik) anahtar ile sertifika uyuşmaz ve TLS istemcisi kurulamaz.
+    /// Bu yüzden yeni sertifika önce `device-cert.pem.yeni` adıyla yazılır, sonra anahtar, en son sertifika
+    /// yerine taşınır. Yarıda kalan yenilemeyi açılış tamamlar ya da geri alır (`pending_identity_pem`).
     pub fn save_renewal(&self, info: &DeviceInfo, key_pem: &str, cert_pem: &str) -> anyhow::Result<()> {
+        let pending = self.path(PENDING_CERT);
+        write_atomic(&pending, cert_pem.as_bytes(), false)?;
         crate::keystore::store_secret(&self.root, crate::keystore::CRED_DEVICE, "device-key.pem", key_pem.as_bytes())?;
-        write_atomic(&self.path("device-cert.pem"), cert_pem.as_bytes(), false)?;
+        std::fs::rename(&pending, self.path("device-cert.pem")).context("yeni sertifika yerine taşınamadı")?;
         write_atomic(&self.path("device.json"), &serde_json::to_vec_pretty(info)?, false)
+    }
+
+    /// Yarıda kalmış bir sertifika yenilemesi varsa yeni sertifika + mevcut anahtar (eşleşip eşleşmediğine
+    /// TLS istemcisi kurulurken bakılır).
+    pub fn pending_identity_pem(&self) -> Option<Vec<u8>> {
+        let mut pem = std::fs::read(self.path(PENDING_CERT)).ok()?;
+        pem.extend(crate::keystore::load_secret(&self.root, crate::keystore::CRED_DEVICE, "device-key.pem")?);
+        Some(pem)
+    }
+
+    /// Yarıda kalan yenileme: anahtar yazılmıştı, yeni sertifika yerine taşınır.
+    pub fn commit_pending_cert(&self) -> anyhow::Result<()> {
+        std::fs::rename(self.path(PENDING_CERT), self.path("device-cert.pem")).context("yeni sertifika yerine taşınamadı")
+    }
+
+    /// Yarıda kalan yenileme: anahtar yazılamamıştı, eski çift geçerli; yeni sertifika silinir.
+    pub fn discard_pending_cert(&self) {
+        let _ = std::fs::remove_file(self.path(PENDING_CERT));
     }
 
     pub fn load_device(&self) -> anyhow::Result<DeviceInfo> {
@@ -152,6 +178,7 @@ impl StateDir {
             "device.json",
             "tokens.json",
             "device-cert.pem",
+            PENDING_CERT,
             "config.json",
             "device-key.pem",
             "device-key.pem.dpapi",

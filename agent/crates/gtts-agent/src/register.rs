@@ -1,6 +1,6 @@
 //! `gtts-agent register`: CRM girişi (cihaz akışı), anahtar üretimi ve cihaz kaydı.
 
-use anyhow::{Context, bail};
+use anyhow::Context;
 use chrono::Utc;
 use gtts_agent_core::register::{Ownership, RegisterRequest, RegisterResponse, current_platform};
 use rcgen::{CertificateParams, DistinguishedName, DnType, KeyPair, PKCS_ECDSA_P256_SHA256};
@@ -11,6 +11,11 @@ use crate::{
     identity::{DeviceInfo, StateDir, Tokens},
     oauth::{Oidc, to_tokens},
 };
+
+/// Zaman Servisi kaydı reddetti (ör. giriş yapan aktif bir çalışan değil): yeni kodla aynı hesap yine reddedilir.
+#[derive(Debug, thiserror::Error)]
+#[error("kayıt reddedildi: {0}")]
+pub struct Rejected(pub String);
 
 /// Cihazın anahtar çiftini üretir ve CSR'yi hazırlar. Konu (CN) sunucuda cihaz kimliğiyle değiştirilir.
 pub fn key_and_csr() -> anyhow::Result<(KeyPair, String)> {
@@ -76,7 +81,12 @@ pub async fn complete(config: &Config, state: &StateDir, sahiplik: Ownership, to
         .context("Zaman Servisine ulaşılamadı")?;
     if res.status() != reqwest::StatusCode::CREATED {
         let status = res.status();
-        bail!("kayıt reddedildi ({status}): {}", res.text().await.unwrap_or_default());
+        let body = res.text().await.unwrap_or_default();
+        let hata = serde_json::from_str::<serde_json::Value>(&body)
+            .ok()
+            .and_then(|v| v["hata"].as_str().map(str::to_owned))
+            .unwrap_or(body);
+        return Err(Rejected(format!("{hata} ({})", status.as_u16())).into());
     }
     let reg: RegisterResponse = res.json().await.context("kayıt yanıtı okunamadı")?;
 
