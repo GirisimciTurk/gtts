@@ -22,7 +22,7 @@ libc = "0.2"
 wayland-client = "0.31.15"
 wayland-protocols = { version = "0.32.13", features = ["client", "staging"] }
 # X11 boşta süresi (MIT-SCREEN-SAVER); saf Rust, libX11/libXss gerekmez.
-x11rb = { version = "0.13.2", default-features = false, features = ["screensaver"] }
+x11rb = { version = "0.14.0", default-features = false, features = ["screensaver"] }
 # ksni zbus 5 kullanır; aynı sürüm paylaşılsın diye boşta algılamada da 5.
 zbus = { version = "5", default-features = false, features = ["tokio"] }
 
