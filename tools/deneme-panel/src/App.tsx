@@ -59,7 +59,7 @@ interface Route {
 const sistem = (y: Yetkim) => can(y, "SISTEM_YONETIMI");
 
 const ROUTES: Route[] = [
-  { id: "bugun", ad: "Bugünüm", icon: <Sun size={16} />, grup: "Ben", render: () => <MyDayPage /> },
+  { id: "bugun", ad: "Bugünüm", icon: <Sun size={16} />, grup: "Ben", render: (_m, y) => <MyDayPage yetki={y} /> },
   { id: "hafta", ad: "Haftam", icon: <CalendarDays size={16} />, grup: "Ben", render: () => <MyWeekPage /> },
   { id: "izin", ad: "İzinlerim", icon: <Palmtree size={16} />, grup: "Ben", render: (_m, y) => <LeavePage yetki={y} /> },
   { id: "hesap", ad: "Hesabım", icon: <CircleUserRound size={16} />, grup: "Ben", render: (me, _y, reloadMe) => <AccountPage sifreGecici={me.sifre_gecici} onPasswordChanged={reloadMe} /> },
