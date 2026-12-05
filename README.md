@@ -241,7 +241,15 @@ planları, Günlük özetler, İstisnalar, Bildirimler, Görevler; yöneticiye v
 zaman düzeltmesi, saha bildirimi, haftalık fazla çalışma); İK ve muhasebeye **Puantaj** (aylık çizelge, onaylı fazla çalışma, Excel/CSV); yetkiye göre **Personel** (işe alma, Excel/CSV'den toplu aktarım, kart, mesai, mola hakkı, yetkiler, işten
 çıkarma), **Birimler ve mola**, **Yetkiler** (şablonlar), mesai yetkisiyle **Vardiyalar** (şablonlar, haftalık çizelge, vardiya izni), İK'ya **Tatiller ve izin türleri** (takvimi onaylama), genel müdür ve İK'ya **Denetim kaydı**; sistem yönetimi yetkisine Cihazlar, Ofisler,
 Sistem sağlığı. Panel, oturumdaki kişi adına 10 dakikalık token üretip istekleri Zaman Servisine iletir
-(yazma istekleri `x-gtts-panel` başlığıyla); yetkiyi Zaman Servisi uygular. Herkes için tek şifre vardır.
+(yazma istekleri `x-gtts-panel` başlığıyla); yetkiyi Zaman Servisi uygular.
+
+Şifreler (2026-12-05): ortak deneme şifresi (`secrets/deneme-crm-sifre`) kişiye özel şifresi olmayan
+herkes içindir. Yönetici işe alırken ilk şifreyi verir (form rastgele üretir) ve şifresini unutanın
+kartından yeni geçici şifre verebilir (birimi kapsayan `PERSONEL_DUZENLE`; genel müdüre ve kendine
+verilmez). Geçici şifreyle giren kişiye panelde Hesabım'dan kendi şifresini belirlemesi hatırlatılır;
+değişince kişinin diğer panel oturumları kapanır. Şifreler yalnızca deneme CRM'inde scrypt özeti olarak
+tutulur (`/data/sifreler.json`), Zaman Servisine gitmez: gerçek CRM bağlanınca giriş onundur. Excel'den
+toplu aktarılanlar ortak şifreyle girer.
 
 Yönetim modeli (2026-12-04 kararı): personel, mesai, birimler, mola kuralları ve yetkiler GTTS'te
 yönetilir (`/api/v1/manage/...`); CRM yalnızca giriş kimliği sağlar. Şirket biriminin yöneticisi (genel
@@ -282,7 +290,7 @@ cihazıdır; kişisel bilgisayarda `msiexec /i gtts-agent.msi SAHIPLIK=KISISEL`.
 
 Organizasyon dosyası yalnızca ilk açılışta bir kez aktarılır (`/data/ilk-aktarim-tamam`); sonra personel
 panelden yönetilir ve deneme CRM'i giriş için kişi listesini GTTS'ten alır (`GET /sync/people`, 30 sn).
-Panelden işe alınan kişi aynı ortak şifreyle hemen giriş yapabilir. Ajan `GTTS_CRM_ISSUER=https://<alan>/deneme-crm` ile kurulur. Gerçek
+Panelden işe alınan kişi verilen ilk şifreyle hemen giriş yapabilir. Ajan `GTTS_CRM_ISSUER=https://<alan>/deneme-crm` ile kurulur. Gerçek
 CRM bağlanınca: `.env`'den `COMPOSE_PROFILES` satırı silinir, `CRM_*` gerçek CRM'e çevrilir,
 `caddy-ek/deneme-crm.caddy` kaldırılır ve ajanlar yeniden kayıt olur (deneme CRM'inin token'ları geçersiz
 olur). Alan adı değişince de ajanlarda `GTTS_SERVER_URL` / `GTTS_CRM_ISSUER` güncellenip yeniden kayıt

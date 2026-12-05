@@ -7,7 +7,8 @@
  * Deneme sunucusu (README → Deneme ortamı): gerçek CRM bağlanana kadar pilot sunucuda ürünü denemek
  * için. DEV_CRM_ISSUER (ör. https://gtts.sirket.com/deneme-crm, Caddy önekini siler),
  * DEV_CRM_HOST=0.0.0.0, DEV_CRM_PROXY=0, DEV_CRM_DEV_TOKEN=0, kullanıcılar ve organizasyon
- * DEV_CRM_DATA_FILE'dan (deploy/deneme/deneme-crm.example.json), şifre DEV_CRM_PASSWORD_FILE'dan.
+ * DEV_CRM_DATA_FILE'dan (deploy/deneme/deneme-crm.example.json), ortak şifre DEV_CRM_PASSWORD_FILE'dan;
+ * yönetici işe alırken kişiye özel şifre verebilir, kişi panelde değiştirir (passwords.ts).
  * DEV_CRM_API_URL verilirse ilk açılışta (bir kez) ofisleri, birimleri ve personeli Zaman Servisine
  * aktarır; sonra personel GTTS'te yönetilir ve giriş için kişi listesi GTTS'ten (GET /sync/people)
  * alınır. /panel altında deneme panelini sunar (Bugünüm, Ekip, Yönetim…).
@@ -42,6 +43,7 @@ import { SignJWT, exportJWK, generateKeyPair, importJWK, type JWK } from "jose";
 import type { SyncPeopleResponse } from "@gtts/api";
 import { pushToTimeService, type CrmData } from "./data.js";
 import { panelHandler } from "./panel.js";
+import { Passwords } from "./passwords.js";
 
 x509.cryptoProvider.set(globalThis.crypto);
 
@@ -214,8 +216,12 @@ function html(res: http.ServerResponse, body: string) {
   );
 }
 
-/** Sabit zamanlı karşılaştırma. */
-function checkPassword(given: string | null | undefined): boolean {
+const passwords = new Passwords(file("sifreler.json"));
+
+/** Kişiye özel şifresi varsa onunla, yoksa ortak şifreyle (sabit zamanlı karşılaştırma). */
+async function checkPassword(sub: string, given: string | null | undefined): Promise<boolean> {
+  const own = await passwords.check(sub, given ?? "");
+  if (own !== null) return own;
   const a = Buffer.from(given ?? "");
   const b = Buffer.from(PASSWORD);
   return a.length === b.length && timingSafeEqual(a, b);
@@ -227,6 +233,7 @@ async function main() {
   await mkdir(DEV_DIR, { recursive: true });
   const signer = await signingKey();
   await loadRefreshTokens();
+  await passwords.load();
 
   const issue = (sub: string, claims: Record<string, unknown>, ttl: string) =>
     new SignJWT(claims)
@@ -280,6 +287,7 @@ async function main() {
         findUser,
         names: NAMES,
         checkPassword,
+        passwords,
         issue: (sub, roller) => issue(sub, { roller }, "10m"),
       })
     : null;
@@ -332,7 +340,7 @@ async function main() {
         const grant = [...grants.values()].find((g) => g.userCode === form.get("user_code")?.trim().toUpperCase());
         const sub = (await findUser(form.get("email")))?.sub;
         if (!grant || grant.expires < Date.now()) return html(res, "<p>Kod geçersiz ya da süresi dolmuş.</p>");
-        if (!sub || !checkPassword(form.get("password"))) {
+        if (!sub || !(await checkPassword(sub, form.get("password")))) {
           await new Promise((r) => setTimeout(r, 1000));
           return html(res, "<p>E-posta ya da şifre hatalı.</p>");
         }

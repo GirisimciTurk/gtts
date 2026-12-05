@@ -29,7 +29,8 @@ import {
   Users,
 } from "lucide-react";
 import { useMemo, useState, type FormEvent, type ReactNode } from "react";
-import { send, useApi } from "../api";
+import { randomPassword, send, setPersonPassword, useApi } from "../api";
+import { TemporaryPassword } from "../components/password";
 import {
   Async,
   Avatar,
@@ -89,6 +90,8 @@ export function PersonnelPage({ yetki }: { yetki: Yetkim }) {
   const units = useApi<Units>("manage/units");
   const offices = useApi<Offices>("manage/offices");
   const [secili, setSecili] = useState<ManagedEmployee | null>(null);
+  /** Az önce işe alınan kişinin ilk şifresi: kartında bir kez gösterilir. */
+  const [ilkSifre, setIlkSifre] = useState<{ id: string; sifre: string } | null>(null);
   const [yeni, setYeni] = useState(false);
   const [toplu, setToplu] = useState(false);
 
@@ -200,7 +203,11 @@ export function PersonnelPage({ yetki }: { yetki: Yetkim }) {
           yetki={yetki}
           units={units.data.birimler}
           offices={offices.data.ofisler}
-          onClose={() => setSecili(null)}
+          ilkSifre={ilkSifre?.id === secili.id ? ilkSifre.sifre : undefined}
+          onClose={() => {
+            setSecili(null);
+            setIlkSifre(null);
+          }}
           onChanged={(k) => {
             if (k) setSecili(k);
             reload();
@@ -213,9 +220,10 @@ export function PersonnelPage({ yetki }: { yetki: Yetkim }) {
           units={units.data.birimler}
           offices={offices.data.ofisler}
           onClose={() => setYeni(false)}
-          onDone={(k) => {
+          onDone={(k, sifre) => {
             setYeni(false);
             reload();
+            setIlkSifre({ id: k.id, sifre });
             setSecili(k);
           }}
         />
@@ -254,7 +262,7 @@ function HireDrawer({ yetki, units, offices, onClose, onDone }: {
   units: ManagedUnit[];
   offices: Offices["ofisler"];
   onClose: () => void;
-  onDone: (k: ManagedEmployee) => void;
+  onDone: (k: ManagedEmployee, sifre: string) => void;
 }) {
   const secenek = unitOptions(units, (u) => u.tur !== "SIRKET" && can(yetki, "PERSONEL_EKLE", u.id));
   const [f, setF] = useState({
@@ -267,6 +275,7 @@ function HireDrawer({ yetki, units, offices, onClose, onDone }: {
     calisma_gunleri: [1, 2, 3, 4, 5],
     ise_giris: bugun(),
     gunluk_mola_dk: "",
+    sifre: randomPassword(),
   });
   const set = (p: Partial<typeof f>) => setF((x) => ({ ...x, ...p }));
   const a = useAction();
@@ -284,18 +293,23 @@ function HireDrawer({ yetki, units, offices, onClose, onDone }: {
         calisma_gunleri: f.calisma_gunleri,
         ise_giris: f.ise_giris,
         gunluk_mola_dk: f.gunluk_mola_dk === "" ? null : Number(f.gunluk_mola_dk),
+        // Deneme CRM'inde kalır, Zaman Servisine gitmez.
+        sifre: f.sifre,
       });
     });
-    if (k) onDone(k);
+    if (k) onDone(k, f.sifre);
   };
   return (
-    <Drawer open onClose={onClose} title="İşe al" subtitle="Kişi kaydedildiği anda panele ve ajana aynı e-postayla giriş yapabilir.">
+    <Drawer open onClose={onClose} title="İşe al" subtitle="Kişi kaydedildiği anda panele ve ajana bu e-posta ve şifreyle giriş yapabilir.">
       <form onSubmit={submit} className="space-y-4">
         <Field label="Ad soyad">
           <Input required autoFocus value={f.ad_soyad} onChange={(e) => set({ ad_soyad: e.target.value })} />
         </Field>
         <Field label="Şirket e-postası" hint="Giriş kimliği">
           <Input required type="email" value={f.eposta} onChange={(e) => set({ eposta: e.target.value })} />
+        </Field>
+        <Field label="İlk şifre" hint="En az 8 karakter. Kişiye iletin; ilk girişte Hesabım'dan kendi şifresini belirlemesi istenir.">
+          <TemporaryPassword required value={f.sifre} onChange={(v) => set({ sifre: v })} />
         </Field>
         <div className="grid grid-cols-2 gap-3">
           <Field label="Birim">
@@ -328,11 +342,12 @@ function HireDrawer({ yetki, units, offices, onClose, onDone }: {
 
 type PersonTab = "kart" | "mesai" | "yetki" | "cikis";
 
-function PersonDrawer({ kisi, yetki, units, offices, onClose, onChanged }: {
+function PersonDrawer({ kisi, yetki, units, offices, ilkSifre, onClose, onChanged }: {
   kisi: ManagedEmployee;
   yetki: Yetkim;
   units: ManagedUnit[];
   offices: Offices["ofisler"];
+  ilkSifre?: string;
   onClose: () => void;
   onChanged: (k?: ManagedEmployee) => void;
 }) {
@@ -342,6 +357,8 @@ function PersonDrawer({ kisi, yetki, units, offices, onClose, onChanged }: {
   const duzenle = (y: Permission) => !dokunulmaz && can(yetki, y, birim) && (!ben || yetki.genel_mudur);
   const yetkiVer = !ben && !kisi.genel_mudur && kisi.aktif && can(yetki, "YETKI_VER", birim);
   const cikar = !ben && !dokunulmaz && can(yetki, "PERSONEL_CIKAR", birim);
+  // Kendi şifresini Hesabım'dan değiştirir; genel müdürün ve ayrılanın şifresi verilmez (deneme CRM'i de denetler).
+  const sifreVer = !ben && !dokunulmaz && can(yetki, "PERSONEL_DUZENLE", birim);
   const [tab, setTab] = useState<PersonTab>("kart");
 
   return (
@@ -357,6 +374,14 @@ function PersonDrawer({ kisi, yetki, units, offices, onClose, onChanged }: {
       }
       subtitle={`${kisi.crm_personel_id} · ${kisi.birim?.ad ?? "Birimi yok"}`}
     >
+      {ilkSifre && (
+        <div className="mb-4">
+          <Notice tone="good">
+            İşe alındı. Giriş: <strong>{kisi.eposta}</strong> · ilk şifre <code className="rounded bg-ink/5 px-1 font-mono select-all">{ilkSifre}</code>.
+            Kişiye iletin; ilk girişte kendi şifresini belirlemesi istenir. Bu şifre bir daha gösterilmez.
+          </Notice>
+        </div>
+      )}
       <Tabs
         value={tab}
         onChange={setTab}
@@ -367,7 +392,12 @@ function PersonDrawer({ kisi, yetki, units, offices, onClose, onChanged }: {
           { value: "cikis", label: "İşten çıkar", hidden: !cikar },
         ]}
       />
-      {tab === "kart" && <CardTab kisi={kisi} units={units} offices={offices} yetki={yetki} edit={duzenle("PERSONEL_DUZENLE")} onChanged={onChanged} />}
+      {tab === "kart" && (
+        <>
+          <CardTab kisi={kisi} units={units} offices={offices} yetki={yetki} edit={duzenle("PERSONEL_DUZENLE")} onChanged={onChanged} />
+          {sifreVer && <PasswordReset kisi={kisi} />}
+        </>
+      )}
       {tab === "mesai" && <HoursTab kisi={kisi} mesai={duzenle("MESAI_DUZENLE")} mola={duzenle("MOLA_DUZENLE")} onChanged={onChanged} />}
       {tab === "yetki" && <PermissionsTab kisi={kisi} yetki={yetki} units={units} edit={yetkiVer} />}
       {tab === "cikis" && <TerminateTab kisi={kisi} onChanged={onChanged} />}
@@ -519,6 +549,29 @@ function HoursTab({ kisi, mesai, mola, onChanged }: { kisi: ManagedEmployee; mes
           </Button>
         </div>
       )}
+    </form>
+  );
+}
+
+/** Unutulan şifre: yönetici geçici şifre verir, kişi ilk girişte kendi şifresini belirler. */
+function PasswordReset({ kisi }: { kisi: ManagedEmployee }) {
+  const [sifre, setSifre] = useState(randomPassword);
+  const a = useAction();
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    void a.run(() => setPersonPassword(kisi.id, sifre), `Geçici şifre verildi: ${sifre}. Kişiye iletin; girişte kendi şifresini belirlemesi istenir.`);
+  };
+  return (
+    <form onSubmit={submit} className="mt-6 space-y-3 border-t border-hairline pt-5">
+      <Field label="Yeni geçici şifre" hint="Şifresini unutan kişi için. Eski şifresi hemen geçersiz olur.">
+        <TemporaryPassword required value={sifre} onChange={setSifre} />
+      </Field>
+      <Feedback a={a} />
+      <div className="flex justify-end">
+        <Button type="submit" disabled={a.busy}>
+          {a.busy ? "Kaydediliyor…" : "Şifreyi ver"}
+        </Button>
+      </div>
     </form>
   );
 }

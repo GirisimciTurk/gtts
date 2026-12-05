@@ -1,9 +1,10 @@
 import type { AccountResponse as AccountSchema } from "@gtts/api";
 import type { z } from "zod";
-import { Copy, Download, Laptop, Monitor } from "lucide-react";
-import { useState, type ReactNode } from "react";
-import { download, useApi } from "../api";
-import { Async, Badge, Button, Card, Empty, PageHeader, RefreshButton, Skeleton } from "../components/ui";
+import { Copy, Download, KeyRound, Laptop, Monitor } from "lucide-react";
+import { useState, type FormEvent, type ReactNode } from "react";
+import { changeMyPassword, download, useApi } from "../api";
+import { Feedback, useAction } from "../components/action";
+import { Async, Badge, Button, Card, Empty, Field, Input, Notice, PageHeader, RefreshButton, Skeleton } from "../components/ui";
 import { zamanDamgasi } from "../format";
 
 type AccountResponse = z.infer<typeof AccountSchema>;
@@ -70,7 +71,7 @@ function Kopyala({ metin }: { metin: string }) {
   );
 }
 
-export function AccountPage() {
+export function AccountPage({ sifreGecici, onPasswordChanged }: { sifreGecici?: boolean; onPasswordChanged?: () => void }) {
   const state = useApi<AccountResponse>("me/account");
   return (
     <>
@@ -146,11 +147,58 @@ export function AccountPage() {
                 </ul>
               )}
             </Card>
+            <Sifre gecici={sifreGecici} onChanged={onPasswordChanged} />
             <Verilerim />
           </div>
         )}
       </Async>
     </>
+  );
+}
+
+/** Kişinin kendi şifresi (deneme CRM'inde tutulur; gerçek CRM bağlanınca şifre orada değişir). */
+function Sifre({ gecici, onChanged }: { gecici?: boolean; onChanged?: () => void }) {
+  const [f, setF] = useState({ mevcut: "", yeni: "", tekrar: "" });
+  const a = useAction();
+  const uyusmuyor = f.tekrar !== "" && f.yeni !== f.tekrar;
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (uyusmuyor) return;
+    const ok = await a.run(() => changeMyPassword(f.mevcut, f.yeni), "Şifren değişti. Panelde ve masaüstü uygulamasının girişinde yeni şifreni kullan.");
+    if (ok) {
+      setF({ mevcut: "", yeni: "", tekrar: "" });
+      onChanged?.();
+    }
+  };
+  return (
+    <Card title="Şifre" className="lg:col-span-2">
+      <form onSubmit={submit} className="space-y-4">
+        {gecici && (
+          <Notice tone="info">
+            <span className="inline-flex items-center gap-1.5">
+              <KeyRound size={14} /> Yöneticinin verdiği geçici şifreyle girdin. Kendi şifreni belirle.
+            </span>
+          </Notice>
+        )}
+        <div className="grid gap-3 sm:grid-cols-3">
+          <Field label={gecici ? "Geçici şifre" : "Mevcut şifre"}>
+            <Input required type="password" autoComplete="current-password" value={f.mevcut} onChange={(e) => setF({ ...f, mevcut: e.target.value })} />
+          </Field>
+          <Field label="Yeni şifre" hint="En az 8 karakter">
+            <Input required type="password" minLength={8} maxLength={128} autoComplete="new-password" value={f.yeni} onChange={(e) => setF({ ...f, yeni: e.target.value })} />
+          </Field>
+          <Field label="Yeni şifre (tekrar)" hint={uyusmuyor ? <span className="text-critical-ink">Şifreler aynı değil</span> : undefined}>
+            <Input required type="password" minLength={8} maxLength={128} autoComplete="new-password" value={f.tekrar} onChange={(e) => setF({ ...f, tekrar: e.target.value })} />
+          </Field>
+        </div>
+        <Feedback a={a} />
+        <div className="flex justify-end">
+          <Button type="submit" variant="primary" disabled={a.busy || uyusmuyor}>
+            {a.busy ? "Kaydediliyor…" : "Şifremi değiştir"}
+          </Button>
+        </div>
+      </form>
+    </Card>
   );
 }
 

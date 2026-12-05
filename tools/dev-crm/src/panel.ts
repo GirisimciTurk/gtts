@@ -9,14 +9,21 @@
  *   GET  /panel/                 derlenmiş uygulama (DEV_CRM_PANEL_DIR, varsayılan tools/deneme-panel/dist)
  *   POST /panel/giris            {"email","password"} → çerez
  *   POST /panel/cikis
- *   GET  /panel/ben              oturumdaki kişi, roller ve organizasyondaki adlar
+ *   GET  /panel/ben              oturumdaki kişi, roller, organizasyondaki adlar, şifre geçici mi
+ *   POST /panel/sifre            {"mevcut","yeni"} → kişi kendi şifresini belirler
+ *   POST /panel/personel-sifre   {"employee_id","sifre"} → yönetici geçici şifre verir (PERSONEL_DUZENLE)
  *   *    /panel/api/<yol>        Zaman Servisine /api/v1/<yol> (GET, POST, PATCH, PUT, DELETE)
+ *
+ * İşe alma (POST /panel/api/manage/employees) gövdesindeki `sifre` Zaman Servisine iletilmez: işe alma
+ * başarılı olursa (yetkiyi Zaman Servisi denetler) yeni kişinin geçici şifresi olarak burada saklanır.
  */
 import { randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import type http from "node:http";
 import path from "node:path";
+import type { ManageMeResponse, ManagedEmployee } from "@gtts/api";
+import { passwordProblem, type Passwords } from "./passwords.js";
 
 interface PanelOptions {
   issuer: string;
@@ -25,7 +32,8 @@ interface PanelOptions {
   staticDir: string;
   findUser: (email: string | null | undefined) => Promise<{ sub: string; roller: string[] } | undefined>;
   names: Map<string, string>;
-  checkPassword: (given: string | null | undefined) => boolean;
+  checkPassword: (sub: string, given: string | null | undefined) => Promise<boolean>;
+  passwords: Passwords;
   issue: (sub: string, roller: string[]) => Promise<string>;
 }
 
@@ -85,6 +93,10 @@ export function panelHandler(o: PanelOptions) {
     }
     return s;
   };
+  /** Şifre değişince kişinin (isteği yapan oturum dışındaki) panel oturumları kapanır. */
+  const dropSessions = (sub: string, keep?: string) => {
+    for (const [id, x] of sessions) if (x.sub === sub && id !== keep) sessions.delete(id);
+  };
 
   const serveStatic = async (res: http.ServerResponse, rel: string) => {
     const file = path.resolve(root, rel);
@@ -114,7 +126,7 @@ export function panelHandler(o: PanelOptions) {
         return json(res, 400, { hata: "Geçersiz istek" });
       }
       const user = await o.findUser(body.email);
-      if (!user || !o.checkPassword(body.password)) {
+      if (!user || !(await o.checkPassword(user.sub, body.password))) {
         await new Promise((r) => setTimeout(r, 1000));
         return json(res, 401, { hata: "E-posta ya da şifre hatalı" });
       }
@@ -140,7 +152,63 @@ export function panelHandler(o: PanelOptions) {
         ad_soyad: o.names.get(s.sub) ?? s.sub,
         roller: s.roller,
         kisiler: Object.fromEntries(o.names),
+        sifre_gecici: o.passwords.temporary(s.sub),
       });
+    }
+
+    // Şifre işlemleri: oturum, panel başlığı ve JSON gövde.
+    const sifreIstegi = async (): Promise<Record<string, unknown> | null> => {
+      if (!s) return (json(res, 401, { hata: "Oturum yok" }), null);
+      if (req.headers["x-gtts-panel"] !== "1") return (json(res, 403, { hata: "Panel başlığı eksik" }), null);
+      try {
+        return JSON.parse(await readBody(req)) as Record<string, unknown>;
+      } catch {
+        return (json(res, 400, { hata: "Geçersiz istek" }), null);
+      }
+    };
+    const zaman = async <T,>(sub: string, roller: string[], yol: string): Promise<T> => {
+      const r = await fetch(`${o.apiUrl}/${yol}`, { headers: { authorization: `Bearer ${await o.issue(sub, roller)}` } });
+      if (!r.ok) throw new Error(`${yol} → ${r.status}`);
+      return (await r.json()) as T;
+    };
+
+    if (p === "/panel/sifre" && req.method === "POST") {
+      const b = await sifreIstegi();
+      if (!b || !s) return;
+      if (typeof b.mevcut !== "string" || !(await o.checkPassword(s.sub, b.mevcut))) {
+        await new Promise((r) => setTimeout(r, 1000));
+        return json(res, 403, { hata: "Mevcut şifre hatalı" });
+      }
+      const sorun = passwordProblem(b.yeni);
+      if (sorun) return json(res, 400, { hata: sorun });
+      if (b.yeni === b.mevcut) return json(res, 400, { hata: "Yeni şifre eskisiyle aynı olamaz" });
+      await o.passwords.set(s.sub, b.yeni as string, false);
+      dropSessions(s.sub, cookieId(req));
+      console.log(`şifre değişti: ${s.sub} (kendisi)`);
+      return json(res, 200, { tamam: true });
+    }
+
+    if (p === "/panel/personel-sifre" && req.method === "POST") {
+      const b = await sifreIstegi();
+      if (!b || !s) return;
+      const sorun = passwordProblem(b.sifre);
+      if (sorun) return json(res, 400, { hata: sorun });
+      // Yetki Zaman Servisinden: kişi kapsamda olmalı (PersonDrawer'daki kart düzenleme kuralının aynısı;
+      // kendisi Hesabım'dan değiştirir, genel müdürün ve ayrılanın şifresi verilmez).
+      const [ben, liste] = await Promise.all([
+        zaman<ManageMeResponse>(s.sub, s.roller, "manage/me"),
+        zaman<{ personel: ManagedEmployee[] }>(s.sub, s.roller, "manage/employees?durum=aktif").catch(() => ({ personel: [] as ManagedEmployee[] })),
+      ]);
+      const hedef = liste.personel.find((k) => k.id === b.employee_id);
+      const kapsam = ben.yetkiler.find((y) => y.yetki === "PERSONEL_DUZENLE");
+      const izinli =
+        hedef && hedef.aktif && !hedef.genel_mudur && hedef.id !== ben.employee_id &&
+        kapsam && (kapsam.sirket || (hedef.birim !== null && kapsam.birimler.includes(hedef.birim.id)));
+      if (!izinli) return json(res, 403, { hata: "Bu kişinin şifresini verme yetkin yok" });
+      await o.passwords.set(hedef.crm_personel_id, b.sifre as string, true);
+      dropSessions(hedef.crm_personel_id);
+      console.log(`geçici şifre verildi: ${hedef.crm_personel_id} (veren ${s.sub})`);
+      return json(res, 200, { tamam: true });
     }
 
     if (p.startsWith("/panel/api/")) {
@@ -148,10 +216,27 @@ export function panelHandler(o: PanelOptions) {
       const method = req.method ?? "GET";
       if (!["GET", "POST", "PATCH", "PUT", "DELETE"].includes(method)) return json(res, 405, { hata: "Desteklenmeyen yöntem" });
       let body: string | undefined;
+      let ilkSifre: string | undefined;
       if (method !== "GET") {
         if (req.headers["x-gtts-panel"] !== "1") return json(res, 403, { hata: "Panel başlığı eksik" });
         body = await readBody(req, 1_048_576);
         if (body && !req.headers["content-type"]?.startsWith("application/json")) return json(res, 415, { hata: "JSON bekleniyor" });
+        // İşe alırken verilen ilk şifre ayrılır; Zaman Servisine gitmez.
+        if (method === "POST" && p === "/panel/api/manage/employees" && body) {
+          let g: Record<string, unknown>;
+          try {
+            g = JSON.parse(body) as Record<string, unknown>;
+          } catch {
+            return json(res, 400, { hata: "Geçersiz istek" });
+          }
+          if ("sifre" in g) {
+            const sorun = passwordProblem(g.sifre);
+            if (sorun) return json(res, 400, { hata: sorun });
+            ilkSifre = g.sifre as string;
+            delete g.sifre;
+            body = JSON.stringify(g);
+          }
+        }
       }
       const target = new URL(`${o.apiUrl}/${p.slice("/panel/api/".length)}${url.search}`);
       if (!target.href.startsWith(`${o.apiUrl}/`)) return json(res, 400, { hata: "Geçersiz yol" });
@@ -163,6 +248,17 @@ export function panelHandler(o: PanelOptions) {
         },
         ...(body ? { body } : {}),
       });
+      const yanit = Buffer.from(await upstream.arrayBuffer());
+      if (ilkSifre && upstream.status === 201) {
+        const yeni = JSON.parse(yanit.toString("utf8")) as { crm_personel_id: string };
+        try {
+          await o.passwords.set(yeni.crm_personel_id, ilkSifre, true);
+          console.log(`geçici şifre verildi: ${yeni.crm_personel_id} (işe alan ${s.sub})`);
+        } catch (e) {
+          console.error(e);
+          return json(res, 500, { hata: "Personel eklendi ama şifresi kaydedilemedi; kartından yeniden şifre verin" });
+        }
+      }
       const ek = upstream.headers.get("content-disposition");
       res.writeHead(upstream.status, {
         "content-type": upstream.headers.get("content-type") ?? "application/octet-stream",
@@ -170,7 +266,7 @@ export function panelHandler(o: PanelOptions) {
         // Rapor dosyaları (CSV, XLSX) indirilirken dosya adı.
         ...(ek ? { "content-disposition": ek } : {}),
       });
-      res.end(Buffer.from(await upstream.arrayBuffer()));
+      res.end(yanit);
       return;
     }
 

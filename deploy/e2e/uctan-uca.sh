@@ -14,7 +14,8 @@
 #    çalışır. Tepsinin yerine yerel kanaldan (deploy/e2e/tepsi.py): hesap bilgisi, tanılamalı sorun
 #    bildirimi ve bir PDF eki (RustFS + ClamAV).
 # 4. Panelden sistem yöneticisi olarak: cihaz listesinde ajan sürümü, sorun bildirimi ve tanılaması,
-#    panelden bildirim, sistem sağlığı ve hazırlık listesi, "Verilerimi indir".
+#    panelden bildirim, sistem sağlığı ve hazırlık listesi, "Verilerimi indir". Kişiye özel şifre:
+#    ilk şifreyle işe alma, kişinin kendi şifresini belirlemesi, yöneticinin geçici şifre vermesi.
 # 5. Yedek servisi bir kez çalıştırılır: şifreli döküm ofisin anahtarıyla açılmalı, ek aynada olmalı.
 # Bir adım tutmazsa günlükler yazılır ve betik hatayla biter.
 set -eu
@@ -194,6 +195,46 @@ panel me/export | jq -e '(.bolumler[] | select(.ad == "sorun_bildirimleri") | .s
     and (.bolumler[] | select(.ad == "ekler") | .satirlar | length) == 1' >/dev/null \
     || hata "Verilerimi indir eksik"
 echo "    cihazlar, sorun bildirimleri, sağlık, verilerim: tamam"
+
+adim "kişiye özel şifre"
+# giris <e-posta> <şifre> <çerez dosyası> → HTTP durum kodu
+giris() {
+    curl -sS -o /dev/null -w '%{http_code}' $ca -c "$3" -H 'content-type: application/json' \
+        -d "$(jq -n --arg e "$1" --arg p "$2" '{email: $e, password: $p}')" https://localhost/deneme-crm/panel/giris
+}
+ben() { curl -fsS $ca -b "$1" https://localhost/deneme-crm/panel/ben; }
+sifre_yaz() { curl -sS -o /dev/null -w '%{http_code}' $ca -b "$1" -H 'x-gtts-panel: 1' -H 'content-type: application/json' -d "$3" "https://localhost/deneme-crm/panel/$2"; }
+yeni_eposta="gece-$commit@deneme.test"
+ilk="Ilk-$(openssl rand -hex 6)"
+birim="$(panel manage/units | jq -r '[.birimler[] | select(.tur != "SIRKET")][0].id')"
+kisi="$(panel_yaz POST manage/employees "$(jq -n --arg e "$yeni_eposta" --arg b "$birim" --arg s "$ilk" \
+    '{ad_soyad: "Gece Testi", eposta: $e, birim_id: $b, sifre: $s}')")" || hata "işe alınamadı"
+kisi_id="$(printf %s "$kisi" | jq -r .id)"
+kc="$is/cerez-kisi"
+i=0
+until [ "$(giris "$yeni_eposta" "$ilk" "$kc")" = 200 ]; do
+    # Deneme CRM'i kişi listesini GTTS'ten alır (bilinmeyen e-postada 5 sn sonra yeniden).
+    i=$((i + 1)); [ $i -lt 10 ] || hata "işe alınan kişi ilk şifresiyle giremedi"; sleep 2
+done
+ben "$kc" | jq -e '.sifre_gecici == true' >/dev/null || hata "ilk şifre geçici sayılmadı"
+[ "$(giris "$yeni_eposta" "$sifre" "$is/cop")" = 401 ] || hata "kişiye özel şifresi olan ortak şifreyle girebildi"
+kendi="Kendi-$(openssl rand -hex 6)"
+[ "$(sifre_yaz "$kc" sifre "$(jq -n --arg m "yanlis-sifre" --arg y "$kendi" '{mevcut: $m, yeni: $y}')")" = 403 ] \
+    || hata "yanlış mevcut şifreyle şifre değişti"
+[ "$(sifre_yaz "$kc" sifre "$(jq -n --arg m "$ilk" --arg y "$kendi" '{mevcut: $m, yeni: $y}')")" = 200 ] || hata "kişi şifresini değiştiremedi"
+ben "$kc" | jq -e '.sifre_gecici == false' >/dev/null || hata "kendi şifresi geçici sayıldı"
+[ "$(giris "$yeni_eposta" "$ilk" "$is/cop")" = 401 ] || hata "eski şifre hâlâ geçiyor"
+[ "$(giris "$yeni_eposta" "$kendi" "$kc")" = 200 ] || hata "yeni şifreyle girilemedi"
+gecici="Gecici-$(openssl rand -hex 6)"
+[ "$(sifre_yaz "$cerez" personel-sifre "$(jq -n --arg k "$kisi_id" --arg s "$gecici" '{employee_id: $k, sifre: $s}')")" = 200 ] \
+    || hata "yönetici geçici şifre veremedi"
+ben_id="$(panel manage/me | jq -r .employee_id)"
+[ "$(sifre_yaz "$cerez" personel-sifre "$(jq -n --arg k "$ben_id" --arg s "$gecici" '{employee_id: $k, sifre: $s}')")" = 403 ] \
+    || hata "yönetici kendine panelden şifre verebildi"
+curl -fsS $ca -b "$kc" -o /dev/null https://localhost/deneme-crm/panel/ben 2>/dev/null && hata "şifre verilince kişinin oturumu kapanmadı"
+[ "$(giris "$yeni_eposta" "$gecici" "$kc")" = 200 ] || hata "geçici şifreyle girilemedi"
+ben "$kc" | jq -e '.sifre_gecici == true' >/dev/null || hata "yöneticinin verdiği şifre geçici sayılmadı"
+echo "    ilk şifre, kendi şifresi, geçici şifre, oturum kapanması: tamam"
 
 adim "yedek"
 dc run --rm backup node server/dist/tools/backup.js --simdi > "$is/yedek.log" 2>&1 || { cat "$is/yedek.log" >&2; hata "yedek alınamadı"; }

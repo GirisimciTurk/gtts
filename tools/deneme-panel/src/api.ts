@@ -7,6 +7,8 @@ export interface Me {
   roller: string[];
   /** crm_personel_id → ad soyad (deneme CRM'inin organizasyon dosyasından). */
   kisiler: Record<string, string>;
+  /** Yöneticinin verdiği şifreyle giriyor: kendi şifresini Hesabım'dan belirlemeli. */
+  sifre_gecici?: boolean;
 }
 
 export class ApiError extends Error {
@@ -41,6 +43,23 @@ export async function login(email: string, password: string): Promise<void> {
 
 export async function logout(): Promise<void> {
   await request("cikis", { method: "POST" });
+}
+
+/** Şifreler deneme CRM'inde tutulur (gerçek CRM bağlanınca girişi o yapar); Zaman Servisine gitmez. */
+const sifreIstegi = (yol: string, govde: unknown) =>
+  request(yol, { method: "POST", headers: { "content-type": "application/json", "x-gtts-panel": "1" }, body: JSON.stringify(govde) });
+
+/** Kişi kendi şifresini belirler. */
+export const changeMyPassword = (mevcut: string, yeni: string) => sifreIstegi("sifre", { mevcut, yeni });
+
+/** Yönetici kişiye geçici şifre verir (kişi Hesabım'dan değiştirir). */
+export const setPersonPassword = (employeeId: string, sifre: string) => sifreIstegi("personel-sifre", { employee_id: employeeId, sifre });
+
+/** Okunaklı rastgele şifre: karışabilen harfler (0/O, 1/l/I) yok. */
+export function randomPassword(n = 10): string {
+  const harfler = "abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  const b = crypto.getRandomValues(new Uint8Array(n));
+  return Array.from(b, (x) => harfler[x % harfler.length]).join("");
 }
 
 /** Zaman Servisine GET (deneme CRM'i oturumdaki kişinin token'ıyla iletir). */

@@ -32,7 +32,7 @@ import logo from "./assets/logo.jpg";
 import { ApiError, getMe, login, logout, useApi, type Me } from "./api";
 import { can, canAny, type Yetkim } from "./manage";
 import { PermissionsPage, PersonnelPage, TasksPage, UnitsPage } from "./pages/manage";
-import { Avatar, Button, cx, Skeleton } from "./components/ui";
+import { Avatar, Button, cx, Notice, Skeleton } from "./components/ui";
 import { DevicesPage, HealthPage, OfficesPage } from "./pages/admin";
 import { FeedbackDrawer, IssueReportsPage } from "./pages/feedback";
 import { AccessLogPage, MyDayPage, MyWeekPage } from "./pages/me";
@@ -50,7 +50,7 @@ interface Route {
   grup: "Ben" | "Ekip" | "Yönetim" | "Sistem";
   /** Menüde görünme koşulu (etkin yetkiler); yoksa herkese. */
   goster?: (y: Yetkim) => boolean;
-  render: (me: Me, y: Yetkim) => ReactNode;
+  render: (me: Me, y: Yetkim, reloadMe: () => void) => ReactNode;
 }
 
 const sistem = (y: Yetkim) => can(y, "SISTEM_YONETIMI");
@@ -59,7 +59,7 @@ const ROUTES: Route[] = [
   { id: "bugun", ad: "Bugünüm", icon: <Sun size={16} />, grup: "Ben", render: () => <MyDayPage /> },
   { id: "hafta", ad: "Haftam", icon: <CalendarDays size={16} />, grup: "Ben", render: () => <MyWeekPage /> },
   { id: "izin", ad: "İzinlerim", icon: <Palmtree size={16} />, grup: "Ben", render: (_m, y) => <LeavePage yetki={y} /> },
-  { id: "hesap", ad: "Hesabım", icon: <CircleUserRound size={16} />, grup: "Ben", render: () => <AccountPage /> },
+  { id: "hesap", ad: "Hesabım", icon: <CircleUserRound size={16} />, grup: "Ben", render: (me, _y, reloadMe) => <AccountPage sifreGecici={me.sifre_gecici} onPasswordChanged={reloadMe} /> },
   { id: "erisim", ad: "Verimi kim gördü", icon: <Eye size={16} />, grup: "Ben", render: () => <AccessLogPage /> },
   { id: "canli", ad: "Canlı durum", icon: <Activity size={16} />, grup: "Ekip", render: (me) => <PresencePage me={me} /> },
   { id: "planlar", ad: "Ekip planları", icon: <ClipboardList size={16} />, grup: "Ekip", render: () => <PlansPage /> },
@@ -191,7 +191,7 @@ function LoginPage({ onDone }: { onDone: () => void }) {
   );
 }
 
-function Shell({ me }: { me: Me }) {
+function Shell({ me, reloadMe }: { me: Me; reloadMe: () => void }) {
   const yetkiState = useApi<Yetkim>("manage/me");
   const yetki: Yetkim = yetkiState.data ?? { employee_id: "", genel_mudur: false, yetkiler: [] };
   const routes = ROUTES.filter((r) => !r.goster || r.goster(yetki));
@@ -295,7 +295,19 @@ function Shell({ me }: { me: Me }) {
         </div>
       )}
 
-      <main className="mx-auto w-full max-w-6xl px-4 py-8 sm:px-8">{yetkiState.loading && !yetkiState.data ? <Skeleton className="h-40 w-full" /> : route.render(me, yetki)}</main>
+      <main className="mx-auto w-full max-w-6xl px-4 py-8 sm:px-8">
+        {me.sifre_gecici && route.id !== "hesap" && (
+          <div className="mb-6">
+            <Notice tone="info">
+              <span className="flex flex-wrap items-center justify-between gap-2">
+                Yöneticinin verdiği geçici şifreyle girdin. Kendi şifreni Hesabım'dan belirle.
+                <Button onClick={() => go("hesap")}>Şifremi belirle</Button>
+              </span>
+            </Notice>
+          </div>
+        )}
+        {yetkiState.loading && !yetkiState.data ? <Skeleton className="h-40 w-full" /> : route.render(me, yetki, reloadMe)}
+      </main>
       <FeedbackDrawer open={sorun} onClose={() => setSorun(false)} sayfa={route.ad} />
     </div>
   );
@@ -330,5 +342,5 @@ export function App() {
   }, []);
   if (me === null) return <Acilis />;
   if (me === "giris") return <LoginPage onDone={() => void load()} />;
-  return <Shell me={me} />;
+  return <Shell me={me} reloadMe={() => void load()} />;
 }
