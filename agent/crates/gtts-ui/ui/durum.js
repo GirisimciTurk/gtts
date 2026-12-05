@@ -1,7 +1,8 @@
 // GTTS uygulama penceresi: Bugün · Geçmiş · Toplantılar · İzinler · Ayarlar. Tepsi simgesine tıklayınca açılır.
 // Metinler Türkçe yazılır ve t() ile seçili dile çevrilir (ceviri.js).
 import {
-  api, pencereVerisi, saatMetni, sure, tarihMetni, gunMetni, sonuc, el, yerelAn, bugunYerel,
+  api, pencereVerisi, saatMetni, sure, tarihMetni, gunMetni, sonuc, el, ham, yerelAn, bugunYerel, kapat, escIslemi, isDuzenle,
+  hataMetni, ulasilamadi,
   t, tercih, tercihHazir, tercihKaydet, tercihleriYenile, saatBicimi, paraMetni, sayiMetni, haftaGunleri, ayMetni, kisaTarihMetni,
 } from "./ortak.js";
 const { invoke } = window.__TAURI__.core;
@@ -15,11 +16,8 @@ if (veri.toplanti) $("toplanti-dugme").textContent = t("Toplantı bitti");
 
 // Kısayollar tepsiye "ne açılsın" diye döner; pencereyi tepsi açar, bu pencere kapanır.
 for (const b of document.querySelectorAll("[data-ac]")) b.addEventListener("click", () => sonuc({ ac: b.dataset.ac }));
-addEventListener("keydown", (e) => {
-  if (e.key !== "Escape") return;
-  if (!$("can-paneli").hidden) canAc(false);
-  else invoke("kapat");
-});
+// Esc: açıksa önce bildirim paneli kapanır, sonra pencere.
+escIslemi(() => (canPaneli.hidden ? kapat() : canAc(false)));
 
 const GUN = {
   RAPORLU: "Raporlu", TATIL: "Resmi tatil", IZIN: "İzinli", YARIM_GUN_TATIL: "Yarım gün tatil",
@@ -29,9 +27,15 @@ const KISA = { RAPORLU: "Rapor", TATIL: "Tatil", IZIN: "İzin", YARIM_GUN_TATIL:
 const IZIN_GIBI = new Set(["RAPORLU", "TATIL", "IZIN", "YARIM_GUN_TATIL", "YARIM_GUN_IZIN"]);
 const bugun = bugunYerel();
 
-function hata(r, varsayilan) {
-  if (r.durum === 0) return t("Sunucuya ulaşılamadı; değerler güncel değil.");
-  return r.govde?.hata ?? r.govde?.message ?? t(varsayilan);
+const hata = hataMetni;
+
+/**
+ * Alttaki durum satırı: son hatanın metni ya da boş. Sunucuya ulaşılamayınca eldeki veri ekranda kalır
+ * (silinmez, "toplantı yok" gibi yanlış bir şey yazılmaz); satır bunu sarı bir notla söyler.
+ */
+function durumYaz(r, varsayilan) {
+  $("hata").classList.toggle("cevrimdisi", !!r && ulasilamadi(r));
+  $("hata").textContent = r ? hata(r, varsayilan) : "";
 }
 
 // ───────────── Sekmeler ─────────────
@@ -48,17 +52,31 @@ for (const b of document.querySelectorAll("[data-sekme]")) b.addEventListener("c
 
 // ───────────── Bugün ─────────────
 
+/**
+ * Üstteki kayıt durumu (ajanın tepsiye verdiği durum). Yeni ajan oturum bitişini (`giris`), sunucunun
+ * reddini (`sorun`), bekleyen kayıt sayısını ve saat sapmasını da verir; eski ajanda bu alanlar yoktur.
+ */
 function kayitDurumu(s) {
   const k = $("kayit");
-  k.className = "kayit";
-  if (!s) return ($("kayit-metni").textContent = t("Ajan servisi çalışmıyor"));
-  if (!s.toplaniyor) return ($("kayit-metni").textContent = t("Kayıt yapılmıyor"));
-  if (!s.sunucuya_bagli) {
-    k.classList.add("cevrimdisi");
-    return ($("kayit-metni").textContent = t("Çevrimdışı — kayıtlar cihazda bekliyor"));
+  const yaz = (metin, sinif = null, aciklama = "") => {
+    k.className = sinif ? `kayit ${sinif}` : "kayit";
+    k.title = aciklama;
+    $("kayit-metni").textContent = metin;
+  };
+  if (!s) return yaz(t("GTTS servisi çalışmıyor"), null, t("GTTS servisine ulaşılamadı; bilgisayarı yeniden başlatmayı dene, sürerse Sorun bildir."));
+  if (!s.toplaniyor) return yaz(t("Kayıt yapılmıyor"));
+  const bekleyen = Number(s.bekleyen) || 0;
+  const birikiyor = bekleyen ? t("{n} kayıt bilgisayarında bekliyor.", { n: bekleyen }) : t("Kayıtların bilgisayarında bekliyor.");
+  if (s.giris) return yaz(t("Yeniden giriş gerekiyor"), "cevrimdisi", `${t("GTTS oturumun sona erdi; tepsideki GTTS simgesinden yeniden giriş yap.")} ${birikiyor}`);
+  if (s.sorun) return yaz(t("Sunucu kayıtları kabul etmiyor"), "cevrimdisi", `${t(s.sorun)} ${birikiyor}`);
+  if (!s.sunucuya_bagli) return yaz(t("Çevrimdışı — kayıtlar cihazda bekliyor"), "cevrimdisi", birikiyor);
+  if (s.saat_farki_sn) {
+    const n = Math.max(1, Math.round(Math.abs(s.saat_farki_sn) / 60));
+    return yaz(t("Bilgisayar saati yanlış"), "cevrimdisi", s.saat_farki_sn > 0
+      ? t("Bilgisayarının saati sunucudan {n} dk ileride; saat ayarını kontrol et.", { n })
+      : t("Bilgisayarının saati sunucudan {n} dk geride; saat ayarını kontrol et.", { n }));
   }
-  k.classList.add("acik");
-  $("kayit-metni").textContent = t("Kayıt yapılıyor");
+  yaz(t("Kayıt yapılıyor"), "acik");
 }
 
 async function yenileBugun() {
@@ -66,11 +84,15 @@ async function yenileBugun() {
   kayitDurumu(s);
   $("basla").hidden = !(s && s.sahiplik === "KISISEL" && !s.toplaniyor);
 
+  const toplantiDurumu = toplantiDugmesiniYenile();
   const r = await api("GET", "/agent/day/bugun/summary");
   if (r.durum !== 200) {
-    $("hata").textContent = hata(r, "Gün özeti alınamadı.");
+    // Önceki değerler ekranda kalır; "Son güncelleme" ne zamandan kaldıklarını söyler.
+    durumYaz(r, "Gün özeti alınamadı.");
+    if (!$("tarih").textContent) $("tarih").textContent = tarihMetni(bugun);
   } else {
-    $("hata").textContent = "";
+    durumYaz(null);
+    $("guncelleme").textContent = t("Son güncelleme {s}", { s: saatMetni(new Date().toISOString()) });
     const o = r.govde.ozet;
     $("tarih").textContent = tarihMetni(o.tarih) + (GUN[o.gun_durumu] ? ` · ${t(GUN[o.gun_durumu])}` : "");
     $("net").textContent = sure(o.net_calisma_sn);
@@ -95,58 +117,139 @@ async function yenileBugun() {
     $("plan-uyari").hidden = !(!r.govde.plan_girildi && !r.govde.gun_kapandi && o.gun_durumu === "NORMAL" && o.gelis);
   }
 
-  // Bugünkü toplantılar (iptal edilmemiş, reddedilmemiş).
+  // Bugünkü toplantılar (iptal edilmemiş, reddedilmemiş). Alınamazsa son alınan liste kalır; hiç
+  // alınamadıysa "toplantı yok" denmez.
   const liste0 = await toplantilariAl();
   const bugunkuler = (liste0 ?? []).filter((m) => !m.iptal && m.yanitim !== "KATILMIYOR" && yerelGun(m.baslangic) === bugun);
   $("bugun-toplantilar").replaceChildren(
-    ...(bugunkuler.length
-      ? bugunkuler.map((m) =>
-          el("div", { class: "satir" },
-            el("span", { class: "sure" }, `${saatMetni(m.baslangic)}–${saatMetni(m.bitis)}`),
-            el("span", { class: "baslik" }, m.baslik ?? t("Toplantı")),
-            m.yanitim === "BEKLIYOR" ? el("span", { class: "etiket uyari" }, t("yanıt bekliyor")) : null))
-      : [el("div", { class: "bos" }, t("Bugün planlı toplantı yok."))]),
+    ...(liste0 === null
+      ? [el("div", { class: "bos" }, t("Toplantılar alınamadı."))]
+      : bugunkuler.length
+        ? bugunkuler.map((m) =>
+            el("div", { class: "satir" },
+              el("span", { class: "sure" }, `${saatMetni(m.baslangic)}–${saatMetni(m.bitis)}`),
+              el("span", { class: "baslik" }, m.baslik ? ham(m.baslik) : t("Toplantı")),
+              m.yanitim === "BEKLIYOR" ? el("span", { class: "etiket uyari" }, t("yanıt bekliyor")) : null))
+        : [el("div", { class: "bos" }, t("Bugün planlı toplantı yok."))]),
   );
 
-  await isleriYukle();
-  $("guncelleme").textContent = t("Son güncelleme {s}", { s: saatMetni(new Date().toISOString()) });
+  await Promise.all([isleriYukle(), toplantiDurumu]);
+}
+
+/**
+ * "Toplantıya giriyorum" / "Toplantı bitti": pencere açıkken de güncel kalsın diye açık toplantı
+ * sunucudan okunur (GET /agent/meeting). Okunamazsa tepsinin pencereyi açarken verdiği değer kalır.
+ */
+async function toplantiDugmesiniYenile() {
+  const r = await api("GET", "/agent/meeting");
+  if (r.durum !== 200 || !r.govde || !("toplanti" in r.govde)) return;
+  const m = r.govde.toplanti;
+  const b = $("toplanti-dugme");
+  b.textContent = m ? t("Toplantı bitti") : t("Toplantıya giriyorum");
+  b.title = m ? t("Toplantı başlangıcı: {s}", { s: saatMetni(m.baslangic) }) : "";
 }
 
 // ───────────── Günlük işlerim ─────────────
 // Sabah planındaki işler madde madde (yöneticinin atadıkları önce). Yapılan iş tıklanınca hemen
 // işaretlenir: sunucu göreve ve akşam raporuna yazar; gün kapanana kadar geri alınabilir.
+// Zamanlayıcı da buradan: ▶ "şu an bunun üzerindeyim" (PUT /agent/timer), bilgisayar başında geçen süre
+// o işe yazılır; çalışan iş vurgulu ve Durdur düğmeli. Çalışan iş yapıldı işaretlenince ya da gün
+// kapanınca sunucu zamanlayıcıyı durdurur (liste yanıttan yeniden çizilir). Yeni iş alttaki alandan
+// eklenir (POST …/work); kendi açtığın işin adı değiştirilir ya da iş iptal edilir (⋯).
 
-let isIstekleri = 0; // işaretleme sürerken 30 sn'lik yenileme listeyi eski hâliyle çizmesin
+let isIstekleri = 0; // bir işlem sürerken 30 sn'lik yenileme listeyi eski hâliyle çizmesin
+let sonIsler = null; // son alınan liste: sunucuya ulaşılamayınca o gösterilir
+let calisanYerel = null; // calisan_gorev_id vermeyen sunucuda son başlatılan iş
+// İşlem sürerken ya da bir işin adı düzenlenirken liste yeniden çizilmez (düzenleme kapanınca yenilenir).
+const cizilebilir = () => !isIstekleri && !$("isler").querySelector(".duzenleniyor");
 
 async function isleriYukle() {
   const r = await api("GET", "/agent/day/bugun/work");
-  if (isIstekleri) return;
-  if (r.durum === 0 && $("isler").childElementCount) return; // çevrimdışı: son liste kalsın
-  isleriCiz(r);
+  if (!cizilebilir()) return;
+  if (r.durum === 200) {
+    sonIsler = r.govde;
+    return isleriCiz(r.govde);
+  }
+  durumYaz(r, "İşler alınamadı.");
+  if (sonIsler) return isleriCiz(sonIsler); // son liste kalsın (düğmeler yeniden etkin)
+  for (const id of ["is-sayac", "is-ekle-alani", "is-ipucu"]) $(id).hidden = true;
+  $("isler").replaceChildren(el("div", { class: "bos" }, hata(r, "İşler alınamadı.")));
 }
 
-function isleriCiz(r) {
+function isleriCiz(w) {
   const liste = $("isler");
-  const w = r.durum === 200 ? r.govde : null;
-  $("is-sayac").hidden = !w?.isler.length;
-  $("is-ekle").hidden = !w?.plan_girildi || w.gun_kapali;
-  if (!w) return liste.replaceChildren(el("div", { class: "bos" }, hata(r, "İşler alınamadı.")));
+  const acik = w.plan_girildi && !w.gun_kapali;
+  $("is-sayac").hidden = !w.isler.length;
+  $("is-ekle-alani").hidden = !acik;
   if (!w.plan_girildi) {
+    $("is-ipucu").hidden = true;
     const b = el("button", { class: "ana" }, "İşlerimi gir");
     b.addEventListener("click", () => sonuc({ ac: "plan" }));
     return liste.replaceChildren(el("div", { class: "bos" }, t("Bugünkü işlerini sabah planında madde madde gir; burada yaptıkça işaretlersin."), el("br"), b));
   }
   const yapilan = w.isler.filter((i) => i.tamamlandi).length;
   $("is-sayac").textContent = t("{a}/{b} yapıldı", { a: yapilan, b: w.isler.length });
-  liste.replaceChildren(...w.isler.map((i) => {
-    const kutu = el("input", { type: "checkbox", checked: i.tamamlandi, disabled: w.gun_kapali });
-    kutu.addEventListener("change", () => isaretle(i, kutu));
-    return el("label", { class: i.tamamlandi ? "satir yapildi" : "satir", title: i.tamamlanma_zamani ? t("{s} yapıldı", { s: saatMetni(i.tamamlanma_zamani) }) : null },
-      kutu,
-      el("span", { class: "baslik" }, i.baslik),
-      i.atandi ? el("span", { class: "etiket" }, t("{ad} atadı", { ad: i.atayan?.ad_soyad ?? t("Yönetici") })) : null);
-  }));
-  if (w.gun_kapali) liste.append(el("div", { class: "bos" }, t("Gün kapandı; işaretler değişmez.")));
+  const calisan = w.gun_kapali ? null : "calisan_gorev_id" in w ? w.calisan_gorev_id : calisanYerel;
+  const satirlar = w.isler.map((i) => isSatiri(i, w, calisan));
+  // Zamanlayıcı bu listede olmayan bir işte çalışıyorsa (ör. plandan çıkarılan iş) yine durdurulabilsin.
+  if (calisan && !w.isler.some((i) => i.task_id === calisan && !i.tamamlandi)) {
+    satirlar.push(el("div", { class: "satir calisiyor" },
+      el("span", { class: "baslik" }, t("Zamanlayıcı bu listede olmayan bir işte çalışıyor.")),
+      zamanDugmesi(null)));
+  }
+  if (!w.isler.length && !w.gun_kapali) satirlar.push(el("div", { class: "bos" }, t("Listede iş kalmadı; aşağıdan yenisini ekleyebilirsin.")));
+  if (w.gun_kapali) satirlar.push(el("div", { class: "bos" }, t("Gün kapandı; işaretler değişmez.")));
+  liste.replaceChildren(...satirlar);
+  $("is-ipucu").hidden = !acik || !!calisan || !w.isler.some((i) => !i.tamamlandi);
+  $("is-ipucu").textContent = t("Şu an üzerinde çalıştığın işin ▶ düğmesine bas: bilgisayar başında geçen süre o işe yazılır.");
+}
+
+function isSatiri(i, w, calisan) {
+  const kutu = el("input", { type: "checkbox", checked: i.tamamlandi, disabled: w.gun_kapali });
+  kutu.addEventListener("change", () => isaretle(i, kutu));
+  const calisiyor = !i.tamamlandi && i.task_id === calisan;
+  const satir = el("div", {
+    class: `satir${i.tamamlandi ? " yapildi" : ""}${calisiyor ? " calisiyor" : ""}`,
+    title: i.tamamlanma_zamani ? t("{s} yapıldı", { s: saatMetni(i.tamamlanma_zamani) }) : null,
+  },
+    el("label", { class: "is-kutu" }, kutu,
+      el("span", { class: "baslik" }, el("span", { class: "ad" }, ham(i.baslik)),
+        i.atandi ? el("small", {}, t("{ad} atadı", { ad: i.atayan?.ad_soyad ?? t("Yönetici") })) : null,
+        calisiyor ? el("small", { class: "zaman-notu" }, t("Zamanlayıcı bu işte: süre buraya yazılıyor")) : null)));
+  if (w.gun_kapali || i.tamamlandi) return satir;
+  satir.append(zamanDugmesi(calisiyor ? null : i.task_id));
+  if (i.kendi) {
+    const d = el("button", { type: "button", class: "kucuk simge", title: "Adını değiştir ya da iptal et", "aria-label": "Adını değiştir ya da iptal et" }, "⋯");
+    // Düzenleme kapanınca liste yenilenir (açıkken başka satırda yapılan değişiklikler de gelsin).
+    d.addEventListener("click", () => isDuzenle(satir, { id: i.task_id, baslik: i.baslik }, () => isleriYukle()));
+    satir.append(d);
+  }
+  return satir;
+}
+
+/** ▶ (bu işte başlat ya da bu işe geç) ya da Durdur (taskId null). */
+function zamanDugmesi(taskId) {
+  const b = taskId
+    ? el("button", { type: "button", class: "kucuk simge zaman", title: "Başla: şu an bunun üzerindeyim", "aria-label": "Başla: şu an bunun üzerindeyim" }, "▶")
+    : el("button", { type: "button", class: "kucuk zaman", title: "Zamanlayıcıyı durdur" }, "■ ", t("Durdur"));
+  b.addEventListener("click", () => zamanlayici(taskId));
+  return b;
+}
+
+async function zamanlayici(taskId) {
+  const dugmeler = [...$("isler").querySelectorAll("button.zaman")];
+  for (const b of dugmeler) b.disabled = true;
+  isIstekleri++;
+  const r = await api("PUT", "/agent/timer", { event_uuid: crypto.randomUUID(), task_id: taskId, cihaz_zamani: new Date().toISOString() });
+  isIstekleri--;
+  // Liste yeniden çizilemezse (başka işlem ya da düzenleme sürüyor) düğmeler kilitli kalmasın.
+  for (const b of dugmeler) b.disabled = false;
+  if (r.durum === 200) {
+    calisanYerel = taskId;
+    durumYaz(null);
+  } else durumYaz(r, "Zamanlayıcı değiştirilemedi.");
+  // Çalışan iş sunucudan okunur (yanıt yalnızca "alındı" der); okunamazsa son liste yeniden çizilir.
+  await isleriYukle();
 }
 
 async function isaretle(is, kutu) {
@@ -157,19 +260,50 @@ async function isaretle(is, kutu) {
   const r = await api("PUT", `/agent/day/bugun/work/${is.task_id}`, { tamamlandi: kutu.checked });
   isIstekleri--;
   if (r.durum === 200) {
-    $("hata").textContent = "";
-    if (!isIstekleri) isleriCiz(r);
+    durumYaz(null);
+    sonIsler = r.govde;
+    if (cizilebilir()) isleriCiz(r.govde);
     return;
   }
   kutu.checked = !kutu.checked;
   satir.classList.toggle("yapildi", kutu.checked);
   kutu.disabled = false;
-  $("hata").textContent = hata(r, "İş işaretlenemedi.");
+  durumYaz(r, "İş işaretlenemedi.");
 }
+
+// Hızlı ekleme: Enter ya da Ekle. Alan hemen boşalır ve istek bitene kadar kilitlenir (çift Enter iki iş
+// açmasın); eklenemezse yazılan geri gelir.
+async function isEkle() {
+  const giris = $("yeni-is");
+  const baslik = giris.value.trim();
+  if (!baslik || giris.disabled) return;
+  giris.value = "";
+  giris.disabled = $("yeni-is-ekle").disabled = true;
+  isIstekleri++;
+  const r = await api("POST", "/agent/day/bugun/work", { baslik });
+  isIstekleri--;
+  giris.disabled = $("yeni-is-ekle").disabled = false;
+  if (r.durum === 200 || r.durum === 201) {
+    durumYaz(null);
+    sonIsler = r.govde;
+    if (cizilebilir()) isleriCiz(r.govde);
+  } else {
+    if (!giris.value) giris.value = baslik;
+    durumYaz(r, "İş eklenemedi.");
+  }
+  giris.focus();
+}
+$("yeni-is").addEventListener("keydown", (e) => {
+  if (e.key !== "Enter" || e.isComposing) return;
+  e.preventDefault();
+  isEkle();
+});
+$("yeni-is-ekle").addEventListener("click", isEkle);
 
 // ───────────── Bildirim çanı ─────────────
 // Son 30 günün bildirimleri; okunmamışlar mavi noktalı. Tıklanan bildirim okundu sayılır (tepside de bir
-// daha gösterilmez). Rozet okunmamış sayısıdır; pencere açıkken 30 sn'de bir yenilenir.
+// daha gösterilmez); bağlantısı bu pencerede bir sekmeye karşılık geliyorsa o sekme açılır. Rozet
+// okunmamış sayısıdır; pencere açıkken 30 sn'de bir yenilenir.
 
 const can = $("can");
 const canPaneli = $("can-paneli");
@@ -191,6 +325,32 @@ function rozetGuncelle(n) {
   $("can-hepsi").hidden = !n;
 }
 
+/**
+ * Bildirimin bu pencerede açacağı yer (`baglanti.ekran`, sunucunun yazdığı): toplantı → Toplantılar,
+ * izin → İzinler, geçmiş ya da düzeltme → Geçmiş (tarih varsa o gün), görev → Bugün. Yöneticiye ve
+ * İK'ya giden istisna ve tatil takvimi bildirimlerinin ekranı paneldedir: yalnızca okundu sayılır.
+ */
+function bildirimHedefi(b) {
+  const ekran = typeof b?.ekran === "string" ? b.ekran : "";
+  if (ekran.startsWith("toplanti")) return { sekme: "toplantilar", toplanti: typeof b.toplanti_id === "string" ? b.toplanti_id : null };
+  if (ekran.startsWith("izin")) return { sekme: "izinler" };
+  if (ekran.startsWith("gecmis") || ekran.startsWith("duzeltme")) {
+    return { sekme: "gecmis", tarih: /^\d{4}-\d{2}-\d{2}$/.test(String(b.tarih ?? "")) ? b.tarih : null };
+  }
+  if (ekran.startsWith("gorev") || ekran === "bugun") return { sekme: "bugun" };
+  return null;
+}
+
+function bildirimeGit(h) {
+  canAc(false);
+  if (h.tarih && h.tarih <= bugun) {
+    ay = h.tarih.slice(0, 7);
+    seciliGun = h.tarih;
+  }
+  vurgulanacakToplanti = h.toplanti ?? null;
+  sekmeAc(h.sekme);
+}
+
 function canCiz() {
   const liste = $("can-liste");
   if (!canVerisi) return;
@@ -199,12 +359,28 @@ function canCiz() {
     return;
   }
   liste.replaceChildren(...canVerisi.bildirimler.map((n) => {
-    const oge = el("div", { class: `can-oge${n.okundu ? "" : " okunmadi"}`, title: n.okundu ? "" : t("Okundu saymak için tıkla") },
+    const hedef = bildirimHedefi(n.baglanti);
+    const oge = el("div", {
+      class: `can-oge${n.okundu ? "" : " okunmadi"}${hedef ? " baglantili" : ""}`,
+      title: hedef ? t("Açmak için tıkla") : n.okundu ? null : t("Okundu saymak için tıkla"),
+    },
       el("span", { class: "isaret" }),
-      el("strong", {}, n.baslik),
+      el("strong", {}, ham(n.baslik)),
       el("time", { datetime: n.olusturma, title: `${tarihMetni(yerelGun(n.olusturma))} ${saatMetni(n.olusturma)}` }, zamanMetni(n.olusturma)),
-      n.govde ? el("p", {}, n.govde) : null);
-    if (!n.okundu) oge.addEventListener("click", () => okunduSay({ idler: [n.id] }));
+      n.govde ? el("p", {}, ham(n.govde)) : null);
+    if (hedef || !n.okundu) {
+      oge.tabIndex = 0;
+      oge.setAttribute("role", "button");
+      oge.addEventListener("click", () => {
+        if (!n.okundu) okunduSay({ idler: [n.id] });
+        if (hedef) bildirimeGit(hedef);
+      });
+      oge.addEventListener("keydown", (e) => {
+        if (e.key !== "Enter" && e.key !== " ") return;
+        e.preventDefault();
+        oge.click();
+      });
+    }
     return oge;
   }));
 }
@@ -212,7 +388,8 @@ function canCiz() {
 async function canYukle() {
   const r = await api("GET", "/agent/notifications/inbox");
   if (r.durum !== 200) {
-    if (!canPaneli.hidden) $("can-liste").replaceChildren(el("p", { class: "hata" }, hata(r, "Bildirimler yüklenemedi.")));
+    // Alınamadı: eldeki liste kalır; hiç yoksa panelde hata görünür.
+    if (!canPaneli.hidden && !canVerisi) $("can-liste").replaceChildren(el("p", { class: "hata" }, hata(r, "Bildirimler yüklenemedi.")));
     return;
   }
   canVerisi = r.govde;
@@ -259,16 +436,26 @@ $("ay-geri").addEventListener("click", () => ((ay = ayKaydir(ay, -1)), yukleGecm
 $("ay-ileri").addEventListener("click", () => ((ay = ayKaydir(ay, 1)), yukleGecmis()));
 
 const kpi = (deger, etiket, sinif = "") => el("div", { class: `kpi ${sinif}` }, el("b", {}, deger), el("span", {}, etiket));
+let gosterilenAy = null; // takvimde çizili ay
 
 async function yukleGecmis() {
-  $("ay-adi").textContent = ayAdi(ay);
-  $("ay-ileri").disabled = ay >= bugun.slice(0, 7);
-  const r = await api("GET", `/agent/history?ay=${ay}`);
+  const istenen = ay;
+  $("ay-adi").textContent = ayAdi(istenen);
+  $("ay-ileri").disabled = istenen >= bugun.slice(0, 7);
+  const r = await api("GET", `/agent/history?ay=${istenen}`);
+  if (istenen !== ay) return; // bu arada başka bir aya geçildi
   if (r.durum !== 200) {
-    $("hata").textContent = hata(r, "Geçmiş alınamadı.");
+    durumYaz(r, "Geçmiş alınamadı.");
+    // Aynı ay yenilenemediyse eldeki kalır; başka bir ayın takvimi bu ayın adıyla görünmesin.
+    if (gosterilenAy !== istenen) {
+      $("kpiler").replaceChildren();
+      $("takvim").replaceChildren();
+      $("gun-detay").replaceChildren(el("div", { class: "bos" }, hata(r, "Geçmiş alınamadı.")));
+    }
     return;
   }
-  $("hata").textContent = "";
+  durumYaz(null);
+  gosterilenAy = istenen;
   const { gunler, toplam: top } = r.govde;
   $("kpiler").replaceChildren(
     kpi(`${top.gelinen_gun} / ${top.is_gunu}`, top.izinli_gun ? t("gelinen iş günü · {n} gün izin", { n: top.izinli_gun }) : t("gelinen iş günü")),
@@ -302,7 +489,7 @@ async function yukleGecmis() {
     hucreler.push(h);
   }
   $("takvim").replaceChildren(...hucreler);
-  $("gun-detay").replaceChildren(el("div", { class: "bos" }, t("Ayrıntı için bir güne tıklayın. Geliş ya da çıkış yanlışsa oradan düzeltme isteyebilirsiniz.")));
+  $("gun-detay").replaceChildren(el("div", { class: "bos" }, t("Ayrıntı için bir güne tıkla. Geliş ya da çıkış yanlışsa oradan düzeltme isteyebilirsin.")));
   const secilecek = hucreler.find((h) => h.dataset?.tarih === seciliGun && !h.disabled);
   if (secilecek) secilecek.click();
 }
@@ -322,8 +509,8 @@ function gunOzeti(g) {
 function gunDetayi(g) {
   const alan = (etiket, deger) => el("div", {}, el("span", {}, etiket), deger);
   const notlar = [];
-  if (g.gec_dk) notlar.push(t("{n} dk geç geldiniz", { n: g.gec_dk }));
-  if (g.erken_dk) notlar.push(t("{n} dk erken çıktınız", { n: g.erken_dk }));
+  if (g.gec_dk) notlar.push(t("{n} dk geç geldin", { n: g.gec_dk }));
+  if (g.erken_dk) notlar.push(t("{n} dk erken çıktın", { n: g.erken_dk }));
   if (g.devamsiz) notlar.push(t("Gelinmedi (izin ya da rapor girilmemiş)"));
   if (GUN[g.gun_durumu]) notlar.push(t(GUN[g.gun_durumu]));
   const dz = g.duzeltme;
@@ -386,17 +573,17 @@ function duzeltmeFormu(g) {
     el("label", { class: "genis" }, t("Gerekçe"), gerekce),
     hataAlani,
     el("div", { class: "dugmeler genis" }, vazgec, gonder),
-    el("p", { class: "sure genis" }, t("Talep yöneticinize gider; onaylanınca bu günün gecikme ve devamsızlık bilgisi yeni saatlere göre hesaplanır. Ajanın kaydı silinmez.")));
+    el("p", { class: "sure genis" }, t("Talep yöneticine gider; onaylanınca bu günün gecikme ve devamsızlık bilgisi yeni saatlere göre hesaplanır. Bilgisayarın tuttuğu ilk kayıt silinmez.")));
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
     hataAlani.textContent = "";
     const yeniGelis = gelis.value && gelis.value !== eskiGelis ? isGunuAni(g.tarih, gelis.value) : null;
     const yeniCikis = cikis.value && cikis.value !== eskiCikis ? isGunuAni(g.tarih, cikis.value) : null;
-    if (!yeniGelis && !yeniCikis) return (hataAlani.textContent = t("Değiştirmek istediğiniz geliş ya da çıkış saatini girin."));
+    if (!yeniGelis && !yeniCikis) return (hataAlani.textContent = t("Değiştirmek istediğin geliş ya da çıkış saatini gir."));
     const sonGelis = yeniGelis ?? (g.gelis ? new Date(g.gelis) : null);
     const sonCikis = yeniCikis ?? (eskiCikis ? new Date(g.cikis) : null);
     if (sonGelis && sonCikis && sonCikis <= sonGelis) return (hataAlani.textContent = t("Çıkış gelişten sonra olmalı."));
-    if (!gerekce.value.trim()) return (hataAlani.textContent = t("Gerekçe yazın; yöneticiniz buna göre karar verir."));
+    if (!gerekce.value.trim()) return (hataAlani.textContent = t("Gerekçe yaz; yöneticin buna göre karar verir."));
     gonder.disabled = true;
     const r = await api("POST", "/agent/corrections", {
       tarih: g.tarih,
@@ -419,8 +606,11 @@ const yerelGun = (iso) => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 };
 const YANIT = { KATILIYOR: "katılıyor", KATILMIYOR: "katılmıyor", BEKLIYOR: "yanıt bekleniyor" };
+/** Planlı toplantıya en fazla davetli (sunucu sınırı). */
+const EN_FAZLA_DAVETLI = 50;
 
 let toplantilar = null;
+let vurgulanacakToplanti = null; // bildirimden gelindiyse o toplantının kartı vurgulanır
 async function toplantilariAl() {
   const r = await api("GET", "/agent/meetings");
   if (r.durum !== 200) return toplantilar;
@@ -445,8 +635,14 @@ async function yukleToplantilar() {
       son = g;
       ogeler.push(toplantiKarti(m));
     }
-    $("toplanti-listesi").replaceChildren(...(ogeler.length ? ogeler : [el("div", { class: "bos" }, t("Yaklaşan toplantı yok. Sağdan yeni bir toplantı planlayabilirsiniz."))]));
+    $("toplanti-listesi").replaceChildren(...(ogeler.length ? ogeler : [el("div", { class: "bos" }, t("Yaklaşan toplantı yok. Sağdan yeni bir toplantı planlayabilirsin."))]));
+    const kart = [...$("toplanti-listesi").querySelectorAll(".toplanti")].find((k) => k.dataset.id === vurgulanacakToplanti);
+    if (kart) {
+      kart.classList.add("vurgu");
+      kart.scrollIntoView({ block: "center" });
+    }
   }
+  vurgulanacakToplanti = null;
   formuHazirla();
   yukleEkyp();
 }
@@ -512,7 +708,7 @@ function toplantiKarti(m) {
   const katilan = m.katilimcilar.filter((k) => k.yanit === "KATILIYOR").length;
   const kisiler = m.katilimcilar.map((k) => `${k.ad_soyad ?? "?"} (${t(YANIT[k.yanit])})`).join("\n");
   const kim = m.ben_duzenleyen
-    ? t("Siz düzenliyorsunuz · {n} davetli, {k} katılıyor", { n: m.katilimcilar.length, k: katilan })
+    ? t("Sen düzenliyorsun · {n} davetli, {k} katılıyor", { n: m.katilimcilar.length, k: katilan })
     : t("Düzenleyen: {ad} · {n} kişi", { ad: m.duzenleyen.ad_soyad ?? "?", n: m.katilimcilar.length + 1 });
   const dugmeler = el("div", { class: "dugmeler" });
   const durum = el("span", { class: "hata" });
@@ -523,7 +719,7 @@ function toplantiKarti(m) {
         // İki adımlı onay (tarayıcı iletişim kutusu yok).
         if (!iptal.dataset.emin) {
           iptal.dataset.emin = "1";
-          iptal.textContent = t("Emin misiniz? İptal et");
+          iptal.textContent = t("Emin misin? İptal et");
           return;
         }
         iptal.disabled = true;
@@ -546,9 +742,9 @@ function toplantiKarti(m) {
     }
   }
   const sinif = m.iptal ? "iptal" : !m.ben_duzenleyen && m.yanitim === "BEKLIYOR" ? "davet" : "";
-  return el("div", { class: `toplanti ${sinif}` },
+  return el("div", { class: `toplanti ${sinif}`, "data-id": m.id },
     el("div", { class: "ust-satir" },
-      el("strong", {}, m.baslik ?? t("Toplantı")),
+      el("strong", {}, m.baslik ? ham(m.baslik) : t("Toplantı")),
       el("span", { class: "saat" }, `${saatMetni(m.baslangic)}–${saatMetni(m.bitis)}`)),
     el("p", { class: "kim", title: kisiler }, m.iptal ? t("İptal edildi") : kim),
     dugmeler.childElementCount ? dugmeler : null,
@@ -558,9 +754,11 @@ function toplantiKarti(m) {
 // Yeni toplantı formu
 let kisiler = null;
 const secili = new Set();
+const saatDegeri = (dk) => `${String(Math.floor(dk / 60)).padStart(2, "0")}:${String(dk % 60).padStart(2, "0")}`;
 async function formuHazirla() {
   if (!$("t-gun").options.length) {
-    // 30 gün; saat 17:00'den sonra varsayılan yarın.
+    // 30 gün; saatler 07:00–20:00 (15 dk). Varsayılan: en az 15 dk sonraki ilk yarım saat, listenin
+    // içinde kalacak biçimde (sabah 07:00'den önce 07:00); 17:00'den sonra yarın 10:00.
     for (let i = 0; i < 30; i++) {
       const d = new Date();
       d.setDate(d.getDate() + i);
@@ -568,16 +766,16 @@ async function formuHazirla() {
       $("t-gun").append(el("option", { value: gun }, i === 0 ? `${t("Bugün")} · ${gunMetni(d)}` : i === 1 ? `${t("Yarın")} · ${gunMetni(d)}` : gunMetni(d)));
     }
     for (let dk = 7 * 60; dk <= 20 * 60; dk += 15) {
-      const s = `${String(Math.floor(dk / 60)).padStart(2, "0")}:${String(dk % 60).padStart(2, "0")}`;
+      const s = saatDegeri(dk);
       $("t-saat").append(el("option", { value: s }, saatMetni(new Date(`2026-01-05T${s}:00`))));
     }
     const simdi = new Date();
-    const sonraki = Math.ceil((simdi.getHours() * 60 + simdi.getMinutes() + 15) / 30) * 30;
+    const sonraki = Math.max(7 * 60, Math.ceil((simdi.getHours() * 60 + simdi.getMinutes() + 15) / 30) * 30);
     if (sonraki > 17 * 60) {
       $("t-gun").selectedIndex = 1;
       $("t-saat").value = "10:00";
     } else {
-      $("t-saat").value = `${String(Math.floor(sonraki / 60)).padStart(2, "0")}:${String(sonraki % 60).padStart(2, "0")}`;
+      $("t-saat").value = saatDegeri(sonraki);
     }
   }
   if (kisiler === null) {
@@ -585,6 +783,12 @@ async function formuHazirla() {
     if (r.durum === 200) kisiler = r.govde.kisiler;
   }
   kisileriCiz();
+}
+
+/** Seçili sayısı ve sınır: sınıra gelince seçilmemiş kutular kilitlenir. */
+function seciliGuncelle() {
+  $("t-secili").textContent = secili.size ? t("{n}/{max} kişi seçildi", { n: secili.size, max: EN_FAZLA_DAVETLI }) : "";
+  for (const k of $("t-kisiler").querySelectorAll("input[type=checkbox]")) k.disabled = !k.checked && secili.size >= EN_FAZLA_DAVETLI;
 }
 
 function kisileriCiz() {
@@ -597,12 +801,13 @@ function kisileriCiz() {
           const kutu = el("input", { type: "checkbox", checked: secili.has(k.employee_id) });
           kutu.addEventListener("change", () => {
             kutu.checked ? secili.add(k.employee_id) : secili.delete(k.employee_id);
-            $("t-secili").textContent = secili.size ? t("{n} kişi seçildi", { n: secili.size }) : "";
+            seciliGuncelle();
           });
-          return el("label", {}, kutu, k.ad_soyad ?? k.eposta ?? "?", k.eposta ? el("small", {}, k.eposta) : null);
+          return el("label", {}, kutu, ham(k.ad_soyad ?? k.eposta ?? "?"), k.eposta ? el("small", {}, ham(k.eposta)) : null);
         })
       : [el("div", { class: "bos" }, t(kisiler === null ? "Kişi listesi alınamadı." : "Eşleşen kişi yok."))]),
   );
+  seciliGuncelle();
 }
 $("t-ara").addEventListener("input", kisileriCiz);
 
@@ -610,23 +815,29 @@ $("yeni-toplanti").addEventListener("submit", async (e) => {
   e.preventDefault();
   $("t-hata").textContent = "";
   $("t-tamam").textContent = "";
-  if (secili.size === 0) return ($("t-hata").textContent = t("En az bir katılımcı seçin."));
+  if (secili.size === 0) return ($("t-hata").textContent = t("En az bir katılımcı seç."));
   const baslangic = new Date(yerelAn($("t-gun").value, $("t-saat").value));
+  if (!$("t-gun").value || !$("t-saat").value || Number.isNaN(baslangic.getTime())) return ($("t-hata").textContent = t("Gün ve saat seç."));
   if (baslangic < new Date(Date.now() - 5 * 60_000)) return ($("t-hata").textContent = t("Geçmiş bir saate toplantı planlanamaz."));
   const bitis = new Date(baslangic.getTime() + Number($("t-sure").value) * 60_000);
+  // Düğme ne olursa olsun yeniden açılır (önceden bir hata düğmeyi kilitli bırakabiliyordu).
   $("t-planla").disabled = true;
-  const r = await api("POST", "/agent/meetings", {
-    baslik: $("t-baslik").value.trim() || null,
-    baslangic: baslangic.toISOString(),
-    bitis: bitis.toISOString(),
-    katilimcilar: [...secili],
-  });
-  $("t-planla").disabled = false;
+  let r;
+  try {
+    r = await api("POST", "/agent/meetings", {
+      baslik: $("t-baslik").value.trim() || null,
+      baslangic: baslangic.toISOString(),
+      bitis: bitis.toISOString(),
+      katilimcilar: [...secili],
+    });
+  } finally {
+    $("t-planla").disabled = false;
+  }
   if (r.durum !== 201) return ($("t-hata").textContent = hata(r, "Toplantı planlanamadı."));
   secili.clear();
   $("t-baslik").value = "";
   $("t-ara").value = "";
-  $("t-secili").textContent = "";
+  kisileriCiz();
   $("t-tamam").textContent = t("Planlandı; {n} kişiye davet gönderildi.", { n: r.govde.katilimcilar.length });
   yukleToplantilar();
 });
@@ -650,10 +861,12 @@ function aralik(bas, bit) {
 async function yukleIzinler() {
   const r = await api("GET", "/agent/leave");
   if (r.durum !== 200) {
-    $("hata").textContent = hata(r, "İzinler alınamadı.");
+    // Eldeki liste kalır; hiç alınamadıysa "talebin yok" denmez.
+    durumYaz(r, "İzinler alınamadı.");
+    if (!$("izin-listesi").childElementCount) $("izin-listesi").replaceChildren(el("div", { class: "bos" }, hata(r, "İzinler alınamadı.")));
     return;
   }
-  $("hata").textContent = "";
+  durumYaz(null);
   const { izinler, bakiye_gun, bakiye_sonrasi_gun } = r.govde;
   const bekleyen = izinler.filter((i) => i.durum === "BEKLIYOR").length;
   $("izin-kpi").replaceChildren(
@@ -671,7 +884,7 @@ async function yukleIzinler() {
             i.dusulen_gun ? el("span", { class: "sure" }, gunN(i.dusulen_gun)) : null,
             el("span", { class: `etiket ${sinif}` }, t(metin)));
         })
-      : [el("div", { class: "bos" }, t("Henüz izin talebiniz yok."))]),
+      : [el("div", { class: "bos" }, t("Henüz izin talebin yok."))]),
   );
 }
 
@@ -760,6 +973,7 @@ async function yukleAyarlar() {
     $("a-hata").textContent = t("Sunucuya ulaşılamadı; son bilinen ayarlar gösteriliyor.");
     return;
   }
+  $("a-hata").textContent = "";
   crmBilgisi = y.govde.crm;
   crmBilgisiYaz(crmBilgisi);
   if (y.degisti) {
@@ -793,7 +1007,7 @@ sessionStorage.removeItem("gtts.sekme");
 sekmeAc(yenidenYuklendi ?? (yukleyiciler[veri.sekme] ? veri.sekme : "bugun"));
 if (sessionStorage.getItem("gtts.kaydedildi")) {
   sessionStorage.removeItem("gtts.kaydedildi");
-  $("a-tamam").textContent = t("Ayarlar kaydedildi. Bütün cihazlarınızda geçerlidir.");
+  $("a-tamam").textContent = t("Ayarlar kaydedildi; bütün cihazlarında geçerli.");
 }
 if (etkin !== "bugun") yenileBugun();
 canYukle();
