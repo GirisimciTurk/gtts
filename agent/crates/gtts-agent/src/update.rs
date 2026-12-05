@@ -201,6 +201,9 @@ mod windows {
                  if ($s.Status -eq 'Valid') { [Console]::Out.Write($s.SignerCertificate.Subject) }",
             ])
             .env("GTTS_IMZA_DOSYASI", path)
+            // PowerShell 7'den başlatılınca (elle, CI) onun modül yolu Windows PowerShell 5.1'e geçer ve
+            // 5.1 güvenlik modülünü yükleyemez; değişken yokken 5.1 kendi varsayılan yolunu kullanır.
+            .env_remove("PSModulePath")
             .creation_flags(CREATE_NO_WINDOW)
             .output()
             .context("imza denetimi çalıştırılamadı")?;
