@@ -4,33 +4,58 @@
 <meta charset="utf-8">
 <title>Akşam raporu</title>
 <link rel="stylesheet" href="ortak.css">
+<style>
+  /* Satırdaki açılır liste sığmazsa alt satıra iner (uzun iş adları pencereyi genişletmesin). */
+  .rapor .satir { flex-wrap: wrap; }
+  .rapor .satir .baslik { flex: 1 1 150px; }
+  .rapor .satir input[type=text] { flex: 1 1 100%; box-sizing: border-box; }
+  .rapor section .alt { margin: -2px 0 6px; font-size: 12px; }
+</style>
 </head>
 <body>
   <div class="acilis" id="acilis" role="status"><img src="isaret.svg" alt="GTTS"><div class="acilis-cubuk"><span></span></div><p>Sunucuya bağlanılıyor…</p></div>
-  <h1>Günün raporu</h1>
+  <h1>Akşam raporu</h1>
   <p class="alt" id="tarih">…</p>
-  <div id="icerik"></div>
+  <div id="icerik" class="rapor"></div>
   <script type="module">
-    import { pencereVerisi, kapat, api, saatMetni, tarihMetni, sure, el, ekBolumu, t } from "./ortak.js";
+    import { pencereVerisi, kapat, api, saatMetni, tarihMetni, sure, el, ham, ekBolumu, t, hataMetni, escIslemi, ipucu } from "./ortak.js";
 
-    // Şartname v2 → Akşam raporu: ön doldurulmuş; planlı görevlere durum (Bloke ise neden),
-    // görevsiz ve açıklanmamış sürenin görevlere ya da kategorilere dağıtımı, yarın için not, onay.
+    // Şartname v2 → Akşam raporu: ön doldurulmuş; planlı işlere durum (Bloke ise neden), bir işe yazılmamış
+    // ve açıklanmamış sürenin işlere ya da kategorilere dağıtımı, yarın için not, onay. Onaydan önce özet
+    // gösterilir; yarım kalan rapor bilgisayarda taslak olarak saklanır (pencere kapanınca kaybolmaz).
     const veri = (await pencereVerisi()) ?? {};
     const q = new URLSearchParams(location.search);
     const tarih = q.get("tarih") ?? veri.tarih ?? "bugun";
+    const planaDon = q.get("donus") === "plan";
     const icerik = document.getElementById("icerik");
-    const hata = el("div", { class: "hata" });
-    const bitir = () => (q.get("donus") === "plan" ? (location.href = `plan.html?tarih=${q.get("plan") ?? "bugun"}`) : kapat());
+    const hata = el("div", { class: "hata", role: "alert" });
+    const bitir = () => (planaDon ? (location.href = `plan.html?tarih=${q.get("plan") ?? "bugun"}`) : kapat());
+    escIslemi(bitir);
 
+    const DUZELTME = "Sonradan bir yanlışlık fark edersen düzeltme isteyebilirsin: geliş ve çıkış saatleri için ana penceredeki Geçmiş sekmesinde o güne tıkla; işler ve süre dağılımı için GTTS panelindeki Bugünüm sayfasını kullan. Düzeltme yöneticinin onayına gider.";
     const KATEGORILER = [["MOLA", "Mola"], ["TOPLANTI", "Toplantı"], ["TELEFON", "Telefon görüşmesi"], ["BILGISAYAR_DISI", "Bilgisayar dışı iş"], ["DIGER", "Diğer"]];
     const aralik = (a) => `${saatMetni(a.baslangic)} – ${saatMetni(a.bitis)}`;
     const saniye = (a) => (new Date(a.bitis) - new Date(a.baslangic)) / 1000;
+    const eylemler = (...dugmeler) => el("div", { class: "eylemler" }, hata, el("div", { class: "dugmeler" }, ...dugmeler));
+
+    // ───────────── Taslak ─────────────
+    // Gün başına localStorage'da: { durum: {task_id: {v, s, neden}}, dagitim: {"bas|bit": v}, yarin: {v, s} }.
+    // `s`, taslak yazılırken sunucunun verdiği değerdir: sunucudaki değer o zamandan beri değiştiyse (ör. iş
+    // Günlük işlerim'de yapıldı işaretlendi) sunucunun değeri geçerli olur.
+    const TASLAK = "gtts.rapor.taslak.";
+    const taslakOku = (gun) => { try { return JSON.parse(localStorage.getItem(TASLAK + gun)) ?? null; } catch { return null; } };
+    const taslakSil = (gun) => { try { localStorage.removeItem(TASLAK + gun); } catch {} };
+    // 30 günden eski taslaklar silinir.
+    try {
+      const sinir = new Date(Date.now() - 30 * 86_400_000).toISOString().slice(0, 10);
+      for (const k of Object.keys(localStorage)) if (k.startsWith(TASLAK) && k.slice(TASLAK.length) < sinir) localStorage.removeItem(k);
+    } catch {}
 
     async function yukle() {
       const [r, g] = await Promise.all([api("GET", `/agent/day/${tarih}/report`), api("GET", "/agent/tasks")]);
       if (r.durum !== 200) {
-        icerik.replaceChildren(el("p", { class: "hata" }, r.govde?.hata ?? "Rapor yüklenemedi; ajan servisi çalışıyor mu?"),
-          el("div", { class: "dugmeler" }, el("button", { onclick: bitir }, "Kapat")));
+        hata.textContent = hataMetni(r, "Rapor yüklenemedi.");
+        icerik.replaceChildren(eylemler(el("button", { class: "ana", onclick: bitir }, "Kapat")));
         return;
       }
       ciz(r.govde, g.durum === 200 ? g.govde.gorevler : []);
@@ -39,64 +64,119 @@
     function ciz(rp, acikGorevler) {
       document.getElementById("tarih").textContent = tarihMetni(rp.tarih);
       if (rp.gun_kapali) {
-        icerik.replaceChildren(el("p", {}, "Bu günün raporu onaylandı. Değişiklik için düzeltme talebi açılır."),
-          el("div", { class: "dugmeler" }, el("button", { onclick: bitir }, "Kapat")));
+        taslakSil(rp.tarih);
+        icerik.replaceChildren(
+          el("p", {}, "Bu günün raporu onaylandı; gün kapandı."),
+          el("p", { class: "alt" }, DUZELTME),
+          eylemler(el("button", { class: "ana", onclick: bitir }, planaDon ? "Sabah planına geç" : "Kapat")));
         return;
       }
-      // Süre dağıtılabilecek görevler: planlılar, plan dışı çalışılanlar ve açık görevler.
-      const gorevler = new Map();
-      for (const t of [...rp.planli, ...rp.plan_disi]) gorevler.set(t.task_id, t.baslik);
-      for (const t of acikGorevler) gorevler.set(t.id, t.baslik);
-      const gorevSecenekleri = () => [...gorevler].map(([id, b]) => el("option", { value: `gorev:${id}` }, b));
+      const taslak = taslakOku(rp.tarih);
 
-      const durumlar = rp.planli.map((t) => {
-        const sec = el("select", {},
-          el("option", { value: "" }, "Durum seç…"),
+      // Süre dağıtılabilecek işler: planlılar, plan dışı çalışılanlar ve açık işler.
+      const gorevler = new Map();
+      for (const x of [...rp.planli, ...rp.plan_disi]) gorevler.set(x.task_id, x.baslik);
+      for (const x of acikGorevler) gorevler.set(x.id, x.baslik);
+      const gorevSecenekleri = () => [...gorevler].map(([id, b]) => el("option", { value: `gorev:${id}` }, ham(b)));
+
+      // Planlı işlerin durumu: yapıldı işaretlenenler "Tamamlandı", diğerleri "Devam ediyor" gelir.
+      const durumlar = rp.planli.map((x) => {
+        const sec = el("select", { "aria-label": t("Durum: {is}", { is: x.baslik }) },
           el("option", { value: "TAMAMLANDI" }, "Tamamlandı"),
           el("option", { value: "DEVAM" }, "Devam ediyor"),
           el("option", { value: "BLOKE" }, "Bloke"));
-        if (t.durum) sec.value = t.durum;
-        const neden = el("input", { type: "text", maxlength: "300", placeholder: "Neden bloke?", hidden: t.durum !== "BLOKE" });
-        neden.value = t.bloke_nedeni ?? "";
-        sec.addEventListener("change", () => { neden.hidden = sec.value !== "BLOKE"; });
-        return { t, sec, neden, satir: el("div", { class: "satir" }, el("span", { class: "baslik" }, t.baslik), el("span", { class: "sure" }, sure(t.sure_sn)), sec, neden) };
+        const neden = el("input", { type: "text", maxlength: "300", placeholder: "Neden bloke?", "aria-label": "Neden bloke?" });
+        const sunucu = x.durum ?? null;
+        const td = taslak?.durum?.[x.task_id];
+        const kullan = td && td.s === sunucu;
+        sec.value = (kullan ? td.v : sunucu) ?? "DEVAM";
+        if (!sec.value) sec.value = "DEVAM";
+        neden.value = (kullan && typeof td.neden === "string" ? td.neden : x.bloke_nedeni) ?? "";
+        neden.hidden = sec.value !== "BLOKE";
+        sec.addEventListener("change", () => {
+          neden.hidden = sec.value !== "BLOKE";
+          if (!neden.hidden) neden.focus();
+        });
+        return { x, sec, neden, sunucu, satir: el("div", { class: "satir" }, el("span", { class: "baslik" }, ham(x.baslik)), el("span", { class: "sure" }, sure(x.sure_sn)), sec, neden) };
       });
 
       const dagitim = (araliklar, bosEtiket, kategorili) => araliklar.map((a) => {
-        const sec = el("select", {}, el("option", { value: "" }, bosEtiket),
+        const sec = el("select", { "aria-label": aralik(a) }, el("option", { value: "" }, bosEtiket),
           kategorili ? el("optgroup", { label: "Kategori" }, KATEGORILER.map(([v, ad]) => el("option", { value: `kat:${v}` }, ad))) : null,
-          el("optgroup", { label: "Göreve yaz" }, gorevSecenekleri()));
+          gorevler.size ? el("optgroup", { label: "Bir işe yaz" }, gorevSecenekleri()) : null);
+        const onceki = taslak?.dagitim?.[`${a.baslangic}|${a.bitis}`];
+        if (onceki && [...sec.options].some((o) => o.value === onceki)) sec.value = onceki;
         return { a, sec, satir: el("div", { class: "satir" }, el("span", { class: "baslik" }, aralik(a)), el("span", { class: "sure" }, sure(saniye(a))), sec) };
       });
-      const gorevsiz = dagitim(rp.gorevsiz, "Görevsiz kalsın", false);
+      const gorevsiz = dagitim(rp.gorevsiz, "Bir işe yazılmasın", false);
       const aciklanmamis = dagitim(rp.aciklanmamis, "Açıklanmamış kalsın", true);
-      const saha = dagitim(rp.saha, "Saha (görevsiz)", false);
+      const saha = dagitim(rp.saha, "Saha süresi olarak kalsın", false);
 
-      const yarin = el("textarea", { maxlength: "500", placeholder: "Yarın için not (isteğe bağlı)" });
-      yarin.value = rp.yarin_notu ?? "";
+      // Yarın için not taslakta saklandığı için Esc uyarı vermez (data-taslak).
+      const yarin = el("textarea", { maxlength: "500", placeholder: "Yarın için not (isteğe bağlı)", "aria-label": "Yarın için not", "data-taslak": "1" });
+      const sunucuNotu = rp.yarin_notu ?? "";
+      yarin.value = taslak?.yarin && taslak.yarin.s === sunucuNotu ? String(taslak.yarin.v ?? "") : sunucuNotu;
+
+      const geriYuklendi = !!taslak;
+      function taslakKaydet() {
+        const v = {
+          durum: Object.fromEntries(durumlar.map((d) => [d.x.task_id, { v: d.sec.value, s: d.sunucu, neden: d.neden.value }])),
+          dagitim: Object.fromEntries([...gorevsiz, ...aciklanmamis, ...saha].filter((d) => d.sec.value).map((d) => [`${d.a.baslangic}|${d.a.bitis}`, d.sec.value])),
+          yarin: { v: yarin.value, s: sunucuNotu },
+        };
+        try { localStorage.setItem(TASLAK + rp.tarih, JSON.stringify(v)); } catch {}
+      }
 
       const bolum = (baslik, ...cocuklar) => el("section", {}, el("h2", {}, baslik), ...cocuklar);
       const parcalar = [];
-      parcalar.push(bolum("Planlanan görevler",
+      parcalar.push(bolum("Sabah planındaki işler",
         durumlar.length ? el("div", { class: "liste" }, durumlar.map((d) => d.satir)) : el("p", { class: "bos" }, "Bu gün için plan girilmemiş.")));
       if (rp.plan_disi.length) {
-        parcalar.push(bolum("Plan dışı çalışılan görevler", el("div", { class: "liste" },
-          rp.plan_disi.map((t) => el("div", { class: "satir" }, el("span", { class: "baslik" }, t.baslik), el("span", { class: "sure" }, sure(t.sure_sn)))))));
+        parcalar.push(bolum("Plan dışı çalışılan işler", el("div", { class: "liste" },
+          rp.plan_disi.map((x) => el("div", { class: "satir" }, el("span", { class: "baslik" }, ham(x.baslik)), el("span", { class: "sure" }, sure(x.sure_sn)))))));
       }
       parcalar.push(bolum(t("Toplantılar · {s}", { s: sure(rp.toplanti_sn) }),
-        rp.toplantilar.length ? el("div", { class: "liste" }, rp.toplantilar.map((t) => el("div", { class: "satir" }, el("span", { class: "baslik" }, aralik(t)), el("span", { class: "sure" }, sure(t.sure_sn)))))
+        rp.toplantilar.length ? el("div", { class: "liste" }, rp.toplantilar.map((m) => el("div", { class: "satir" }, el("span", { class: "baslik" }, aralik(m)), el("span", { class: "sure" }, sure(m.sure_sn)))))
           : el("p", { class: "bos" }, "Toplantı yok.")));
-      if (gorevsiz.length) parcalar.push(bolum(t("Görevsiz aktif süre · {s}", { s: sure(rp.gorevsiz_sn) }), el("div", { class: "liste" }, gorevsiz.map((d) => d.satir))));
-      if (aciklanmamis.length) parcalar.push(bolum(t("Açıklanmamış süre · {s}", { s: sure(rp.aciklanmamis_sn) }), el("div", { class: "liste" }, aciklanmamis.map((d) => d.satir))));
+      if (gorevsiz.length) {
+        parcalar.push(bolum(t("Bir işe yazılmamış çalışma · {s}", { s: sure(rp.gorevsiz_sn) }),
+          el("p", { class: "alt" }, "Bilgisayar başındaydın ama zamanlayıcı bir işte değildi; istersen bir işe yaz."),
+          el("div", { class: "liste" }, gorevsiz.map((d) => d.satir))));
+      }
+      if (aciklanmamis.length) {
+        parcalar.push(bolum(t("Açıklanmamış süre · {s}", { s: sure(rp.aciklanmamis_sn) }),
+          el("p", { class: "alt" }, "Bilgisayardan uzaktaydın; ne yaptığını seç."),
+          el("div", { class: "liste" }, aciklanmamis.map((d) => d.satir))));
+      }
       if (saha.length) parcalar.push(bolum("Saha", el("div", { class: "liste" }, saha.map((d) => d.satir))));
       parcalar.push(bolum("Yarın için", yarin));
 
-      const onayla = el("button", { class: "ana", onclick: async () => {
-        hata.textContent = "";
-        if (durumlar.some((d) => !d.sec.value)) { hata.textContent = t("Her planlı görev için bir durum seç."); return; }
-        if (durumlar.some((d) => d.sec.value === "BLOKE" && !d.neden.value.trim())) { hata.textContent = t("Bloke görevler için kısa bir neden yaz."); return; }
+      // Onaydan önce özet: kaç iş hangi durumda, ne kadar süre nereye yazıldı, yarın için not.
+      function ozetSatirlari() {
+        const say = { TAMAMLANDI: 0, DEVAM: 0, BLOKE: 0 };
+        for (const d of durumlar) say[d.sec.value]++;
+        let ise = 0, kategoriye = 0, kalan = 0;
+        for (const d of [...gorevsiz, ...aciklanmamis, ...saha]) {
+          const tur = d.sec.value.split(":")[0];
+          if (tur === "gorev") ise += saniye(d.a);
+          else if (tur === "kat") kategoriye += saniye(d.a);
+        }
+        for (const d of aciklanmamis) if (!d.sec.value) kalan += saniye(d.a);
+        const s = [];
+        if (!durumlar.length) s.push(t("Sabah planı girilmemiş."));
+        if (say.TAMAMLANDI) s.push(t("Tamamlandı: {n} iş", { n: say.TAMAMLANDI }));
+        if (say.DEVAM) s.push(t("Devam ediyor: {n} iş", { n: say.DEVAM }));
+        if (say.BLOKE) s.push(t("Bloke: {n} iş", { n: say.BLOKE }));
+        if (ise) s.push(t("Bir işe yazılan süre: {s}", { s: sure(ise) }));
+        if (kategoriye) s.push(t("Kategoriye yazılan süre: {s}", { s: sure(kategoriye) }));
+        if (kalan) s.push(t("Açıklanmamış kalan süre: {s}", { s: sure(kalan) }));
+        s.push(yarin.value.trim() ? t("Yarın için not yazıldı.") : t("Yarın için not yok."));
+        return s;
+      }
+
+      async function gonder() {
         const govde = {
-          durumlar: durumlar.map((d) => ({ task_id: d.t.task_id, durum: d.sec.value, ...(d.sec.value === "BLOKE" ? { bloke_nedeni: d.neden.value.trim() } : {}) })),
+          durumlar: durumlar.map((d) => ({ task_id: d.x.task_id, durum: d.sec.value, ...(d.sec.value === "BLOKE" ? { bloke_nedeni: d.neden.value.trim() } : {}) })),
           dagitimlar: [],
           siniflandirmalar: [],
         };
@@ -108,14 +188,69 @@
         if (yarin.value.trim()) govde.yarin_notu = yarin.value.trim();
         onayla.disabled = true;
         const r = await api("POST", `/agent/day/${rp.tarih}/close`, govde);
-        if (r.durum === 200) bitir();
-        else { onayla.disabled = false; hata.textContent = r.govde?.hata ?? t("Rapor kaydedilemedi."); }
+        if (r.durum !== 200) {
+          onayla.disabled = false;
+          hata.textContent = hataMetni(r, "Rapor kaydedilemedi.");
+          return;
+        }
+        taslakSil(rp.tarih);
+        bitti();
+      }
+
+      function onayKutusu() {
+        const geri = el("button", { type: "button" }, "Geri");
+        const evet = el("button", { type: "button", class: "ana" }, "Onayla ve günü kapat");
+        const kutu = el("div", { class: "kutu", role: "dialog", "aria-modal": "true", "aria-label": "Günü kapatmadan önce", tabindex: "-1" },
+          el("h2", {}, "Günü kapatmadan önce"),
+          el("ul", {}, ozetSatirlari().map((s) => el("li", {}, s))),
+          el("p", { class: "alt" }, "Onaylayınca gün kapanır; rapor bir daha değiştirilemez, yanlışlık için düzeltme istenir."),
+          el("div", { class: "dugmeler" }, geri, evet));
+        const perde = el("div", { class: "perde" }, kutu);
+        const kapa = () => {
+          perde.remove();
+          escIslemi(bitir);
+          onayla.focus();
+        };
+        geri.addEventListener("click", kapa);
+        evet.addEventListener("click", () => {
+          perde.remove();
+          escIslemi(bitir);
+          gonder();
+        });
+        perde.addEventListener("click", (e) => e.target === perde && kapa());
+        escIslemi(kapa);
+        document.body.append(perde);
+        kutu.focus();
+      }
+
+      const onayla = el("button", { class: "ana", onclick: () => {
+        hata.textContent = "";
+        const eksik = durumlar.find((d) => d.sec.value === "BLOKE" && !d.neden.value.trim());
+        if (eksik) {
+          hata.textContent = t("Bloke işler için kısa bir neden yaz.");
+          eksik.neden.focus();
+          return;
+        }
+        onayKutusu();
       } }, "Onayla ve günü kapat");
 
       // Günün çıktısı: tutanak, ekran görüntüsü (çalışanın kendi seçtiği dosya).
       parcalar.push(bolum("Ekler", ekBolumu(`kayit_turu=GUNLUK_RAPOR&tarih=${rp.tarih}`)));
-      parcalar.push(hata, el("div", { class: "dugmeler" }, el("button", { onclick: bitir }, "Daha sonra"), onayla));
+      parcalar.push(eylemler(el("button", { onclick: bitir, title: "Yazdıkların bu bilgisayarda saklanır" }, "Daha sonra"), onayla));
       icerik.replaceChildren(...parcalar);
+      icerik.addEventListener("change", taslakKaydet);
+      icerik.addEventListener("input", taslakKaydet);
+      if (geriYuklendi) ipucu(t("Yarım kalan raporun geri yüklendi."));
+      (icerik.querySelector("select, textarea") ?? onayla).focus({ preventScroll: true });
+    }
+
+    /** Gün kapandı: nasıl düzeltileceği söylenir; plan akışından gelindiyse sabah planına geçilir. */
+    function bitti() {
+      icerik.replaceChildren(
+        el("p", {}, el("strong", {}, "Rapor kaydedildi, gün kapandı.")),
+        el("p", { class: "alt" }, DUZELTME),
+        eylemler(el("button", { class: "ana", onclick: bitir }, planaDon ? "Sabah planına geç" : "Kapat")));
+      icerik.querySelector(".eylemler button").focus();
     }
 
     yukle();

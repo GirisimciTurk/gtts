@@ -11,33 +11,34 @@
   <p class="alt" id="bakiye"></p>
   <section>
     <h2>Yeni talep</h2>
-    <div class="satir"><select id="tur" style="flex:1"></select></div>
+    <div class="satir"><select id="tur" style="flex:1" aria-label="İzin türü"></select></div>
     <div class="satir" id="gun">
       <label>İlk gün <input type="date" id="ilk"></label>
       <label>Son gün <input type="date" id="son"></label>
     </div>
     <div class="satir" id="yarim" hidden>
-      <input type="date" id="yarimTarih">
+      <input type="date" id="yarimTarih" aria-label="Gün">
       <label><input type="radio" name="yarim" value="SABAH" checked> Sabah</label>
       <label><input type="radio" name="yarim" value="OGLEDEN_SONRA"> Öğleden sonra</label>
     </div>
     <div class="satir" id="saat" hidden>
-      <input type="date" id="saatTarih">
+      <input type="date" id="saatTarih" aria-label="Gün">
       <label>Başlangıç <input type="time" id="bas" value="09:00"></label>
       <label>Bitiş <input type="time" id="bit" value="11:00"></label>
     </div>
     <p class="alt" id="raporNotu" hidden>Raporun yalnızca tarihlerini gir; tanı ve hastane bilgisi yazma. Rapor İK'ya gider, yöneticin yalnızca "izinli" görür.</p>
-    <textarea id="not" maxlength="500" placeholder="Not (isteğe bağlı; bugün ya da geçmiş bir gün için gerekçe zorunlu)"></textarea>
-    <div class="dugmeler"><button class="ana" id="gonder">Talep et</button></div>
+    <textarea id="not" maxlength="500" placeholder="Not (isteğe bağlı; bugün ya da geçmiş bir gün için gerekçe zorunlu)" aria-label="Not"></textarea>
   </section>
   <section>
     <h2>Taleplerim</h2>
     <div class="liste" id="liste"></div>
   </section>
-  <div class="hata" id="hata"></div>
-  <div class="dugmeler"><button id="kapat">Kapat</button></div>
+  <div class="eylemler">
+    <div class="hata" id="hata" role="alert"></div>
+    <div class="dugmeler"><button id="kapat">Kapat</button><button class="ana" id="gonder">Talep et</button></div>
+  </div>
   <script type="module">
-    import { kapat, api, saatMetni, gunMetni, el, yerelAn, bugunYerel, ekBolumu, t, sayiMetni } from "./ortak.js";
+    import { kapat, api, saatMetni, gunMetni, el, ham, yerelAn, bugunYerel, ekBolumu, t, sayiMetni, hataMetni } from "./ortak.js";
 
     const $ = (id) => document.getElementById(id);
     const hata = $("hata");
@@ -48,26 +49,26 @@
     $("ilk").addEventListener("change", () => { if ($("son").value < $("ilk").value) $("son").value = $("ilk").value; });
     $("kapat").addEventListener("click", kapat);
 
-    const secili = () => turler.find((t) => String(t.id) === $("tur").value);
+    const secili = () => turler.find((x) => String(x.id) === $("tur").value);
     function kapsamGoster() {
-      const t = secili();
-      if (!t) return;
-      $("gun").hidden = t.birim !== "GUN";
-      $("yarim").hidden = t.birim !== "YARIM_GUN";
-      $("saat").hidden = t.birim !== "SAAT";
-      $("raporNotu").hidden = !t.ozel_nitelikli;
+      const tur = secili();
+      if (!tur) return;
+      $("gun").hidden = tur.birim !== "GUN";
+      $("yarim").hidden = tur.birim !== "YARIM_GUN";
+      $("saat").hidden = tur.birim !== "SAAT";
+      $("raporNotu").hidden = !tur.ozel_nitelikli;
     }
     $("tur").addEventListener("change", kapsamGoster);
 
     function goster(d) {
       if (!turler.length) {
         turler = d.turler;
-        $("tur").replaceChildren(...turler.map((t) => el("option", { value: String(t.id) }, t.ad)));
+        $("tur").replaceChildren(...turler.map((x) => el("option", { value: String(x.id) }, x.ad)));
         kapsamGoster();
       }
       $("bakiye").textContent = t("Yıllık izin bakiyen: {n} gün", { n: sayiMetni(d.bakiye_gun) }) +
         (d.bakiye_sonrasi_gun !== d.bakiye_gun ? " " + t("(bekleyen talepler onaylanırsa {n} gün)", { n: sayiMetni(d.bakiye_sonrasi_gun) }) : "");
-      $("liste").replaceChildren(...(d.izinler.length ? d.izinler.map(satir) : [el("p", { class: "bos" }, "Talep yok.")]));
+      $("liste").replaceChildren(...(d.izinler.length ? d.izinler.map(satir) : [el("p", { class: "bos" }, "Henüz izin talebin yok.")]));
     }
 
     function satir(i) {
@@ -79,21 +80,36 @@
         ? (ms === 86400000 ? gunMetni(i.baslangic) : `${gunMetni(i.baslangic)} – ${sonGun}`)
         : `${gunMetni(i.baslangic)} ${saatMetni(i.baslangic)} – ${saatMetni(i.bitis)}`;
       // Mazeret belgesi ya da sağlık raporu (rapor özel nitelikli: yalnızca kendisi ve İK görür).
-      const rapor = turler.some((t) => t.ad === i.tur && t.ozel_nitelikli);
+      const rapor = turler.some((x) => x.ad === i.tur && x.ozel_nitelikli);
       const ekler = i.durum === "BEKLIYOR" || i.durum === "ONAYLANDI"
         ? ekBolumu(`kayit_turu=${rapor ? "RAPOR" : "IZIN"}&kayit_id=${i.id}`)
         : null;
+      let iptal = null;
+      if (i.iptal_edebilir) {
+        iptal = el("button", { class: "kucuk" }, i.durum === "BEKLIYOR" ? "Geri çek" : "İzni iptal et");
+        iptal.addEventListener("click", async () => {
+          // Onaylanmış izni iptal etmek iki adımlı (tarayıcı iletişim kutusu yok).
+          if (i.durum !== "BEKLIYOR" && !iptal.dataset.emin) {
+            iptal.dataset.emin = "1";
+            iptal.textContent = t("Emin misin? İzni iptal et");
+            return;
+          }
+          iptal.disabled = true;
+          hata.textContent = "";
+          const r = await api("POST", `/agent/leave/${i.id}/cancel`, {});
+          if (r.durum === 200) goster(r.govde);
+          else {
+            iptal.disabled = false;
+            hata.textContent = hataMetni(r, "İptal edilemedi.");
+          }
+        });
+      }
       return el("div", {}, el("div", { class: "satir" },
         el("span", { class: "baslik" }, `${i.tur} · ${aralik}`),
         i.dusulen_gun ? el("span", { class: "sure" }, t("{n} gün", { n: sayiMetni(i.dusulen_gun) })) : null,
         el("span", { class: "etiket" }, DURUM[i.durum] ?? i.durum),
-        i.karar_gerekcesi ? el("span", { class: "sure" }, i.karar_gerekcesi) : null,
-        i.iptal_edebilir
-          ? el("button", { onclick: async () => {
-              const r = await api("POST", `/agent/leave/${i.id}/cancel`, {});
-              if (r.durum === 200) goster(r.govde); else hata.textContent = r.govde?.hata ?? t("İptal edilemedi.");
-            } }, i.durum === "BEKLIYOR" ? "Geri çek" : "İptal et")
-          : null), ekler);
+        i.karar_gerekcesi ? el("span", { class: "sure" }, ham(i.karar_gerekcesi)) : null,
+        iptal), ekler);
     }
 
     // Aynı talep çift tıkta ya da yeniden denemede ikinci kez açılmasın: kimlik başarıya kadar korunur.
@@ -102,7 +118,7 @@
       hata.textContent = "";
       const tur = secili();
       if (!tur) {
-        hata.textContent = t("İzin türleri yüklenemedi; pencereyi kapatıp yeniden açın.");
+        hata.textContent = t("İzin türleri yüklenemedi; pencereyi kapatıp yeniden aç.");
         return;
       }
       let aralik;
@@ -115,11 +131,12 @@
       const r = await api("POST", "/agent/leave", govde);
       $("gonder").disabled = false;
       if (r.durum === 200 || r.durum === 201) { $("not").value = ""; talepId = crypto.randomUUID(); goster(r.govde); }
-      else hata.textContent = r.govde?.hata ?? t("Talep kaydedilemedi.");
+      else hata.textContent = hataMetni(r, "Talep kaydedilemedi.");
     });
 
     const r = await api("GET", "/agent/leave");
-    if (r.durum === 200) goster(r.govde); else hata.textContent = r.govde?.hata ?? t("İzin bilgileri alınamadı.");
+    if (r.durum === 200) goster(r.govde); else hata.textContent = hataMetni(r, "İzin bilgileri alınamadı.");
+    $("tur").focus();
   </script>
 </body>
 </html>

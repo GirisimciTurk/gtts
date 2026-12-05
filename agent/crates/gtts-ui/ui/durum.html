@@ -56,11 +56,14 @@
           </div>
         </div>
         <div>
-          <div class="baslik-satir">
-            <h2>Günlük işlerim <span class="etiket gri" id="is-sayac" hidden></span></h2>
-            <button data-ac="plan" id="is-ekle" hidden>İş ekle</button>
-          </div>
+          <h2>Günlük işlerim <span class="etiket gri" id="is-sayac" hidden></span></h2>
           <div class="liste isler" id="isler"></div>
+          <!-- Hızlı ekleme listenin dışında: 30 sn'lik yenileme yazılan metni silmesin. -->
+          <div class="yeni" id="is-ekle-alani" hidden>
+            <input type="text" id="yeni-is" maxlength="200" placeholder="Yeni iş (Enter ile ekle)" aria-label="Yeni iş">
+            <button type="button" id="yeni-is-ekle">Ekle</button>
+          </div>
+          <p class="not" id="is-ipucu" hidden></p>
           <h2>Bugünkü toplantılar</h2>
           <div class="liste" id="bugun-toplantilar"></div>
           <h2>Kısayollar</h2>
@@ -97,7 +100,7 @@
           <div id="toplanti-listesi"></div>
           <div id="ekyp-blok" hidden>
             <h2>EKYP toplantıları</h2>
-            <p class="not">EKYP'den gelen toplantılar zaman kaydınıza toplantı olarak işlenir. Proje seçerek etiketleyebilirsiniz; tekrarlayan toplantıda etiket sonraki toplantılara da uygulanır.</p>
+            <p class="not">EKYP'den gelen toplantılar zaman kaydına toplantı olarak işlenir. Proje seçerek etiketleyebilirsin; tekrarlayan toplantıda etiket sonraki toplantılara da uygulanır.</p>
             <div id="ekyp-listesi"></div>
           </div>
         </div>
@@ -158,7 +161,7 @@
           <h2>Mesai bilgileri</h2>
           <div class="kart">
             <dl class="degerler" id="a-crm"></dl>
-            <p class="not">Bu bilgileri İK belirler: mesai saatleri geç gelme ve fazla çalışma hesabını, ülke ve saat dilimi iş gününün sınırlarını ve resmî tatilleri belirler. Değişiklik için İK'ya başvurun.</p>
+            <p class="not">Bu bilgileri İK belirler: mesai saatleri geç gelme ve fazla çalışma hesabını, ülke ve saat dilimi iş gününün sınırlarını ve resmî tatilleri belirler. Değişiklik için İK'ya başvur.</p>
           </div>
         </div>
       </div>

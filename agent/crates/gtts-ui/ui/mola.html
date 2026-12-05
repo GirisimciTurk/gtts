@@ -2,60 +2,89 @@
 <html lang="tr">
 <head>
 <meta charset="utf-8">
-<title>Bilgisayardan uzaktaydınız</title>
+<title>Bilgisayardan uzaktaydın</title>
 <link rel="stylesheet" href="ortak.css">
+<style>
+  /* Seçeneğin klavye kısayolu (1–5). */
+  .tus { margin-left: auto; min-width: 18px; padding: 0 4px; border: 1px solid color-mix(in srgb, CanvasText 25%, transparent); border-radius: 4px;
+         font-size: 11px; text-align: center; color: GrayText; }
+</style>
 </head>
 <body>
-  <h1>Bilgisayardan uzaktaydınız</h1>
+  <h1>Bilgisayardan uzaktaydın</h1>
   <p class="alt" id="aralik">…</p>
   <form id="form">
     <div class="secenekler">
-      <label><input type="radio" name="secim" value="MOLA" required> Mola</label>
-      <label><input type="radio" name="secim" value="TOPLANTI"> Toplantı</label>
-      <label><input type="radio" name="secim" value="TELEFON"> Telefon görüşmesi</label>
-      <label><input type="radio" name="secim" value="BILGISAYAR_DISI"> Bilgisayar dışı iş</label>
-      <label><input type="radio" name="secim" value="DIGER"> Diğer</label>
+      <label><input type="radio" name="secim" value="MOLA" required> Mola <span class="tus" aria-hidden="true">1</span></label>
+      <label><input type="radio" name="secim" value="TOPLANTI"> Toplantı <span class="tus" aria-hidden="true">2</span></label>
+      <label><input type="radio" name="secim" value="TELEFON"> Telefon görüşmesi <span class="tus" aria-hidden="true">3</span></label>
+      <label><input type="radio" name="secim" value="BILGISAYAR_DISI"> Bilgisayar dışı iş <span class="tus" aria-hidden="true">4</span></label>
+      <label><input type="radio" name="secim" value="DIGER"> Diğer <span class="tus" aria-hidden="true">5</span></label>
     </div>
-    <textarea id="not" maxlength="500" placeholder="Not (isteğe bağlı)" hidden></textarea>
-    <div class="hata" id="hata"></div>
-    <div class="dugmeler">
-      <button type="button" id="sonra" title="Aralık açıklanmamış kalır; akşam raporunda düzeltebilirsiniz">Daha sonra</button>
-      <button type="submit" class="ana" id="kaydet">Kaydet</button>
+    <textarea id="not" maxlength="500" placeholder="Not (isteğe bağlı)" aria-label="Not" hidden></textarea>
+    <div class="eylemler">
+      <div class="hata" id="hata" role="alert"></div>
+      <div class="dugmeler">
+        <button type="button" id="sonra" title="Aralık açıklanmamış kalır; akşam raporunda düzeltebilirsin">Daha sonra</button>
+        <button type="submit" class="ana" id="kaydet">Kaydet</button>
+      </div>
     </div>
   </form>
   <script type="module">
-    import { pencereVerisi, kapat, api, saatMetni, dakika, t } from "./ortak.js";
+    import { pencereVerisi, kapat, api, saatMetni, dakika, t, hataMetni, escIslemi } from "./ortak.js";
 
     // Pencere verisi: [{ baslangic, bitis }, …] (ajan servisinin "siniflandir" bildirimi).
+    // Klavye: 1–5 seçer, Enter kaydeder, Esc "Daha sonra" (aralık açıklanmamış kalır, sıradakine geçilir).
     const araliklar = (await pencereVerisi()) ?? [];
     let sira = 0;
     const form = document.getElementById("form");
     const not = document.getElementById("not");
+    const hata = document.getElementById("hata");
+    const secenekler = [...form.querySelectorAll("input[name=secim]")];
 
     function goster() {
       const a = araliklar[sira];
       if (!a) return kapat();
       document.getElementById("aralik").textContent =
-        t("{bas} – {bit} ({dk} dk). Bu sürede ne yapıyordunuz?", { bas: saatMetni(a.baslangic), bit: saatMetni(a.bitis), dk: dakika(a.baslangic, a.bitis) }) +
+        t("{bas} – {bit} ({dk} dk). Bu sürede ne yapıyordun?", { bas: saatMetni(a.baslangic), bit: saatMetni(a.bitis), dk: dakika(a.baslangic, a.bitis) }) +
         (araliklar.length > 1 ? ` (${sira + 1}/${araliklar.length})` : "");
       form.reset();
       not.hidden = true;
-      document.getElementById("hata").textContent = "";
+      hata.textContent = "";
+      secenekler[0].focus();
     }
+    const sonraki = () => { sira++; goster(); };
 
     form.addEventListener("change", () => { not.hidden = form.secim.value !== "DIGER"; });
-    document.getElementById("sonra").addEventListener("click", () => { sira++; goster(); });
+    document.getElementById("sonra").addEventListener("click", sonraki);
+    escIslemi(sonraki);
+    addEventListener("keydown", (e) => {
+      if (e.target.matches?.("textarea, input[type=text]") || e.ctrlKey || e.altKey || e.metaKey) return;
+      const n = Number(e.key);
+      if (Number.isInteger(n) && n >= 1 && n <= secenekler.length) {
+        e.preventDefault();
+        const s = secenekler[n - 1];
+        s.checked = true;
+        s.focus();
+        form.dispatchEvent(new Event("change"));
+        if (s.value === "DIGER") not.focus();
+      } else if (e.key === "Enter" && e.target.matches?.("input[type=radio]")) {
+        e.preventDefault();
+        form.requestSubmit();
+      }
+    });
     form.addEventListener("submit", async (e) => {
       e.preventDefault();
       const a = araliklar[sira];
       const kaydet = document.getElementById("kaydet");
+      if (!a || kaydet.disabled) return;
       kaydet.disabled = true;
       const govde = { event_uuid: crypto.randomUUID(), baslangic: a.baslangic, bitis: a.bitis, secim: form.secim.value };
       if (form.secim.value === "DIGER" && not.value.trim()) govde.not_metni = not.value.trim();
       const r = await api("POST", "/agent/classify", govde);
       kaydet.disabled = false;
-      if (r.durum === 200) { sira++; goster(); }
-      else document.getElementById("hata").textContent = r.govde?.hata ?? t("Kaydedilemedi; daha sonra akşam raporunda düzeltebilirsiniz.");
+      if (r.durum === 200) sonraki();
+      else hata.textContent = `${hataMetni(r, "Kaydedilemedi.")} ${t("İstersen akşam raporunda da düzeltebilirsin.")}`;
     });
     goster();
   </script>

@@ -15,21 +15,63 @@ button:disabled { opacity: .6; cursor: default; }
 /* Basıldığı anda görünür tepki (sunucu yanıtı ya da yeni pencere gelene kadar). */
 button:active:not(:disabled) { transform: translateY(1px); filter: brightness(.9); }
 .hata { color: #b91c1c; margin-top: 8px; min-height: 1.2em; }
+@media (prefers-color-scheme: dark) { .hata { color: #f87171; } }
 section { margin-bottom: 16px; }
 h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: GrayText; margin: 0 0 6px; }
 .liste { display: grid; gap: 4px; }
 .satir { display: flex; gap: 8px; align-items: center; padding: 6px 8px; border: 1px solid color-mix(in srgb, CanvasText 12%, transparent); border-radius: 6px; }
-.satir .baslik { flex: 1; }
+.satir .baslik { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+/* Uzun seçenekli (görev adları) açılır liste satırı ve pencereyi genişletmesin; gerekirse kırpılır. */
+.satir select { min-width: 0; }
 .etiket { font-size: 11px; padding: 1px 6px; border-radius: 10px; background: color-mix(in srgb, #2563eb 14%, Canvas); color: #1d4ed8; white-space: nowrap; }
 .etiket.gri { background: color-mix(in srgb, CanvasText 6%, Canvas); color: GrayText; }
 .etiket.uyari { background: color-mix(in srgb, #d97706 16%, Canvas); color: #92400e; }
 .bilgi { padding: 8px 10px; border-radius: 6px; background: color-mix(in srgb, #d97706 12%, Canvas); margin-bottom: 12px; display: flex; gap: 8px; align-items: center; justify-content: space-between; }
 .sure { color: GrayText; white-space: nowrap; font-variant-numeric: tabular-nums; }
 select, input[type=text] { font: inherit; padding: 4px 6px; }
+select { max-width: 100%; }
+button.kucuk { padding: 3px 10px; font-size: 12px; }
+button.simge { padding: 2px 8px; min-width: 30px; }
 .yeni { display: flex; gap: 6px; margin-top: 6px; }
 .yeni input { flex: 1; }
 .bos { color: GrayText; font-style: italic; }
 .ekler { display: grid; gap: 4px; margin-top: 4px; }
+
+/* Pencerenin ana düğmeleri (Kaydet, Onayla ve günü kapat, Talep et …) ve hata satırı: içerik pencereye
+   sığmayınca sayfa kayar, bu çubuk altta görünür kalır (dizüstü ekranda 600 px'ten kısa pencereler). */
+.eylemler { position: sticky; bottom: 0; z-index: 5; margin: 16px -20px -20px; padding: 10px 20px 14px; background: Canvas;
+            border-top: 1px solid color-mix(in srgb, CanvasText 12%, transparent); }
+.eylemler .dugmeler { margin-top: 0; flex-wrap: wrap; }
+.eylemler .hata { margin: 0 0 8px; min-height: 0; }
+.eylemler .hata:empty { display: none; }
+.eylemler .secim { display: flex; gap: 6px; align-items: flex-start; margin: 0 0 8px; font-size: 13px; cursor: pointer; }
+.eylemler .secim input { margin: 3px 0 0; flex: none; }
+.eylemler .secim small { display: block; color: GrayText; font-size: 11px; }
+/* Çok kısa pencerede alt çubuk içeriğe yer bıraksın: açıklama satırı gizlenir. */
+@media (max-height: 480px) { .eylemler .secim small { display: none; } }
+
+/* Kısa bilgi (ortak.js ipucu): ör. "kapatmak için yeniden Esc". */
+.ipucu { position: fixed; left: 50%; bottom: 80px; transform: translateX(-50%); z-index: 100; max-width: calc(100vw - 48px);
+         padding: 6px 12px; border-radius: 6px; background: color-mix(in srgb, CanvasText 88%, Canvas); color: Canvas; font-size: 12px;
+         box-shadow: 0 4px 12px rgb(0 0 0 / .2); }
+
+/* Onay kutusu (akşam raporunda günü kapatmadan önce özet). */
+.perde { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; padding: 16px; background: rgb(0 0 0 / .35); }
+.perde .kutu { width: 100%; max-width: 440px; max-height: calc(100vh - 32px); overflow: auto; box-sizing: border-box; padding: 16px 18px;
+               border-radius: 10px; background: Canvas; color: CanvasText; box-shadow: 0 10px 30px rgb(0 0 0 / .3); }
+.perde .kutu:focus { outline: none; }
+.perde h2 { margin-bottom: 8px; }
+.perde ul { margin: 0 0 10px; padding-left: 18px; }
+.perde .dugmeler { margin-top: 12px; }
+
+/* İş satırı: işaret kutusu ve adı bir etiket (tıklayınca işaretlenir); düğmeler etiketin dışında. */
+.is-kutu { flex: 1; min-width: 0; display: flex; gap: 8px; align-items: center; cursor: pointer; }
+.is-kutu input { margin: 0; flex: none; }
+.is-duzenle { flex: 1; min-width: 0; display: grid; gap: 6px; }
+.is-duzenle input { width: 100%; box-sizing: border-box; }
+.is-duzenle-dugmeler { display: flex; gap: 6px; flex-wrap: wrap; }
+.is-duzenle .hata { margin: 0; min-height: 0; }
+.is-duzenle .hata:empty { display: none; }
 
 /* Açılış ekranı: ilk veri gelene kadar (ortak.js). */
 .acilis { position: fixed; inset: 0; z-index: 1000; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; background: Canvas; color: GrayText; transition: opacity .15s ease-out; }
