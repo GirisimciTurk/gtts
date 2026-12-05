@@ -147,13 +147,17 @@ export async function loadDayCalendars(
   return out;
 }
 
-/** Bir çalışanın bir iş gününü hesaplar (yazmaz). `now` gün içindeyse o ana kadar hesaplanır. */
+/**
+ * Bir çalışanın bir iş gününü hesaplar (yazmaz). `now` gün içindeyse o ana kadar hesaplanır. `takvim`:
+ * çok kişiyi birden okuyan çağıran (loadDayCalendars) günün takvimini hazır verebilir.
+ */
 export async function computeEmployeeDay(
   db: Db,
   emp: EmployeeRow,
   isGunu: string,
   now: Date,
-): Promise<{ result: DayResult; window: Interval; closed: boolean; calendar: DayCalendar }> {
+  takvim?: { calendar: DayCalendar; fieldIntervals: Interval[] },
+): Promise<{ result: DayResult; window: Interval; closed: boolean; calendar: DayCalendar; fieldIntervals: Interval[] }> {
   const window = businessDayWindow(isGunu, emp.saatDilimi);
   const closed = isDayClosed(window, now);
   // 05:00'i aşan çalışma en fazla BOUNDARY_REACH_MS sonra belli olur (bkz. dayBoundary); girdiler o kadar geniş okunur.
@@ -193,7 +197,7 @@ export async function computeEmployeeDay(
       sql`SELECT lower(aralik) AS baslangic, upper(aralik) AS bitis, task_id AS "taskId", zaman FROM allocations
           WHERE employee_id = ${emp.id} AND is_gunu = ${isGunu}`,
     ),
-    loadDayCalendar(db, emp, isGunu, window),
+    takvim ?? loadDayCalendar(db, emp, isGunu, window),
     rows<{ gelis: string | null; cikis: string | null }>(
       db,
       sql`SELECT yeni_deger->>'gelis' AS gelis, yeni_deger->>'cikis' AS cikis FROM corrections
@@ -226,7 +230,7 @@ export async function computeEmployeeDay(
     calendar,
     mesaiDuzeltme: fix ? { gelis: fix.gelis ? new Date(fix.gelis) : null, cikis: fix.cikis ? new Date(fix.cikis) : null } : null,
   });
-  return { result, window, closed, calendar };
+  return { result, window, closed, calendar, fieldIntervals };
 }
 
 /**

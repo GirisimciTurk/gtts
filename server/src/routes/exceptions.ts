@@ -14,7 +14,8 @@ import { requireUser, type UserAuthOptions } from "../auth/user-token.js";
 import { HttpError } from "../http-error.js";
 import { businessDayOf } from "../compute/tz.js";
 import { HR_TYPES } from "../compute/exceptions.js";
-import { employeeDayExceptions } from "../compute/day-exceptions.js";
+import { employeesDayExceptions } from "../compute/day-exceptions.js";
+import { loadEmployees } from "../compute/recompute.js";
 
 interface Person {
   id: string;
@@ -73,22 +74,20 @@ export const exceptionRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPl
           ),
         );
 
-        const istisnalar = (
-          await Promise.all(
-            people.map(async (p) =>
-              ((await employeeDayExceptions(db, p.id, tarih, now)) ?? [])
-                .filter((e) => p.yonetir || HR_TYPES.has(e.tur))
-                .map((e) => ({
-                  calisan: { employee_id: p.id, crm_personel_id: p.crm_personel_id, ad_soyad: p.ad_soyad },
-                  tur: e.tur,
-                  beklenen: e.beklenen?.toISOString() ?? null,
-                  gerceklesen: e.gerceklesen?.toISOString() ?? null,
-                  deger: e.deger,
-                  esik: e.esik,
-                })),
-            ),
-          )
-        ).flat();
+        // Kişi başına ortak girdiler toplu okunur; günler aynı anda en fazla dört kişi için hesaplanır.
+        const hesap = await employeesDayExceptions(db, await loadEmployees(db, people.map((p) => p.id)), tarih, now);
+        const istisnalar = people.flatMap((p) =>
+          (hesap.get(p.id) ?? [])
+            .filter((e) => p.yonetir || HR_TYPES.has(e.tur))
+            .map((e) => ({
+              calisan: { employee_id: p.id, crm_personel_id: p.crm_personel_id, ad_soyad: p.ad_soyad },
+              tur: e.tur,
+              beklenen: e.beklenen?.toISOString() ?? null,
+              gerceklesen: e.gerceklesen?.toISOString() ?? null,
+              deger: e.deger,
+              esik: e.esik,
+            })),
+        );
         return { tarih, istisnalar };
       },
     );
