@@ -248,7 +248,12 @@ describe.skipIf(!url)("ajan uygulaması", () => {
       expect(res.json()).toEqual({
         tercihler: { dil: "tr", bolge: "tr-TR", saat_sistemi: 24, para_birimi: "TRY", hafta_baslangici: 1 },
         kayitli: false,
-        crm: { ulke: "TR", saat_dilimi: "Europe/Istanbul", ofis: "Merkez" },
+        crm: {
+          ulke: "TR",
+          saat_dilimi: "Europe/Istanbul",
+          ofis: "Merkez",
+          mesai: { baslangic: "09:00", bitis: "18:00", gunler: [1, 2, 3, 4, 5], esnek: false, mola_dk: null },
+        },
       });
     });
 
