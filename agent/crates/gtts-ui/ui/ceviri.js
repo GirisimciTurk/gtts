@@ -61,7 +61,7 @@ export const EN = {
   "Kısayollar": "Shortcuts",
   "Güne başla": "Start the day",
   "Toplantıya giriyorum": "Entering a meeting",
-  "Toplantı bitti": "Meeting ended",
+  "Toplantıdan çıktım": "I left the meeting",
   "Sabah planı": "Morning plan",
   "Akşam raporu": "Evening report",
   "Saha bildirimi": "Field report",

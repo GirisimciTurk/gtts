@@ -12,7 +12,7 @@ const $ = (id) => document.getElementById(id);
 const veri = (await pencereVerisi()) ?? {};
 // Sunucudaki tercihler ve sabit metinlerin çevirisi ortak.js açılışında yapılır.
 const tercihYaniti = tercihHazir;
-if (veri.toplanti) $("toplanti-dugme").textContent = t("Toplantı bitti");
+if (veri.toplanti) $("toplanti-dugme").textContent = t("Toplantıdan çıktım");
 
 // Kısayollar tepsiye "ne açılsın" diye döner; pencereyi tepsi açar, bu pencere kapanır.
 for (const b of document.querySelectorAll("[data-ac]")) b.addEventListener("click", () => sonuc({ ac: b.dataset.ac }));
@@ -137,7 +137,7 @@ async function yenileBugun() {
 }
 
 /**
- * "Toplantıya giriyorum" / "Toplantı bitti": pencere açıkken de güncel kalsın diye açık toplantı
+ * "Toplantıya giriyorum" / "Toplantıdan çıktım": pencere açıkken de güncel kalsın diye açık toplantı
  * sunucudan okunur (GET /agent/meeting). Okunamazsa tepsinin pencereyi açarken verdiği değer kalır.
  */
 async function toplantiDugmesiniYenile() {
@@ -145,7 +145,7 @@ async function toplantiDugmesiniYenile() {
   if (r.durum !== 200 || !r.govde || !("toplanti" in r.govde)) return;
   const m = r.govde.toplanti;
   const b = $("toplanti-dugme");
-  b.textContent = m ? t("Toplantı bitti") : t("Toplantıya giriyorum");
+  b.textContent = m ? t("Toplantıdan çıktım") : t("Toplantıya giriyorum");
   b.title = m ? t("Toplantı başlangıcı: {s}", { s: saatMetni(m.baslangic) }) : "";
 }
 
