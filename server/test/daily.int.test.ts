@@ -11,6 +11,7 @@ import { createDb, type Db } from "../src/db/client.js";
 import { migrate } from "../src/db/migrate.js";
 import { runDailyCompute } from "../src/jobs/daily-compute.js";
 import { zonedToUtc } from "../src/compute/tz.js";
+import { enqueueDays } from "../src/compute/queue.js";
 import { createTestAuth, registerDevice, type RegisteredDevice, type TestAuth } from "./helpers/auth.js";
 
 const url = process.env.TEST_DATABASE_URL;
@@ -109,7 +110,8 @@ describe.skipIf(!url)("günlük hesaplama, Benim günüm, Canlı durum", () => {
     );
 
     auth = await createTestAuth();
-    app = await buildApp(db, { logger: false }, { userAuth: auth.userAuth, agentAuth: auth.agentAuth });
+    // Test günleri sabit (Kasım 2026): olay kabul süresi (14 gün) sınırlanmaz.
+    app = await buildApp(db, { logger: false }, { userAuth: auth.userAuth, agentAuth: auth.agentAuth, agentEventMaxAgeMs: Number.POSITIVE_INFINITY });
     devices.d1 = await registerDevice(app, auth, "CRM-1");
     devices.d2 = await registerDevice(app, auth, "CRM-2", { platform: "windows" });
   });
@@ -258,6 +260,111 @@ describe.skipIf(!url)("günlük hesaplama, Benim günüm, Canlı durum", () => {
     const res = await bare.inject({ method: "GET", url: `/api/v1/me/day/${GUN}`, headers: { authorization: "Bearer x" } });
     expect(res.statusCode).toBe(503);
     await bare.close();
+  });
+
+  it("05:00'i az aşan gece çalışması önceki güne yazılır; geç gelen olaylar ertesi günün eski kaydıyla çakışmaz", async () => {
+    const D = "2026-11-26"; // Perşembe
+    const E = "2026-11-27";
+    const ozet = async (gun: string) =>
+      (await pool.query(`SELECT gelis, cikis FROM daily_summaries WHERE employee_id = $1 AND is_gunu = $2`, [id.e2, gun])).rows[0];
+    const kuyruk = async () =>
+      (await pool.query(`SELECT is_gunu::text FROM recompute_queue WHERE employee_id = $1 AND is_gunu BETWEEN $2 AND $3 ORDER BY 1`, [id.e2, D, E])).rows.map(
+        (r) => r.is_gunu,
+      );
+
+    // Önce yalnızca 05:00–05:20 ve gündüz olayları gelir: 05:00 ertesi günün gelişi gibi görünür.
+    await send("d2", [
+      { tip: "UNLOCK", cihaz_zamani: at("05:00", E) },
+      ...heartbeats(at("05:00", E), at("05:20", E)),
+      { tip: "LOCK", cihaz_zamani: at("05:20", E) },
+      { tip: "UNLOCK", cihaz_zamani: at("09:00", E) },
+      ...heartbeats(at("09:00", E), at("17:00", E)),
+      { tip: "LOCK", cihaz_zamani: at("17:00", E) },
+    ]);
+    // Sınıra yakın olay önceki günü de kuyruğa yazar.
+    expect(await kuyruk()).toEqual([D, E]);
+    expect((await runDailyCompute(db, new Date(at("12:00", "2026-11-28")))).hatali).toBe(0);
+    expect((await ozet(E)).gelis.toISOString()).toBe(at("05:00", E));
+
+    // Gece 22:00'den beri süren çalışmanın olayları geç gelir (çevrimdışı ajan).
+    await send("d2", [{ tip: "UNLOCK", cihaz_zamani: at("22:00", D) }, ...heartbeats(at("22:00", D), at("05:00", E))]);
+    expect(await kuyruk()).toEqual([D, E]);
+    const errors: unknown[] = [];
+    const log = { error: (o: { err: unknown }) => errors.push(o.err), info: () => {}, warn: () => {} } as unknown as FastifyBaseLogger;
+    await runDailyCompute(db, new Date(at("12:10", "2026-11-28")), log);
+    await runDailyCompute(db, new Date(at("12:20", "2026-11-28")), log);
+    expect(errors).toEqual([]);
+    expect((await ozet(D)).cikis.toISOString()).toBe(at("05:20", E));
+    expect((await ozet(E)).gelis.toISOString()).toBe(at("09:00", E));
+    const { rows } = await pool.query(
+      `SELECT is_gunu::text AS gun, min(baslangic) AS ilk, max(bitis) AS son FROM time_entries
+       WHERE employee_id = $1 AND is_gunu IN ($2, $3) GROUP BY 1 ORDER BY 1`,
+      [id.e2, D, E],
+    );
+    expect(rows.map((r) => [r.gun, r.ilk.toISOString(), r.son.toISOString()])).toEqual([
+      [D, at("22:00", D), at("05:20", E)],
+      [E, at("09:00", E), at("17:00", E)],
+    ]);
+  });
+
+  it("hesaplanamayan gün kuyruğu tıkamaz: katlanan beklemeyle yeniden denenir, 10 denemeden sonra atlanır", async () => {
+    const BOZUK = "2026-11-20";
+    const mesajlar: string[] = [];
+    const log = { error: (_o: unknown, m: string) => mesajlar.push(m), info: () => {}, warn: () => {} } as unknown as FastifyBaseLogger;
+    const run = () => runDailyCompute(db, new Date(at("12:30", "2026-12-02")), log);
+    const satir = async () =>
+      (
+        await pool.query(
+          `SELECT deneme, son_hata, sonraki_deneme > clock_timestamp() AS bekliyor FROM recompute_queue WHERE employee_id = $1 AND is_gunu = $2`,
+          [id.e3, BOZUK],
+        )
+      ).rows[0];
+    const zamaniGeldi = () =>
+      pool.query(`UPDATE recompute_queue SET sonraki_deneme = clock_timestamp() WHERE employee_id = $1 AND is_gunu = $2`, [id.e3, BOZUK]);
+    await pool.query(`
+      CREATE FUNCTION test_ozet_hatasi() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN
+        IF NEW.employee_id = '${id.e3}' AND NEW.is_gunu = '${BOZUK}' THEN RAISE EXCEPTION 'deneme hatası'; END IF;
+        RETURN NEW;
+      END $$`);
+    await pool.query(`CREATE TRIGGER test_ozet_hatasi BEFORE INSERT OR UPDATE ON daily_summaries FOR EACH ROW EXECUTE FUNCTION test_ozet_hatasi()`);
+    try {
+      await pool.query(`INSERT INTO recompute_queue (employee_id, is_gunu) VALUES ($1, $2), ($1, '2026-11-19')`, [id.e3, BOZUK]);
+      const r = await run();
+      expect(r).toMatchObject({ hesaplanan: 1, hatali: 1 });
+      expect(await satir()).toEqual({ deneme: 1, son_hata: "deneme hatası", bekliyor: true });
+      // Bekleme dolmadan yeniden denenmez.
+      expect((await run()).hatali).toBe(0);
+      for (let i = 2; i <= 10; i++) {
+        await zamaniGeldi();
+        expect((await run()).hatali).toBe(1);
+      }
+      expect((await satir()).deneme).toBe(10);
+      expect(mesajlar).toContain("gün 10 denemede hesaplanamadı; yeni girdi gelene kadar atlanıyor");
+      await zamaniGeldi();
+      expect((await run()).hatali).toBe(0);
+      // Yeni girdi (gün yeniden kuyruğa yazılır) sayacı sıfırlar.
+      await enqueueDays(db, id.e3, [new Date(at("12:00", BOZUK))]);
+      expect(await satir()).toEqual({ deneme: 0, son_hata: null, bekliyor: false });
+    } finally {
+      await pool.query(`DROP TRIGGER test_ozet_hatasi ON daily_summaries`);
+      await pool.query(`DROP FUNCTION test_ozet_hatasi()`);
+      await pool.query(`DELETE FROM recompute_queue WHERE employee_id = $1 AND is_gunu = $2`, [id.e3, BOZUK]);
+    }
+  });
+
+  it("bir hazırlık adımı hata verirse iş sürer, gün yine hesaplanır", async () => {
+    const hatalar: unknown[] = [];
+    const log = { error: (o: unknown) => hatalar.push(o), info: () => {}, warn: () => {} } as unknown as FastifyBaseLogger;
+    await pool.query(`ALTER TABLE ekyp_hook_events RENAME TO ekyp_hook_events_gizli`);
+    try {
+      await pool.query(`INSERT INTO recompute_queue (employee_id, is_gunu) VALUES ($1, '2026-11-18')`, [id.e3]);
+      const r = await runDailyCompute(db, new Date(at("12:40", "2026-12-02")), log);
+      expect(r).toMatchObject({ calisti: true, hesaplanan: 1, hatali: 0 });
+      expect(hatalar).toEqual([expect.objectContaining({ adim: "ekyp_temizligi" })]);
+    } finally {
+      await pool.query(`ALTER TABLE ekyp_hook_events_gizli RENAME TO ekyp_hook_events`);
+    }
   });
 
   describe("Canlı durum", () => {

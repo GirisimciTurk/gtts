@@ -4,11 +4,13 @@
  *
  * 0. agent_events'in bu ay ve sonraki iki ayının bölümlerini açar (yoksa); Türkiye tatil takviminin
  *    bu ve gelecek yılını açar (sabit tatiller hazır gelir); süresi biten
- *    vekaletleri denetim kaydına yazar; ek deposu varsa ek kilitlerini uzatır.
+ *    vekaletleri denetim kaydına yazar; ayrılış günü biten ileri tarihli işten çıkarmaları uygular;
+ *    ek deposu varsa ek kilitlerini uzatır. Her adım ayrı denenir; biri hata verirse loglanır, iş sürer.
  * 1. Kapanmış son 3 iş gününden özeti olmayanları kuyruğa ekler (olay gelmeyen günler dahil:
- *    izin, tatil ve devamsızlık günleri de özet satırı alır).
+ *    izin, tatil ve devamsızlık günleri de özet satırı alır; ayrılan kişinin ayrılış gününe kadarki günleri de).
  * 2. Kuyruktaki kapanmış günleri yeniden hesaplar. Ajan olayları, düzeltmeler ve sınıflandırmalar
- *    ilgili günü kuyruğa yazar; gün henüz kapanmadıysa satır kuyrukta bekler.
+ *    ilgili günü kuyruğa yazar; gün henüz kapanmadıysa satır kuyrukta bekler. Hesaplanamayan gün
+ *    katlanan beklemeyle yeniden denenir, 10 denemeden sonra yeni girdi gelene kadar atlanır.
  * 3. Bugünün istisnaları ve tatil takvimi hatırlatması için bildirimleri üretir (jobs/notifications);
  *    SMTP tanımlıysa günlük özet e-postalarını gönderir (jobs/email-digest).
  * 4. Dönemi kapanmış zamanlanmış rapor gönderimlerini yapar (jobs/report-delivery).
@@ -83,41 +85,57 @@ async function runLocked(
   sender: Sender | null,
 ): Promise<RunResult> {
   const n = now.toISOString();
-  await db.execute(sql`
-    SELECT gtts_ensure_month_partition((date_trunc('month', ${n}::timestamptz) + make_interval(months => m))::date)
-    FROM generate_series(0, ${PARTITION_MONTHS_AHEAD}::int) AS m`);
   const closed = lastClosedDay(n, sql`e.saat_dilimi`);
+  // Her adım ayrı denenir: birinin hatası (ör. ek deposuna erişilemedi) hesaplamayı ve öbür adımları durdurmaz.
+  const adim = async <T>(ad: string, fn: () => Promise<T>): Promise<T | undefined> => {
+    try {
+      return await fn();
+    } catch (err) {
+      log?.error({ err, adim: ad }, "günlük iş adımı başarısız");
+      return undefined;
+    }
+  };
 
-  await ensureUpcomingCalendars(db, now);
-  await accrueLeave(db, now);
-  await closeExpiredDelegations(db, now);
+  await adim("bolumler", () => db.execute(sql`
+    SELECT gtts_ensure_month_partition((date_trunc('month', ${n}::timestamptz) + make_interval(months => m))::date)
+    FROM generate_series(0, ${PARTITION_MONTHS_AHEAD}::int) AS m`));
+  await adim("tatil_takvimi", () => ensureUpcomingCalendars(db, now));
+  await adim("izin_hak_edisi", () => accrueLeave(db, now));
+  await adim("vekalet_suresi", () => closeExpiredDelegations(db, now));
+  await adim("planli_ayrilis", () => applyPlannedExits(db, now));
   // EKYP olay kimlikleri yalnızca yeniden denemeleri ayıklamak için tutulur (imza zaten 5 dakikadan eskiyi reddeder).
-  await db.execute(sql`DELETE FROM ekyp_hook_events WHERE alinma < ${now.toISOString()}::timestamptz - interval '30 days'`);
+  await adim("ekyp_temizligi", () => db.execute(sql`DELETE FROM ekyp_hook_events WHERE alinma < ${n}::timestamptz - interval '30 days'`));
   // Ofis ağı görülmeleri yalnızca öneri içindir (0036_ofis_agi.sql); 30 günden eskisi tutulmaz.
-  await db.execute(sql`DELETE FROM office_network_sightings WHERE gun < ${n}::timestamptz::date - 30`);
+  await adim("ofis_agi_temizligi", () => db.execute(sql`DELETE FROM office_network_sightings WHERE gun < ${n}::timestamptz::date - 30`));
   if (store) {
-    const kilit = await extendAttachmentLocks(db, store, now, log);
-    if (kilit.uzatilan || kilit.hatali) log?.info(kilit, "ek kilitleri uzatıldı");
+    await adim("ek_kilitleri", async () => {
+      const kilit = await extendAttachmentLocks(db, store, now, log);
+      if (kilit.uzatilan || kilit.hatali) log?.info(kilit, "ek kilitleri uzatıldı");
+    });
   }
 
-  const enqueued = await db.execute(sql`
+  // Ayrılan kişinin ayrılış gününe kadarki günleri de özet alır (işten çıkarma o gün içinde yapılınca kişi
+  // pasifleşir ama günü kapanınca hesaplanmalıdır).
+  const enqueued = await adim("eksik_gunler", () => db.execute(sql`
     INSERT INTO recompute_queue (employee_id, is_gunu)
     SELECT e.id, d::date
     FROM employees e
     CROSS JOIN LATERAL generate_series(${closed} - ${BACKFILL_DAYS - 1}::int, ${closed}, interval '1 day') AS d
-    WHERE e.aktif
+    WHERE (e.aktif OR e.ayrilis IS NOT NULL) AND e.imha_zamani IS NULL
       AND (e.ise_giris IS NULL OR d::date >= e.ise_giris)
       AND (e.ayrilis IS NULL OR d::date <= e.ayrilis)
       AND NOT EXISTS (SELECT 1 FROM daily_summaries s WHERE s.employee_id = e.id AND s.is_gunu = d::date)
-    ON CONFLICT DO NOTHING`);
+    ON CONFLICT DO NOTHING`));
 
-  // `eklenme` metin olarak okunur: mikrosaniye hassasiyeti Date'e çevrilince kaybolur.
-  const due = await queryRows<{ employee_id: string; is_gunu: string; eklenme: string }>(db, sql`
-    SELECT q.employee_id, q.is_gunu::text AS is_gunu, q.eklenme::text AS eklenme
+  // Sıra: deneme zamanı gelenler, en eski önce (yeniden denenmeyi bekleyen gün öbürlerini tıkamaz). Deneme
+  // zamanı veritabanı saatiyle tutulur. `eklenme` metin olarak okunur: mikrosaniye hassasiyeti Date'e
+  // çevrilince kaybolur.
+  const due = (await adim("kuyruk", () => queryRows<{ employee_id: string; is_gunu: string; eklenme: string; deneme: number }>(db, sql`
+    SELECT q.employee_id, q.is_gunu::text AS is_gunu, q.eklenme::text AS eklenme, q.deneme
     FROM recompute_queue q JOIN employees e ON e.id = q.employee_id
-    WHERE q.is_gunu <= ${closed}
-    ORDER BY q.is_gunu, q.employee_id
-    LIMIT ${BATCH}`);
+    WHERE q.is_gunu <= ${closed} AND q.deneme < ${MAX_ATTEMPTS} AND q.sonraki_deneme <= clock_timestamp()
+    ORDER BY q.sonraki_deneme, q.is_gunu, q.employee_id
+    LIMIT ${BATCH}`))) ?? [];
 
   let hesaplanan = 0;
   let hatali = 0;
@@ -131,22 +149,82 @@ async function runLocked(
       hesaplanan++;
     } catch (err) {
       hatali++;
-      log?.error({ err, employee_id: row.employee_id, is_gunu: row.is_gunu }, "gün hesaplanamadı");
+      const deneme = row.deneme + 1;
+      log?.error({ err, employee_id: row.employee_id, is_gunu: row.is_gunu, deneme }, "gün hesaplanamadı");
+      if (deneme >= MAX_ATTEMPTS) {
+        log?.error({ employee_id: row.employee_id, is_gunu: row.is_gunu }, `gün ${MAX_ATTEMPTS} denemede hesaplanamadı; yeni girdi gelene kadar atlanıyor`);
+      }
+      await adim("kuyruk_denemesi", () => db.execute(sql`
+        UPDATE recompute_queue
+        SET deneme = ${deneme}, son_hata = left(${hataMetni(err)}, 1000),
+            sonraki_deneme = clock_timestamp() + make_interval(secs => ${retryDelayMs(deneme) / 1000})
+        WHERE employee_id = ${row.employee_id} AND is_gunu = ${row.is_gunu} AND eklenme = ${row.eklenme}::timestamptz`));
     }
   }
-  const bildirim = await generateNotifications(db, now, (err, employee_id) =>
-    log?.error({ err, employee_id }, "bildirimler üretilemedi"),
+  const bildirim = await adim("bildirimler", () =>
+    generateNotifications(db, now, (err, employee_id) => log?.error({ err, employee_id }, "bildirimler üretilemedi")),
   );
   const eposta = mailer
-    ? await sendDigests(db, now, mailer, (err, employee_id) => log?.error({ err, employee_id }, "özet e-postası gönderilemedi"))
-    : { gonderilen: 0 };
+    ? await adim("ozet_epostasi", () =>
+        sendDigests(db, now, mailer, (err, employee_id) => log?.error({ err, employee_id }, "özet e-postası gönderilemedi")),
+      )
+    : undefined;
   const rapor = sender
-    ? await deliverReports(db, now, sender, (err, subscription_id) => log?.warn({ err, subscription_id }, "rapor gönderilemedi"))
-    : { basarili: 0, hatali: 0 };
+    ? await adim("rapor_gonderimi", () =>
+        deliverReports(db, now, sender, (err, subscription_id) => log?.warn({ err, subscription_id }, "rapor gönderilemedi")),
+      )
+    : undefined;
   return {
-    calisti: true, kuyruga_eklenen: enqueued.rowCount ?? 0, hesaplanan, hatali, bildirim: bildirim.olusan, eposta: eposta.gonderilen,
-    rapor_gonderimi: rapor.basarili, rapor_hatasi: rapor.hatali,
+    calisti: true, kuyruga_eklenen: enqueued?.rowCount ?? 0, hesaplanan, hatali, bildirim: bildirim?.olusan ?? 0,
+    eposta: eposta?.gonderilen ?? 0, rapor_gonderimi: rapor?.basarili ?? 0, rapor_hatasi: rapor?.hatali ?? 0,
   };
+}
+
+/** Hatanın kök iletisi (Drizzle sorgu hatası asıl veritabanı hatasını `cause`'da taşır). */
+function hataMetni(err: unknown): string {
+  const kok = err instanceof Error && err.cause instanceof Error ? err.cause : err;
+  return kok instanceof Error ? kok.message : String(kok);
+}
+
+/** Bu kadar başarısız denemeden sonra gün atlanır (yeniden kuyruğa yazılınca sayaç sıfırlanır). */
+export const MAX_ATTEMPTS = 10;
+
+/** n. başarısız denemeden sonraki bekleme: 1, 2, 4 … dakika, en fazla 6 saat. */
+export function retryDelayMs(deneme: number): number {
+  return Math.min(60_000 * 2 ** Math.max(0, deneme - 1), 6 * 60 * 60 * 1000);
+}
+
+/**
+ * İleri tarihli işten çıkarma: ayrılış günü (çalışanın saat dilimiyle iş günü) bitince kişi pasifleşir;
+ * ekip üyeliği ayrılış tarihinde kapanır, ofis müdürlüğü ve vekaletleri biter. Denetim kaydına çıkışı
+ * planlayan kişi adına PERSONEL_CIKAR yazılır. Pasifleşen kişi sayısını döndürür.
+ */
+export async function applyPlannedExits(db: Db, now: Date): Promise<number> {
+  const n = now.toISOString();
+  const res = await db.execute(sql`
+    WITH biten AS (
+      UPDATE employees e SET aktif = false
+      WHERE e.aktif AND e.ayrilis IS NOT NULL
+        AND e.ayrilis < ((${n}::timestamptz AT TIME ZONE e.saat_dilimi) - interval '5 hours')::date
+      RETURNING e.id, e.ayrilis
+    ), uyelik AS (
+      UPDATE unit_memberships m SET bitis = greatest(b.ayrilis + 1, m.baslangic + 1)
+      FROM biten b WHERE m.employee_id = b.id AND m.bitis IS NULL
+    ), ofis AS (
+      UPDATE offices o SET mudur_id = NULL FROM biten b WHERE o.mudur_id = b.id
+    ), vekalet AS (
+      UPDATE delegations d SET iptal_zamani = ${n}::timestamptz FROM biten b
+      WHERE (d.veren_id = b.id OR d.vekil_id = b.id) AND d.iptal_zamani IS NULL AND d.bitis > ${n}::timestamptz
+    )
+    INSERT INTO audit_log (yapan, islem, hedef, ayrinti)
+    SELECT coalesce(p.yapan, b.id), 'PERSONEL_CIKAR', 'employee:' || b.id,
+           jsonb_build_object('ayrilis', b.ayrilis, 'gerekce', p.ayrinti -> 'gerekce', 'planli', true)
+    FROM biten b
+    LEFT JOIN LATERAL (
+      SELECT a.yapan, a.ayrinti FROM audit_log a
+      WHERE a.islem = 'PERSONEL_CIKIS_PLANI' AND a.hedef = 'employee:' || b.id ORDER BY a.id DESC LIMIT 1
+    ) p ON true`);
+  return res.rowCount ?? 0;
 }
 
 /** Süresi biten vekaletler: "kendiliğinden sona erer ve denetim kaydına yazılır" (yapan: vekalet veren). */
