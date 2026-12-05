@@ -7,7 +7,7 @@ publish.workspace = true
 
 [dependencies]
 anyhow = "1.0.105"
-base64 = "0.22"
+base64 = "0.23"
 chrono = "0.4.45"
 gethostname = "1.1.0"
 gtts-agent-core = { version = "0.1.0", path = "../gtts-agent-core", features = ["errors"] }
