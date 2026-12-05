@@ -389,8 +389,13 @@ Sahte CRM'de servis token'ı: `curl localhost:9000/oauth/token -d grant_type=cli
    erişim token'ı. Sunucu sertifikayı CA'ya göre yeniden doğrular, parmak izini ve cihazın aktifliğini
    kontrol eder, token'ın `sub`'ının cihaz sahibi olduğuna bakar. Cihazı devre dışı bırakmak sertifikayı
    anında geçersiz kılar.
-4. **Token yenileme:** erişim token'ı bitmeden 60 sn önce yenileme token'ıyla yenilenir; CRM yenileme
-   token'ını reddederse (çalışan ayrıldı) olaylar kuyrukta bekler ve yeniden kayıt gerekir.
+4. **Token yenileme ve yeniden giriş:** erişim token'ı bitmeden 60 sn önce yenileme token'ıyla
+   yenilenir. CRM yenileme token'ını reddederse (oturum iptal edildi, uzun süre çevrimdışı kalındı) ajan
+   yeniden girişi kendisi başlatır: cihaz akışının adresini ve kodunu tepsiye bildirir (`Status.giris`),
+   tepsi tarayıcıyı açar. Kod yalnızca çalışan bilgisayarın başındayken (kilitsiz, uyanık, boşta değil)
+   alınır; üç kod üst üste kullanılmazsa yarım saat beklenir. Giriş yapanın cihazın sahibi olduğu sunucuya
+   sorularak denetlenir; başka çalışanın hesabıyla girilirse token'lar atılır ve tepside açıklama görünür.
+   Kayıt (kimlik, sertifika) değişmez; bu sırada kayıtlar bilgisayarda birikir ve 7 gün sınırıyla silinmez.
 5. **Uzaktan denetim (panel → Sistem → Cihazlar):** sistem yöneticisi cihazı devre dışı bırakır ya da
    siler (gerekçe zorunlu, `audit_log`'a `CIHAZ_DEVRE_DISI` / `CIHAZ_ETKIN` / `CIHAZ_SILINDI`). Sunucu bu
    cihaza yalnızca sertifikasına bakarak (token beklemeden; oturumu bitmiş ajan da alır) 403 +
@@ -422,6 +427,28 @@ erişim token'ında `azp: "gtts-ajan"`, en fazla 1 saat ömür, aynı JWKS. Örn
 Durum klasörü (`GTTS_STATE_DIR`; Linux'ta varsayılan `/var/lib/gtts-agent`): `device.json`,
 `device-cert.pem`, `tokens.json` (0600), `queue.db`, `config.json`; `device-key.pem` ve `queue.key`
 (0600) yalnızca işletim sistemi deposu kullanılamıyorsa.
+
+**Açılış ve bağlantı:** ajan önce yalnızca yerel adımları yapar (kimlik, sertifika, kuyruk), sonra
+toplayıcıları ve tepsi kanalını açar; CRM adresleri ilk gerektiğinde öğrenilir. Açılışta ağ yoksa da
+(otel ağı, VPN kapalı, CRM bakımda) kayıt başlar. Yerel bir sorunla açılamazsa servis durmaz, artan
+aralıklarla (30 sn'den 15 dk'ya) yeniden dener; Windows'ta MSI hata koduyla duran servisi de yeniden
+başlatır (`FailureActionsWhen`). Linux'ta kayıtsız ajan kaydı bekler (`sudo gtts-agent register …`).
+Sertifika yenilemesinde yeni sertifika önce `device-cert.pem.yeni` adıyla yazılır, sonra anahtar; yenileme
+yarıda kalırsa açılışta anahtarla eşleşen sertifika seçilir.
+
+Sunucu bir olay grubunu tek bir olay yüzünden reddederse (400, ayrıntıda `/events/N`) önceki olaylar
+gönderilir ve sorunlu olay atılır (bir gönderimde en fazla 20); isteğin bütünüyle ilgili 400 hiçbir olayı
+silmez. Tepsi durumu bağlantıyı, sunucunun reddini (`sorun`), 2 dakikadan büyük saat sapmasını (yanıtın
+`Date` başlığından) ve bekleyen kayıt sayısını taşır. Pencerelere dönen ajan hatası (502) `kod` taşır:
+`CEVRIMDISI`, `OTURUM_BITTI`, `CIHAZ_DEVRE_DISI`, `CIHAZ_SILINDI`, `CALISAN_KAYDI_KAPALI`, `REDDEDILDI`;
+teknik metin `ayrinti`dadır. `agent.log` 5 MB'ta döndürülür (`agent.log.1`); aynı gönderim hatası yarım
+saatte bir yazılır. Durdurulurken son gönderime 5 sn ayrılır; Windows servisi "duruyor" bildirir.
+
+Windows kaydında (servis içinden) giriş yapıldığı hâlde sunucu kaydı reddederse neden
+`HKLM\SOFTWARE\GTTS\Kayit` anahtarının `Hata` değerine yazılır ve tepsi gösterir; yeni kod 5 dakika
+sonra alınır. Üç kod üst
+üste kullanılmazsa CRM 30 sn'de bir yoklanır. Cihaz akışı isteğine bilgisayar adı (`cihaz_adi`) ve
+`platform` eklenir: CRM'in onay sayfası kodun hangi bilgisayardan istendiğini gösterir.
 
 **Kuyruk şifrelemesi:** her satırın olay türü ve zamanı XChaCha20-Poly1305 ile şifrelenir (olay kimliği
 AAD); açıkta yalnızca rastgele olay kimliği ve gün düzeyinde eklenme tarihi kalır. Eski düz kuyruk ilk
@@ -473,7 +500,10 @@ güncel sahipliği görür.
 GNOME'da Mutter IdleMonitor (15 sn'de bir; oturum yöneticisinin boşta engellemesine bakılır), diğer X11
 masaüstlerinde (XFCE, MATE, Cinnamon, KDE X11) MIT-SCREEN-SAVER (saf Rust X11 istemcisi, libXss gerekmez;
 `org.freedesktop.PowerManagement.Inhibit` engellemesine bakılır; CI'da Xvfb ile denenir). Eşik
-`/agent/config`'ten gelir. Tepsi "boşta" bildirince ajan IDLE_START yazar ve HEARTBEAT'i durdurur.
+`/agent/config`'ten gelir. Tepsi "boşta" bildirince ajan IDLE_START yazar ve HEARTBEAT'i durdurur. Boşta
+durumu tepsi bağlantısı başına tutulur: bağlı tepsilerin hepsi boştaysa boşta sayılır, kapanan oturumun son
+bildirimi yeni oturumda HEARTBEAT'i durdurmaz. Windows'ta konsol ekranı kapalıyken (modern bekleme kipinde
+kapak kapanınca uyku bildirimi gelmez) HEARTBEAT gönderilmez.
 
 ## Linux paketleri
 
@@ -572,7 +602,9 @@ Windows ajanı kendini günceller: sunucu `deploy/depo/windows/surum.json`'daki 
 yanıtında duyurur (`AGENT_UPDATE_DIR`, compose'da `/srv/depo`); ajan saatte bir ayar yenilerken daha
 yeni bir sürüm görürse MSI'ı aynı sunucunun `/depo/` yolundan indirir, SHA-256 özetini doğrular, kendisi
 güvenilir bir sertifikayla imzalıysa MSI'ın aynı imzacıdan geldiğini denetler ve `msiexec /qn` ile
-kurar. Kurulum servisi durdurup yeniden başlatır, ayarlar (sunucu adresi, sahiplik) korunur. Başarısız
+kurar. Kurulum açık pencereleri kapattığı için yeni sürüm çalışan bilgisayarın başında değilken kurulur:
+ekran kilitliyken, boştayken ya da mesai penceresi dışında; en geç iki gün sonra. Kurulum servisi durdurup
+yeniden başlatır, ayarlar (sunucu adresi, sahiplik) korunur. Başarısız
 kurulum aynı sürüm için 6 saat sonra yeniden denenir; günlük `C:\ProgramData\GTTS\guncelleme\`.
 Elle: `gtts-agent install-update <dosya.msi>` (yönetici).
 
