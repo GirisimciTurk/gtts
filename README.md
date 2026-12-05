@@ -282,8 +282,10 @@ sed 's/__ALAN__/<alan>/' deneme/gtts-kur.cmd > depo/windows/gtts-kur.cmd
 
 Deneme ortamının MSI'ı adresleri içinde taşır (CI'ın `gtts-agent-msi-deneme-ortami` çıktısı;
 `build-msi.ps1 -ServerUrl https://<alan>/api/v1 -CrmIssuer https://<alan>/deneme-crm`), `depo/windows/`
-altına konur. Çalışan `https://<alan>/depo/windows/gtts-agent.msi`'ı indirip çift tıklar (ya da
-`gtts-kur.cmd`'yi: indirip kurar). Kurulumdan sonra servis CRM girişini kendisi başlatır, tepsi giriş
+altına konur. Çalışan yönetici PowerShell'de `irm https://<alan>/depo/windows/kur.ps1 | iex` çalıştırır
+ya da `gtts-kur.cmd`'yi indirip çift tıklar (aynı betiği çalıştırır; tarayıcıyla indirildiği için
+SmartScreen bir kez sorabilir); ikisi de şirketin imza sertifikasını ekleyip paketi denetleyerek kurar
+(→ Şirket bilgisayarlarına kurulum). Kurulumdan sonra servis CRM girişini kendisi başlatır, tepsi giriş
 sayfasını tarayıcıda açar; çalışan şirket e-postası ve şifresiyle giriş yapınca bilgisayar kaydolur.
 Sayfa kapanırsa tepsi menüsünde "Bu bilgisayarı kaydet" durur. Sahiplik varsayılan olarak şirket
 cihazıdır; kişisel bilgisayarda `msiexec /i gtts-agent.msi SAHIPLIK=KISISEL`.

@@ -32,13 +32,15 @@ fi
 
 uzak() { $ssh_cmd "$sunucu" "$@"; }
 
-# Kaynağı açar, .env'deki GTTS_SURUM'u yazar, derler (imaj yoksa) ve başlatır.
+# Kaynağı açar, .env'deki GTTS_SURUM'u yazar, derler (imaj yoksa) ve başlatır. Caddyfile tek dosya
+# olarak bağlı: tar yeni dosya yazınca konteyner eskisini görmeye devam eder, değiştiyse Caddy yeniden başlar.
 # Hata verirse 1 döner (çağıran geri döner; set -e burada kesmez, çünkü kur bir if içinde çağrılır).
 kur() {
     c="$1"
     git archive "$c" | uzak "tar -x -C $kok && echo $c > $kok/SURUM" || return 1
     uzak "cd $kok/deploy && { grep -q '^GTTS_SURUM=' .env && sed -i 's/^GTTS_SURUM=.*/GTTS_SURUM=$c/' .env || printf '\nGTTS_SURUM=$c\n' >> .env; } \
-        && docker compose build -q && docker compose up -d"
+        && docker compose build -q && docker compose up -d \
+        && { docker compose exec -T caddy cat /etc/caddy/Caddyfile | cmp -s - Caddyfile || docker compose restart caddy; }"
 }
 
 # Sağlık: durum ok ve (verildiyse) commit eşleşmeli. 36 × 5 sn.
