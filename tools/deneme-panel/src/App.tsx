@@ -30,9 +30,9 @@ import {
 import { Fragment, useEffect, useState, type FormEvent, type ReactNode } from "react";
 import isaret from "./assets/isaret.svg";
 import logo from "./assets/logo.jpg";
-import { ApiError, cikisNedeni, getMe, login, logout, ULASILAMADI, useApi, type Me } from "./api";
-import { can, canAny, type Yetkim } from "./manage";
-import { hashParcalari } from "./nav";
+import { api, ApiError, cikisNedeni, getMe, login, logout, ULASILAMADI, useApi, type Me } from "./api";
+import { can, canAny, yonetirYaDaIk, type Yetkim } from "./manage";
+import { hashParcalari, rozetDinle } from "./nav";
 import { PermissionsPage, PersonnelPage, TasksPage, UnitsPage } from "./pages/manage";
 import { Avatar, Button, cx, Notice, Skeleton } from "./components/ui";
 import { DevicesPage, HealthPage, OfficesPage } from "./pages/admin";
@@ -40,7 +40,7 @@ import { FeedbackDrawer, IssueReportsPage } from "./pages/feedback";
 import { ErrorsPage } from "./pages/errors";
 import { AccessLogPage, MyDayPage, MyWeekPage } from "./pages/me";
 import { AccountPage } from "./pages/account";
-import { ApprovalsPage, LeavePage, PayrollPage, showApprovals } from "./pages/hr";
+import { ApprovalsPage, LeavePage, onayBekleyen, PayrollPage, showApprovals } from "./pages/hr";
 import { AuditPage, showAudit } from "./pages/audit";
 import { CalendarPage, showCalendar } from "./pages/calendar";
 import { ShiftsPage, showShifts } from "./pages/shifts";
@@ -53,6 +53,8 @@ interface Route {
   grup: "Ben" | "Ekip" | "Yönetim" | "Sistem";
   /** Menüde görünme koşulu (etkin yetkiler); yoksa herkese. */
   goster?: (y: Yetkim) => boolean;
+  /** Menüdeki sayı rozeti. */
+  rozet?: "bildirim" | "onay";
   render: (me: Me, y: Yetkim, reloadMe: () => void) => ReactNode;
 }
 
@@ -65,11 +67,12 @@ const ROUTES: Route[] = [
   { id: "hesap", ad: "Hesabım", icon: <CircleUserRound size={16} />, grup: "Ben", render: (me, _y, reloadMe) => <AccountPage sifreGecici={me.sifre_gecici} onPasswordChanged={reloadMe} /> },
   { id: "erisim", ad: "Verimi kim gördü", icon: <Eye size={16} />, grup: "Ben", render: () => <AccessLogPage /> },
   { id: "canli", ad: "Canlı durum", icon: <Activity size={16} />, grup: "Ekip", render: (me) => <PresencePage me={me} /> },
-  { id: "planlar", ad: "Ekip planları", icon: <ClipboardList size={16} />, grup: "Ekip", render: () => <PlansPage /> },
-  { id: "ozetler", ad: "Günlük özetler", icon: <Table2 size={16} />, grup: "Ekip", render: () => <SummariesPage /> },
-  { id: "istisnalar", ad: "İstisnalar", icon: <TriangleAlert size={16} />, grup: "Ekip", render: () => <ExceptionsPage /> },
-  { id: "bildirimler", ad: "Bildirimler", icon: <Bell size={16} />, grup: "Ekip", render: () => <NotificationsPage /> },
-  { id: "onaylar", ad: "Onay kuyruğu", icon: <Inbox size={16} />, grup: "Ekip", goster: showApprovals, render: () => <ApprovalsPage /> },
+  { id: "planlar", ad: "Ekip planları", icon: <ClipboardList size={16} />, grup: "Ekip", render: (_m, y) => <PlansPage yetki={y} /> },
+  { id: "ozetler", ad: "Günlük özetler", icon: <Table2 size={16} />, grup: "Ekip", render: (_m, y) => <SummariesPage yetki={y} /> },
+  // İstisnalar yöneticiye (yönettiği kişiler) ve İK'ya üretilir; diğerlerine liste hep boştur.
+  { id: "istisnalar", ad: "İstisnalar", icon: <TriangleAlert size={16} />, grup: "Ekip", goster: yonetirYaDaIk, render: (_m, y) => <ExceptionsPage yetki={y} /> },
+  { id: "bildirimler", ad: "Bildirimler", icon: <Bell size={16} />, grup: "Ekip", rozet: "bildirim", render: (_m, y) => <NotificationsPage yetki={y} /> },
+  { id: "onaylar", ad: "Onay kuyruğu", icon: <Inbox size={16} />, grup: "Ekip", goster: showApprovals, rozet: "onay", render: () => <ApprovalsPage /> },
   { id: "gorevler", ad: "Görevler", icon: <BriefcaseBusiness size={16} />, grup: "Ekip", render: (_m, y) => <TasksPage yetki={y} /> },
   { id: "personel", ad: "Personel", icon: <UserCog size={16} />, grup: "Yönetim", goster: (y) => canAny(y, "PERSONEL_GORUNTULE"), render: (_m, y) => <PersonnelPage yetki={y} /> },
   {
@@ -118,6 +121,45 @@ function useHash(): [string, string, (id: string) => void] {
     return () => window.removeEventListener("hashchange", on);
   }, []);
   return [hashParcalari()[0], hash, (id) => (window.location.hash = `/${id}`)];
+}
+
+/**
+ * Menü rozetleri: okunmamış bildirim ve karar bekleyen talep sayısı. Dakikada bir (sekme görünürken),
+ * ekran değişince ve bir ekran "sayı değişti" dediğinde yenilenir. Hata olursa son sayı kalır.
+ */
+function useRozetler(onayAcik: boolean, ekran: string): Record<"bildirim" | "onay", number> {
+  const [r, setR] = useState({ bildirim: 0, onay: 0 });
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    const yenile = () => setTick((t) => t + 1);
+    const birak = rozetDinle(yenile);
+    const z = setInterval(() => document.visibilityState === "visible" && yenile(), 60_000);
+    return () => {
+      birak();
+      clearInterval(z);
+    };
+  }, []);
+  useEffect(() => {
+    let alive = true;
+    void Promise.all([
+      api<{ okunmamis_sayisi: number }>("notifications?okunmamis=true&limit=1").then((x) => x.okunmamis_sayisi, () => null),
+      onayAcik ? onayBekleyen().catch(() => null) : Promise.resolve(0),
+    ]).then(([bildirim, onay]) => alive && setR((s) => ({ bildirim: bildirim ?? s.bildirim, onay: onay ?? s.onay })));
+    return () => {
+      alive = false;
+    };
+  }, [onayAcik, ekran, tick]);
+  return r;
+}
+
+function Rozet({ n, ad }: { n: number; ad: string }) {
+  if (n <= 0) return null;
+  return (
+    <span className="ml-auto rounded-full bg-accent px-1.5 py-px text-[11px] font-semibold text-white tabular">
+      {n > 99 ? "99+" : n}
+      <span className="sr-only"> {ad}</span>
+    </span>
+  );
 }
 
 function Logo() {
@@ -215,6 +257,8 @@ function Shell({ me, reloadMe }: { me: Me; reloadMe: () => void }) {
   const [menu, setMenu] = useState(false);
   const [sorun, setSorun] = useState(false);
   const gruplar = ["Ben", "Ekip", "Yönetim", "Sistem"] as const;
+  const rozet = useRozetler(yetkiState.data !== null && showApprovals(yetkiState.data), route.id);
+  const rozetAdi = { bildirim: "okunmamış", onay: "karar bekliyor" } as const;
 
   const nav = (
     <nav className="space-y-6">
@@ -239,6 +283,7 @@ function Shell({ me, reloadMe }: { me: Me; reloadMe: () => void }) {
                   >
                     {r.icon}
                     {r.ad}
+                    {r.rozet && <Rozet n={rozet[r.rozet]} ad={rozetAdi[r.rozet]} />}
                   </button>
                 </li>
               ))}
@@ -299,8 +344,9 @@ function Shell({ me, reloadMe }: { me: Me; reloadMe: () => void }) {
 
       <header className="sticky top-0 z-30 flex items-center justify-between border-b border-hairline bg-surface/90 px-4 py-3 backdrop-blur lg:hidden">
         <Logo />
-        <button aria-label="Menü" aria-expanded={menu} className="grid h-9 w-9 place-items-center rounded-lg hover:bg-ink/5" onClick={() => setMenu((m) => !m)}>
+        <button aria-label="Menü" aria-expanded={menu} className="relative grid h-9 w-9 place-items-center rounded-lg hover:bg-ink/5" onClick={() => setMenu((m) => !m)}>
           {menu ? <X size={18} /> : <Menu size={18} />}
+          {!menu && rozet.bildirim + rozet.onay > 0 && <span className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-accent" />}
         </button>
       </header>
       {menu && (
