@@ -97,8 +97,11 @@ export const MyDayCorrectionContext = z.object({
   gun_baslangic: Timestamp,
   /** Aralığın ya da saatin en geç olabileceği an: gün sonu ya da şimdi. */
   en_gec: Timestamp,
-  /** GOREV düzeltmesinde seçilebilen görevler: bana atanmış açık görevler ve o gün çalışılanlar. */
-  gorevler: z.array(z.object({ id: z.uuid(), baslik: z.string(), durum: z.enum(["ACIK", "TAMAMLANDI"]) })),
+  /**
+   * GOREV düzeltmesinde seçilebilen görevler: bana atanmış açık görevler ve o gün çalışılanlar (o gün
+   * çalışılıp sonradan iptal edilen görev IPTAL durumuyla gelir).
+   */
+  gorevler: z.array(z.object({ id: z.uuid(), baslik: z.string(), durum: z.enum(["ACIK", "TAMAMLANDI", "IPTAL"]) })),
 });
 
 export const MyDayResponse = z.object({

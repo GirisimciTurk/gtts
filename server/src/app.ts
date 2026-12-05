@@ -72,6 +72,11 @@ export interface AppDeps {
   readiness?: { alarmEmail: boolean; backupExpected: boolean };
   /** Sunucunun kendi hatalarının kaydı (Sistem → Hatalar); verilmezse uygulama kendininkini kurar. */
   errorSink?: ServerErrorSink;
+  /**
+   * Kabul edilen en eski ajan olayının yaşı (ms); varsayılan 14 gün (AGENT_EVENT_MAX_AGE_MS). Yalnızca
+   * geçmiş tarihli sabit veriyle çalışan testler değiştirir.
+   */
+  agentEventMaxAgeMs?: number;
 }
 
 /** Şartname v2 → Operasyon: dosya deposu için 200 GB ayrılır. */
@@ -203,7 +208,7 @@ export async function buildApp(db: Db, opts: FastifyServerOptions = {}, deps: Ap
     async (v1) => {
       await v1.register(healthRoutes(db));
       await v1.register(agentRegisterRoutes(db, deps.agentAuth ?? null));
-      await v1.register(agentEventsRoutes(db, deps.agentAuth ?? null));
+      await v1.register(agentEventsRoutes(db, deps.agentAuth ?? null, { maxAgeMs: deps.agentEventMaxAgeMs }));
       await v1.register(agentConfigRoutes(db, deps.agentAuth ?? null, deps.agentUpdates ?? null));
       await v1.register(agentInputRoutes(db, deps.agentAuth ?? null));
       await v1.register(agentDayRoutes(db, deps.agentAuth ?? null));

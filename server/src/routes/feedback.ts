@@ -1,7 +1,8 @@
 /**
  * Sorun bildirimleri: çalışan masaüstü uygulamasından (POST /agent/feedback, ajan tanılama ekler) ya da
  * panelden (POST /me/feedback) bir sorunu yazar; sistem yöneticisi GET /admin/feedback ile görür ve
- * kapatır. Kişi başına günde en fazla 10 bildirim.
+ * kapatır. Kapatılınca bildiren kişiye (kendi dilinde, kapanış notuyla) bildirim gider: masaüstü bildirim
+ * kutusu ve panel. Kişi başına günde en fazla 10 bildirim.
  */
 import { sql } from "drizzle-orm";
 import { z } from "zod";
@@ -20,6 +21,7 @@ import { queryRows, type Db } from "../db/client.js";
 import { requireDevice, type AgentAuthOptions } from "../auth/agent-auth.js";
 import { requireUser, type UserAuthOptions } from "../auth/user-token.js";
 import { HttpError } from "../http-error.js";
+import { loadPreferences } from "../preferences.js";
 
 const DAILY_LIMIT = 10;
 const DIAGNOSTICS_MAX = 60_000;
@@ -153,15 +155,28 @@ export const feedbackRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPlu
         },
       },
       async (req, reply) => {
-        const [r] = await queryRows<{ kapali: boolean }>(
+        const [r] = await queryRows<{ kapali: boolean; employee_id: string; aciklama: string }>(
           db,
-          sql`SELECT kapanis_zamani IS NOT NULL AS kapali FROM issue_reports WHERE id = ${req.params.id}`,
+          sql`SELECT kapanis_zamani IS NOT NULL AS kapali, employee_id, aciklama FROM issue_reports WHERE id = ${req.params.id}`,
         );
         if (!r) throw new HttpError(404, "Bildirim bulunamadı");
         if (r.kapali) throw new HttpError(409, "Bildirim zaten kapalı");
-        await db.execute(sql`
-          UPDATE issue_reports SET kapanis_zamani = now(), kapatan = ${req.authUser!.employeeId}, kapanis_notu = ${req.body.not || null}
-          WHERE id = ${req.params.id} AND kapanis_zamani IS NULL`);
+        const not = req.body.not || null;
+        const dil = (await loadPreferences(db, [r.employee_id])).get(r.employee_id)?.dil ?? "tr";
+        const ozet = r.aciklama.length > 120 ? `${r.aciklama.slice(0, 119)}…` : r.aciklama;
+        const baslik = dil === "en" ? "Your problem report was closed" : "Sorun bildiriminiz kapatıldı";
+        const govde = not ? `${not} · ${ozet}` : ozet;
+        await db.transaction(async (tx) => {
+          const res = await tx.execute(sql`
+            UPDATE issue_reports SET kapanis_zamani = now(), kapatan = ${req.authUser!.employeeId}, kapanis_notu = ${not}
+            WHERE id = ${req.params.id} AND kapanis_zamani IS NULL`);
+          if (!res.rowCount) throw new HttpError(409, "Bildirim zaten kapalı");
+          await tx.execute(sql`
+            INSERT INTO notifications (alici_id, tur, anahtar, baslik, govde, baglanti)
+            VALUES (${r.employee_id}, 'SORUN_BILDIRIMI', ${`sorun-bildirimi:${req.params.id}`}, ${baslik}, ${govde.slice(0, 1000)},
+                    ${JSON.stringify({ ekran: "sorun-bildirimleri", bildirim_id: req.params.id })}::jsonb)
+            ON CONFLICT (alici_id, anahtar) DO NOTHING`);
+        });
         return reply.code(204).send(null);
       },
     );

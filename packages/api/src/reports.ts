@@ -128,7 +128,8 @@ export const CustomerTimeQuery = z.object({ birim: z.uuid().optional() });
 export const CustomerTask = z.object({
   task_id: z.uuid(),
   baslik: z.string(),
-  durum: z.enum(["ACIK", "TAMAMLANDI"]),
+  /** IPTAL: çalışanın kendi açıp sonradan iptal ettiği görev (süresi kalır). */
+  durum: z.enum(["ACIK", "TAMAMLANDI", "IPTAL"]),
   atanan: z.object({ employee_id: z.uuid(), ad_soyad: z.string().nullable() }),
   sure_sn: z.number().int(),
   bu_ay_sn: z.number().int(),

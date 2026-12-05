@@ -218,6 +218,53 @@ describe.skipIf(!url)("sistem sağlığı", () => {
     await pool.query(`DELETE FROM holiday_calendars`);
   });
 
+  it("dini bayram tarihleri hazır gelmeyen yıl İK girene kadar tatil takvimi maddesinde uyarılır", async () => {
+    const cfg = { alarmEmail: true, virusScan: "clamav", backupExpected: true } as const;
+    const madde = async (zaman: string) => (await readiness(db, cfg, new Date(zaman))).find((m) => m.kod === "TATIL_TAKVIMI")!;
+    await pool.query(
+      `INSERT INTO holiday_calendars (yil, ulke, onaylayan, onay_zamani) VALUES (2026, 'TR', $1, now()), (2026, 'US', $1, now()), (2027, 'TR', $1, now()), (2027, 'US', $1, now())`,
+      [admin],
+    );
+    try {
+      // Bu yılın ve gelecek yılın tarihleri hazır (Diyanet takvimi 2027'ye kadar).
+      expect(await madde("2026-12-02T10:00:00+03:00")).toMatchObject({ durum: "TAMAM", hedefler: [] });
+      // 2027'de gelecek yılın (2028) tarihleri hazır gelmez ve girilmemiş: UYARI.
+      const y27 = await madde("2027-06-01T10:00:00+03:00");
+      expect(y27).toMatchObject({ durum: "UYARI", hedefler: [{ ad: "TR 2028 dini bayramlar", sayi: null }] });
+      expect(y27.mesaj).toContain("2027 yılına kadar");
+      expect(y27.mesaj).not.toContain("onaylanmamış");
+      // 2028'de bu yılınki de yok: EKSIK; onaysız takvimlerle aynı maddede.
+      const y28 = await madde("2028-03-01T10:00:00+03:00");
+      expect(y28.durum).toBe("EKSIK");
+      expect(y28.hedefler.map((h) => h.ad)).toEqual(["TR 2028", "US 2028", "TR 2028 dini bayramlar", "TR 2029 dini bayramlar"]);
+
+      // Sabit tatil, şirket tatili, ofise özel ve kaldırılmış tatil bayram girildiği anlamına gelmez (tarihler test verisi).
+      const tatil = (tarih: string, ad: string, tur: string, ofis: number | null, aktif = true, ulke = "TR") =>
+        pool.query(`INSERT INTO holidays (id, tarih, ad, ulke, kapsam, tur, office_id, aktif) VALUES ($1, $2, $3, $4, 'TAM', $5, $6, $7)`, [
+          randomUUID(),
+          tarih,
+          ad,
+          ulke,
+          tur,
+          ofis,
+          aktif,
+        ]);
+      await tatil("2028-01-01", "Yılbaşı", "RESMI", null);
+      await tatil("2028-06-01", "Şirket günü", "SIRKET", null);
+      await tatil("2028-06-02", "Yerel bayram", "RESMI", 1);
+      await tatil("2028-06-03", "Kaldırılan bayram", "RESMI", null, false);
+      await tatil("2029-06-04", "Başka ülkenin tatili", "RESMI", null, true, "US");
+      expect((await madde("2027-06-01T10:00:00+03:00")).hedefler).toEqual([{ ad: "TR 2028 dini bayramlar", sayi: null }]);
+      // İK 2028'in bayramını resmi tatil olarak girince uyarı kalkar.
+      await tatil("2028-06-05", "Test bayramı 1. gün", "RESMI", null);
+      expect(await madde("2027-06-01T10:00:00+03:00")).toMatchObject({ durum: "TAMAM", hedefler: [] });
+      expect((await madde("2028-03-01T10:00:00+03:00")).hedefler.map((h) => h.ad)).toEqual(["TR 2028", "US 2028", "TR 2029 dini bayramlar"]);
+    } finally {
+      await pool.query(`DELETE FROM holidays WHERE tarih >= '2028-01-01'`);
+      await pool.query(`DELETE FROM holiday_calendars`);
+    }
+  });
+
   it("GET /admin/health yalnızca sistem yöneticisine açıktır ve kişi verisi döndürmez", async () => {
     const get = async (roller: string[]) =>
       app.inject({ method: "GET", url: "/api/v1/admin/health", headers: { authorization: `Bearer ${await auth.userToken("CRM-ADMIN", { roller })}` } });

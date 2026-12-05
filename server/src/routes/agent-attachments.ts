@@ -14,7 +14,7 @@ import { audit } from "../audit.js";
 import { loadEmployee } from "../compute/recompute.js";
 import { MAX_BYTES } from "../attachments/codec.js";
 import { columns, storeAttachment, toAttachment, WITHDRAW_MS, type AttachmentDeps, type Row } from "./attachments.js";
-import { resolveDate } from "./agent-day.js";
+import { resolveDate } from "../day-plan.js";
 
 const errors = {
   400: ErrorResponse, 401: ErrorResponse, 403: ErrorResponse, 404: ErrorResponse, 409: ErrorResponse,

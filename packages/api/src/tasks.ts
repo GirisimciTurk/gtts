@@ -30,14 +30,17 @@ export const Task = z.object({
   durum: z.enum(TASK_STATES),
   olusturma_zamani: Timestamp,
   tamamlanma_zamani: Timestamp.nullable(),
-  /** İsteyen bu görevi düzenleyebilir mi (atanan ya da atananın yönetici zinciri). */
+  /**
+   * İsteyen bu görevi düzenleyip tamamlayabilir mi: atanan, açan, atananın yönetici zinciri ya da atananın
+   * birimini kapsayan GOREV_ATA yetkisi olan.
+   */
   duzenlenebilir: z.boolean(),
 });
 export type Task = z.infer<typeof Task>;
 
 /** GET /tasks — görebildiği görevler; açıklar önce, yeniden eskiye. */
 export const TasksQuery = z.object({
-  /** Varsayılan ACIK; "HEPSI" tamamlananları da getirir. */
+  /** Varsayılan ACIK; "HEPSI" tamamlananları da getirir (çalışanın iptal ettiği görevler listelenmez). */
   durum: z.enum([...TASK_STATES, "HEPSI"]).default("ACIK"),
   /** Yalnızca bu kişiye atananlar. */
   atanan_id: z.uuid().optional(),

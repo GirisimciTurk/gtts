@@ -21,7 +21,8 @@ export const PlanStatus = z.enum(["GIRILDI", "BEKLENIYOR", "PLAN_YOK", "BEKLENMI
 export const PlanCardTask = z.object({
   task_id: z.uuid(),
   baslik: z.string(),
-  gorev_durumu: z.enum(["ACIK", "TAMAMLANDI"]),
+  /** IPTAL: çalışanın kendi açıp sonradan iptal ettiği görev (geçmiş planlarda kalır). */
+  gorev_durumu: z.enum(["ACIK", "TAMAMLANDI", "IPTAL"]),
   /** Sabah planında seçildi mi (false: plan dışı çalışılan, akşam raporunda eklenen). */
   planli: z.boolean(),
   /** Akşam raporundaki durum; rapor girilmediyse null. */

@@ -3,11 +3,11 @@ import { z } from "zod";
 /**
  * Anlık bildirimler. Zaman Servisi üretir; CRM listeler ve okundu işaretler, ajan yenilerini
  * tepside masaüstü bildirimi olarak gösterir. Kaynaklar: günlük istisnalar (en yakın yönetici ve
- * vekilleri; yasal sınırlar İK'ya da), onaylanmamış tatil takvimi (İK, haftada bir) ve planlı toplantılar
- * (davet, iptal, yanıt).
+ * vekilleri; yasal sınırlar İK'ya da), onaylanmamış tatil takvimi (İK, haftada bir), planlı toplantılar
+ * (davet, iptal, yanıt), görev ataması ve kapatılan sorun bildirimi (bildiren kişiye).
  * Kayıtlar 90 gün tutulur.
  */
-export const NOTIFICATION_TYPES = ["ISTISNA", "TATIL_TAKVIMI", "TOPLANTI", "GOREV"] as const;
+export const NOTIFICATION_TYPES = ["ISTISNA", "TATIL_TAKVIMI", "TOPLANTI", "GOREV", "SORUN_BILDIRIMI"] as const;
 export const NotificationType = z.enum(NOTIFICATION_TYPES);
 
 export const Notification = z.object({
@@ -16,8 +16,10 @@ export const Notification = z.object({
   baslik: z.string(),
   govde: z.string(),
   /**
-   * CRM'in açacağı ekran: {"ekran":"istisnalar","tarih","employee_id","istisna"} ya da
-   * {"ekran":"tatil-takvimi","yil","ulke"}.
+   * CRM'in açacağı ekran: {"ekran":"istisnalar","tarih","employee_id","istisna"},
+   * {"ekran":"tatil-takvimi","yil","ulke"}, {"ekran":"toplantilar","toplanti_id"},
+   * {"ekran":"gorevler","gorev_id"} ya da {"ekran":"sorun-bildirimleri","bildirim_id"}; bağlantısız
+   * bildirimde boş nesne.
    */
   baglanti: z.record(z.string(), z.unknown()),
   olusturma: z.iso.datetime({ offset: true }),
@@ -88,6 +90,8 @@ export const AgentInboxItem = z.object({
   tur: NotificationType,
   baslik: z.string(),
   govde: z.string(),
+  /** Bildirimin açtığı ekran ve parametreleri (bkz. Notification.baglanti); bağlantısız bildirimde null. */
+  baglanti: z.record(z.string(), z.unknown()).nullable(),
   olusturma: z.iso.datetime({ offset: true }),
   okundu: z.iso.datetime({ offset: true }).nullable(),
 });

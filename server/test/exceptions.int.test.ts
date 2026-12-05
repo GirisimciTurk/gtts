@@ -102,4 +102,55 @@ describe.skipIf(!url)("GET /exceptions", () => {
     expect((await get("lider", `tarih=${GUN}&ekip=B-YOK`)).statusCode).toBe(404);
     expect(ozet((await get("lider", `tarih=${GUN}&ekip=B-A`)).json())).toHaveLength(4);
   });
+
+  it("toplu okunan girdiler kişiye göre: kendi saat dilimindeki ajan durdurma, saha günü, birimden mola hakkı, yıllık fazla çalışma", async () => {
+    const b = randomUUID();
+    const k = { can: randomUUID(), john: randomUUID(), deniz: randomUUID() };
+    await pool.query(`INSERT INTO org_units (id, crm_birim_id, ad, tur, yonetici_id, gunluk_mola_dk) VALUES ($1, 'B-B', 'Ekip B', 'EKIP', $2, 30)`, [b, id.lider]);
+    for (const [ad, tz, ulke] of [["can", "Europe/Istanbul", "TR"], ["john", "America/New_York", "US"], ["deniz", "Europe/Istanbul", "TR"]] as const) {
+      await pool.query(
+        `INSERT INTO employees (id, crm_personel_id, ad_soyad, mesai_baslangic, mesai_bitis, office_id, saat_dilimi, ulke) VALUES ($1, $2, $2, '09:00', '18:00', 1, $3, $4)`,
+        [k[ad], ad, tz, ulke],
+      );
+      await pool.query(`INSERT INTO unit_memberships (employee_id, unit_id, baslangic) VALUES ($1, $2, '2026-01-01')`, [k[ad], b]);
+      await pool.query(`INSERT INTO daily_plans (id, employee_id, is_gunu, plan_zamani) VALUES ($1, $2, $3, $4)`, [randomUUID(), k[ad], GUN, at("08:00")]);
+    }
+    // Can: 12:00–13:00 mola (birimin hakkı 30 dk), çıkışta farklı ağ.
+    await olay(k.can, "UNLOCK", "09:00");
+    await aktif(k.can, "09:00", "12:00");
+    await olay(k.can, "LOCK", "12:00");
+    await pool.query(`INSERT INTO classifications (employee_id, aralik, kategori, kaynak) VALUES ($1, tstzrange($2, $3), 'MOLA', 'MOLA_PENCERESI')`, [
+      k.can,
+      at("12:00"),
+      at("13:00"),
+    ]);
+    await olay(k.can, "UNLOCK", "13:00");
+    await aktif(k.can, "13:00", "18:00");
+    await olay(k.can, "LOCK", "18:00", false);
+    // John (New York): ajan yerel 22:00'de durdu; İstanbul'un iş gününe göre ertesi güne düşer.
+    await pool.query(
+      `INSERT INTO agent_events (event_uuid, employee_id, device_id, tip, cihaz_zamani, office_id) VALUES ($1, $2, $3, 'AGENT_STOP', '2026-11-26T03:00:00Z', 1)`,
+      [randomUUID(), k.john, device],
+    );
+    // Deniz: sahada (farklı ağ uyarısı yok); yılın 10 haftasında 70'er saat → 250 saat fazla çalışma.
+    await pool.query(`INSERT INTO field_days (id, employee_id, planlanan, durum) VALUES ($1, $2, tstzrange($3, $4), 'ONAYLANDI')`, [
+      randomUUID(),
+      k.deniz,
+      at("09:00"),
+      at("18:00"),
+    ]);
+    await olay(k.deniz, "LOCK", "10:00", false);
+    for (let h = 0; h < 10; h++) {
+      const pzt = new Date(Date.UTC(2026, 8, 7 + 7 * h)).toISOString().slice(0, 10);
+      await pool.query(`INSERT INTO daily_summaries (employee_id, is_gunu, gun_durumu, net_calisma_sn) VALUES ($1, $2, 'NORMAL', $3)`, [k.deniz, pzt, 70 * 3600]);
+    }
+
+    const res = (await get("lider", `tarih=${GUN}&ekip=B-B`)).json();
+    expect(ozet(res)).toEqual(["can:FARKLI_AG", "can:MOLA_ASIMI", "deniz:YILLIK_TAVAN", "john:AJAN_DURDURMA"]);
+    const tur = (t: string) => res.istisnalar.find((e: { tur: string }) => e.tur === t);
+    expect(tur("MOLA_ASIMI")).toMatchObject({ deger: 3600, esik: 1800 });
+    expect(tur("YILLIK_TAVAN")).toMatchObject({ deger: 250 * 3600, esik: 220 * 3600 });
+    expect(tur("AJAN_DURDURMA")).toMatchObject({ deger: 1 });
+    expect(ozet((await get("ik", `tarih=${GUN}&ekip=B-B`, { roller: ["IK"] })).json())).toEqual(["deniz:YILLIK_TAVAN"]);
+  });
 });

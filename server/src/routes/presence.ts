@@ -8,7 +8,7 @@ import { ErrorResponse, PresenceQuery, PresenceResponse, type AgentEventType, ty
 import { queryRows, withViewer, type Db } from "../db/client.js";
 import { requireUser, type AuthUser, type UserAuthOptions } from "../auth/user-token.js";
 import { presenceVisibleEmployees } from "../auth/visibility.js";
-import { HEARTBEAT_GAP_MS, allRuns, workDay, type ActiveRun, type RawEvent } from "../compute/activity.js";
+import { BOUNDARY_REACH_MS, HEARTBEAT_GAP_MS, allRuns, effectiveWindow, workDay, type ActiveRun, type RawEvent } from "../compute/activity.js";
 import { businessDayOf, businessDayWindow } from "../compute/tz.js";
 import { meetingEnd } from "../compute/meetings.js";
 
@@ -82,14 +82,15 @@ async function live(db: Db, user: AuthUser, ofis: number | null) {
 
   const pids = sql.param(people.map((p) => p.id));
   const n = now.toISOString();
-  // Okunan olaylar: bugünün iş günü penceresinin başından (geliş) ve son 2 saatten ("Uzakta") erken olanı,
-  // bir HEARTBEAT aralığı öncesinden. Aralık, sınırdan önce açılmış ve süren oturumu bulmaya yeter: aktif
-  // aralıklar ardışık olaylar arasındaki boşlukla kapanır, pencereye kırpılmış sonuç aynıdır. Sabit 30 saat
-  // geriye bakmak öğlen saatinde dünün bütün olaylarını da okuyordu (satırların üçte ikisi).
+  // Okunan olaylar: bugünün iş günü penceresinin başından (geliş; sınırı aşan gece çalışmasını ayırmak için
+  // BOUNDARY_REACH_MS öncesinden) ve son 2 saatten ("Uzakta") erken olanı, bir HEARTBEAT aralığı öncesinden.
+  // Aralık, sınırdan önce açılmış ve süren oturumu bulmaya yeter: aktif aralıklar ardışık olaylar arasındaki
+  // boşlukla kapanır, pencereye kırpılmış sonuç aynıdır. Sabit 30 saat geriye bakmak öğlen saatinde dünün
+  // bütün olaylarını da okuyordu (satırların üçte ikisi).
   const from = new Date(
     Math.min(
       now.getTime() - AWAY_MAX_MS,
-      ...people.map((p) => businessDayWindow(businessDayOf(now, p.saat_dilimi), p.saat_dilimi).baslangic.getTime()),
+      ...people.map((p) => businessDayWindow(businessDayOf(now, p.saat_dilimi), p.saat_dilimi).baslangic.getTime() - BOUNDARY_REACH_MS),
     ) - HEARTBEAT_GAP_MS,
   );
   const [events, izinli, sahada, toplantida] = await Promise.all([
@@ -125,7 +126,8 @@ async function live(db: Db, user: AuthUser, ofis: number | null) {
     zaman: n,
     kisiler: people.map((p) => {
       const runs = allRuns(byEmployee.get(p.id) ?? [], now);
-      const day = workDay(runs, businessDayWindow(businessDayOf(now, p.saat_dilimi), p.saat_dilimi));
+      // Gece 05:00'i az aşan çalışma bugünün gelişi sayılmaz (bkz. dayBoundary).
+      const day = workDay(runs, effectiveWindow(runs, businessDayWindow(businessDayOf(now, p.saat_dilimi), p.saat_dilimi)));
       return {
         employee_id: p.id,
         crm_personel_id: p.crm_personel_id,

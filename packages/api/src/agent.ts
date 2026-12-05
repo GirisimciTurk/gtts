@@ -36,6 +36,10 @@ const MacAddress = z
   .regex(/^([0-9a-f]{2}:){5}[0-9a-f]{2}$/i, "MAC adresi aa:bb:cc:dd:ee:ff biçiminde olmalı");
 
 export const AGENT_EVENTS_MAX_BATCH = 500;
+/** Kabul edilen en eski olay: gönderim anından 14 gün önce (daha uzun çevrimdışı kalan cihazın eski olayları atlanır). */
+export const AGENT_EVENT_MAX_AGE_MS = 14 * 24 * 60 * 60 * 1000;
+/** Kabul edilen en ileri olay: sunucu saatinden 10 dakika sonra. */
+export const AGENT_EVENT_MAX_AHEAD_MS = 10 * 60 * 1000;
 
 export const AgentEventsRequest = z.object({
   device_id: z.uuid(),
@@ -43,7 +47,12 @@ export const AgentEventsRequest = z.object({
   gonderim_zamani: Timestamp,
   /** Kişisel cihazda mesai dışında gönderilmez. */
   ag_gecidi_mac: MacAddress.optional(),
-  events: z.array(AgentEvent).min(1).max(AGENT_EVENTS_MAX_BATCH),
+  /**
+   * Her öğe bir AgentEvent'tir ({ event_uuid, tip, cihaz_zamani }). Olaylar tek tek doğrulanır: biçimi
+   * geçersiz ya da zamanı kabul aralığı (son 14 gün – 10 dakika ileri) dışında olan olay kaydedilmez,
+   * yanıtın `atlanan` listesinde nedeniyle döner; geçerli olaylar yine kaydedilir.
+   */
+  events: z.array(z.unknown()).min(1).max(AGENT_EVENTS_MAX_BATCH),
 });
 export type AgentEventsRequest = z.infer<typeof AgentEventsRequest>;
 
@@ -64,11 +73,18 @@ export const AgentEventsResponse = z.object({
   /** Kişisel cihazda toplama penceresi dışında kalıp kaydedilmeyen olay sayısı. */
   yok_sayilan: z.number().int().nonnegative(),
   /**
-   * Ajanın açması gereken pencereler. PLAN: günün ilk açılışı, plan girilmemiş. RAPOR: mesai
-   * bitişinden sonra 15 dk'dan uzun kilitten dönüş, rapor onaylanmamış. Tatil, izin ve hafta
-   * tatilinde gelmez. Kararı sunucu verir; ajan kural içermez.
+   * Ajanın açması gereken pencereler. PLAN: günün ilk açılışı, plan girilmemiş. RAPOR (rapor
+   * onaylanmamışsa): mesai bitişinden sonra 15 dk'dan uzun kilitten dönüş ya da plan girilmiş günde
+   * mesai bitişinden 30 dk sonraki ilk HEARTBEAT (kilitlemeden çalışmayı sürdüren için). Mesai bitişi
+   * olmayan çalışana RAPOR gelmez. Tatil, izin ve hafta tatilinde gelmez. Kararı sunucu verir; ajan
+   * kural içermez.
    */
   pencereler: z.array(z.object({ tur: z.enum(["PLAN", "RAPOR"]), tarih: z.iso.date() })),
+  /**
+   * Kaydedilmeyen olaylar ve nedenleri (biçim geçersiz, 14 günden eski ya da 10 dakikadan fazla ileride).
+   * Yalnızca atlanan olay varsa gelir. `event_uuid` okunamadıysa null.
+   */
+  atlanan: z.array(z.object({ event_uuid: z.string().nullable(), neden: z.string() })).optional(),
 });
 export type AgentEventsResponse = z.infer<typeof AgentEventsResponse>;
 
@@ -241,11 +257,47 @@ export const AgentTask = z.object({
   is_turu: z.enum(TASK_KINDS).nullable(),
   /** Görevi başkası (yönetici zinciri) atadıysa true: "X tarafından atandı". */
   atandi: z.boolean(),
+  /**
+   * Çalışan görevi kendisi açtı (atandi'nin tersi): yeniden adlandırılabilir ve iptal edilebilir
+   * (PATCH /agent/tasks/{id}, PATCH /me/tasks/{id}). Yöneticinin atadığı görevde false.
+   */
+  kendi: z.boolean(),
   atayan: z.object({ employee_id: z.uuid(), ad_soyad: z.string().nullable() }).nullable(),
   olusturma_zamani: Timestamp,
 });
 
 export type AgentTask = z.infer<typeof AgentTask>;
+
+export const OwnTaskParams = z.object({ id: z.uuid() });
+
+/**
+ * PATCH /agent/tasks/{id}, PATCH /me/tasks/{id} — çalışan kendi açtığı görevi yeniden adlandırır ya da
+ * iptal eder (yöneticinin atadığı görevde 403). İptal edilen görev açık listelerden ve bugünün planından
+ * kalkar (bugün yapıldı işaretlenmişse planda kalır); üzerinde çalışan zamanlayıcı durur; geçmiş plan,
+ * rapor ve sürelerde kalır. Tamamlanmış görev iptal edilemez (409). Yanıt güncel görevdir (AgentTask).
+ */
+export const OwnTaskUpdate = z
+  .object({
+    baslik: z.string().trim().min(1).max(200).optional(),
+    iptal: z.literal(true).optional(),
+  })
+  .refine((b) => b.baslik !== undefined || b.iptal !== undefined, "baslik ya da iptal verilmeli");
+
+/**
+ * GET /agent/meeting — "Toplantıya giriyorum" ile açılıp henüz bitirilmemiş toplantı (masaüstü yeniden
+ * açılınca "Toplantı bitti" düğmesini gösterebilsin). Bitirilmeyen toplantı başlangıcından 2 saat sonra
+ * bitmiş sayılır; o zaman null döner.
+ */
+export const OpenMeetingResponse = z.object({
+  toplanti: z
+    .object({
+      id: z.uuid(),
+      baslangic: Timestamp,
+      /** Önerilen ve reddetmemiş katılımcı sayısı (düzenleyen hariç). */
+      katilimci_sayisi: z.number().int().nonnegative(),
+    })
+    .nullable(),
+});
 
 /** GET /agent/tasks — kişiye atanmış açık görevler; yöneticinin atadıkları en üstte. */
 export const AgentTasksResponse = z.object({ gorevler: z.array(AgentTask) });

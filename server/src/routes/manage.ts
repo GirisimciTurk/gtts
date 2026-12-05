@@ -52,10 +52,10 @@ import {
 import { z } from "zod";
 import { queryRows, type Db } from "../db/client.js";
 import { requireUser, type AuthUser, type UserAuthOptions } from "../auth/user-token.js";
-import { covers, hasAny, loadPermissions, toScopes, type Permissions } from "../auth/permissions.js";
+import { covers, hasAny, isCompanyHead, loadPermissions, toScopes, type Permissions } from "../auth/permissions.js";
 import { HttpError } from "../http-error.js";
 import { audit } from "../audit.js";
-import { businessDayOf } from "../compute/tz.js";
+import { addDays, businessDayOf } from "../compute/tz.js";
 
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 
@@ -65,6 +65,19 @@ const tags = ["yönetim"];
 const Ok = z.object({ tamam: z.literal(true) });
 
 const KAPSAM_DISI = "Bu kişi yetkinin kapsamında değil";
+const EPOSTA_KAYITLI = "Bu e-posta adresiyle kayıtlı bir personel var";
+
+/**
+ * Eşzamanlı iki istekte aynı e-posta ön denetimi geçebilir; tekil indeks (employees_eposta) ihlali
+ * 500 yerine verilen iletiyle 409 olarak döner. Öbür hatalar olduğu gibi fırlatılır.
+ */
+const epostaCakismasi =
+  (mesaj: string) =>
+  (err: unknown): never => {
+    const kok = (err instanceof Error && err.cause ? err.cause : err) as { code?: string; constraint?: string } | null;
+    if (kok?.code === "23505" && kok.constraint === "employees_eposta") throw new HttpError(409, mesaj);
+    throw err;
+  };
 
 function validTimeZone(tz: string): boolean {
   try {
@@ -360,12 +373,14 @@ export const manageRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPlugi
         const u = req.authUser!;
         const b = req.body;
         await checkHire(db, u, b);
-        const id = await db.transaction(async (tx) => {
-          if (await one(tx, sql`SELECT 1 FROM employees WHERE lower(eposta) = ${b.eposta.toLowerCase()}`)) {
-            throw new HttpError(409, "Bu e-posta adresiyle kayıtlı bir personel var");
-          }
-          return (await insertHire(tx, u, b)).id;
-        });
+        const id = await db
+          .transaction(async (tx) => {
+            if (await one(tx, sql`SELECT 1 FROM employees WHERE lower(eposta) = ${b.eposta.toLowerCase()}`)) {
+              throw new HttpError(409, EPOSTA_KAYITLI);
+            }
+            return (await insertHire(tx, u, b)).id;
+          })
+          .catch(epostaCakismasi(EPOSTA_KAYITLI));
         return reply.code(201).send(toEmployee((await loadEmployee(db, id))!));
       },
     );
@@ -403,7 +418,7 @@ export const manageRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPlugi
           let hata: string | null = null;
           try {
             await checkHire(db, u, k);
-            if (kayitli.has(e)) hata = "Bu e-posta adresiyle kayıtlı bir personel var";
+            if (kayitli.has(e)) hata = EPOSTA_KAYITLI;
             else if (gorulen.has(e)) hata = `E-posta dosyada tekrarlı (${gorulen.get(e)! + 1}. satır)`;
             else if (k.ofis_kodu !== null) await officeId(db, k.ofis_kodu);
           } catch (err) {
@@ -414,13 +429,15 @@ export const manageRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPlugi
           satirlar.push({ sira, durum: hata ? "HATA" : "HAZIR", hata, personel_no: null });
         }
         if (!uygula || satirlar.some((r) => r.durum === "HATA")) return { uygulandi: false, satirlar };
-        await db.transaction(async (tx) => {
-          for (const [sira, k] of kisiler.entries()) {
-            const { no } = await insertHire(tx, u, k);
-            satirlar[sira] = { sira, durum: "EKLENDI", hata: null, personel_no: no };
-          }
-          await audit(tx, u.employeeId, "PERSONEL_TOPLU_EKLE", `employees:${kisiler.length}`, { personel_no: satirlar.map((r) => r.personel_no) });
-        });
+        await db
+          .transaction(async (tx) => {
+            for (const [sira, k] of kisiler.entries()) {
+              const { no } = await insertHire(tx, u, k);
+              satirlar[sira] = { sira, durum: "EKLENDI", hata: null, personel_no: no };
+            }
+            await audit(tx, u.employeeId, "PERSONEL_TOPLU_EKLE", `employees:${kisiler.length}`, { personel_no: satirlar.map((r) => r.personel_no) });
+          })
+          .catch(epostaCakismasi(EPOSTA_KAYITLI));
         return { uygulandi: true, satirlar };
       },
     );
@@ -464,32 +481,35 @@ export const manageRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPlugi
         if (b.saat_dilimi !== undefined && !validTimeZone(tz)) throw new HttpError(400, `Geçersiz saat dilimi: ${tz}`);
         checkHours(b.mesai_baslangic !== undefined ? b.mesai_baslangic : t.mesai_baslangic, b.mesai_bitis !== undefined ? b.mesai_bitis : t.mesai_bitis);
 
-        await db.transaction(async (tx) => {
-          if (b.eposta !== undefined) {
-            const e = b.eposta.toLowerCase();
-            if (await one(tx, sql`SELECT 1 FROM employees WHERE lower(eposta) = ${e} AND id <> ${t.id}`)) {
-              throw new HttpError(409, "Bu e-posta adresiyle kayıtlı başka bir personel var");
+        const BASKASINDA = "Bu e-posta adresiyle kayıtlı başka bir personel var";
+        await db
+          .transaction(async (tx) => {
+            if (b.eposta !== undefined) {
+              const e = b.eposta.toLowerCase();
+              if (await one(tx, sql`SELECT 1 FROM employees WHERE lower(eposta) = ${e} AND id <> ${t.id}`)) {
+                throw new HttpError(409, BASKASINDA);
+              }
             }
-          }
-          const ofis = b.ofis_kodu !== undefined ? await officeId(tx, b.ofis_kodu) : undefined;
-          const set: ReturnType<typeof sql>[] = [];
-          if (b.ad_soyad !== undefined) set.push(sql`ad_soyad = ${b.ad_soyad}`);
-          if (b.eposta !== undefined) set.push(sql`eposta = ${b.eposta.toLowerCase()}`);
-          if (ofis !== undefined) set.push(sql`office_id = ${ofis}`);
-          if (b.ulke !== undefined) set.push(sql`ulke = ${b.ulke}`);
-          if (b.saat_dilimi !== undefined) set.push(sql`saat_dilimi = ${b.saat_dilimi}`);
-          if (b.mesai_baslangic !== undefined) set.push(sql`mesai_baslangic = ${b.mesai_baslangic}::time`);
-          if (b.mesai_bitis !== undefined) set.push(sql`mesai_bitis = ${b.mesai_bitis}::time`);
-          if (b.calisma_gunleri !== undefined) set.push(sql`calisma_gunleri = ${sql.param([...new Set(b.calisma_gunleri)].sort())}::smallint[]`);
-          if (b.esnek_mesai !== undefined) set.push(sql`esnek_mesai = ${b.esnek_mesai}`);
-          if (b.gunluk_mola_dk !== undefined) set.push(sql`gunluk_mola_dk = ${b.gunluk_mola_dk}`);
-          if (set.length) await tx.execute(sql`UPDATE employees SET ${sql.join(set, sql`, `)} WHERE id = ${t.id}`);
-          if (yeniBirim) await moveToUnit(tx, t.id, yeniBirim, bugunOf(tz));
-          const onceki = Object.fromEntries(
-            Object.keys(b).map((k) => [k, k === "birim_id" ? t.birim_id : (t as unknown as Record<string, unknown>)[k] ?? null]),
-          );
-          await audit(tx, u.employeeId, "PERSONEL_DUZENLE", `employee:${t.id}`, { yeni: b, onceki });
-        });
+            const ofis = b.ofis_kodu !== undefined ? await officeId(tx, b.ofis_kodu) : undefined;
+            const set: ReturnType<typeof sql>[] = [];
+            if (b.ad_soyad !== undefined) set.push(sql`ad_soyad = ${b.ad_soyad}`);
+            if (b.eposta !== undefined) set.push(sql`eposta = ${b.eposta.toLowerCase()}`);
+            if (ofis !== undefined) set.push(sql`office_id = ${ofis}`);
+            if (b.ulke !== undefined) set.push(sql`ulke = ${b.ulke}`);
+            if (b.saat_dilimi !== undefined) set.push(sql`saat_dilimi = ${b.saat_dilimi}`);
+            if (b.mesai_baslangic !== undefined) set.push(sql`mesai_baslangic = ${b.mesai_baslangic}::time`);
+            if (b.mesai_bitis !== undefined) set.push(sql`mesai_bitis = ${b.mesai_bitis}::time`);
+            if (b.calisma_gunleri !== undefined) set.push(sql`calisma_gunleri = ${sql.param([...new Set(b.calisma_gunleri)].sort())}::smallint[]`);
+            if (b.esnek_mesai !== undefined) set.push(sql`esnek_mesai = ${b.esnek_mesai}`);
+            if (b.gunluk_mola_dk !== undefined) set.push(sql`gunluk_mola_dk = ${b.gunluk_mola_dk}`);
+            if (set.length) await tx.execute(sql`UPDATE employees SET ${sql.join(set, sql`, `)} WHERE id = ${t.id}`);
+            if (yeniBirim) await moveToUnit(tx, t.id, yeniBirim, bugunOf(tz));
+            const onceki = Object.fromEntries(
+              Object.keys(b).map((k) => [k, k === "birim_id" ? t.birim_id : (t as unknown as Record<string, unknown>)[k] ?? null]),
+            );
+            await audit(tx, u.employeeId, "PERSONEL_DUZENLE", `employee:${t.id}`, { yeni: b, onceki });
+          })
+          .catch(epostaCakismasi(BASKASINDA));
         return toEmployee((await loadEmployee(db, t.id))!);
       },
     );
@@ -499,10 +519,12 @@ export const manageRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPlugi
       {
         schema: {
           tags,
-          summary: "İşten çıkar (PERSONEL_CIKAR)",
+          summary: "İşten çıkar (PERSONEL_CIKAR); ileri tarihli çıkış planlar",
           description:
-            "Ayrılış tarihi bugünden ileri olamaz. Kişi pasifleşir: sisteme giremez, ajanının kayıtları reddedilir, ekip üyeliği " +
-            "ayrılış tarihinde kapanır. Verisi saklama süresi dolana kadar kalır. Yöneticisi olduğu birim varsa önce yeni yönetici atanmalıdır.",
+            "Ayrılış tarihi bugün ya da geçmişse kişi hemen pasifleşir: sisteme giremez, ajanının kayıtları reddedilir, ekip üyeliği " +
+            "ayrılış tarihinde kapanır. İleri tarihse (en fazla bir yıl) çıkış planlanır: kişi o günün sonuna kadar aktif kalır, " +
+            "`ayrilis` alanında görünür; gün bitince günlük iş pasifleştirir. Planlı çıkış yeniden gönderilerek değiştirilir, " +
+            "DELETE ile geri alınır. Verisi saklama süresi dolana kadar kalır. Yöneticisi olduğu birim varsa önce yeni yönetici atanmalıdır.",
           security,
           params: ManagedEmployeeParams,
           body: EmployeeTerminate,
@@ -515,10 +537,19 @@ export const manageRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPlugi
         if (!t) throw new HttpError(404, "Çalışan bulunamadı");
         if (!t.aktif) throw new HttpError(409, "Bu kişi zaten ayrılmış");
         requireTarget(u, t, "PERSONEL_CIKAR");
-        if (req.body.ayrilis > bugunOf(t.saat_dilimi)) throw new HttpError(400, "Ayrılış tarihi bugünden ileri olamaz");
+        const bugun = bugunOf(t.saat_dilimi);
+        if (req.body.ayrilis > addDays(bugun, 366)) throw new HttpError(400, "Ayrılış tarihi en fazla bir yıl sonrası olabilir");
         if (t.ise_giris && req.body.ayrilis < t.ise_giris) throw new HttpError(400, "Ayrılış tarihi işe giriş tarihinden önce olamaz");
         if (t.yonettigi.length) {
           throw new HttpError(409, `Önce yöneticisi olduğu birimlere yeni yönetici atanmalı: ${t.yonettigi.map((y) => y.ad).join(", ")}`);
+        }
+        if (req.body.ayrilis > bugun) {
+          // İleri tarihli çıkış: kişi aktif kalır, ayrılış günü bitince günlük iş pasifleştirir (jobs/daily-compute.ts).
+          await db.transaction(async (tx) => {
+            await tx.execute(sql`UPDATE employees SET ayrilis = ${req.body.ayrilis}::date WHERE id = ${t.id}`);
+            await audit(tx, u.employeeId, "PERSONEL_CIKIS_PLANI", `employee:${t.id}`, { ...req.body, onceki: t.ayrilis });
+          });
+          return toEmployee((await loadEmployee(db, t.id))!);
         }
         await db.transaction(async (tx) => {
           await tx.execute(sql`UPDATE employees SET ayrilis = ${req.body.ayrilis}::date, aktif = false WHERE id = ${t.id}`);
@@ -530,6 +561,36 @@ export const manageRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPlugi
             UPDATE delegations SET iptal_zamani = now()
             WHERE (veren_id = ${t.id} OR vekil_id = ${t.id}) AND iptal_zamani IS NULL AND bitis > now()`);
           await audit(tx, u.employeeId, "PERSONEL_CIKAR", `employee:${t.id}`, req.body);
+        });
+        return toEmployee((await loadEmployee(db, t.id))!);
+      },
+    );
+
+    app.delete(
+      "/manage/employees/:id/terminate",
+      {
+        schema: {
+          tags,
+          summary: "Planlanmış (ileri tarihli) işten çıkışı geri al (PERSONEL_CIKAR)",
+          description:
+            "Gövde yoktur. Ayrılış tarihi kaldırılır, kişi aktif kalır; yanıt güncel personel kaydıdır. Planlanmış çıkış yoksa " +
+            "ya da kişi zaten ayrılmışsa 409.",
+          security,
+          params: ManagedEmployeeParams,
+          response: { 200: ManagedEmployee, ...errors },
+        },
+      },
+      async (req) => {
+        const u = req.authUser!;
+        const t = await loadEmployee(db, req.params.id);
+        if (!t) throw new HttpError(404, "Çalışan bulunamadı");
+        if (!t.aktif) throw new HttpError(409, "Bu kişi zaten ayrılmış");
+        requireTarget(u, t, "PERSONEL_CIKAR");
+        if (!t.ayrilis) throw new HttpError(409, "Planlanmış bir ayrılış yok");
+        await db.transaction(async (tx) => {
+          const res = await tx.execute(sql`UPDATE employees SET ayrilis = NULL WHERE id = ${t.id} AND aktif AND ayrilis IS NOT NULL`);
+          if (!res.rowCount) throw new HttpError(409, "Planlanmış bir ayrılış yok");
+          await audit(tx, u.employeeId, "PERSONEL_CIKIS_IPTAL", `employee:${t.id}`, { ayrilis: t.ayrilis });
         });
         return toEmployee((await loadEmployee(db, t.id))!);
       },
@@ -551,8 +612,15 @@ export const manageRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPlugi
 
     const requireManager = async (tx: Pick<Db, "execute">, yoneticiId: string | null) => {
       if (yoneticiId === null) return;
-      const m = await one<{ aktif: boolean }>(tx, sql`SELECT aktif FROM employees WHERE id = ${yoneticiId}`);
+      const m = await one<{ aktif: boolean; ayrilis: string | null }>(tx, sql`SELECT aktif, ayrilis::text FROM employees WHERE id = ${yoneticiId}`);
       if (!m?.aktif) throw new HttpError(400, "Yönetici aktif bir çalışan olmalı");
+      if (m.ayrilis) throw new HttpError(400, "Ayrılışı planlanmış kişi yönetici yapılamaz");
+    };
+    /** Kendini birim yöneticisi yapmak (yönetici yetkileri ve ekibin verisi) yalnızca genel müdüre açıktır; vekili de yapamaz. */
+    const noSelfAppointment = async (u: AuthUser, yoneticiId: string | null | undefined) => {
+      if (yoneticiId === u.employeeId && !(await isCompanyHead(db, u.employeeId))) {
+        throw new HttpError(403, "Kendini birim yöneticisi yapamazsın; bunu genel müdür yapar");
+      }
     };
 
     app.post(
@@ -572,6 +640,7 @@ export const manageRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPlugi
         const ust = await unitRow(db, b.ust_birim_id);
         if (!ust) throw new HttpError(404, "Üst birim bulunamadı");
         if (!covers(u.yetki, "BIRIM_YONET", ust.id)) throw new HttpError(403, "Bu birimin altına birim açma yetkin yok");
+        await noSelfAppointment(u, b.yonetici_id);
         const id = randomUUID();
         await db.transaction(async (tx) => {
           await requireManager(tx, b.yonetici_id);
@@ -616,6 +685,7 @@ export const manageRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPlugi
         if (b.yonetici_id !== undefined && b.yonetici_id !== unit.yonetici_id) {
           const ok = unit.ust_birim_id === null ? u.yetki.genelMudur && unit.yonetici_id === u.employeeId : covers(u.yetki, "BIRIM_YONET", unit.ust_birim_id);
           if (!ok) throw new HttpError(403, unit.ust_birim_id === null ? "Şirketin yöneticisini yalnızca genel müdür devreder" : "Bu birimin yöneticisini değiştirme yetkin yok");
+          await noSelfAppointment(u, b.yonetici_id);
         }
         if ((b.bosta_esigi_sn !== undefined || b.gunluk_mola_dk !== undefined) && !covers(u.yetki, "MOLA_DUZENLE", unit.id)) {
           throw new HttpError(403, "Bu birimin mola kurallarını değiştirme yetkin yok");
@@ -806,7 +876,9 @@ export const manageRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPlugi
           sql`SELECT employee_id, template_id, yetki, birim_id FROM permission_assignments WHERE id = ${req.params.id}::uuid`,
         );
         if (!a) throw new HttpError(404, "Atama bulunamadı");
-        const t = (await loadEmployee(db, a.employee_id))!;
+        // Kaydı imha edilmiş kişinin ataması listelenmez; 500 yerine 404.
+        const t = await loadEmployee(db, a.employee_id);
+        if (!t) throw new HttpError(404, "Çalışan bulunamadı");
         const yetkiler = a.template_id ? (await templateById(a.template_id))?.yetkiler ?? [] : [a.yetki!];
         assertGrant(u, t, yetkiler, a.birim_id);
         await db.transaction(async (tx) => {
@@ -833,7 +905,8 @@ export const manageRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPlugi
         const b = req.body;
         const t = await loadEmployee(db, b.employee_id);
         if (!t?.aktif) throw new HttpError(404, "Aktif çalışan bulunamadı");
-        assertGrant(u, t, [b.yetki], t.birim_id);
+        // Şirket geneli yetkiler (İK, muhasebe, sistem yönetimi) birime bağlı değildir: kaldırma da şirket kapsamında denetlenir.
+        assertGrant(u, t, [b.yetki], COMPANY_ONLY_PERMISSIONS.includes(b.yetki) ? null : t.birim_id);
         await db.transaction(async (tx) => {
           if (b.kaldirildi) {
             await tx.execute(sql`INSERT INTO permission_revokes (employee_id, yetki) VALUES (${t.id}, ${b.yetki}) ON CONFLICT DO NOTHING`);

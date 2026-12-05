@@ -1,6 +1,13 @@
 import { and, desc, eq, gt, inArray, lt, sql } from "drizzle-orm";
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
-import { AgentEventsRequest, AgentEventsResponse, ErrorResponse } from "@gtts/api";
+import {
+  AGENT_EVENT_MAX_AGE_MS,
+  AGENT_EVENT_MAX_AHEAD_MS,
+  AgentEvent,
+  AgentEventsRequest,
+  AgentEventsResponse,
+  ErrorResponse,
+} from "@gtts/api";
 import { queryRows, type Db } from "../db/client.js";
 import { agentEventIds, agentEvents, offices } from "../db/schema.js";
 import { meetingEnd } from "../compute/meetings.js";
@@ -22,13 +29,45 @@ import {
   type TimedEvent,
 } from "../agent/ingest-logic.js";
 
+export interface AgentEventsOptions {
+  /** Kabul edilen en eski olayın yaşı (varsayılan 14 gün); geçmiş tarihli sabit veriyle çalışan testler büyütür. */
+  maxAgeMs?: number;
+}
+
+type Atlanan = { event_uuid: string | null; neden: string };
+
+/**
+ * Olayları tek tek doğrular: biçimi geçersiz ya da zamanı [now − maxAge, now + 10 dk] dışında olanlar
+ * atlanır (neden ile), öbürleri döner.
+ */
+export function screenEvents(raw: readonly unknown[], now: Date, maxAgeMs: number): { gecerli: AgentEvent[]; atlanan: Atlanan[] } {
+  const gecerli: AgentEvent[] = [];
+  const atlanan: Atlanan[] = [];
+  for (const r of raw) {
+    const p = AgentEvent.safeParse(r);
+    if (!p.success) {
+      const u = (r as { event_uuid?: unknown } | null)?.event_uuid;
+      const alanlar = [...new Set(p.error.issues.map((i) => String(i.path[0] ?? "olay")))].join(", ");
+      atlanan.push({ event_uuid: typeof u === "string" ? u.slice(0, 100) : null, neden: `Geçersiz olay (${alanlar})` });
+      continue;
+    }
+    const t = Date.parse(p.data.cihaz_zamani);
+    if (t < now.getTime() - maxAgeMs) atlanan.push({ event_uuid: p.data.event_uuid, neden: "Olay kabul süresinden (14 gün) eski" });
+    else if (t > now.getTime() + AGENT_EVENT_MAX_AHEAD_MS) atlanan.push({ event_uuid: p.data.event_uuid, neden: "Olay zamanı 10 dakikadan fazla ileride" });
+    else gecerli.push(p.data);
+  }
+  return { gecerli, atlanan };
+}
+
 /**
  * POST /api/v1/agent/events — ajanın olay toplu gönderimi.
  * Kimlik: cihaz sertifikası (vekil üzerinden mTLS) + ajan token'ı; gövdedeki `device_id`
- * sertifikadaki cihazla aynı olmalıdır.
+ * sertifikadaki cihazla aynı olmalıdır. Olaylar tek tek doğrulanır; geçersiz ya da kabul aralığı
+ * dışındaki olay atlanır (`atlanan`), gönderim yine 202 döner.
  */
-export const agentEventsRoutes = (db: Db, auth: AgentAuthOptions | null): FastifyPluginAsyncZod =>
+export const agentEventsRoutes = (db: Db, auth: AgentAuthOptions | null, opts: AgentEventsOptions = {}): FastifyPluginAsyncZod =>
   async (app) => {
+    const maxAgeMs = opts.maxAgeMs ?? AGENT_EVENT_MAX_AGE_MS;
     app.post(
       "/agent/events",
       {
@@ -73,8 +112,14 @@ export const agentEventsRoutes = (db: Db, auth: AgentAuthOptions | null): Fastif
           }
         }
 
+        const { gecerli, atlanan } = screenEvents(body.events, sunucuZamani, maxAgeMs);
+        if (atlanan.length > 0) {
+          req.log.warn({ device_id: authDevice.id, atlanan: atlanan.length, ornek: atlanan.slice(0, 5) }, "ajan olayları atlandı");
+        }
+        const ek = atlanan.length > 0 ? { atlanan } : {};
+
         // Aynı gönderimde tekrarlanan event_uuid'leri bir kez say.
-        let unique = [...new Map(body.events.map((e) => [e.event_uuid, e])).values()];
+        let unique = [...new Map(gecerli.map((e) => [e.event_uuid, e])).values()];
 
         // Kişisel cihaz: toplama penceresi dışındaki olaylar kaydedilmez (ajan zaten göndermemeli).
         let yokSayilan = 0;
@@ -86,7 +131,7 @@ export const agentEventsRoutes = (db: Db, auth: AgentAuthOptions | null): Fastif
           if (yokSayilan > 0) req.log.warn({ device_id: authDevice.id, yok_sayilan: yokSayilan }, "kişisel cihazdan pencere dışı olay");
         }
         if (unique.length === 0) {
-          return reply.code(202).send({ kabul: 0, tekrar: body.events.length - yokSayilan, saat_sapmasi: saatSapmasi, siniflandir: [], yok_sayilan: yokSayilan, pencereler: [] });
+          return reply.code(202).send({ kabul: 0, tekrar: gecerli.length - yokSayilan, saat_sapmasi: saatSapmasi, siniflandir: [], yok_sayilan: yokSayilan, pencereler: [], ...ek });
         }
 
         const accepted = await db.transaction(async (tx) => {
@@ -126,7 +171,7 @@ export const agentEventsRoutes = (db: Db, auth: AgentAuthOptions | null): Fastif
 
         return reply.code(202).send({
           kabul: accepted.length,
-          tekrar: body.events.length - accepted.length - yokSayilan,
+          tekrar: gecerli.length - accepted.length - yokSayilan,
           saat_sapmasi: saatSapmasi,
           siniflandir: siniflandir.map((i) => ({
             baslangic: i.baslangic.toISOString(),
@@ -134,6 +179,7 @@ export const agentEventsRoutes = (db: Db, auth: AgentAuthOptions | null): Fastif
           })),
           yok_sayilan: yokSayilan,
           pencereler,
+          ...ek,
         });
       },
     );

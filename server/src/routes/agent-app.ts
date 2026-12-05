@@ -50,6 +50,7 @@ import { HttpError } from "../http-error.js";
 import { loadPreferences } from "../preferences.js";
 import { breakAllowance } from "../compute/break-allowance.js";
 import { correctionSelect, createCorrection, toCorrection, type CorrectionRow } from "../corrections.js";
+import { mapLimit } from "../map-limit.js";
 
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 /** Yazma: havuz ya da işlem. */
@@ -63,6 +64,8 @@ const MEETING_PAST_SLACK_MS = 5 * 60 * 1000;
 const MEETING_MAX_AHEAD_DAYS = 90;
 const MEETING_LIST_DAYS = 30;
 const LEAVE_LIKE = new Set(["RAPORLU", "TATIL", "IZIN", "YARIM_GUN_TATIL", "YARIM_GUN_IZIN"]);
+/** Aylık geçmişte aynı anda hesaplanan gün sayısı. */
+const HISTORY_CONCURRENCY = 4;
 
 const minutes = (ms: number) => Math.ceil(ms / 60_000);
 
@@ -286,7 +289,8 @@ export const agentAppRoutes = (db: Db, auth: AgentAuthOptions | null): FastifyPl
             { id: c.id, durum: c.durum, gelis: iso(c.gelis), cikis: iso(c.cikis), gerekce: c.gerekce, karar_gerekcesi: c.karar_gerekcesi },
           ]),
         );
-        const gunler = await Promise.all(days.map((d) => historyDay(db, emp, d, now, duzeltme.get(d) ?? null)));
+        // Her gün ~10 sorgu: ayın günleri sırayla, aynı anda en fazla dördü hesaplanır (havuz 10 bağlantı).
+        const gunler = await mapLimit(days, HISTORY_CONCURRENCY, (d) => historyDay(db, emp, d, now, duzeltme.get(d) ?? null));
         const beklenen = gunler.filter((g) => g.beklenen_baslangic !== null);
         return {
           ay: req.query.ay,

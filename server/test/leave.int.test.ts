@@ -136,6 +136,33 @@ describe.skipIf(!url)("izin talepleri", () => {
     expect(rows[0].n).toBe(1);
   });
 
+  it("çakışma denetimi kişi başına kilitle yazmayla aynı işlemde: araya giren talep görülür", async () => {
+    const kilit = `izin-talebi:${id.ayse}`;
+    const c = await pool.connect();
+    try {
+      await c.query(`SELECT pg_advisory_lock(hashtext($1))`, [kilit]);
+      const istek = talep("ayse", { leave_type_id: 1, aralik: { kapsam: "GUN", ilk_gun: "2027-06-08", son_gun: "2027-06-08" } });
+      // İstek kilitte beklerken aynı güne başka bir talep yazılır (eşzamanlı ikinci istek).
+      for (let i = 0; ; i++) {
+        const { rows } = await pool.query(`SELECT count(*)::int AS n FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND wait_event = 'advisory'`);
+        if (rows[0].n > 0) break;
+        if (i > 200) throw new Error("istek kilitte beklemedi");
+        await new Promise((r) => setTimeout(r, 25));
+      }
+      await c.query(
+        `INSERT INTO leave_requests (id, employee_id, leave_type_id, baslangic, bitis, dusulen_gun, durum, talep_eden)
+         VALUES ($1, $2, 1, '2027-06-08T06:00:00Z', '2027-06-08T15:00:00Z', 1, 'BEKLIYOR', $2)`,
+        [randomUUID(), id.ayse],
+      );
+      await c.query(`SELECT pg_advisory_unlock(hashtext($1))`, [kilit]);
+      const res = await istek;
+      expect(res.statusCode).toBe(409);
+      expect(res.json().hata).toBe("Bu aralıkla çakışan bir izin talebi var");
+    } finally {
+      c.release();
+    }
+  });
+
   describe("ajan (tepsi) üzerinden", () => {
     let cihaz: RegisteredDevice;
     const ajan = (method: "GET" | "POST", path: string, payload?: object) =>

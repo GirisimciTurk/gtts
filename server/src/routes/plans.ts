@@ -15,7 +15,7 @@ import { requireUser, type UserAuthOptions } from "../auth/user-token.js";
 import { HttpError } from "../http-error.js";
 import { businessDayWindow, zonedToUtc } from "../compute/tz.js";
 import { loadDayCalendar, loadEmployee } from "../compute/recompute.js";
-import { PLAN_DEADLINE_LOCAL } from "./agent-day.js";
+import { PLAN_DEADLINE_LOCAL } from "../day-plan.js";
 
 type Card = Plans["kartlar"][number];
 
@@ -27,7 +27,7 @@ interface CardRow {
   rapor_girildi: boolean;
   task_id: string | null;
   gorev_basligi: string | null;
-  gorev_durumu: "ACIK" | "TAMAMLANDI" | null;
+  gorev_durumu: "ACIK" | "TAMAMLANDI" | "IPTAL" | null;
   planli: boolean | null;
   durum: "TAMAMLANDI" | "DEVAM" | "BLOKE" | null;
   bloke_nedeni: string | null;

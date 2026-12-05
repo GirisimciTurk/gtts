@@ -170,14 +170,20 @@ export const agentNotificationRoutes = (db: Db, auth: AgentAuthOptions | null): 
       },
       async (req) => {
         const me = req.authDevice!.employeeId;
-        const rows = await queryRows<Omit<Row, "baglanti">>(
+        const rows = await queryRows<Row>(
           db,
-          sql`SELECT id, tur, baslik, govde, olusturma, okundu FROM notifications
+          sql`SELECT id, tur, baslik, govde, baglanti, olusturma, okundu FROM notifications
               WHERE alici_id = ${me} AND olusturma > now() - make_interval(days => ${INBOX_DAYS})
               ORDER BY sira DESC LIMIT ${req.query.limit}`,
         );
         return {
-          bildirimler: rows.map((r) => ({ ...r, olusturma: r.olusturma.toISOString(), okundu: r.okundu?.toISOString() ?? null })),
+          bildirimler: rows.map((r) => ({
+            ...r,
+            // Bağlantısız bildirim (boş nesne) null döner.
+            baglanti: Object.keys(r.baglanti ?? {}).length > 0 ? r.baglanti : null,
+            olusturma: r.olusturma.toISOString(),
+            okundu: r.okundu?.toISOString() ?? null,
+          })),
           okunmamis_sayisi: await unreadCount(db, me, INBOX_DAYS),
         };
       },

@@ -5,6 +5,7 @@
 import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import type { AgentEventType } from "@gtts/api";
 import { windowPrompts } from "../src/agent/prompts.js";
 import { createDb, type Db } from "../src/db/client.js";
 import { migrate } from "../src/db/migrate.js";
@@ -20,14 +21,15 @@ describe.skipIf(!url)("pencere ipuçları", () => {
   const emp = randomUUID();
   const dev = randomUUID();
 
-  const ev = async (tip: string, hhmm: string) => {
+  type Olay = { tip: AgentEventType; cihaz_zamani: string };
+  const ev = async (tip: AgentEventType, hhmm: string): Promise<Olay> => {
     await pool.query(
       `INSERT INTO agent_events (event_uuid, employee_id, device_id, tip, cihaz_zamani) VALUES ($1, $2, $3, $4, $5)`,
       [randomUUID(), emp, dev, tip, at(hhmm)],
     );
-    return { tip, cihaz_zamani: at(hhmm) } as { tip: "UNLOCK"; cihaz_zamani: string };
+    return { tip, cihaz_zamani: at(hhmm) };
   };
-  const prompts = (batch: { tip: "UNLOCK"; cihaz_zamani: string }[], now: string) => windowPrompts(db, emp, dev, batch, new Date(at(now)));
+  const prompts = (batch: Olay[], now: string) => windowPrompts(db, emp, dev, batch, new Date(at(now)));
 
   beforeAll(async () => {
     const admin = new pg.Client({ connectionString: url });
@@ -80,6 +82,64 @@ describe.skipIf(!url)("pencere ipuçları", () => {
     await pool.query(`INSERT INTO daily_plans (id, employee_id, is_gunu, onaylandi) VALUES ($1, $2, $3, true)`, [randomUUID(), emp, GUN]);
     await ev("LOCK", "19:00");
     expect(await prompts([await ev("UNLOCK", "19:30")], "19:31")).toEqual([]);
+  });
+
+  it("kilit dönüşünde önceki kilit yalnızca bu çalışanın bu cihazdaki olaylarından aranır", async () => {
+    // Aynı cihaz kimliğiyle başka bir çalışanın kilidi (eski kayıt) sayılmaz.
+    await ev("UNLOCK", "08:50");
+    await pool.query(
+      `INSERT INTO agent_events (event_uuid, employee_id, device_id, tip, cihaz_zamani) VALUES ($1, $2, $3, 'LOCK', $4)`,
+      [randomUUID(), randomUUID(), dev, at("18:05")],
+    );
+    expect(await prompts([await ev("UNLOCK", "18:40")], "18:41")).toEqual([]);
+  });
+
+  describe("mesaiden 30 dk sonraki ilk HEARTBEAT", () => {
+    const planla = (onaylandi = false) =>
+      pool.query(`INSERT INTO daily_plans (id, employee_id, is_gunu, plan_zamani, onaylandi) VALUES ($1, $2, $3, now(), $4)`, [
+        randomUUID(),
+        emp,
+        GUN,
+        onaylandi,
+      ]);
+
+    it("plan girilmiş günde mesai bitişi + 30 dk'dan sonraki ilk nabızda RAPOR ister, öncesinde ve sonrakilerde istemez", async () => {
+      await planla();
+      await ev("UNLOCK", "08:50");
+      expect(await prompts([await ev("HEARTBEAT", "18:29")], "18:29")).toEqual([]);
+      expect(await prompts([await ev("HEARTBEAT", "18:31")], "18:31")).toEqual([{ tur: "RAPOR", tarih: GUN }]);
+      expect(await prompts([await ev("HEARTBEAT", "18:41")], "18:41")).toEqual([]);
+    });
+
+    it("aynı partide birden çok nabız gelirse bir kez ister", async () => {
+      await planla();
+      const batch = [await ev("HEARTBEAT", "18:35"), await ev("HEARTBEAT", "18:45")];
+      expect(await prompts(batch, "18:46")).toEqual([{ tur: "RAPOR", tarih: GUN }]);
+    });
+
+    it("rapor onaylanmışsa ya da plan girilmemişse istemez", async () => {
+      expect(await prompts([await ev("HEARTBEAT", "18:31")], "18:31")).toEqual([]);
+      await pool.query(`DELETE FROM agent_events`);
+      await planla(true);
+      expect(await prompts([await ev("HEARTBEAT", "18:31")], "18:31")).toEqual([]);
+    });
+
+    it("mesai bitişi olmayan çalışana istemez", async () => {
+      await pool.query(`UPDATE employees SET mesai_bitis = NULL, mesai_baslangic = NULL WHERE id = $1`, [emp]);
+      try {
+        await planla();
+        expect(await prompts([await ev("HEARTBEAT", "18:31")], "18:31")).toEqual([]);
+      } finally {
+        await pool.query(`UPDATE employees SET mesai_baslangic = '09:00', mesai_bitis = '18:00' WHERE id = $1`, [emp]);
+      }
+    });
+
+    it("kilitten dönüş zaten RAPOR istediyse ikinci kez eklemez", async () => {
+      await planla();
+      await ev("LOCK", "18:10");
+      const batch = [await ev("UNLOCK", "18:40"), await ev("HEARTBEAT", "18:41")];
+      expect(await prompts(batch, "18:42")).toEqual([{ tur: "RAPOR", tarih: GUN }]);
+    });
   });
 
   it("resmi tatilde ve eski (geç gelen) olaylarda pencere açılmaz", async () => {

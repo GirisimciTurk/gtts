@@ -149,6 +149,27 @@ describe.skipIf(!url)("dış sistemler", () => {
     expect(denetim.rows.map((r) => r.hedef)).toEqual(["mesai 2026-10-01/2026-10-31", "izin 2026-10-01/2026-10-31"]);
   });
 
+  it("izin raporu iş günüyle sayar: arifedeki izin ya da rapor yarım gün, tatildeki rapor sayılmaz (tür anlaşılmasın)", async () => {
+    const tatil = (tarih: string, kapsam: string) =>
+      pool.query(`INSERT INTO holidays (id, tarih, ad, ulke, kapsam, tur) VALUES ($1, $2, 'Test tatili', 'TR', $3, 'RESMI')`, [randomUUID(), tarih, kapsam]);
+    const izinli = async () => {
+      const i = (await ext(bordro.api_anahtari, `izin?${EKIM}`)).json<ExtReportResponse>();
+      if (i.tur !== "izin") throw new Error(i.tur);
+      return i.veri.toplam.izinli_gun;
+    };
+    try {
+      await tatil("2026-10-08", "OGLEDEN_SONRA");
+      expect(await izinli()).toBe(2); // 0,5 (yarım gün) + 0,5 (arifede izin) + 1 (rapor)
+      await tatil("2026-10-09", "OGLEDEN_SONRA");
+      expect(await izinli()).toBe(1.5);
+      // Rapor resmi tatile denk gelince gün RAPORLU kalır; olağan izin orada TATIL olurdu: sayılmaz.
+      await pool.query(`UPDATE holidays SET kapsam = 'TAM' WHERE tarih = '2026-10-09'`);
+      expect(await izinli()).toBe(1);
+    } finally {
+      await pool.query(`DELETE FROM holidays WHERE ad = 'Test tatili'`);
+    }
+  });
+
   it("kişi bazında veri yalnızca izin verilmişse", async () => {
     const toplu = await tanimla({ ad: "Pano", birimler: [u.sirket], rapor_turleri: ["toplanti", "zaman", "mesai"] });
     const kisili = await tanimla({ ad: "Analiz", birimler: [u.sirket], rapor_turleri: ["toplanti", "mesai"], kisi_bazinda: true });

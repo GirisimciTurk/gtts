@@ -3,7 +3,7 @@
  * Şartname v2 → Zaman hesaplama kuralları. Saf fonksiyondur; veritabanına dokunmaz.
  */
 import type { DayStatus, TimeCategory } from "@gtts/api";
-import { allRuns, workDay, type RawEvent } from "./activity.js";
+import { allRuns, effectiveWindow, workDay, type RawEvent } from "./activity.js";
 import type { DayCalendar } from "./calendar.js";
 import { clip, contains, intersect, ms, subtract, union, type Interval } from "./intervals.js";
 
@@ -38,11 +38,14 @@ export interface AllocationInput {
 
 export interface DayInput {
   window: Interval;
-  /** Hesaplama anı: bugünse şu an, kapanmış günse pencere sonu. */
+  /**
+   * Hesaplama anı: bugünse şu an, geçmiş günse pencere sonundan BOUNDARY_REACH_MS sonrası (05:00'i aşan
+   * çalışmanın nereye yazılacağı ancak o zaman bilinir).
+   */
   asOf: Date;
   /** Pencereden önceki 24 saati de içeren ajan olayları (açık kalan oturumlar için). */
   events: readonly RawEvent[];
-  /** Pencereden önceki son zamanlayıcı olayı dahil. */
+  /** Etkin pencerenin zamanlayıcı olayları; pencere dışındakiler yok sayılır (zamanlayıcı ertesi güne taşınmaz). */
   timer: readonly TimerInput[];
   classifications: readonly ClassificationInput[];
   meetings: readonly MeetingInput[];
@@ -98,7 +101,9 @@ const sec = (msValue: number) => Math.round(msValue / 1000);
 export function computeDay(input: DayInput): DayResult {
   const { window, calendar } = input;
   const runs = allRuns(input.events, input.asOf);
-  const wd = workDay(runs, window);
+  // 05:00 sınırını aşan çalışma kümesi bölünmez; gün, kümeye göre kaydırılmış pencerede hesaplanır.
+  const etkin = effectiveWindow(runs, window);
+  const wd = workDay(runs, etkin);
   const field = union(clip(input.fieldDays, window));
 
   // Geliş ve çıkış: ajan kaydı ve onaylı saha aralığının ilki ve sonu; onaylı düzeltme bunların yerine geçer.
@@ -114,7 +119,11 @@ export function computeDay(input: DayInput): DayResult {
     gelis = hesapGelis;
     cikis = hesapCikis;
   }
-  if (!gelis || !cikis) return { entries: [], totals: emptyTotals(calendar), lunchGap: null };
+  // Sınırı kaymış günde (05:00'i aşan çalışma komşu güne yazıldı) saha ve düzeltme saatleri de etkin
+  // pencerede kalır: aynı süre iki güne yazılmaz.
+  if (gelis && gelis < etkin.baslangic) gelis = etkin.baslangic;
+  if (cikis && cikis > etkin.bitis) cikis = etkin.bitis;
+  if (!gelis || !cikis || gelis >= cikis) return { entries: [], totals: emptyTotals(calendar), lunchGap: null };
   const cikisDuzeltildi = !!fix?.cikis && cikis.getTime() === fix.cikis.getTime();
   const day: Interval = { baslangic: gelis, bitis: cikis };
   const sahaBitirdi = cikisDuzeltildi || (field.length > 0 && cikis.getTime() === field[field.length - 1]!.bitis.getTime());
@@ -129,7 +138,10 @@ export function computeDay(input: DayInput): DayResult {
     return c ? [{ ...c, id: m.id }] : [];
   });
   const classifications = input.classifications.filter((c) => intersect(c.aralik, day));
-  const timer = [...input.timer].sort((a, b) => a.zaman.getTime() - b.zaman.getTime());
+  // Zamanlayıcı iş günü sınırını geçmez: önceki günde başlatılıp durdurulmayan görev bu güne taşınmaz.
+  const timer = input.timer
+    .filter((t) => t.zaman >= etkin.baslangic && t.zaman < etkin.bitis)
+    .sort((a, b) => a.zaman.getTime() - b.zaman.getTime());
   const allocations = input.allocations.filter((a) => intersect(a.aralik, day));
 
   // Kategorinin değişebileceği bütün sınır noktaları.
@@ -172,7 +184,12 @@ export function computeDay(input: DayInput): DayResult {
   const mesai = ms(day);
   const net = mesai - mola;
   const calisilan = entries.filter((e) => e.kategori !== "MOLA");
-  const tatilCalismasi = calendar.calisilmayan.reduce(
+  // Pencere sınırından taşan çalışma günün durumunu sürdürür (tatil gecesi 05:20'ye süren çalışma tatildedir).
+  const calisilmayan = calendar.calisilmayan.map((o) => ({
+    baslangic: o.baslangic.getTime() === window.baslangic.getTime() && etkin.baslangic < o.baslangic ? etkin.baslangic : o.baslangic,
+    bitis: o.bitis.getTime() === window.bitis.getTime() && etkin.bitis > o.bitis ? etkin.bitis : o.bitis,
+  }));
+  const tatilCalismasi = calisilmayan.reduce(
     (s, off) => s + clip(calisilan, off).reduce((t, e) => t + ms(e), 0),
     0,
   );

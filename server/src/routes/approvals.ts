@@ -31,10 +31,10 @@ import { requireUser, type UserAuthOptions } from "../auth/user-token.js";
 import { HttpError } from "../http-error.js";
 import { audit } from "../audit.js";
 import { canDecide, ownsQueue } from "../approvals/approver.js";
-import { addDays, businessDayOf, businessDayWindow } from "../compute/tz.js";
+import { addDays, businessDayOf } from "../compute/tz.js";
 import { correctionSelect, createCorrection, toCorrection, type CorrectionRow } from "../corrections.js";
 import { submitFieldDay } from "../field-days.js";
-import { enqueueDays } from "../compute/queue.js";
+import { enqueueDates, enqueueDays } from "../compute/queue.js";
 
 const errors = { 400: ErrorResponse, 401: ErrorResponse, 403: ErrorResponse, 404: ErrorResponse, 409: ErrorResponse, 503: ErrorResponse };
 const security = [{ crmKullanici: [] }];
@@ -310,7 +310,7 @@ export const approvalRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPlu
                         tstzrange(${d.aralik.baslangic}, ${d.aralik.bitis}), ${d.crm_musteri_id}, ${d.not_metni}, 'ONAYLANDI',
                         ${user.employeeId}, now(), true)`);
             }
-            await enqueueDays(tx, c.employee_id, [businessDayWindow(c.is_gunu, c.saat_dilimi).baslangic]);
+            await enqueueDates(tx, c.employee_id, [c.is_gunu]);
           }
           await audit(tx, user.employeeId, durum === "ONAYLANDI" ? "DUZELTME_ONAY" : "DUZELTME_RED", `correction:${c.id}`, {
             calisan: c.employee_id,

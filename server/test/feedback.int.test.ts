@@ -99,6 +99,20 @@ describe.skipIf(!url)("sorun bildirimleri", () => {
     const hepsi = await liste("HEPSI");
     expect(hepsi.acik_sayisi).toBe(1);
     expect(hepsi.bildirimler.find((b) => b.id === id)!.kapanis).toMatchObject({ kapatan: "Sistem Yöneticisi", not: "Güvenlik duvarı açıldı" });
+
+    // Bildiren kişiye bir kez bildirim gider: masaüstü bildirim kutusunda ve panelde.
+    const kutu = (await app.inject({ method: "GET", url: "/api/v1/agent/notifications/inbox", headers: laptop.headers })).json();
+    expect(kutu.bildirimler).toEqual([
+      expect.objectContaining({
+        tur: "SORUN_BILDIRIMI",
+        baslik: "Sorun bildiriminiz kapatıldı",
+        govde: "Güvenlik duvarı açıldı · Tepsi simgesi gri kalıyor",
+        baglanti: { ekran: "sorun-bildirimleri", bildirim_id: id },
+        okundu: null,
+      }),
+    ]);
+    const panel = (await app.inject({ method: "GET", url: "/api/v1/notifications", headers: await kullanici("P-0001") })).json();
+    expect(panel.bildirimler.map((b: { tur: string }) => b.tur)).toEqual(["SORUN_BILDIRIMI"]);
   });
 
   it("yönetici olmayan listeyi göremez; boş ya da çok büyük bildirim reddedilir", async () => {

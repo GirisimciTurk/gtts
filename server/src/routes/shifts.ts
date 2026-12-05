@@ -1,7 +1,9 @@
 /**
  * Vardiyalar (yönetim): şablonlar ve kişi-gün atamaları. Hesaplama: src/compute/shifts.ts.
  * Şablonları MESAI_DUZENLE yetkisi olan (herhangi bir kapsamda) yönetir; atamada kişinin birimi
- * MESAI_DUZENLE kapsamında olmalı. Geçmiş günlere yazılan atama o günleri yeniden hesaplatır.
+ * MESAI_DUZENLE kapsamında olmalı. Şablonun saatleri, şablon yetki kapsamı dışındaki birimlerde de
+ * atanmışsa yalnızca şirket genelinde MESAI_DUZENLE yetkisi olanca değiştirilir (değişiklik o birimlerin
+ * kapanmış günlerini de yeniden hesaplatır). Geçmiş günlere yazılan atama o günleri yeniden hesaplatır.
  * Her değişiklik denetim kaydına yazılır.
  */
 import { sql } from "drizzle-orm";
@@ -23,8 +25,8 @@ import { requireUser, type UserAuthOptions } from "../auth/user-token.js";
 import { covers, hasAny } from "../auth/permissions.js";
 import { HttpError } from "../http-error.js";
 import { audit } from "../audit.js";
-import { addDays, businessDayOf, businessDayWindow } from "../compute/tz.js";
-import { enqueueDays } from "../compute/queue.js";
+import { addDays, businessDayOf } from "../compute/tz.js";
+import { enqueueDates, REQUEUE } from "../compute/queue.js";
 
 const errors = { 400: ErrorResponse, 401: ErrorResponse, 403: ErrorResponse, 404: ErrorResponse, 409: ErrorResponse, 503: ErrorResponse };
 const security = [{ crmKullanici: [] }];
@@ -109,7 +111,10 @@ export const shiftRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPlugin
         schema: {
           tags,
           summary: "Vardiya şablonunu değiştir (MESAI_DUZENLE)",
-          description: "Saat değişikliği bu şablonun atandığı bütün günleri etkiler; geçmiş günler yeniden hesaplanır. Pasif şablon yeni atamada seçilemez.",
+          description:
+            "Saat değişikliği bu şablonun atandığı bütün günleri etkiler; geçmiş günler yeniden hesaplanır. Şablon yetki kapsamı " +
+            "dışındaki birimlerde de atanmışsa saatleri yalnızca şirket genelinde MESAI_DUZENLE yetkisi olan değiştirir (403). " +
+            "Pasif şablon yeni atamada seçilemez.",
           security,
           params: ShiftTemplateParams,
           body: ShiftTemplateUpdate,
@@ -124,6 +129,22 @@ export const shiftRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPlugin
         const b = req.body;
         const saatDegisti = (b.baslangic !== undefined && b.baslangic !== o.baslangic) || (b.bitis !== undefined && b.bitis !== o.bitis);
         checkTemplate(b.baslangic ?? o.baslangic, b.bitis ?? o.bitis);
+        const kapsam = u.yetki.yetkiler.get("MESAI_DUZENLE");
+        if (saatDegisti && !kapsam?.sirket) {
+          // Atandığı günde kişinin birimi kapsam dışındaysa (ya da birimi yoksa) şablon paylaşılıyordur.
+          const [disarida] = await queryRows<{ n: number }>(
+            db,
+            sql`SELECT count(*)::int AS n FROM shift_assignments a
+                LEFT JOIN LATERAL (SELECT unit_id FROM unit_memberships m
+                                   WHERE m.employee_id = a.employee_id AND m.baslangic <= a.tarih AND (m.bitis IS NULL OR m.bitis > a.tarih)
+                                   ORDER BY m.baslangic DESC LIMIT 1) m ON true
+                WHERE a.shift_id = ${o.id}
+                  AND (m.unit_id IS NULL OR NOT (m.unit_id = ANY(${sql.param([...(kapsam?.birimler ?? [])])}::uuid[])))`,
+          );
+          if (disarida!.n > 0) {
+            throw new HttpError(403, "Bu şablon yetki kapsamın dışındaki birimlerde de kullanılıyor; saatlerini şirket genelinde mesai düzenleme yetkisi olan değiştirir");
+          }
+        }
         return db.transaction(async (tx) => {
           if (b.ad !== undefined && b.ad !== o.ad) {
             const { rowCount } = await tx.execute(sql`SELECT 1 FROM shift_templates WHERE ad = ${b.ad} AND id <> ${o.id}`);
@@ -141,7 +162,7 @@ export const shiftRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPlugin
               SELECT a.employee_id, a.tarih FROM shift_assignments a
               JOIN daily_summaries s ON s.employee_id = a.employee_id AND s.is_gunu = a.tarih
               WHERE a.shift_id = ${o.id}
-              ON CONFLICT (employee_id, is_gunu) DO UPDATE SET eklenme = clock_timestamp()`);
+              ON CONFLICT (employee_id, is_gunu) DO UPDATE SET ${REQUEUE}`);
           }
           await audit(tx, u.employeeId, "VARDIYA_SABLONU_DUZENLE", `shift_template:${o.id}`, { onceki: o, degisiklik: b });
           return res.rows[0]!;
@@ -236,7 +257,7 @@ export const shiftRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPlugin
                     WHERE shift_assignments.shift_id IS DISTINCT FROM EXCLUDED.shift_id`);
             n += res.rowCount ?? 0;
             const bugun = businessDayOf(new Date(), p.saat_dilimi);
-            await enqueueDays(tx, p.id, tarihler.filter((t) => t < bugun).map((t) => businessDayWindow(t, p.saat_dilimi).baslangic));
+            await enqueueDates(tx, p.id, tarihler.filter((t) => t < bugun));
           }
           await audit(tx, u.employeeId, "VARDIYA_ATAMA", `employees:${kisiler.length}`, {
             islem: b.islem,

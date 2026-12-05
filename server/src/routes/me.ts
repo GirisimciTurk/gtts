@@ -2,12 +2,19 @@
  * "Benim günüm": çalışanın kendi günü ve haftası. Yalnızca token sahibinin verisi döner;
  * kendi verisini görmek access_log'a yazılmaz. Gün yanıtı düzeltme formunun bağlamını da taşır:
  * o günün talepleri, talebin açılabileceği aralık ve GOREV düzeltmesinde seçilebilen görevler.
+ *
+ * Panel (telefon dahil) sabah planını, günlük işleri ve akşam raporunu masaüstüyle aynı kurallarla
+ * girer (day-plan.ts, daily-work.ts); bilgisayar etkinliğinin anlık sınıflandırması (mola penceresi)
+ * yalnızca masaüstündedir.
  */
 import { sql } from "drizzle-orm";
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
 import {
   AccessLogResponse,
   AccountResponse,
+  AgentTask,
+  CloseRequest,
+  CloseResponse,
   DayParams,
   ErrorResponse,
   LeaveBalanceResponse,
@@ -15,7 +22,13 @@ import {
   MyDayResponse,
   MyWeekQuery,
   MyWeekResponse,
+  OwnTaskParams,
+  OwnTaskUpdate,
   PersonalDataExport,
+  PlanRequest,
+  PlanResponse,
+  ReportResponse,
+  WorkAddRequest,
   WorkItemParams,
   WorkItemUpdate,
   WorkResponse,
@@ -27,7 +40,8 @@ import { queryRows, withViewer, type Db } from "../db/client.js";
 import { requireUser, type UserAuthOptions } from "../auth/user-token.js";
 import { accountOf, requestIp } from "../account.js";
 import { personalData } from "../personal-data.js";
-import { loadWork, setWorkDone, workDate } from "../daily-work.js";
+import { addWork, loadWork, setWorkDone, updateOwnTask, workDate } from "../daily-work.js";
+import { buildPlan, buildReport, closeDay, resolveDate, savePlan } from "../day-plan.js";
 import { audit } from "../audit.js";
 import type { DayTotals, TimeEntry } from "../compute/day.js";
 import { computeEmployeeDay, loadEmployee, type EmployeeRow } from "../compute/recompute.js";
@@ -218,7 +232,132 @@ export const meRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPluginAsy
         const now = new Date();
         const tarih = workDate(emp, req.params.tarih, now);
         await setWorkDone(db, emp, tarih, req.params.task_id, req.body.tamamlandi, now);
-        return loadWork(db, emp, tarih);
+        return loadWork(db, emp, tarih, now);
+      },
+    );
+
+    app.post(
+      "/me/day/:tarih/work",
+      {
+        schema: {
+          tags: ["benim günüm"],
+          security: [{ crmKullanici: [] }],
+          summary: "Hızlı ekleme: kendine görev açar ve bugünün planının sonuna ekler",
+          description: "Yalnızca bugün, gün kapanmadan (409). Plan girilmemişse bu iş planı başlatır. Yanıt GET …/work ile aynıdır.",
+          params: DayParams,
+          body: WorkAddRequest,
+          response: { 200: WorkResponse, ...workErrors },
+        },
+      },
+      async (req) => {
+        const emp = (await loadEmployee(db, req.authUser!.employeeId))!;
+        const now = new Date();
+        const tarih = workDate(emp, req.params.tarih, now);
+        await addWork(db, emp, tarih, req.body.baslik, now);
+        return loadWork(db, emp, tarih, now);
+      },
+    );
+
+    app.patch(
+      "/me/tasks/:id",
+      {
+        schema: {
+          tags: ["benim günüm"],
+          security: [{ crmKullanici: [] }],
+          summary: "Kendi açtığı görevi yeniden adlandırır ya da iptal eder",
+          description:
+            "PATCH /agent/tasks/{id} ile aynı: yöneticinin atadığı görev değiştirilemez (403); tamamlanmış görev iptal " +
+            "edilemez (409). İptal edilen görev açık listelerden ve bugünün planından kalkar (yapıldı işaretlenmişse kalır).",
+          params: OwnTaskParams,
+          body: OwnTaskUpdate,
+          response: { 200: AgentTask, ...workErrors },
+        },
+      },
+      async (req) => {
+        const emp = (await loadEmployee(db, req.authUser!.employeeId))!;
+        return updateOwnTask(db, emp, req.params.id, req.body, new Date());
+      },
+    );
+
+    // Sabah planı ve akşam raporu (panel, mobil): masaüstündeki pencerelerin aynısı (day-plan.ts).
+    app.get(
+      "/me/day/:tarih/plan",
+      {
+        schema: {
+          tags: ["benim günüm"],
+          security: [{ crmKullanici: [] }],
+          summary: "Sabah planı penceresinin içeriği (GET /agent/day/{tarih}/plan ile aynı)",
+          params: DayParams,
+          response: { 200: PlanResponse, ...workErrors },
+        },
+      },
+      async (req) => {
+        const emp = (await loadEmployee(db, req.authUser!.employeeId))!;
+        const now = new Date();
+        return buildPlan(db, emp, resolveDate(emp, req.params.tarih, now), now);
+      },
+    );
+
+    app.put(
+      "/me/day/:tarih/plan",
+      {
+        schema: {
+          tags: ["benim günüm"],
+          security: [{ crmKullanici: [] }],
+          summary: "Sabah planını yazar (PUT /agent/day/{tarih}/plan ile aynı); gün kapanana kadar değiştirilebilir",
+          params: DayParams,
+          body: PlanRequest,
+          response: { 200: PlanResponse, ...workErrors },
+        },
+      },
+      async (req) => {
+        const emp = (await loadEmployee(db, req.authUser!.employeeId))!;
+        const now = new Date();
+        const tarih = resolveDate(emp, req.params.tarih, now);
+        await savePlan(db, emp, tarih, req.body, now);
+        return buildPlan(db, emp, tarih, now);
+      },
+    );
+
+    app.get(
+      "/me/day/:tarih/report",
+      {
+        schema: {
+          tags: ["benim günüm"],
+          security: [{ crmKullanici: [] }],
+          summary: "Akşam raporu için ön doldurulmuş veri (GET /agent/day/{tarih}/report ile aynı)",
+          params: DayParams,
+          response: { 200: ReportResponse, ...workErrors },
+        },
+      },
+      async (req) => {
+        const emp = (await loadEmployee(db, req.authUser!.employeeId))!;
+        const now = new Date();
+        return buildReport(db, emp, resolveDate(emp, req.params.tarih, now), now);
+      },
+    );
+
+    app.post(
+      "/me/day/:tarih/close",
+      {
+        schema: {
+          tags: ["benim günüm"],
+          security: [{ crmKullanici: [] }],
+          summary: "Akşam raporunu onaylar ve günü kapatır (POST /agent/day/{tarih}/close ile aynı)",
+          description:
+            "Yalnızca bugün ve önceki 7 gün (400); kapatılmış gün 409. Dağıtım ve sınıflandırma dizileri verilmeyebilir. " +
+            "Bugün kapatılınca çalışan zamanlayıcı durur.",
+          params: DayParams,
+          body: CloseRequest,
+          response: { 200: CloseResponse, ...workErrors },
+        },
+      },
+      async (req) => {
+        const emp = (await loadEmployee(db, req.authUser!.employeeId))!;
+        const now = new Date();
+        const tarih = resolveDate(emp, req.params.tarih, now);
+        const raporZamani = await closeDay(db, emp, tarih, req.body, now, null);
+        return { tarih, rapor_zamani: raporZamani.toISOString() };
       },
     );
 
@@ -249,7 +388,7 @@ export const meRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPluginAsy
             SELECT id, tur, yeni_deger, gerekce, durum, talep_zamani, karar_zamani, karar_gerekcesi FROM corrections
             WHERE employee_id = ${emp.id} AND is_gunu = ${tarih}::date ORDER BY talep_zamani DESC`);
           const gorevIds = [...new Set(gun.zaman_cizelgesi.map((e) => e.task_id).filter((t): t is string => t !== null))];
-          const gorevler = await queryRows<{ id: string; baslik: string; durum: "ACIK" | "TAMAMLANDI" }>(vdb, sql`
+          const gorevler = await queryRows<{ id: string; baslik: string; durum: "ACIK" | "TAMAMLANDI" | "IPTAL" }>(vdb, sql`
             SELECT id, baslik, durum FROM tasks
             WHERE atanan_id = ${emp.id} AND (durum = 'ACIK' OR id = ANY(${sql.param(gorevIds)}::uuid[]))
             ORDER BY durum, olusturma_zamani DESC`);

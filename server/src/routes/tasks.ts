@@ -3,8 +3,11 @@
  *
  * Okuma izleyen bağlamında (RLS): görevi atanan, açan, atananın ekip arkadaşları ve yönetici zinciri
  * görür; İK görmez. Yazma uygulama rolüyle, yetki burada denetlenir:
- * - herkes kendine görev açar; başkasına atama, yeniden atama ve düzenleme atananın yönetici zinciriyle
- *   (vekalet dahil) ya da atananın birimini kapsayan GOREV_ATA yetkisiyle sınırlıdır; atanan kendi görevini düzenler ve tamamlar;
+ * - herkes kendine görev açar; başkasına atama ve yeniden atama atananın yönetici zinciriyle (vekalet dahil)
+ *   ya da atananın birimini kapsayan GOREV_ATA yetkisiyle sınırlıdır;
+ * - görevi atanan, açan, atananın yönetici zinciri ve atananın birimini kapsayan GOREV_ATA yetkisi olan
+ *   düzenler ve tamamlar (atayabildiği görevi düzenleyebilir);
+ * - çalışanın kendi açıp iptal ettiği görevler (IPTAL, /agent/tasks ve /me/tasks) burada listelenmez ve düzenlenmez;
  * - proje, atanan kişinin bugünkü ekibinin etkin proje listesinden seçilir;
  * - proje listesini ekibin yönetici zinciri (ekip lideri ve üstü) yönetir.
  * Atama denetim kaydına (`GOREV_ATAMA`) yazılır ve atanan kişiye `GOREV` bildirimi gider.
@@ -64,12 +67,26 @@ interface TaskRow {
   duzenlenebilir: boolean;
 }
 
-/** Görev satırları; `me` düzenleme yetkisi için (atanan ya da atananın yönetici zinciri). */
-const taskSelect = (me: string, where: SQL) => sql`
+/** GOREV_ATA yetkisi atananın o günkü birimini kapsıyor mu (SQL koşulu; `t` görev satırı). */
+function assignScope(user: AuthUser, gun: string): SQL {
+  const s = user.yetki.yetkiler.get("GOREV_ATA");
+  if (!s) return sql`false`;
+  if (s.sirket) return sql`true`;
+  return sql`EXISTS (SELECT 1 FROM unit_memberships m WHERE m.employee_id = t.atanan_id
+      AND m.unit_id = ANY(${sql.param([...s.birimler])}::uuid[])
+      AND m.baslangic <= ${gun}::date AND (m.bitis IS NULL OR m.bitis > ${gun}::date))`;
+}
+
+/**
+ * Görev satırları; düzenleme yetkisi: atanan, açan, atananın yönetici zinciri ya da atananın birimini
+ * kapsayan GOREV_ATA yetkisi.
+ */
+const taskSelect = (user: AuthUser, gun: string, where: SQL) => sql`
   SELECT t.id, t.baslik, t.atanan_id, ea.crm_personel_id AS atanan_crm, ea.ad_soyad AS atanan_ad,
          t.olusturan_id, eo.crm_personel_id AS olusturan_crm, eo.ad_soyad AS olusturan_ad,
          t.proje_id, p.ad AS proje_ad, t.crm_musteri_id, t.is_turu, t.durum, t.olusturma_zamani, t.tamamlanma_zamani,
-         (t.atanan_id = ${me}::uuid OR gtts_yonetir(${me}::uuid, t.atanan_id, current_date)) AS duzenlenebilir
+         (t.atanan_id = ${user.employeeId}::uuid OR t.olusturan_id = ${user.employeeId}::uuid
+          OR gtts_yonetir(${user.employeeId}::uuid, t.atanan_id, current_date) OR ${assignScope(user, gun)}) AS duzenlenebilir
   FROM tasks t
   JOIN employees ea ON ea.id = t.atanan_id
   JOIN employees eo ON eo.id = t.olusturan_id
@@ -161,8 +178,9 @@ export const taskRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPluginA
   async (app) => {
     app.addHook("preHandler", requireUser(db, auth));
 
-    async function loadTask(me: string, id: string): Promise<TaskRow | undefined> {
-      const [row] = await queryRows<TaskRow>(db, taskSelect(me, sql`t.id = ${id}`));
+    /** İptal edilmiş görev yok sayılır. */
+    async function loadTask(user: AuthUser, id: string): Promise<TaskRow | undefined> {
+      const [row] = await queryRows<TaskRow>(db, taskSelect(user, today(user), sql`t.id = ${id} AND t.durum <> 'IPTAL'`));
       return row;
     }
 
@@ -185,7 +203,7 @@ export const taskRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPluginA
         const user = req.authUser!;
         const q = req.query;
         const filters: SQL[] = [];
-        if (q.durum !== "HEPSI") filters.push(sql`t.durum = ${q.durum}`);
+        filters.push(q.durum === "HEPSI" ? sql`t.durum <> 'IPTAL'` : sql`t.durum = ${q.durum}`);
         if (q.atanan_id) filters.push(sql`t.atanan_id = ${q.atanan_id}`);
         if (q.proje_id) filters.push(sql`t.proje_id = ${q.proje_id}`);
         if (q.crm_musteri_id) filters.push(sql`t.crm_musteri_id = ${q.crm_musteri_id}`);
@@ -207,7 +225,7 @@ export const taskRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPluginA
         const rows = await withViewer(db, viewerOf(user), (v) =>
           queryRows<TaskRow>(
             v,
-            sql`${taskSelect(user.employeeId, where)}
+            sql`${taskSelect(user, today(user), where)}
                 ORDER BY (t.durum = 'ACIK') DESC, t.olusturma_zamani DESC, t.id DESC
                 LIMIT ${q.limit + 1}`,
           ),
@@ -245,7 +263,7 @@ export const taskRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPluginA
         const atanan = b.atanan_id ?? me;
         const gun = today(user);
 
-        const existing = await loadTask(me, b.id);
+        const existing = await loadTask(user, b.id);
         if (existing) {
           if (existing.olusturan_id !== me) throw new HttpError(409, "Bu görev kimliği başka bir kayıtta kullanılmış");
           return reply.code(200).send(toTask(existing));
@@ -268,7 +286,7 @@ export const taskRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPluginA
           }
           return true;
         });
-        const task = await loadTask(me, b.id);
+        const task = await loadTask(user, b.id);
         if (!task || (!created && task.olusturan_id !== me)) throw new HttpError(409, "Bu görev kimliği başka bir kayıtta kullanılmış");
         return reply.code(created ? 201 : 200).send(toTask(task));
       },
@@ -281,7 +299,8 @@ export const taskRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPluginA
           tags: ["gorevler"],
           summary: "Görevi düzenler, yeniden atar ya da tamamlar",
           description:
-            "Atanan kişi kendi görevini düzenler ve tamamlar; atananın yönetici zinciri ayrıca yeniden atar. " +
+            "Görevi atanan, açan, atananın yönetici zinciri ve atananın birimini kapsayan GOREV_ATA yetkisi olan düzenler ve " +
+            "tamamlar; yeniden atama yeni atanana atama yetkisi ister. " +
             "Ekip değişen atamada proje yeni ekibin listesinde değilse `proje_id` de verilmelidir (null kaldırır).",
           security,
           params: TaskParams,
@@ -295,7 +314,7 @@ export const taskRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPluginA
         const b = req.body;
         const gun = today(user);
 
-        const task = await loadTask(me, req.params.id);
+        const task = await loadTask(user, req.params.id);
         if (!task) throw new HttpError(404, "Görev bulunamadı");
         if (!task.duzenlenebilir) {
           const visible = await withViewer(db, viewerOf(user), (v) => queryRows(v, sql`SELECT 1 FROM tasks WHERE id = ${task.id}`));
@@ -333,7 +352,7 @@ export const taskRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPluginA
             }
           });
         }
-        return toTask((await loadTask(me, task.id))!);
+        return toTask((await loadTask(user, task.id))!);
       },
     );
 

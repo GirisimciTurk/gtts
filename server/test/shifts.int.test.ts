@@ -127,6 +127,39 @@ describe.skipIf(!url)("vardiyalar", () => {
     expect((await loadEmployee(db, id.veli))!.esnek).toBe(true);
   });
 
+  it("başka birimlerde de atanmış şablonun saatlerini yalnızca şirket genelinde yetkili değiştirir", async () => {
+    const SALI = "2026-11-10";
+    const sabah = (await call("planci", "POST", "/manage/shift-templates", { ad: "Sabah", baslangic: "07:00", bitis: "15:00" })).json().id;
+    expect((await call("planci", "PUT", "/manage/shifts", { employee_ids: [id.veli], tarihler: [SALI], islem: "VARDIYA", shift_id: sabah })).json()).toEqual({ degisen: 1 });
+    // Yalnızca kendi kapsamında atanmışken saatleri değiştirebilir.
+    expect((await call("planci", "PATCH", `/manage/shift-templates/${sabah}`, { baslangic: "07:30" })).json().baslangic).toBe("07:30");
+
+    // Genel müdür şablonu başka birimdeki birine de atar.
+    const disari = randomUUID();
+    const ofis = randomUUID();
+    await pool.query(
+      `INSERT INTO employees (id, crm_personel_id, ad_soyad, ulke, saat_dilimi, mesai_baslangic, mesai_bitis) VALUES ($1, 'disari', 'Dışarı', 'TR', 'Europe/Istanbul', '09:00', '18:00')`,
+      [disari],
+    );
+    await pool.query(`INSERT INTO org_units (id, ad, tur, ust_birim_id) VALUES ($1, 'Ofis', 'EKIP', $2)`, [ofis, birim.sirket]);
+    await pool.query(`INSERT INTO unit_memberships (employee_id, unit_id, baslangic) VALUES ($1, $2, '2026-01-01')`, [disari, ofis]);
+    expect((await call("gm", "PUT", "/manage/shifts", { employee_ids: [disari], tarihler: [SALI], islem: "VARDIYA", shift_id: sabah })).json()).toEqual({ degisen: 1 });
+
+    const red = await call("planci", "PATCH", `/manage/shift-templates/${sabah}`, { baslangic: "08:00", bitis: "16:00" });
+    expect(red.statusCode).toBe(403);
+    expect(red.json().hata).toContain("şirket genelinde");
+    // Ad değişikliği hesabı etkilemez: kapsamlı yetki gerekmez.
+    expect((await call("planci", "PATCH", `/manage/shift-templates/${sabah}`, { ad: "Sabahçı" })).json()).toMatchObject({ ad: "Sabahçı", baslangic: "07:30", bitis: "15:00" });
+    // Genel müdür (şirket geneli) değiştirir; diğer birimin kapanmış günü de yeniden hesaplanır.
+    await pool.query(`INSERT INTO daily_summaries (employee_id, is_gunu, gun_durumu) VALUES ($1, $2, 'NORMAL')`, [disari, SALI]);
+    await pool.query(`DELETE FROM recompute_queue WHERE employee_id = $1`, [disari]);
+    expect((await call("gm", "PATCH", `/manage/shift-templates/${sabah}`, { baslangic: "08:00", bitis: "16:00" })).json()).toMatchObject({ baslangic: "08:00", bitis: "16:00" });
+    const { rows } = await pool.query(`SELECT is_gunu::text FROM recompute_queue WHERE employee_id = $1`, [disari]);
+    expect(rows.map((r) => r.is_gunu)).toEqual([SALI]);
+    const { rows: d } = await pool.query(`SELECT yapan FROM audit_log WHERE islem = 'VARDIYA_SABLONU_DUZENLE' AND hedef = $1 ORDER BY id`, [`shift_template:${sabah}`]);
+    expect(d.map((r) => r.yapan)).toEqual([id.planci, id.planci, id.gm]);
+  });
+
   it("esnek mesaide geç gelme ve erken çıkma aranmaz", () => {
     const base = {
       now: new Date("2026-11-10T20:00:00Z"),

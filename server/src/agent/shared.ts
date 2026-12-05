@@ -32,6 +32,7 @@ export function toTask(t: TaskRow): AgentTask {
     crm_musteri_id: t.crm_musteri_id,
     is_turu: t.is_turu,
     atandi,
+    kendi: !atandi,
     atayan: atandi ? { employee_id: t.olusturan_id, ad_soyad: t.ad_soyad } : null,
     olusturma_zamani: t.olusturma_zamani.toISOString(),
   };

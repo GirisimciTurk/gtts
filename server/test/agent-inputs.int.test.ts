@@ -8,6 +8,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { buildApp } from "../src/app.js";
 import { createDb } from "../src/db/client.js";
 import { migrate } from "../src/db/migrate.js";
+import { businessDayOf } from "../src/compute/tz.js";
 import { createTestAuth, registerDevice, type RegisteredDevice, type TestAuth } from "./helpers/auth.js";
 
 const url = process.env.TEST_DATABASE_URL;
@@ -80,6 +81,30 @@ describe.skipIf(!url)("ajan girdileri", () => {
       expect(await bad(minutesAgo(10), minutesAgo(20))).toBe(400);
       expect(await bad(minutesAgo(10), minutesAgo(-60))).toBe(400);
       expect(await bad(minutesAgo(26 * 60), minutesAgo(10))).toBe(400);
+    });
+
+    it("48 saatten eski ve kapatılmış güne düşen aralık sınıflandırılmaz; kayıtlı seçimin tekrarı reddedilmez", async () => {
+      const gonder = (payload: object) => call(ali, "POST", "/agent/classify", payload);
+      const eski = await gonder({ event_uuid: randomUUID(), baslangic: minutesAgo(50 * 60), bitis: minutesAgo(49 * 60), secim: "MOLA" });
+      expect(eski.statusCode).toBe(400);
+      expect(eski.json().hata).toBe("Yalnızca son 48 saatteki aralıklar sınıflandırılabilir; daha eskisi için düzeltme talebi açın");
+      expect((await gonder({ event_uuid: randomUUID(), baslangic: minutesAgo(47 * 60), bitis: minutesAgo(46 * 60), secim: "MOLA" })).json()).toEqual({
+        kaydedildi: true,
+      });
+
+      const kayitli = { event_uuid: randomUUID(), baslangic: minutesAgo(15), bitis: minutesAgo(10), secim: "TELEFON" };
+      expect((await gonder(kayitli)).json()).toEqual({ kaydedildi: true });
+      const gun = businessDayOf(new Date(Date.now() - 9 * 60_000), "Europe/Istanbul");
+      await pool.query(`INSERT INTO daily_plans (id, employee_id, is_gunu, onaylandi) VALUES ($1, $2, $3, true)`, [randomUUID(), id.ali, gun]);
+      try {
+        const kapali = await gonder({ event_uuid: randomUUID(), baslangic: minutesAgo(9), bitis: minutesAgo(8), secim: "MOLA" });
+        expect(kapali.statusCode).toBe(409);
+        expect(kapali.json().hata).toBe("Gün kapatıldı; değişiklik için düzeltme talebi açın");
+        // Gün kapanmadan kaydedilmiş seçimin (ağ kesintisi sonrası) tekrarı hata vermez.
+        expect((await gonder(kayitli)).json()).toEqual({ kaydedildi: false });
+      } finally {
+        await pool.query(`DELETE FROM daily_plans WHERE employee_id = $1 AND is_gunu = $2`, [id.ali, gun]);
+      }
     });
   });
 
@@ -193,6 +218,27 @@ describe.skipIf(!url)("ajan girdileri", () => {
       expect(await presence()).not.toBe("TOPLANTIDA");
       await call(ayse, "POST", "/agent/meeting", { islem: "BASLAT", toplanti_id: randomUUID(), zaman: minutesAgo(60) });
       expect(await presence()).toBe("TOPLANTIDA");
+    });
+
+    it("açık toplantım: bitirilmemiş toplantı ve katılımcı sayısı; bitirilen ya da 2 saati geçen gelmez", async () => {
+      const acik = async (d: RegisteredDevice) => {
+        const res = await call(d, "GET", "/agent/meeting");
+        expect(res.statusCode).toBe(200);
+        return res.json();
+      };
+      expect(await acik(ali)).toEqual({ toplanti: null });
+      const t = randomUUID();
+      const baslangic = minutesAgo(15);
+      await call(ali, "POST", "/agent/meeting", { islem: "BASLAT", toplanti_id: t, zaman: baslangic, katilimcilar: [id.ayse, id.mudur, id.pasif] });
+      expect(await acik(ali)).toEqual({ toplanti: { id: t, baslangic, katilimci_sayisi: 2 } });
+      // Reddeden katılımcı sayılmaz.
+      const oneri = (await call(ayse, "GET", "/agent/meeting/suggestions")).json().oneriler.find((o: { toplanti_id: string }) => o.toplanti_id === t);
+      await call(ayse, "POST", `/agent/meeting/suggestions/${oneri.oneri_id}`, { karar: "RED" });
+      expect((await acik(ali)).toplanti.katilimci_sayisi).toBe(1);
+      await call(ali, "POST", "/agent/meeting", { islem: "BITIR", toplanti_id: t, zaman: minutesAgo(1) });
+      expect(await acik(ali)).toEqual({ toplanti: null });
+      await call(ali, "POST", "/agent/meeting", { islem: "BASLAT", toplanti_id: randomUUID(), zaman: minutesAgo(150) });
+      expect(await acik(ali)).toEqual({ toplanti: null });
     });
   });
 

@@ -1,7 +1,8 @@
 /**
  * Görev listesi ve proje listesi (/tasks, /projects): kendine açma, yönetici zinciri ataması, ekip
  * arkadaşına ve başka departmana atama yasağı, görünürlük (RLS), tamamlama, yeniden atama, sayfalama,
- * proje listesini ekibin yönetici zincirinin yönetmesi, iptal edilen vekaletin yetki vermemesi.
+ * proje listesini ekibin yönetici zincirinin yönetmesi, iptal edilen vekaletin yetki vermemesi, görevi açanın
+ * ve GOREV_ATA yetkisi olanın düzenlemesi, çalışanın iptal ettiği görevin listelenmemesi.
  * TEST_DATABASE_URL tanımlı değilse atlanır; veritabanı sıfırlanır.
  */
 import { randomUUID } from "node:crypto";
@@ -210,5 +211,43 @@ describe.skipIf(!url)("Görevler ve proje listesi", () => {
     await pool.query(`UPDATE delegations SET iptal_zamani = now() WHERE id = $1`, [vekalet]);
     expect((await call("vekil", "POST", "/tasks", { id: randomUUID(), baslik: "Vekilden 2", atanan_id: id.ali })).statusCode).toBe(403);
     expect((await call("vekil", "POST", "/projects", { id: randomUUID(), birim: "B-A", ad: "Vekil projesi 2" })).statusCode).toBe(403);
+  });
+
+  it("görevi açan ve atananın birimini kapsayan GOREV_ATA yetkisi olan düzenler ve tamamlar", async () => {
+    // Zeynep (Satış) Ekip A'da görev atama yetkisi alır: Ekip A'ya atar, Ekip A üyelerinin görevlerini düzenler ve tamamlar.
+    await pool.query(`INSERT INTO permission_assignments (employee_id, yetki, birim_id) VALUES ($1, 'GOREV_ATA', $2)`, [id.zeynep, birim.a]);
+    const gZ = randomUUID();
+    const atama = await call("zeynep", "POST", "/tasks", { id: gZ, baslik: "Koordinasyon", atanan_id: id.ali });
+    expect(atama.statusCode).toBe(201);
+    expect(atama.json().duzenlenebilir).toBe(true);
+    const gKendi = randomUUID();
+    expect((await call("ali", "POST", "/tasks", { id: gKendi, baslik: "Alinin işi" })).statusCode).toBe(201);
+    const tamam = await call("zeynep", "PATCH", `/tasks/${gKendi}`, { durum: "TAMAMLANDI", baslik: "Alinin işi (gözden geçirildi)" });
+    expect(tamam.statusCode).toBe(200);
+    expect(tamam.json()).toMatchObject({ durum: "TAMAMLANDI", baslik: "Alinin işi (gözden geçirildi)", duzenlenebilir: true });
+    // Kapsam dışındaki birimin (Ekip B) görevi düzenlenemez (görmediği için 404).
+    const gCan = randomUUID();
+    expect((await call("can", "POST", "/tasks", { id: gCan, baslik: "Canın işi" })).statusCode).toBe(201);
+    expect((await call("zeynep", "PATCH", `/tasks/${gCan}`, { durum: "TAMAMLANDI" })).statusCode).toBe(404);
+
+    // Yetki kalkınca açtığı görevi yine düzenler; yeniden atama yine atama yetkisi ister; açmadığını düzenleyemez.
+    await pool.query(`DELETE FROM permission_assignments WHERE employee_id = $1`, [id.zeynep]);
+    const duzelt = await call("zeynep", "PATCH", `/tasks/${gZ}`, { baslik: "Koordinasyon toplantısı" });
+    expect(duzelt.statusCode).toBe(200);
+    expect(duzelt.json()).toMatchObject({ baslik: "Koordinasyon toplantısı", duzenlenebilir: true });
+    expect((await call("zeynep", "GET", "/tasks")).json().gorevler).toEqual([expect.objectContaining({ id: gZ, duzenlenebilir: true })]);
+    expect((await call("zeynep", "PATCH", `/tasks/${gZ}`, { atanan_id: id.ayse })).statusCode).toBe(403);
+    expect((await call("zeynep", "PATCH", `/tasks/${gKendi}`, { durum: "ACIK" })).statusCode).toBe(404);
+  });
+
+  it("çalışanın iptal ettiği görev listelenmez, düzenlenmez, kimliği yeniden kullanılamaz", async () => {
+    const g = randomUUID();
+    expect((await call("ali", "POST", "/tasks", { id: g, baslik: "Vazgeçilen iş" })).statusCode).toBe(201);
+    await pool.query(`UPDATE tasks SET durum = 'IPTAL' WHERE id = $1`, [g]);
+    expect(ids((await call("ali", "GET", "/tasks?durum=HEPSI")).json())).not.toContain(g);
+    expect(ids((await call("mudur", "GET", "/tasks?durum=HEPSI")).json())).not.toContain(g);
+    expect((await call("ali", "PATCH", `/tasks/${g}`, { durum: "ACIK" })).statusCode).toBe(404);
+    expect((await call("mudur", "PATCH", `/tasks/${g}`, { baslik: "x" })).statusCode).toBe(404);
+    expect((await call("ali", "POST", "/tasks", { id: g, baslik: "Vazgeçilen iş" })).statusCode).toBe(409);
   });
 });

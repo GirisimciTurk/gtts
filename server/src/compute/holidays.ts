@@ -12,12 +12,13 @@
  *   bulunur. Onaylı izinde fark bakiyeye düzeltme hareketiyle yansır.
  */
 import { randomUUID } from "node:crypto";
-import { sql } from "drizzle-orm";
+import { sql, type SQL } from "drizzle-orm";
 import { loadShifts, withShift } from "./shifts.js";
 import type { Db } from "../db/client.js";
 import { audit } from "../audit.js";
 import { HALF_DAY_HOLIDAY_START } from "./calendar.js";
 import { addDays, isoWeekday, zonedToUtc } from "./tz.js";
+import { REQUEUE } from "./queue.js";
 import type { EmployeeRow } from "./recompute.js";
 
 type Executor = Pick<Db, "execute">;
@@ -188,7 +189,7 @@ export async function applyHolidayChanges(
     FROM ${degisen}
     JOIN employees e ON e.ulke = ${ulke} AND (c.office_id IS NULL OR e.office_id = c.office_id)
     JOIN daily_summaries s ON s.employee_id = e.id AND s.is_gunu = c.tarih
-    ON CONFLICT (employee_id, is_gunu) DO UPDATE SET eklenme = clock_timestamp()`);
+    ON CONFLICT (employee_id, is_gunu) DO UPDATE SET ${REQUEUE}`);
 
   // Değişen bir tarihi içeren, bakiyeden düşen gün ya da yarım gün izinler.
   const { rows } = await tx.execute<{
@@ -263,6 +264,18 @@ export async function ensureUpcomingCalendars(db: Db, now: Date): Promise<void> 
   const { yil } = istanbulYearMonth(now);
   for (const y of [yil, yil + 1]) await ensureCalendar(db, y, "TR");
 }
+
+/**
+ * Kişinin o gün verilen kapsamda resmi tatili var mı: SQL koşulu (`gun` tarih ifadesi, `e` employees
+ * satırının takma adı). Arifedeki (OGLEDEN_SONRA) tam gün izin yarım gün sayılır; bordro ve izin raporu
+ * bakiyeden düşülen payla (workdayShares) aynı sayar.
+ */
+export const holidaySql = (gun: SQL, e: string, kapsam: "TAM" | "OGLEDEN_SONRA") => sql`EXISTS (
+  SELECT 1 FROM holidays h
+  WHERE h.aktif AND h.tarih = ${gun} AND h.kapsam = ${kapsam} AND h.ulke = ${sql.raw(e)}.ulke
+    AND (h.office_id IS NULL OR h.office_id IS NOT DISTINCT FROM ${sql.raw(e)}.office_id))`;
+
+export const halfDayHolidaySql = (gun: SQL, e: string) => holidaySql(gun, e, "OGLEDEN_SONRA");
 
 /** Bir günün bakiyeden düşülecek payı: çalışma günü değilse ya da tam gün tatilse 0, yarım gün tatilse 0,5. */
 export async function workdayShares(db: Executor, emp: EmployeeRow, ilk: string, son: string): Promise<Map<string, number>> {
