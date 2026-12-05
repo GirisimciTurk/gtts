@@ -7450,12 +7450,61 @@
                             "string",
                             "null"
                           ]
+                        },
+                        "mesai": {
+                          "type": "object",
+                          "properties": {
+                            "baslangic": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "bitis": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "gunler": {
+                              "type": "array",
+                              "items": {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              }
+                            },
+                            "esnek": {
+                              "type": "boolean"
+                            },
+                            "mola_dk": {
+                              "anyOf": [
+                                {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "baslangic",
+                            "bitis",
+                            "gunler",
+                            "esnek",
+                            "mola_dk"
+                          ],
+                          "additionalProperties": false
                         }
                       },
                       "required": [
                         "ulke",
                         "saat_dilimi",
-                        "ofis"
+                        "ofis",
+                        "mesai"
                       ],
                       "additionalProperties": false
                     }
@@ -7800,12 +7849,61 @@
                             "string",
                             "null"
                           ]
+                        },
+                        "mesai": {
+                          "type": "object",
+                          "properties": {
+                            "baslangic": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "bitis": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "gunler": {
+                              "type": "array",
+                              "items": {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              }
+                            },
+                            "esnek": {
+                              "type": "boolean"
+                            },
+                            "mola_dk": {
+                              "anyOf": [
+                                {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "baslangic",
+                            "bitis",
+                            "gunler",
+                            "esnek",
+                            "mola_dk"
+                          ],
+                          "additionalProperties": false
                         }
                       },
                       "required": [
                         "ulke",
                         "saat_dilimi",
-                        "ofis"
+                        "ofis",
+                        "mesai"
                       ],
                       "additionalProperties": false
                     }
