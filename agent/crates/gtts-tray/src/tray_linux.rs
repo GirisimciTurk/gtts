@@ -170,6 +170,9 @@ pub async fn notify(tray: Option<&Tray>, baslik: &str, govde: &str, click: Optio
     }
 }
 
+/// Yeniden giriş tamamlandı. Linux'ta bildirim sunucusu bildirimi kendi süresi dolunca kaldırır.
+pub async fn relogin_done(_: Option<&Tray>) {}
+
 /// Ortak bağlantı kurulamadıysa: tek seferlik bağlantıyla, tıklanamayan bildirim.
 async fn notify_plain(baslik: &str, govde: &str) -> zbus::Result<()> {
     let conn = zbus::Connection::session().await?;

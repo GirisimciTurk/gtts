@@ -49,6 +49,8 @@ mod tray {
         tracing::info!(baslik, "bildirim (bu platformda masaüstü bildirimi henüz yok)");
     }
 
+    pub async fn relogin_done(_: Option<&Tray>) {}
+
     pub fn open_url(_: &str) {}
 
     pub fn allow_foreground(_: u32) {}
@@ -351,7 +353,9 @@ struct Relogin {
 impl Relogin {
     async fn on_status(&mut self, giris: Option<&Login>, tray: Option<&tray::Tray>) {
         let Some(g) = giris else {
-            self.kod = None;
+            if self.kod.take().is_some() {
+                tray::relogin_done(tray).await;
+            }
             return;
         };
         if self.kod.as_deref() == Some(g.kod.as_str()) {

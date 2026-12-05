@@ -4,8 +4,11 @@
 //! gelir; menü boşuna yeniden kurulmaz).
 //!
 //! Masaüstü bildirimi: gizli bir pencereye bağlı geçici bir bildirim alanı simgesinin balonu
-//! (Windows 10/11 bunu bildirim olarak gösterir); simge 15 sn sonra kaldırılır. Balona tıklanınca
-//! (NIN_BALLOONUSERCLICK) bildirimin eylemi yapılır (ör. ana pencere ilgili sekmede açılır).
+//! (Windows 10/11 bunu bildirim olarak gösterir). Balona tıklanınca (NIN_BALLOONUSERCLICK) bildirimin
+//! eylemi yapılır (ör. ana pencere ilgili sekmede açılır). Simge ve eylem; bildirime tıklanana, yenisi
+//! gelene ya da 4 saat geçene kadar kalır: Windows, kişi bilgisayarın başında değilken bildirimi ekranda
+//! tutar ve döndüğünde tıklanabilmelidir. Kaldırırken bildirim önce boş metinle geri çekilir, çünkü
+//! simgeyi silmek Windows 11'de ekrandaki bildirimi kaldırmıyor.
 //!
 //! Cihaz kaydı: bilgisayar kayıtlı değilken servis giriş kodunu ve son kayıt hatasını
 //! `HKLM\SOFTWARE\GTTS\Kayit`e yazar; tepsi onu 5 sn'de bir okur, ilk görüşte tarayıcıda giriş sayfasını
@@ -52,6 +55,8 @@ use crate::{
 enum Update {
     View(Box<View>),
     Notify { baslik: String, govde: String, click: Option<TrayCommand> },
+    /// Yeniden giriş tamamlandı: ekranda "yeniden giriş gerekli" bildirimi varsa geri çekilir.
+    ReloginDone,
 }
 
 /// Balona tıklanınca yapılacak.
@@ -61,8 +66,8 @@ enum Click {
     Registration,
 }
 
-/// Balon simgesinin ekranda kalma süresi.
-const BALLOON_MS: u32 = 15_000;
+/// Balon simgesinin ve tıklama eyleminin en uzun ömrü (4 saat; bkz. modül açıklaması).
+const BALLOON_MS: u32 = 4 * 60 * 60 * 1000;
 const BALLOON_ID: u32 = 0x6754;
 /// Balon simgesinin olayları bu iletiyle gizli pencereye gelir.
 const WM_BALLOON: u32 = WM_APP + 1;
@@ -356,6 +361,9 @@ impl Balloon {
                 nid.cbSize = size_of::<NOTIFYICONDATAW>() as u32;
                 nid.hWnd = self.hwnd;
                 nid.uID = BALLOON_ID;
+                // Boş metinli balon ekrandaki bildirimi geri çeker; yalnızca silmek Windows 11'de yetmiyor.
+                nid.uFlags = NIF_INFO;
+                Shell_NotifyIconW(NIM_MODIFY, &nid);
                 Shell_NotifyIconW(NIM_DELETE, &nid);
                 self.shown = false;
             }
@@ -388,6 +396,13 @@ pub async fn notify(tray: Option<&Tray>, baslik: &str, govde: &str, click: Optio
     match tray {
         Some(t) => t.post(Update::Notify { baslik: baslik.to_owned(), govde: govde.to_owned(), click }),
         None => tracing::warn!(baslik, "tepsi yok; bildirim gösterilemedi"),
+    }
+}
+
+/// Yeniden giriş tamamlandı: "yeniden giriş gerekli" bildirimi ekranda kalmasın.
+pub async fn relogin_done(tray: Option<&Tray>) {
+    if let Some(t) = tray {
+        t.post(Update::ReloginDone);
     }
 }
 
@@ -634,6 +649,11 @@ pub async fn spawn(cmd: mpsc::UnboundedSender<TrayCommand>) -> Option<Tray> {
                                     degisti = true;
                                 }
                                 Update::Notify { baslik, govde, click } => balloon.show(&baslik, &govde, click.map(Click::Command)),
+                                Update::ReloginDone => {
+                                    if matches!(balloon.click, Some(Click::Command(TrayCommand::Relogin))) {
+                                        balloon.hide();
+                                    }
+                                }
                             }
                         }
                         if degisti {
