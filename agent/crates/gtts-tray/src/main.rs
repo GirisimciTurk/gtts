@@ -4,11 +4,19 @@
 //! (sistem süreci) yerel soket bağlantısı. Sunucuya doğrudan bağlanmaz. Web motoru içermez: bekleme
 //! belleği düşük kalır (iki süreç toplamı 60 MB sınırı). Pencereler (`gtts-ui`) gerektiğinde ayrı
 //! süreç olarak başlatılır ve kapanınca biter.
+//!
+//! Linux'ta `gtts-tray --durum` çalışan tepsiye ana pencereyi açtırır (tepsi alanı olmayan masaüstleri).
 
 // Windows'ta konsol penceresi açılmasın (oturum açılışında başlatılır).
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod idle;
+#[cfg(target_os = "linux")]
+mod instance;
+#[cfg_attr(not(windows), allow(dead_code))] // Linux'ta günlük standart çıktıya gider.
+mod log_file;
+mod meeting;
+mod poll;
 #[cfg(target_os = "linux")]
 mod tray_linux;
 #[cfg(target_os = "linux")]
@@ -18,51 +26,75 @@ mod tray_windows;
 #[cfg(windows)]
 use tray_windows as tray;
 mod ui_common;
+mod window;
 
 /// Tepsi simgesi henüz olmayan platformlar (macOS).
 #[cfg(not(any(target_os = "linux", windows)))]
 mod tray {
+    use crate::{TrayCommand, ui_common::View};
+
     #[derive(Clone)]
     pub struct Tray;
 
     impl Tray {
-        pub async fn set_status(&self, _: Option<gtts_agent_core::ipc::Status>) {}
-        pub async fn set_meeting(&self, _: bool) {}
+        pub async fn set_view(&self, _: View) {}
     }
 
-    pub async fn spawn(_: tokio::sync::mpsc::UnboundedSender<crate::TrayCommand>) -> Option<Tray> {
+    pub async fn spawn(_: tokio::sync::mpsc::UnboundedSender<TrayCommand>) -> Option<Tray> {
         tracing::warn!("bu platformda tepsi simgesi henüz yok");
         None
     }
 
-    pub async fn notify(_: Option<&Tray>, baslik: &str, _: &str) {
+    pub async fn notify(_: Option<&Tray>, baslik: &str, _: &str, _: Option<TrayCommand>) {
         tracing::info!(baslik, "bildirim (bu platformda masaüstü bildirimi henüz yok)");
+    }
+
+    pub fn open_url(_: &str) {}
+
+    pub fn allow_foreground(_: u32) {}
+
+    pub fn registration_pending() -> bool {
+        false
     }
 }
 
-use std::sync::Arc;
+use std::{path::PathBuf, sync::Arc, time::Duration};
 
 use chrono::Local;
 use gtts_agent_core::{
+    client::{self, AgentClient},
     errors,
     event::WindowKind,
-    ipc::{CloseReason, Request},
+    ipc::{Login, Request},
 };
-use tokio::sync::{mpsc, watch};
+use tokio::{
+    sync::{mpsc, watch},
+    time::Instant,
+};
 
-use gtts_agent_core::client::{self, AgentClient};
-
-use crate::idle::IdleChange;
+use crate::{
+    idle::IdleChange,
+    meeting::Meetings,
+    ui_common::{View, tr},
+    window::Opener,
+};
 
 const DEFAULT_IDLE_THRESHOLD_SN: u32 = 15 * 60;
-const SUGGESTION_POLL: std::time::Duration = std::time::Duration::from_secs(5 * 60);
-/// Yeni bildirimler (yöneticiye istisnalar, İK'ya hatırlatmalar) dakikada bir çekilir.
-const NOTIFICATION_POLL: std::time::Duration = std::time::Duration::from_secs(60);
+const SUGGESTION_POLL: Duration = Duration::from_secs(5 * 60);
+/// Yeni bildirimler (yöneticiye istisnalar, İK'ya hatırlatmalar), dil tercihi, açık toplantı ve günün
+/// toplantıları dakikada bir çekilir (kişi uzaktayken ya da mesai dışında 10 dakikada bir; bkz. `poll`).
+const NOTIFICATION_POLL: Duration = Duration::from_secs(60);
+/// Hatırlatmalara (planlı toplantı, uzun süren toplantı) bu aralıkla bakılır; ağa gitmez.
+const REMINDER_TICK: Duration = Duration::from_secs(30);
 /// Kabul edilen planlı toplantı bu kadar önce hatırlatılır.
 const MEETING_REMINDER: chrono::Duration = chrono::Duration::minutes(10);
+/// Ajan servisine bu kadar süre ulaşılamazsa "servis çalışmıyor" (öncesi "bağlanılıyor").
+const SERVICE_DOWN_AFTER: Duration = Duration::from_secs(2 * 60);
+/// Yeni giriş kodu geldiğinde bildirim en sık bu aralıkla (kod menüde hep günceldir).
+const RELOGIN_NOTICE_GAP: Duration = Duration::from_secs(30 * 60);
 
 /// Hatırlatma zamanı gelen toplantılar (iptal edilmemiş, katılınan, 10 dk içinde başlayacak; daha
-/// önce hatırlatılmamış): (id, başlık, gövde). Hatırlatılanlar `seen`e eklenir.
+/// önce hatırlatılmamış): (başlık, gövde). Hatırlatılanlar `seen`e eklenir.
 fn due_reminders(
     body: &serde_json::Value,
     now: chrono::DateTime<chrono::Utc>,
@@ -80,12 +112,12 @@ fn due_reminders(
             continue;
         }
         let dk = (kalan.num_seconds() + 59) / 60;
-        let baslik = ui_common::tr("{dk} dk sonra toplantı: {baslik}")
+        let baslik = tr("{dk} dk sonra toplantı: {baslik}")
             .replace("{dk}", &dk.to_string())
-            .replace("{baslik}", m["baslik"].as_str().unwrap_or(ui_common::tr("Toplantı")));
+            .replace("{baslik}", m["baslik"].as_str().unwrap_or(tr("Toplantı")));
         // Saat biçimi Ayarlar'daki saat sistemine uyar.
-        let fmt = if ui_common::twelve_hour() { "%-I:%M %p" } else { "%H:%M" };
-        let govde = ui_common::tr("{bas}–{bit} · düzenleyen {ad}")
+        let fmt = ui_common::time_format();
+        let govde = tr("{bas}–{bit} · düzenleyen {ad}")
             .replace("{bas}", &bas.with_timezone(&Local).format(fmt).to_string())
             .replace("{bit}", &bit.with_timezone(&Local).format(fmt).to_string())
             .replace("{ad}", m["duzenleyen"]["ad_soyad"].as_str().unwrap_or("?"));
@@ -94,11 +126,12 @@ fn due_reminders(
     out
 }
 
-/// Tepsi menüsünden gelen komutlar.
-#[derive(Debug, Clone, Copy)]
+/// Tepsi menüsünden, simgeden, bildirimlerden ve pencerelerden gelen komutlar.
+#[derive(Debug, Clone)]
 pub enum TrayCommand {
-    /// "Bugünüm" paneli (simgeye sol tık ya da menü).
-    Panel,
+    /// "Bugünüm" paneli (simgeye sol tık ya da menü); açıksa öne gelir. Sekme verilirse o sekmede açılır.
+    Panel(Option<&'static str>),
+    /// "Toplantıya giriyorum…" ya da "Toplantıdan çıktım".
     ToggleMeeting,
     OpenWindow(&'static str),
     /// Sabah planı (bugün).
@@ -109,87 +142,47 @@ pub enum TrayCommand {
     StartDay,
     /// Saha bildirimi penceresi.
     FieldDay,
+    /// "Yeniden giriş yap…": oturum sona erdi; giriş sayfası tarayıcıda açılır.
+    Relogin,
+    /// Bildirime tıklandı: bildirim okundu sayılır, ana pencere ilgili sekmede açılır.
+    OpenNotification { id: Option<String>, sekme: &'static str },
+    /// Menü açılıyor: yoklamalar hemen yapılsın.
+    Refresh,
     /// "Çıkış": tepsi ve açık pencereler kapanır; ajan servisi arka planda çalışmayı sürdürür.
     Quit,
 }
 
-/// Pencere süreci "ertele" ile kapanırsa bu kodla çıkar (sabah planı: 30 dk sonra bir kez daha).
-pub const EXIT_POSTPONE: i32 = 10;
-pub const POSTPONE: std::time::Duration = std::time::Duration::from_secs(30 * 60);
+/// Sabah planı "Ertele" ile kapanırsa 30 dk sonra bir kez daha açılır.
+const POSTPONE: Duration = Duration::from_secs(30 * 60);
 
 /// Tepsi bu kodla çıkarsa (Çıkış ya da ajanın kapat talebi) systemd kullanıcı birimi yeniden başlatmaz
 /// (`RestartPreventExitStatus=75`); tepsi bir sonraki oturum açılışında gelir.
 pub const EXIT_CLOSED: i32 = 75;
 /// Kapanış bildirimi okunabilsin diye çıkmadan önce beklenen süre (Windows'ta balon simgeyle kalkar).
-const CLOSE_NOTICE: std::time::Duration = std::time::Duration::from_secs(6);
+const CLOSE_NOTICE: Duration = Duration::from_secs(6);
 
-/// Açık pencereler: aynı pencere iki kez açılmaz.
-static OPEN: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
-/// Kapanışta açık pencere süreçlerini sonlandırır (bkz. `run_window`).
-static SHUTDOWN: tokio::sync::Notify = tokio::sync::Notify::const_new();
-
-/// Pencere sürecini başlatır (`gtts-ui`, tepsiyle aynı klasörde); kapanınca çıkış kodunu ve
-/// pencerenin verdiği sonucu (standart çıktıdaki JSON) döner. Pencere zaten açıksa None.
-async fn run_window(name: &str, data: Option<serde_json::Value>) -> Option<(Option<i32>, Option<serde_json::Value>)> {
-    {
-        let mut open = OPEN.lock().expect("kilit");
-        if open.iter().any(|n| n == name) {
-            return None;
-        }
-        open.push(name.to_owned());
-    }
-    let exe = std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.join(if cfg!(windows) { "gtts-ui.exe" } else { "gtts-ui" })));
-    let result = match exe {
-        Some(exe) => {
-            let mut cmd = tokio::process::Command::new(&exe);
-            // Tepsi kapanırken pencere de kapanır: bekleyen çıktı future'ı düşünce süreç sonlandırılır.
-            // Standart hata yalnızca pencere beklenmedik biçimde kapanırsa hata kaydına eklenir.
-            cmd.arg(name).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).kill_on_drop(true);
-            if let Some(d) = data {
-                cmd.arg(d.to_string());
-            }
-            let output = tokio::select! {
-                out = cmd.output() => out,
-                () = SHUTDOWN.notified() => Err(std::io::Error::other("tepsi kapanıyor")),
-            };
-            match output {
-                Ok(out) => {
-                    let value = String::from_utf8_lossy(&out.stdout)
-                        .lines()
-                        .rev()
-                        .find_map(|l| serde_json::from_str::<serde_json::Value>(l).ok());
-                    if !matches!(out.status.code(), Some(0 | EXIT_POSTPONE)) {
-                        let stderr = String::from_utf8_lossy(&out.stderr);
-                        let son = stderr.char_indices().rev().nth(3000).map_or(&*stderr, |(i, _)| &stderr[i..]);
-                        tracing::warn!(pencere = name, durum = %out.status, son_satirlar = son.trim(), "pencere beklenmedik biçimde kapandı");
-                    }
-                    (out.status.code(), value)
-                }
-                Err(e) => {
-                    tracing::warn!(error = %e, exe = %exe.display(), "pencere açılamadı");
-                    (None, None)
-                }
-            }
-        }
-        None => (None, None),
-    };
-    OPEN.lock().expect("kilit").retain(|n| n != name);
-    Some(result)
-}
-
-fn open_window(name: &'static str, data: Option<serde_json::Value>) {
+/// Sabah planı: "Ertele" seçilirse 30 dk sonra bir kez daha açılır.
+fn open_plan(tarih: String, opener: Opener) {
     tokio::spawn(async move {
-        run_window(name, data).await;
+        let code = window::run("plan", Some(serde_json::json!({ "tarih": tarih, "ertelenebilir": true })), opener).await.and_then(|r| r.0);
+        if code == Some(window::EXIT_POSTPONE) {
+            tokio::time::sleep(POSTPONE).await;
+            window::run("plan", Some(serde_json::json!({ "tarih": tarih, "ertelenebilir": false })), Opener::Auto).await;
+        }
     });
 }
 
-/// Sabah planı: "Ertele" seçilirse 30 dk sonra bir kez daha açılır.
-fn open_plan(tarih: String) {
+/// "Bugünüm" paneli; paneldeki kısayol (ör. "Toplantıya giriyorum") kapanınca komut olarak verilir.
+fn open_panel(sekme: Option<&'static str>, toplanti: bool, tx: &mpsc::UnboundedSender<TrayCommand>) {
+    let mut data = serde_json::json!({ "toplanti": toplanti });
+    if let Some(s) = sekme {
+        data["sekme"] = s.into();
+    }
+    let tx = tx.clone();
     tokio::spawn(async move {
-        let code = run_window("plan", Some(serde_json::json!({ "tarih": tarih, "ertelenebilir": true }))).await.and_then(|r| r.0);
-        if code == Some(EXIT_POSTPONE) {
-            tokio::time::sleep(POSTPONE).await;
-            run_window("plan", Some(serde_json::json!({ "tarih": tarih, "ertelenebilir": false }))).await;
+        let Some((_, Some(sonuc))) = window::run("durum", Some(data), Opener::User).await else { return };
+        if let Some(c) = sonuc["ac"].as_str().and_then(panel_command) {
+            let _ = tx.send(c);
         }
     });
 }
@@ -197,14 +190,14 @@ fn open_plan(tarih: String) {
 /// Tepsiyi kapatır: açık pencereler sonlandırılır, varsa bildirim gösterilir, süreç `EXIT_CLOSED` ile biter.
 /// Ajan servisi (sistem süreci) etkilenmez.
 async fn close_app(tray: Option<&tray::Tray>, notice: Option<(&str, &str)>) -> ! {
-    SHUTDOWN.notify_waiters();
+    window::SHUTDOWN.notify_waiters();
     match notice {
         Some((baslik, govde)) => {
-            tray::notify(tray, baslik, govde).await;
+            tray::notify(tray, baslik, govde, None).await;
             tokio::time::sleep(CLOSE_NOTICE).await;
         }
         // Pencere süreçlerinin sonlandırılmasına fırsat.
-        None => tokio::time::sleep(std::time::Duration::from_millis(300)).await,
+        None => tokio::time::sleep(Duration::from_millis(300)).await,
     }
     std::process::exit(EXIT_CLOSED)
 }
@@ -212,8 +205,13 @@ async fn close_app(tray: Option<&tray::Tray>, notice: Option<(&str, &str)>) -> !
 /// Çıkış bildirimi: tepsi bir sonraki mesai penceresinin başında yeniden açılır.
 fn return_notice(at: chrono::DateTime<chrono::Utc>) -> String {
     let fmt = if ui_common::twelve_hour() { "%d.%m %-I:%M %p" } else { "%d.%m %H:%M" };
-    ui_common::tr("Mesai başlayınca ({zaman}) kendiliğinden yeniden açılır.")
-        .replace("{zaman}", &at.with_timezone(&chrono::Local).format(fmt).to_string())
+    tr("Mesai başlayınca ({zaman}) kendiliğinden yeniden açılır.").replace("{zaman}", &at.with_timezone(&Local).format(fmt).to_string())
+}
+
+/// systemd kullanıcı birimi olarak mı çalışıyor.
+#[cfg(target_os = "linux")]
+fn under_systemd() -> bool {
+    std::env::var_os("INVOCATION_ID").is_some()
 }
 
 /// Linux: Çıkış'tan sonra tepsiyi bir sonraki mesai başında açan geçici systemd kullanıcı zamanlayıcısı
@@ -222,7 +220,7 @@ fn return_notice(at: chrono::DateTime<chrono::Utc>) -> String {
 #[cfg(target_os = "linux")]
 fn schedule_return(at: chrono::DateTime<chrono::Utc>) {
     const UNIT: &str = "gtts-tepsi-donus";
-    if std::env::var_os("INVOCATION_ID").is_none() {
+    if !under_systemd() {
         return;
     }
     let sn = (at - chrono::Utc::now()).num_seconds().max(60);
@@ -236,20 +234,6 @@ fn schedule_return(at: chrono::DateTime<chrono::Utc>) {
         Ok(o) if o.status.success() => tracing::info!(sn, "tepsi mesai başında yeniden açılacak"),
         Ok(o) => tracing::warn!(hata = %String::from_utf8_lossy(&o.stderr), "dönüş zamanlayıcısı kurulamadı"),
         Err(e) => tracing::warn!(error = %e, "dönüş zamanlayıcısı kurulamadı"),
-    }
-}
-
-/// Ajanın kapat talebinin bildirimi.
-fn close_notice(neden: CloseReason) -> (&'static str, &'static str) {
-    match neden {
-        CloseReason::DevreDisi => (
-            ui_common::tr("GTTS bu bilgisayarda durduruldu"),
-            ui_common::tr("Yönetici bu cihazı devre dışı bıraktı; kayıt yapılmıyor. Yeniden etkinleştirilirse GTTS kendiliğinden devam eder."),
-        ),
-        CloseReason::Silindi => (
-            ui_common::tr("GTTS bu bilgisayardan kaldırıldı"),
-            ui_common::tr("Yönetici bu cihazın kaydını sildi; bu bilgisayardaki GTTS kimliği silindi ve kayıt durdu."),
-        ),
     }
 }
 
@@ -268,49 +252,42 @@ fn panel_command(ac: &str) -> Option<TrayCommand> {
     })
 }
 
-/// Toplantıyı başlatır (katılımcı penceresinden sonra) ya da bitirir; başarılıysa yeni açık toplantı kimliğini döner.
-async fn toggle_meeting(client: &AgentClient, open: Option<uuid::Uuid>) -> Option<Option<uuid::Uuid>> {
-    let (body, next) = match open {
-        None => {
-            // Katılımcı seçimi; pencere kapatılırsa (Vazgeç) toplantı başlamaz.
-            let (_, Some(sonuc)) = run_window("toplanti", None).await? else { return None };
-            let katilimcilar = sonuc.get("katilimcilar").cloned().unwrap_or_else(|| serde_json::json!([]));
-            let id = uuid::Uuid::new_v4();
-            let zaman = Local::now().fixed_offset().to_rfc3339();
-            (serde_json::json!({ "islem": "BASLAT", "toplanti_id": id, "zaman": zaman, "katilimcilar": katilimcilar }), Some(id))
-        }
-        Some(id) => (serde_json::json!({ "islem": "BITIR", "toplanti_id": id, "zaman": Local::now().fixed_offset().to_rfc3339() }), None),
-    };
-    match client.api("POST", "/agent/meeting", Some(body)).await {
-        Ok((200, _)) => Some(next),
-        Ok((durum, govde)) => {
-            tracing::warn!(durum, %govde, "toplantı kaydedilemedi");
-            None
-        }
-        Err(e) => {
-            tracing::warn!(error = %e, "toplantı kaydedilemedi");
-            None
-        }
-    }
-}
-
 /// Hata kaydı (panelde Sistem → Hatalar): tepsinin uyarı ve hataları dakikada bir ajana gider; ajan
 /// kendi kaydıyla birlikte sunucuya gönderir (çevrimdışıyken ajanda bekler).
 static ERRORS: errors::ErrorBuffer = errors::ErrorBuffer::new("TEPSI");
 const ERRORS_TARGET: &str = "gtts_tray::hata_gonderimi";
 
-/// Tepsinin çökme kaydı: kullanıcının yerel klasöründe (ajanın klasörüne yazma izni yok).
-fn crash_file() -> Option<std::path::PathBuf> {
+/// Kullanıcının yerel klasörü (çökme kaydı, Windows günlüğü, tepsinin küçük durum dosyaları): ajanın
+/// klasörüne yazma izni yok.
+fn user_dir() -> Option<PathBuf> {
     #[cfg(windows)]
-    let dir = std::env::var_os("LOCALAPPDATA").map(|d| std::path::PathBuf::from(d).join("GTTS"));
+    let dir = std::env::var_os("LOCALAPPDATA").map(|d| PathBuf::from(d).join("GTTS"));
     #[cfg(not(windows))]
     let dir = std::env::var_os("XDG_CACHE_HOME")
-        .map(std::path::PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".cache")))
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".cache")))
         .map(|d| d.join("gtts"));
     let dir = dir?;
     std::fs::create_dir_all(&dir).ok()?;
-    Some(dir.join("tepsi-cokme.json"))
+    Some(dir)
+}
+
+/// Günlük: Windows'ta kullanıcı klasöründeki dosyaya (konsol yok), başka yerde standart çıktıya
+/// (Linux'ta journal). Uyarı ve hatalar ayrıca hata kaydına.
+fn init_logging() {
+    use tracing_subscriber::prelude::*;
+    let filter = tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into());
+    let capture = errors::CaptureLayer::new(&ERRORS, &[ERRORS_TARGET]);
+    #[cfg(windows)]
+    if let Some(log) = user_dir().and_then(|d| log_file::LogFile::open(d.join("tray.log"), log_file::MAX).ok()) {
+        tracing_subscriber::registry()
+            .with(filter)
+            .with(tracing_subscriber::fmt::layer().with_ansi(false).with_writer(log))
+            .with(capture)
+            .init();
+        return;
+    }
+    tracing_subscriber::registry().with(filter).with(tracing_subscriber::fmt::layer()).with(capture).init();
 }
 
 /// Biriken hataları ajana verir; ajana bağlı değilse bir sonraki tura kalır.
@@ -328,28 +305,261 @@ async fn send_errors(client: &AgentClient) {
     }
 }
 
+/// Yeni giriş koduyla yapılacak.
+#[derive(Debug, PartialEq, Eq)]
+enum ReloginNotice {
+    /// Giriş sayfası tarayıcıda açılır ve bildirilir (günde en fazla bir kez).
+    Browser,
+    /// Yalnızca bildirim; tıklanınca sayfa açılır.
+    Balloon,
+    /// Bir şey yapılmaz: son bildirim yeni; menüdeki kod güncel.
+    Quiet,
+}
+
+fn relogin_notice(browser_opened_today: bool, first_code: bool, since_notice: Option<Duration>) -> ReloginNotice {
+    if !browser_opened_today {
+        ReloginNotice::Browser
+    } else if first_code || since_notice.is_none_or(|d| d >= RELOGIN_NOTICE_GAP) {
+        ReloginNotice::Balloon
+    } else {
+        ReloginNotice::Quiet
+    }
+}
+
+/// Giriş sayfasının tarayıcıda kendiliğinden açıldığı son gün (tepsi yeniden başlasa da günde bir kez).
+fn relogin_day_file() -> Option<PathBuf> {
+    user_dir().map(|d| d.join("giris-sayfasi-acildi"))
+}
+
+fn browser_opened_on(day: chrono::NaiveDate) -> bool {
+    relogin_day_file().and_then(|f| std::fs::read_to_string(f).ok()).is_some_and(|s| s.trim() == day.to_string())
+}
+
+fn mark_browser_opened(day: chrono::NaiveDate) {
+    if let Some(f) = relogin_day_file() {
+        let _ = std::fs::write(f, day.to_string());
+    }
+}
+
+/// Oturum sona erdi ve ajan yeni giriş kodu aldı: gerekiyorsa sayfa açılır ve kişiye bildirilir.
+/// Tarayıcı her kodda değil günde en fazla bir kez açılır; sonraki kodlar bildirimle ve menüyle.
+struct Relogin {
+    kod: Option<String>,
+    last_notice: Option<Instant>,
+}
+
+impl Relogin {
+    async fn on_status(&mut self, giris: Option<&Login>, tray: Option<&tray::Tray>) {
+        let Some(g) = giris else {
+            self.kod = None;
+            return;
+        };
+        if self.kod.as_deref() == Some(g.kod.as_str()) {
+            return;
+        }
+        let first = self.kod.replace(g.kod.clone()).is_none();
+        let today = Local::now().date_naive();
+        let govde = match relogin_notice(browser_opened_on(today), first, self.last_notice.map(|t| t.elapsed())) {
+            ReloginNotice::Browser => {
+                mark_browser_opened(today);
+                tray::open_url(&g.adres);
+                tr("Oturumun sona erdi. Açılan sayfada şirket e-postan ve şifrenle giriş yap (kod {kod}); kayıtların bu bilgisayarda bekliyor.")
+            }
+            ReloginNotice::Balloon => {
+                tr("Oturumun sona erdi. Giriş için buraya ya da menüdeki \"Yeniden giriş yap\"a tıkla (kod {kod}); kayıtların bu bilgisayarda bekliyor.")
+            }
+            ReloginNotice::Quiet => return,
+        };
+        tracing::info!("yeniden giriş gerekli; kişiye bildirildi");
+        self.last_notice = Some(Instant::now());
+        tray::notify(tray, tr("GTTS: yeniden giriş gerekli"), &govde.replace("{kod}", &g.kod), Some(TrayCommand::Relogin)).await;
+    }
+}
+
+/// Ajan durumu → görünüm, boşta eşiği ve yeniden giriş. Ajan servisine 2 dakikadır ulaşılamıyorsa
+/// "servis çalışmıyor" gösterilir ve (bilgisayar kaydı beklenmiyorsa) bir kez bildirilir; bağlantı
+/// yeniden kurulunca yoklamalar hemen yapılır.
+async fn watch_status(
+    client: Arc<AgentClient>,
+    view: watch::Sender<View>,
+    threshold: watch::Sender<u32>,
+    tray: Option<tray::Tray>,
+    pace: poll::Pace,
+) {
+    let mut status = client.status.clone();
+    let mut down_since = Some(Instant::now());
+    let mut warned = false;
+    let mut relogin = Relogin { kod: None, last_notice: None };
+    loop {
+        let current = status.borrow_and_update().clone();
+        match &current {
+            Some(s) => {
+                threshold.send_if_modified(|t| std::mem::replace(t, s.bosta_esigi_sn) != s.bosta_esigi_sn);
+                if down_since.take().is_some() {
+                    pace.poke();
+                }
+                warned = false;
+                relogin.on_status(s.giris.as_ref(), tray.as_ref()).await;
+            }
+            None => {
+                down_since.get_or_insert_with(Instant::now);
+            }
+        }
+        view.send_if_modified(|v| {
+            let servis_yok = v.servis_yok && current.is_none();
+            let changed = v.status != current || v.servis_yok != servis_yok;
+            v.status = current;
+            v.servis_yok = servis_yok;
+            changed
+        });
+        let deadline = down_since.filter(|_| !view.borrow().servis_yok).map(|t| t + SERVICE_DOWN_AFTER);
+        tokio::select! {
+            r = status.changed() => if r.is_err() { return },
+            () = tokio::time::sleep_until(deadline.unwrap_or_else(Instant::now)), if deadline.is_some() => {
+                tracing::warn!("ajan servisine 2 dakikadır ulaşılamıyor");
+                view.send_modify(|v| v.servis_yok = true);
+                if !warned && !tray::registration_pending() {
+                    warned = true;
+                    tray::notify(tray.as_ref(), tr("GTTS servisi çalışmıyor"), tr("Bilgisayarı yeniden başlat; sürerse BT'ye haber ver."), None).await;
+                }
+            }
+        }
+    }
+}
+
+/// Dil tercihi ve bildirimler. Sunucu imleçle yalnızca yenileri verir; ilk çağrı yalnızca imleci alır
+/// (açılışta eski bildirimler gösterilmez). Kişisel cihazda toplama penceresi dışında gösterilmez.
+async fn poll_notifications(client: Arc<AgentClient>, view: watch::Sender<View>, tray: Option<tray::Tray>, pace: poll::Pace) {
+    let mut imlec: Option<u64> = None;
+    loop {
+        let last = Instant::now();
+        let connected = client.status.borrow().is_some();
+        if connected {
+            // Ayarlar'daki dil ve saat sistemi: değiştiyse tepsi yeniden çizilir.
+            if let Ok((200, p)) = client.api("GET", "/agent/preferences", None).await {
+                let dil = ui_common::set_english(p["tercihler"]["dil"] == "en");
+                let saat = ui_common::set_twelve_hour(p["tercihler"]["saat_sistemi"] == 12);
+                if dil || saat {
+                    view.send_modify(|_| {});
+                }
+            }
+            let goster = client.status.borrow().as_ref().is_some_and(|s| s.sahiplik != "KISISEL" || s.toplaniyor);
+            let path = imlec.map_or_else(|| "/agent/notifications".to_owned(), |i| format!("/agent/notifications?sonra={i}"));
+            if goster && let Ok((200, body)) = client.api("GET", &path, None).await {
+                for b in body["bildirimler"].as_array().into_iter().flatten() {
+                    let (baslik, govde) = (b["baslik"].as_str().unwrap_or_default(), b["govde"].as_str().unwrap_or_default());
+                    let sekme = ui_common::tab_for(b["baglanti"]["ekran"].as_str(), b["tur"].as_str());
+                    let id = b["id"].as_str().map(str::to_owned);
+                    tracing::info!(baslik, sekme, "bildirim");
+                    tray::notify(tray.as_ref(), baslik, govde, Some(TrayCommand::OpenNotification { id, sekme })).await;
+                }
+                if let Some(i) = body["imlec"].as_u64() {
+                    imlec = Some(i);
+                }
+            }
+        }
+        pace.wait(NOTIFICATION_POLL, last, connected).await;
+    }
+}
+
+/// Planlı toplantı hatırlatmasının toplantıları çekilsin mi: kişisel cihazda toplama penceresi dışında hayır.
+fn reminders_wanted(client: &AgentClient) -> bool {
+    client.status.borrow().as_ref().is_some_and(|s| s.sahiplik != "KISISEL" || s.toplaniyor)
+}
+
+/// Açık toplantı ve günün toplantıları (hatırlatmalar için) çekilir; hatırlatmalar yerelde, yarım
+/// dakikada bir hesaplanır: yoklama seyrekken de toplantıdan 10 dk önce gösterilir.
+fn spawn_meetings(client: Arc<AgentClient>, meetings: Arc<Meetings>, tray: Option<tray::Tray>, pace: poll::Pace) {
+    let gunun = Arc::new(std::sync::Mutex::new(None::<serde_json::Value>));
+    let (fetch_client, fetch_pace, fetch_gunun, fetch_meetings) = (client.clone(), pace.clone(), gunun.clone(), meetings.clone());
+    tokio::spawn(async move {
+        loop {
+            let last = Instant::now();
+            let connected = fetch_client.status.borrow().is_some();
+            if connected {
+                fetch_meetings.refresh().await;
+            }
+            if reminders_wanted(&fetch_client) {
+                let bugun = Local::now().date_naive();
+                let path = format!("/agent/meetings?baslangic={bugun}&bitis={}", bugun.succ_opt().unwrap_or(bugun));
+                if let Ok((200, body)) = fetch_client.api("GET", &path, None).await {
+                    *fetch_gunun.lock().expect("kilit") = Some(body);
+                }
+            }
+            fetch_pace.wait(NOTIFICATION_POLL, last, connected).await;
+        }
+    });
+    tokio::spawn(async move {
+        let mut seen = std::collections::HashSet::<String>::new();
+        let mut tick = tokio::time::interval(REMINDER_TICK);
+        loop {
+            tick.tick().await;
+            meetings.remind(pace.active()).await;
+            if !reminders_wanted(&client) {
+                continue;
+            }
+            let due = gunun.lock().expect("kilit").as_ref().map(|body| due_reminders(body, chrono::Utc::now(), &mut seen)).unwrap_or_default();
+            for (baslik, govde) in due {
+                tracing::info!(baslik, "toplantı hatırlatması");
+                tray::notify(tray.as_ref(), &baslik, &govde, Some(TrayCommand::Panel(Some("toplantilar")))).await;
+            }
+        }
+    });
+}
+
+/// Toplantı önerileri: başkası bu çalışanı katılımcı eklediyse öneri penceresi açılır (odağı almaz).
+async fn poll_suggestions(client: Arc<AgentClient>, pace: poll::Pace) {
+    let mut seen = std::collections::HashSet::<String>::new();
+    loop {
+        let last = Instant::now();
+        // Durumun kilidi beklerken tutulmaz: önce değer alınır.
+        let connected = client.status.borrow().is_some();
+        if connected && let Ok((200, body)) = client.api("GET", "/agent/meeting/suggestions", None).await {
+            let ids: Vec<String> = body["oneriler"]
+                .as_array()
+                .map(|a| a.iter().filter_map(|o| o["oneri_id"].as_str().map(str::to_owned)).collect())
+                .unwrap_or_default();
+            if ids.iter().any(|id| !seen.contains(id)) {
+                seen.extend(ids);
+                window::open("oneri", None, Opener::Auto);
+            }
+        }
+        pace.wait(SUGGESTION_POLL, last, connected).await;
+    }
+}
+
 #[tokio::main(flavor = "current_thread")]
 async fn main() {
-    {
-        use tracing_subscriber::prelude::*;
-        tracing_subscriber::registry()
-            .with(tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()))
-            .with(tracing_subscriber::fmt::layer())
-            .with(errors::CaptureLayer::new(&ERRORS, &[ERRORS_TARGET]))
-            .init();
-    }
-    if let Some(path) = crash_file() {
+    init_logging();
+    if let Some(path) = user_dir().map(|d| d.join("tepsi-cokme.json")) {
         for e in errors::take_crashes(&path) {
             ERRORS.add(e);
         }
         errors::install_panic_hook("TEPSI", path);
     }
+    #[cfg(target_os = "linux")]
+    let panel_requested = std::env::args().skip(1).any(|a| a == "--durum");
 
     #[cfg(windows)]
     if !tray_windows::single_instance() {
         tracing::info!("bu oturumda tepsi zaten çalışıyor; çıkılıyor");
         return;
     }
+
+    // Linux: tepsiyi hem systemd kullanıcı birimi hem XDG otomatik başlatma başlatabilir.
+    #[cfg(target_os = "linux")]
+    let Some(mut single) = instance::acquire() else {
+        if panel_requested {
+            if instance::request_panel() {
+                return;
+            }
+            eprintln!("GTTS tepsisine ulaşılamadı");
+            std::process::exit(1);
+        }
+        tracing::info!("bu oturumda tepsi zaten çalışıyor; çıkılıyor");
+        // systemd altında yeniden başlatılmasın (RestartPreventExitStatus=75).
+        std::process::exit(if under_systemd() { EXIT_CLOSED } else { 0 });
+    };
 
     // Cihaz uzaktan silindiyse (ajan servisi işaret bıraktı) tepsi açılmaz.
     #[cfg(windows)]
@@ -360,11 +570,13 @@ async fn main() {
 
     let client = AgentClient::spawn(client::socket_path());
     let (cmd_tx, mut cmd_rx) = mpsc::unbounded_channel::<TrayCommand>();
+    #[cfg(target_os = "linux")]
+    single.serve(cmd_tx.clone());
 
     // Hata kaydı: dakikada bir ajana.
     let errors_client = client.clone();
     tokio::spawn(async move {
-        let mut tick = tokio::time::interval(std::time::Duration::from_secs(60));
+        let mut tick = tokio::time::interval(Duration::from_secs(60));
         loop {
             tick.tick().await;
             send_errors(&errors_client).await;
@@ -373,9 +585,26 @@ async fn main() {
 
     let tray = tray::spawn(cmd_tx.clone()).await;
 
+    // Görünüm: görevler alanlarını günceller; değişince tepsiye verilir (tepsi yalnızca görünen metin
+    // değişince yeniden çizer).
+    let view = watch::Sender::new(View::default());
+    let mut view_rx = view.subscribe();
+    let view_tray = tray.clone();
+    tokio::spawn(async move {
+        loop {
+            let v = view_rx.borrow_and_update().clone();
+            if let Some(t) = &view_tray {
+                t.set_view(v).await;
+            }
+            if view_rx.changed().await.is_err() {
+                return;
+            }
+        }
+    });
+
     // Ajanın kapat talebi: cihaz uzaktan devre dışı bırakıldı ya da silindi.
     let mut close = client.close.clone();
-    let close_tray = tray.clone();
+    let (close_tray, close_view) = (tray.clone(), view.clone());
     tokio::spawn(async move {
         // Ref await boyunca tutulmaz (Send değil): değer hemen kopyalanır.
         let talep = match close.wait_for(Option::is_some).await {
@@ -384,35 +613,27 @@ async fn main() {
         };
         let Some((neden, mesaj)) = talep else { return };
         tracing::warn!(?neden, mesaj, "ajan servisi kapat talebi gönderdi; tepsi kapanıyor");
-        close_app(close_tray.as_ref(), Some(close_notice(neden))).await;
+        close_view.send_modify(|v| v.kapaniyor = Some(neden));
+        close_app(close_tray.as_ref(), Some(ui_common::close_notice(neden))).await;
     });
 
-    // Durum → tepsi; boşta eşiği → algılayıcı.
+    // Boşta algılama → ajan servisi (IDLE_START / IDLE_END) ve yoklama sıklığı.
+    let (active_tx, active_rx) = watch::channel(true);
+    let pace = poll::Pace::new(active_rx, client.status.clone());
     let (threshold_tx, threshold_rx) = watch::channel(DEFAULT_IDLE_THRESHOLD_SN);
-    let mut status = client.status.clone();
-    let status_tray = tray.clone();
-    tokio::spawn(async move {
-        loop {
-            let current = status.borrow_and_update().clone();
-            if let Some(s) = &current {
-                threshold_tx.send_if_modified(|t| std::mem::replace(t, s.bosta_esigi_sn) != s.bosta_esigi_sn);
-            }
-            if let Some(t) = &status_tray {
-                t.set_status(current.clone()).await;
-            }
-            if status.changed().await.is_err() {
-                return;
-            }
-        }
-    });
-
-    // Boşta algılama → ajan servisi (IDLE_START / IDLE_END).
+    tokio::spawn(watch_status(client.clone(), view.clone(), threshold_tx, tray.clone(), pace.clone()));
     let (idle_tx, mut idle_rx) = mpsc::unbounded_channel();
     idle::spawn(threshold_rx, idle_tx);
-    let idle_client = client.clone();
+    let (idle_client, idle_pace) = (client.clone(), pace.clone());
     tokio::spawn(async move {
         while let Some(change) = idle_rx.recv().await {
             tracing::debug!(?change, "boşta durumu");
+            let geri_dondu = matches!(change, IdleChange::Active(_));
+            active_tx.send_replace(geri_dondu);
+            if geri_dondu {
+                // Kişi döndü: bildirimler ve açık toplantı hemen yoklansın.
+                idle_pace.poke();
+            }
             idle_client.notify_idle(match change {
                 IdleChange::Idle(son_girdi) => Request::Bosta { son_girdi },
                 IdleChange::Active(zaman) => Request::Dondu { zaman },
@@ -425,7 +646,7 @@ async fn main() {
     tokio::spawn(async move {
         while let Ok(araliklar) = classify.recv().await {
             tracing::info!(aralik = araliklar.len(), "mola penceresi açılıyor");
-            open_window("mola", serde_json::to_value(&araliklar).ok());
+            window::open("mola", serde_json::to_value(&araliklar).ok(), Opener::Auto);
         }
     });
 
@@ -435,136 +656,72 @@ async fn main() {
         while let Ok((kind, tarih)) = windows.recv().await {
             tracing::info!(?kind, tarih, "pencere açılıyor");
             match kind {
-                WindowKind::Plan => open_plan(tarih),
-                WindowKind::Rapor => open_window("rapor", Some(serde_json::json!({ "tarih": tarih }))),
+                WindowKind::Plan => open_plan(tarih, Opener::Auto),
+                WindowKind::Rapor => window::open("rapor", Some(serde_json::json!({ "tarih": tarih })), Opener::Auto),
             }
         }
     });
 
-    // Toplantı önerileri: başkası bu çalışanı katılımcı eklediyse öneri penceresi açılır (5 dk'da bir yoklanır).
-    let suggest_client = client.clone();
+    // Açık toplantı: menü ve ipucu.
+    let meetings = Meetings::new(client.clone(), tray.clone());
+    let mut meeting_rx = meetings.state.subscribe();
+    let meeting_view = view.clone();
     tokio::spawn(async move {
-        let mut seen = std::collections::HashSet::<String>::new();
-        let mut tick = tokio::time::interval(SUGGESTION_POLL);
         loop {
-            tick.tick().await;
-            if suggest_client.status.borrow().is_none() {
-                continue;
-            }
-            let Ok((200, body)) = suggest_client.api("GET", "/agent/meeting/suggestions", None).await else { continue };
-            let ids: Vec<String> = body["oneriler"]
-                .as_array()
-                .map(|a| a.iter().filter_map(|o| o["oneri_id"].as_str().map(str::to_owned)).collect())
-                .unwrap_or_default();
-            if ids.iter().any(|id| !seen.contains(id)) {
-                seen.extend(ids);
-                open_window("oneri", None);
+            let bas = meeting_rx.borrow_and_update().map(|m| m.baslangic);
+            meeting_view.send_if_modified(|v| std::mem::replace(&mut v.toplanti, bas) != bas);
+            if meeting_rx.changed().await.is_err() {
+                return;
             }
         }
     });
 
-    // Bildirimler: sunucu imleçle yalnızca yenileri verir; ilk çağrı yalnızca imleci alır (açılışta eski
-    // bildirimler gösterilmez). Kişisel cihazda toplama penceresi dışında gösterilmez.
-    let notify_client = client.clone();
-    let notify_tray = tray.clone();
-    tokio::spawn(async move {
-        let mut imlec: Option<u64> = None;
-        let mut tick = tokio::time::interval(NOTIFICATION_POLL);
-        loop {
-            tick.tick().await;
-            // Ayarlar'daki dil ve saat sistemi: değiştiyse menü yeniden çizilir.
-            if let Ok((200, p)) = notify_client.api("GET", "/agent/preferences", None).await {
-                let dil = ui_common::set_english(p["tercihler"]["dil"] == "en");
-                let saat = ui_common::set_twelve_hour(p["tercihler"]["saat_sistemi"] == 12);
-                if dil || saat {
-                    let simdiki = notify_client.status.borrow().clone();
-                    if let Some(t) = &notify_tray {
-                        t.set_status(simdiki).await;
-                    }
-                }
-            }
-            let goster = notify_client.status.borrow().as_ref().is_some_and(|s| s.sahiplik != "KISISEL" || s.toplaniyor);
-            if !goster {
-                continue;
-            }
-            let path = imlec.map_or_else(|| "/agent/notifications".to_owned(), |i| format!("/agent/notifications?sonra={i}"));
-            let Ok((200, body)) = notify_client.api("GET", &path, None).await else { continue };
-            for b in body["bildirimler"].as_array().into_iter().flatten() {
-                let (baslik, govde) = (b["baslik"].as_str().unwrap_or_default(), b["govde"].as_str().unwrap_or_default());
-                tracing::info!(baslik, "bildirim");
-                tray::notify(notify_tray.as_ref(), baslik, govde).await;
-            }
-            if let Some(i) = body["imlec"].as_u64() {
-                imlec = Some(i);
-            }
-        }
-    });
+    spawn_meetings(client.clone(), meetings.clone(), tray.clone(), pace.clone());
+    tokio::spawn(poll_notifications(client.clone(), view.clone(), tray.clone(), pace.clone()));
+    tokio::spawn(poll_suggestions(client.clone(), pace.clone()));
 
-    // Planlı toplantı hatırlatması: kabul edilen toplantıdan 10 dk önce masaüstü bildirimi (dakikada bir yoklanır).
-    let remind_client = client.clone();
-    let remind_tray = tray.clone();
-    tokio::spawn(async move {
-        let mut seen = std::collections::HashSet::<String>::new();
-        let mut tick = tokio::time::interval(NOTIFICATION_POLL);
-        loop {
-            tick.tick().await;
-            if remind_client.status.borrow().as_ref().is_none_or(|s| s.sahiplik == "KISISEL" && !s.toplaniyor) {
-                continue;
-            }
-            let bugun = Local::now().date_naive();
-            let path = format!("/agent/meetings?baslangic={bugun}&bitis={}", bugun.succ_opt().unwrap_or(bugun));
-            let Ok((200, body)) = remind_client.api("GET", &path, None).await else { continue };
-            for (baslik, govde) in due_reminders(&body, chrono::Utc::now(), &mut seen) {
-                tracing::info!(baslik, "toplantı hatırlatması");
-                tray::notify(remind_tray.as_ref(), &baslik, &govde).await;
-            }
-        }
-    });
+    #[cfg(target_os = "linux")]
+    if panel_requested {
+        let _ = cmd_tx.send(TrayCommand::Panel(None));
+    }
 
-    // Menü komutları.
-    // Açık toplantı; kilit aynı anda iki başlat/bitir işlemini önler. İşlem pencere beklediği için
-    // ayrı görevde çalışır, menü kilitlenmez.
-    let meeting = Arc::new(tokio::sync::Mutex::new(None::<uuid::Uuid>));
-    let client: Arc<AgentClient> = client;
+    // Menü, simge, bildirim ve pencere komutları. Pencere bekleyen işlemler ayrı görevde çalışır, menü kilitlenmez.
     while let Some(cmd) = cmd_rx.recv().await {
         match cmd {
-            TrayCommand::Panel => {
-                // Toplantı işlemi sürüyorsa (kilitli) düğme "giriyorum" olarak kalır.
-                let toplanti = meeting.try_lock().is_ok_and(|m| m.is_some());
-                let tx = cmd_tx.clone();
-                tokio::spawn(async move {
-                    let Some((_, Some(sonuc))) = run_window("durum", Some(serde_json::json!({ "toplanti": toplanti }))).await else { return };
-                    if let Some(c) = sonuc["ac"].as_str().and_then(panel_command) {
-                        let _ = tx.send(c);
-                    }
-                });
-            }
-            TrayCommand::ToggleMeeting => {
-                let Ok(mut guard) = meeting.clone().try_lock_owned() else { continue };
-                let client = client.clone();
-                let tray = tray.clone();
-                tokio::spawn(async move {
-                    if let Some(next) = toggle_meeting(&client, *guard).await {
-                        *guard = next;
-                        if let Some(t) = &tray {
-                            t.set_meeting(next.is_some()).await;
-                        }
-                    }
-                });
-            }
+            TrayCommand::Panel(sekme) => open_panel(sekme, meetings.is_open(), &cmd_tx),
+            TrayCommand::ToggleMeeting => meetings.toggle(),
             // Pencere başka bir pencereyi isteyebilir (Hesabım → Sorun bildir).
             TrayCommand::OpenWindow(name) => {
                 let tx = cmd_tx.clone();
                 tokio::spawn(async move {
-                    let Some((_, Some(sonuc))) = run_window(name, None).await else { return };
+                    let Some((_, Some(sonuc))) = window::run(name, None, Opener::User).await else { return };
                     if let Some(c) = sonuc["ac"].as_str().and_then(panel_command) {
                         let _ = tx.send(c);
                     }
                 });
             }
-            TrayCommand::Plan => open_plan("bugun".into()),
-            TrayCommand::Report => open_window("rapor", Some(serde_json::json!({ "tarih": "bugun" }))),
-            TrayCommand::FieldDay => open_window("saha", None),
+            TrayCommand::Plan => open_plan("bugun".into(), Opener::User),
+            TrayCommand::Report => window::open("rapor", Some(serde_json::json!({ "tarih": "bugun" })), Opener::User),
+            TrayCommand::FieldDay => window::open("saha", None, Opener::User),
+            TrayCommand::Relogin => {
+                let giris = client.status.borrow().as_ref().and_then(|s| s.giris.clone());
+                match giris {
+                    Some(g) => tray::open_url(&g.adres),
+                    None => tracing::info!("yeniden giriş istendi ama bekleyen giriş kodu yok"),
+                }
+            }
+            TrayCommand::OpenNotification { id, sekme } => {
+                if let Some(id) = id {
+                    let c = client.clone();
+                    tokio::spawn(async move {
+                        if let Err(e) = c.api("POST", "/agent/notifications/read", Some(serde_json::json!({ "idler": [id] }))).await {
+                            tracing::debug!(error = %e, "bildirim okundu işaretlenemedi");
+                        }
+                    });
+                }
+                open_panel(Some(sekme), meetings.is_open(), &cmd_tx);
+            }
+            TrayCommand::Refresh => pace.poke(),
             TrayCommand::Quit => {
                 let durum = client.status.borrow().clone();
                 // Menü mesai başlamadan önce çizilmiş olabilir.
@@ -579,13 +736,18 @@ async fn main() {
                 }
                 tracing::info!(donus = ?donus, "çıkış: tepsi kapanıyor; ajan servisi arka planda çalışmayı sürdürüyor");
                 let govde = donus.map(return_notice);
-                close_app(tray.as_ref(), govde.as_deref().map(|g| (ui_common::tr("GTTS kapatıldı"), g))).await;
+                close_app(tray.as_ref(), govde.as_deref().map(|g| (tr("GTTS kapatıldı"), g))).await;
             }
-            TrayCommand::StartDay => match client.api("POST", "/agent/day/bugun/start", None).await {
-                Ok((200, _)) => tracing::info!("güne başlandı"),
-                Ok((durum, govde)) => tracing::warn!(durum, %govde, "güne başlanamadı"),
-                Err(e) => tracing::warn!(error = %e, "güne başlanamadı"),
-            },
+            TrayCommand::StartDay => {
+                let c = client.clone();
+                tokio::spawn(async move {
+                    match c.api("POST", "/agent/day/bugun/start", None).await {
+                        Ok((200, _)) => tracing::info!("güne başlandı"),
+                        Ok((durum, govde)) => tracing::warn!(durum, %govde, "güne başlanamadı"),
+                        Err(e) => tracing::warn!(error = %e, "güne başlanamadı"),
+                    }
+                });
+            }
         }
     }
 }
@@ -625,5 +787,18 @@ mod tests {
         assert!(matches!(panel_command("izin"), Some(TrayCommand::OpenWindow("izin"))));
         assert!(matches!(panel_command("hesap"), Some(TrayCommand::OpenWindow("hesap"))));
         assert!(matches!(panel_command("sorun"), Some(TrayCommand::OpenWindow("sorun"))));
+    }
+
+    #[test]
+    fn yeniden_giris_bildirimi() {
+        let dk = |n: u64| Duration::from_secs(n * 60);
+        // Tarayıcı günde bir kez kendiliğinden açılır.
+        assert_eq!(relogin_notice(false, true, None), ReloginNotice::Browser);
+        assert_eq!(relogin_notice(false, false, Some(dk(1))), ReloginNotice::Browser);
+        // Sonra her yeni kodda değil: ilk kodda ve en az yarım saat arayla bildirim.
+        assert_eq!(relogin_notice(true, true, Some(dk(1))), ReloginNotice::Balloon);
+        assert_eq!(relogin_notice(true, false, Some(dk(10))), ReloginNotice::Quiet);
+        assert_eq!(relogin_notice(true, false, Some(dk(31))), ReloginNotice::Balloon);
+        assert_eq!(relogin_notice(true, false, None), ReloginNotice::Balloon);
     }
 }

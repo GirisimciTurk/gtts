@@ -1,10 +1,17 @@
-//! Tepsinin platformdan bağımsız parçaları: durum metni, dil ve logo simgesi.
+//! Tepsinin platformdan bağımsız parçaları: gösterilen durum (ipucu ve menü), metinler ve dil, logo simgesi.
+//!
+//! Tepsi bir `View`den (ajanın durumu, açık toplantı, kapanış, kayıt) `Rendered` çizer; iki platform da
+//! yalnızca çizilen metin değişince simgeyi, ipucunu ya da menüyü yeniler. Ajan durumu kayıt sayısı
+//! değiştikçe (en sık 30 sn'de bir) gelir: menü açıkken yeniden kurulursa Windows'ta kapanır ya da titrer.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use gtts_agent_core::ipc::Status;
+use chrono::{DateTime, Local, Timelike, Utc};
+use gtts_agent_core::ipc::{CloseReason, Status};
 
-/// Ayarlar'da dil İngilizce mi (sunucudaki tercih; tepsi dakikada bir okur).
+use crate::TrayCommand;
+
+/// Ayarlar'da dil İngilizce mi (sunucudaki tercih; tepsi yoklarken okur).
 static ENGLISH: AtomicBool = AtomicBool::new(false);
 
 /// Dili değiştirir; değiştiyse true (menü yeniden çizilmeli).
@@ -16,7 +23,7 @@ pub fn english() -> bool {
     ENGLISH.load(Ordering::Relaxed)
 }
 
-/// Ayarlar'da 12 saat sistemi mi (hatırlatma bildirimindeki saatler).
+/// Ayarlar'da 12 saat sistemi mi (hatırlatma bildirimindeki ve ipucundaki saatler).
 static TWELVE_HOUR: AtomicBool = AtomicBool::new(false);
 
 pub fn set_twelve_hour(on: bool) -> bool {
@@ -25,6 +32,11 @@ pub fn set_twelve_hour(on: bool) -> bool {
 
 pub fn twelve_hour() -> bool {
     TWELVE_HOUR.load(Ordering::Relaxed)
+}
+
+/// Saat biçimi (Ayarlar'daki saat sistemine uyar).
+pub fn time_format() -> &'static str {
+    if twelve_hour() { "%-I:%M %p" } else { "%H:%M" }
 }
 
 /// Tepsi metinleri: Türkçe kaynak → seçili dil (sözlükte yoksa Türkçe kalır).
@@ -38,12 +50,22 @@ fn translate(english: bool, metin: &'static str) -> &'static str {
     }
     match metin {
         "GTTS: ajan servisi çalışmıyor" => "GTTS: agent service is not running",
+        "GTTS: bağlanılıyor…" => "GTTS: connecting…",
         "GTTS: şu an kayıt yapılmıyor" => "GTTS: not recording",
-        "GTTS: çevrimdışı, kayıtlar bekliyor" => "GTTS: offline, records are waiting",
+        "GTTS: çevrimdışı" => "GTTS: offline",
+        "GTTS: çevrimdışı, {n} kayıt bekliyor" => "GTTS: offline, {n} records waiting",
         "GTTS: kayıt yapılıyor" => "GTTS: recording",
+        "GTTS: yeniden giriş gerekli" => "GTTS: sign-in required",
+        "GTTS: kayıtlar gönderilemiyor" => "GTTS: records cannot be sent",
+        "GTTS: bilgisayarın saati {sure} ileri; saati düzelt" => "GTTS: this computer's clock is {sure} fast; fix the clock",
+        "GTTS: bilgisayarın saati {sure} geri; saati düzelt" => "GTTS: this computer's clock is {sure} slow; fix the clock",
+        "{n} dk" => "{n} min",
+        "{s} sa" => "{s} h",
+        "{s} sa {n} dk" => "{s} h {n} min",
+        "GTTS: toplantıdasın ({saat}{ek} beri)" => "GTTS: in a meeting (since {saat})",
         "Bugünüm…" => "My day…",
         "Güne başla" => "Start the day",
-        "Toplantı bitti" => "Meeting ended",
+        "Toplantıdan çıktım" => "I left the meeting",
         "Toplantıya giriyorum…" => "Entering a meeting…",
         "Sabah planı…" => "Morning plan…",
         "Akşam raporu / Günü kapat…" => "Evening report / Close the day…",
@@ -53,6 +75,7 @@ fn translate(english: bool, metin: &'static str) -> &'static str {
         "Sorun bildir…" => "Report a problem…",
         "GTTS hakkında" => "About GTTS",
         "Çıkış" => "Quit",
+        "Yeniden giriş yap… (kod {kod})" => "Sign in again… (code {kod})",
         "GTTS bu bilgisayarda durduruldu" => "GTTS has been stopped on this computer",
         "Yönetici bu cihazı devre dışı bıraktı; kayıt yapılmıyor. Yeniden etkinleştirilirse GTTS kendiliğinden devam eder." => {
             "An administrator disabled this device; nothing is being recorded. GTTS resumes by itself if it is re-enabled."
@@ -62,27 +85,297 @@ fn translate(english: bool, metin: &'static str) -> &'static str {
             "An administrator deleted this device; the GTTS identity on this computer was erased and recording stopped."
         }
         "GTTS: bu bilgisayar kayıtlı değil" => "GTTS: this computer is not registered",
+        "Bu bilgisayarı kaydet…" => "Register this computer…",
         "Bu bilgisayarı kaydet… (kod {kod})" => "Register this computer… (code {kod})",
         "GTTS: bu bilgisayarı kaydedin" => "GTTS: register this computer",
         "Açılan sayfada şirket e-postanız ve şifrenizle giriş yapın. Sayfa açılmadıysa GTTS simgesine sağ tıklayıp \"Bu bilgisayarı kaydet\"i seçin." => {
             "Sign in with your company e-mail and password on the page that opened. If no page opened, right-click the GTTS icon and choose \"Register this computer\"."
         }
+        "Kayıt tamamlanamadı" => "Registration could not be completed",
+        "Bu bilgisayar kaydedildi" => "This computer has been registered",
+        "GTTS saatin yanındaki simgede çalışıyor." => "GTTS runs in the icon next to the clock.",
+        "GTTS servisi çalışmıyor" => "The GTTS service is not running",
+        "Bilgisayarı yeniden başlat; sürerse BT'ye haber ver." => "Restart the computer; if it persists, tell IT.",
+        "Oturumun sona erdi. Açılan sayfada şirket e-postan ve şifrenle giriş yap (kod {kod}); kayıtların bu bilgisayarda bekliyor." => {
+            "Your session has ended. Sign in with your company e-mail and password on the page that opened (code {kod}); your records are waiting on this computer."
+        }
+        "Oturumun sona erdi. Giriş için buraya ya da menüdeki \"Yeniden giriş yap\"a tıkla (kod {kod}); kayıtların bu bilgisayarda bekliyor." => {
+            "Your session has ended. To sign in, click here or \"Sign in again\" in the menu (code {kod}); your records are waiting on this computer."
+        }
         "Toplantı" => "Meeting",
         "{dk} dk sonra toplantı: {baslik}" => "Meeting in {dk} min: {baslik}",
         "{bas}–{bit} · düzenleyen {ad}" => "{bas}–{bit} · organizer {ad}",
+        "Hâlâ toplantıda mısın?" => "Still in the meeting?",
+        "Bitince \"Toplantıdan çıktım\"ı seç." => "When it ends, choose \"I left the meeting\".",
+        "Zaten toplantıdasın" => "You are already in a meeting",
+        "Toplantı {saat}{ek} beri açık. Bitince \"Toplantıdan çıktım\"ı seç." => {
+            "The meeting has been open since {saat}. When it ends, choose \"I left the meeting\"."
+        }
+        "Toplantı başlatılamadı" => "The meeting could not be started",
+        "Toplantı bitirilemedi" => "The meeting could not be ended",
+        "Sunucuya ulaşılamadı; bağlantını kontrol edip yeniden dene." => "The server could not be reached; check your connection and try again.",
+        "GTTS servisine ulaşılamadı; biraz sonra yeniden dene." => "The GTTS service could not be reached; try again shortly.",
+        "Sunucu isteği kabul etmedi ({durum})." => "The server did not accept the request ({durum}).",
+        "Sunucu isteği kabul etmedi: {hata}" => "The server did not accept the request: {hata}",
         "GTTS kapatıldı" => "GTTS has been closed",
         "Mesai başlayınca ({zaman}) kendiliğinden yeniden açılır." => "It reopens by itself when working hours start ({zaman}).",
+        "GTTS çalışıyor ama simgesi görünmüyor" => "GTTS is running but its icon is not visible",
+        "Bu masaüstünde tepsi alanı yok (GNOME'da AppIndicator eklentisi gerekir); GTTS arka planda çalışmaya devam ediyor. Ana pencere için: gtts-tray --durum" => {
+            "This desktop has no tray area (GNOME needs the AppIndicator extension); GTTS keeps working in the background. For the main window run: gtts-tray --durum"
+        }
+        "Aç" => "Open",
         _ => metin,
     }
 }
 
-pub fn status_text(status: Option<&Status>) -> &'static str {
-    tr(match status {
-        None => "GTTS: ajan servisi çalışmıyor",
-        Some(s) if !s.toplaniyor => "GTTS: şu an kayıt yapılmıyor",
-        Some(s) if !s.sunucuya_bagli => "GTTS: çevrimdışı, kayıtlar bekliyor",
-        Some(_) => "GTTS: kayıt yapılıyor",
+/// Windows: kayıtsız bilgisayarda servisin bildirdiği giriş kodu ve son kayıt hatası (`HKLM\SOFTWARE\GTTS\Kayit`).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Registration {
+    /// Giriş sayfası hazır: menüde "Bu bilgisayarı kaydet"; kod boş olabilir.
+    pub kod: Option<String>,
+    /// Son kayıt denemesinin hatası (ör. "Kayıt tamamlanamadı: Kullanıcı aktif bir çalışan değil (403)").
+    pub hata: Option<String>,
+}
+
+/// Tepsinin gösterdiği her şey bundan çizilir.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct View {
+    /// Ajan servisinin son durumu; bağlı değilken None.
+    pub status: Option<Status>,
+    /// Açık "Toplantıya giriyorum" toplantısının başlangıcı (sunucudaki kayıt).
+    pub toplanti: Option<DateTime<Utc>>,
+    /// Ajan kapanmayı istedi (cihaz devre dışı ya da silindi): tepsi birkaç saniye içinde kapanıyor.
+    pub kapaniyor: Option<CloseReason>,
+    /// Ajan servisine uzun süredir (2 dk) ulaşılamıyor; öncesi "bağlanılıyor".
+    pub servis_yok: bool,
+    /// Bilgisayar kayıtlı değil (yalnızca Windows; tepsi kayıt anahtarından okur).
+    pub kayit: Option<Registration>,
+}
+
+/// Menü satırı: kimlik `command`la tepsi komutuna çevrilir.
+#[derive(Debug, Clone, PartialEq)]
+pub enum MenuEntry {
+    Item { id: &'static str, label: String, enabled: bool },
+    Separator,
+}
+
+/// Ekrana çizilen hâl. Öncekiyle aynıysa simge, ipucu ve menü yenilenmez.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Rendered {
+    /// Durum satırı (ipucu ve menünün ilk satırı).
+    pub baslik: String,
+    /// Durumun ayrıntısı (ajanın ya da servisin açıklaması); ipucunda ikinci satır, menüde ayrı satır.
+    pub ayrinti: Option<String>,
+    pub menu: Vec<MenuEntry>,
+    /// Kayıt yapılıyor: renkli simge; değilse gri (şartname: toplama durumu her zaman görünür).
+    pub renkli: bool,
+}
+
+pub fn render(v: &View) -> Rendered {
+    let (baslik, ayrinti) = status_lines(v);
+    let menu = menu_entries(v, &baslik, ayrinti.as_deref());
+    Rendered { baslik, ayrinti, menu, renkli: v.kapaniyor.is_none() && v.status.as_ref().is_some_and(|s| s.toplaniyor) }
+}
+
+/// Ajanın kapat talebinin bildirimi: (başlık, gövde).
+pub fn close_notice(neden: CloseReason) -> (&'static str, &'static str) {
+    match neden {
+        CloseReason::DevreDisi => (
+            tr("GTTS bu bilgisayarda durduruldu"),
+            tr("Yönetici bu cihazı devre dışı bıraktı; kayıt yapılmıyor. Yeniden etkinleştirilirse GTTS kendiliğinden devam eder."),
+        ),
+        CloseReason::Silindi => (
+            tr("GTTS bu bilgisayardan kaldırıldı"),
+            tr("Yönetici bu cihazın kaydını sildi; bu bilgisayardaki GTTS kimliği silindi ve kayıt durdu."),
+        ),
+    }
+}
+
+/// Durum satırı ve ayrıntısı. Öncelik: cihaz kapatıldı > bağlantı yok (kayıtsız / bağlanılıyor / servis
+/// çalışmıyor) > yeniden giriş > sunucu kabul etmiyor > çevrimdışı > saat sapması > toplantı > kayıt.
+pub fn status_lines(v: &View) -> (String, Option<String>) {
+    if let Some(neden) = v.kapaniyor {
+        let (baslik, govde) = close_notice(neden);
+        return (baslik.to_owned(), Some(govde.to_owned()));
+    }
+    let Some(s) = &v.status else {
+        if let Some(k) = &v.kayit {
+            return (tr("GTTS: bu bilgisayar kayıtlı değil").to_owned(), k.hata.clone());
+        }
+        return (tr(if v.servis_yok { "GTTS: ajan servisi çalışmıyor" } else { "GTTS: bağlanılıyor…" }).to_owned(), None);
+    };
+    if s.giris.is_some() {
+        return (tr("GTTS: yeniden giriş gerekli").to_owned(), None);
+    }
+    if let Some(sorun) = s.sorun.as_deref().map(str::trim).filter(|t| !t.is_empty()) {
+        return (tr("GTTS: kayıtlar gönderilemiyor").to_owned(), Some(sorun.to_owned()));
+    }
+    if !s.sunucuya_bagli {
+        let metin = match s.bekleyen {
+            0 => tr("GTTS: çevrimdışı").to_owned(),
+            n => tr("GTTS: çevrimdışı, {n} kayıt bekliyor").replace("{n}", &count_text(n)),
+        };
+        return (metin, None);
+    }
+    if let Some(sn) = s.saat_farki_sn.filter(|sn| sn.unsigned_abs() >= 60) {
+        let metin = tr(if sn > 0 { "GTTS: bilgisayarın saati {sure} ileri; saati düzelt" } else { "GTTS: bilgisayarın saati {sure} geri; saati düzelt" });
+        return (metin.replace("{sure}", &duration_text(sn.unsigned_abs())), None);
+    }
+    if let Some(bas) = v.toplanti {
+        let (saat, ek) = since(bas);
+        return (tr("GTTS: toplantıdasın ({saat}{ek} beri)").replace("{saat}", &saat).replace("{ek}", ek), None);
+    }
+    (tr(if s.toplaniyor { "GTTS: kayıt yapılıyor" } else { "GTTS: şu an kayıt yapılmıyor" }).to_owned(), None)
+}
+
+/// Bekleyen kayıt sayısı: 99'a kadar tam, sonra "100+" (her olayda değişip ipucunu yenilemesin).
+fn count_text(n: u64) -> String {
+    if n > 99 { "100+".to_owned() } else { n.to_string() }
+}
+
+/// Süre (sn): "5 dk", "2 sa", "1 sa 5 dk" (dakikaya yuvarlanır).
+fn duration_text(sn: u64) -> String {
+    let dk = (sn + 30) / 60;
+    match (dk / 60, dk % 60) {
+        (0, n) => tr("{n} dk").replace("{n}", &n.to_string()),
+        (s, 0) => tr("{s} sa").replace("{s}", &s.to_string()),
+        (s, n) => tr("{s} sa {n} dk").replace("{s}", &s.to_string()).replace("{n}", &n.to_string()),
+    }
+}
+
+/// Toplantının başladığı saat (yerel, Ayarlar'daki saat biçimiyle) ve Türkçe ayrılma eki: "10:05" + "'ten".
+pub fn since(bas: DateTime<Utc>) -> (String, &'static str) {
+    let yerel = bas.with_timezone(&Local);
+    // 12 saatte metin "AM/PM" ile biter ("ey-em", "pi-em"): 'den.
+    let ek = if twelve_hour() { "'den" } else { ablative(yerel.hour(), yerel.minute()) };
+    (yerel.format(time_format()).to_string(), ek)
+}
+
+/// Saatin okunuşuna göre ayrılma eki: okunan son sözcük dakikanın (yoksa saatin) son sözcüğüdür
+/// ("10:05" beşten, "10:30" otuzdan, "9:00" dokuzdan, "13:00" on üçten).
+fn ablative(saat: u32, dakika: u32) -> &'static str {
+    let n = if dakika > 0 { dakika } else { saat };
+    let son = match (n % 10, n / 10) {
+        (0, 0) => "sıfır",
+        (0, 1) => "on",
+        (0, 2) => "yirmi",
+        (0, 3) => "otuz",
+        (0, 4) => "kırk",
+        (0, _) => "elli",
+        (1, _) => "bir",
+        (2, _) => "iki",
+        (3, _) => "üç",
+        (4, _) => "dört",
+        (5, _) => "beş",
+        (6, _) => "altı",
+        (7, _) => "yedi",
+        (8, _) => "sekiz",
+        _ => "dokuz",
+    };
+    // Sert ünsüzle bitiyorsa -t-, son ünlü kalınsa -an.
+    let sert = son.ends_with(['ç', 'f', 'h', 'k', 'p', 's', 'ş', 't']);
+    let kalin = son.chars().rev().find(|c| "aeıioöuü".contains(*c)).is_some_and(|c| "aıou".contains(c));
+    match (sert, kalin) {
+        (true, true) => "'tan",
+        (true, false) => "'ten",
+        (false, true) => "'dan",
+        (false, false) => "'den",
+    }
+}
+
+/// Uzun metni kısaltır (karakter sayısı; sonda "…").
+pub fn clip(s: &str, max: usize) -> String {
+    if s.chars().count() <= max {
+        return s.to_owned();
+    }
+    let mut out: String = s.chars().take(max.saturating_sub(1)).collect();
+    out.push('…');
+    out
+}
+
+/// Tepsi menüsü (iki platform aynı satırları çizer).
+pub fn menu_entries(v: &View, baslik: &str, ayrinti: Option<&str>) -> Vec<MenuEntry> {
+    let item = |id, label: String, enabled| MenuEntry::Item { id, label, enabled };
+    let connected = v.status.is_some() && v.kapaniyor.is_none();
+    let mut m = vec![item("durum", baslik.to_owned(), false)];
+    if let Some(a) = ayrinti {
+        m.push(item("ayrinti", clip(a, 90), false));
+    }
+    if v.status.is_none()
+        && let Some(kod) = v.kayit.as_ref().and_then(|k| k.kod.as_deref())
+    {
+        let label = if kod.is_empty() { tr("Bu bilgisayarı kaydet…").to_owned() } else { tr("Bu bilgisayarı kaydet… (kod {kod})").replace("{kod}", kod) };
+        m.push(item("kayit", label, true));
+    }
+    if let Some(g) = v.status.as_ref().and_then(|s| s.giris.as_ref()) {
+        m.push(item("giris", tr("Yeniden giriş yap… (kod {kod})").replace("{kod}", &g.kod), true));
+    }
+    m.push(MenuEntry::Separator);
+    m.push(item("panel", tr("Bugünüm…").to_owned(), true));
+    if can_start_day(v.status.as_ref()) {
+        m.push(item("basla", tr("Güne başla").to_owned(), true));
+    }
+    let toplanti = tr(if v.toplanti.is_some() { "Toplantıdan çıktım" } else { "Toplantıya giriyorum…" });
+    m.extend([
+        item("toplanti", toplanti.to_owned(), connected),
+        item("plan", tr("Sabah planı…").to_owned(), connected),
+        item("rapor", tr("Akşam raporu / Günü kapat…").to_owned(), connected),
+        item("saha", tr("Saha bildirimi…").to_owned(), connected),
+        item("izin", tr("İzin talebi…").to_owned(), connected),
+        MenuEntry::Separator,
+        item("hesap", tr("Hesabım…").to_owned(), true),
+        // Ajana ulaşılamasa da açılır: gönderemezse pencere bunu açıkça söyler.
+        item("sorun", tr("Sorun bildir…").to_owned(), true),
+        item("hakkinda", tr("GTTS hakkında").to_owned(), true),
+    ]);
+    // Mesai penceresinde "Çıkış" yoktur.
+    if can_quit(v.status.as_ref()) {
+        m.push(item("cikis", tr("Çıkış").to_owned(), true));
+    }
+    m
+}
+
+/// Menü satırının tepsi komutu ("kayit" Windows'ta tepsinin kendisinde işlenir).
+pub fn command(id: &str) -> Option<TrayCommand> {
+    Some(match id {
+        "panel" => TrayCommand::Panel(None),
+        "basla" => TrayCommand::StartDay,
+        "toplanti" => TrayCommand::ToggleMeeting,
+        "plan" => TrayCommand::Plan,
+        "rapor" => TrayCommand::Report,
+        "saha" => TrayCommand::FieldDay,
+        "izin" => TrayCommand::OpenWindow("izin"),
+        "hesap" => TrayCommand::OpenWindow("hesap"),
+        "sorun" => TrayCommand::OpenWindow("sorun"),
+        "hakkinda" => TrayCommand::OpenWindow("hakkinda"),
+        "giris" => TrayCommand::Relogin,
+        "cikis" => TrayCommand::Quit,
+        _ => return None,
     })
+}
+
+/// Ana penceredeki ("Bugünüm") sekmeler: `durum.html`deki `data-sekme` adları.
+pub const TABS: [&str; 5] = ["bugun", "gecmis", "toplantilar", "izinler", "ayarlar"];
+
+pub fn is_tab(ad: &str) -> bool {
+    TABS.contains(&ad)
+}
+
+/// Bildirime tıklayınca açılacak sekme: bildirimin bağlantısındaki ekrana (yoksa türüne) göre.
+/// Toplantılar → Toplantılar; izinler → İzinler; geçmiş ve düzeltmeler → Geçmiş; gerisi → Bugün.
+pub fn tab_for(ekran: Option<&str>, tur: Option<&str>) -> &'static str {
+    let ekran = ekran.unwrap_or_default().to_ascii_lowercase();
+    let tur = tur.unwrap_or_default().to_ascii_lowercase();
+    let ya = |onek: &str| ekran.starts_with(onek) || (ekran.is_empty() && tur.starts_with(onek));
+    if ya("toplanti") {
+        "toplantilar"
+    } else if ya("izin") {
+        "izinler"
+    } else if ya("gecmis") || ya("duzeltme") {
+        "gecmis"
+    } else {
+        "bugun"
+    }
 }
 
 /// Kişisel cihazda kayıt yapılmıyorken (mesai dışı, günü kapattıktan sonra) "Güne başla" gösterilir.
@@ -115,7 +408,30 @@ pub fn logo_rgba(size: u32, active: bool) -> &'static [u8] {
 
 #[cfg(test)]
 mod tests {
+    use gtts_agent_core::ipc::Login;
+
     use super::*;
+
+    fn status() -> Status {
+        Status {
+            surum: 2,
+            device_id: uuid::Uuid::nil(),
+            sahiplik: "SIRKET".into(),
+            toplaniyor: true,
+            bosta_esigi_sn: 900,
+            sunucuya_bagli: true,
+            mesaide: true,
+            sonraki_mesai: None,
+            giris: None,
+            sorun: None,
+            saat_farki_sn: None,
+            bekleyen: 0,
+        }
+    }
+
+    fn view(s: Status) -> View {
+        View { status: Some(s), ..View::default() }
+    }
 
     // Genel dil bayrağı değiştirilmez: testler paralel koşar (hatırlatma testi Türkçe bekler).
     #[test]
@@ -124,6 +440,126 @@ mod tests {
         assert_eq!(translate(true, "Sabah planı…"), "Morning plan…");
         assert_eq!(translate(true, "GTTS: ajan servisi çalışmıyor"), "GTTS: agent service is not running");
         assert_eq!(translate(true, "sözlükte yok"), "sözlükte yok");
+    }
+
+    #[test]
+    fn baglanti_yokken_durum() {
+        let v = View::default();
+        assert_eq!(status_lines(&v).0, "GTTS: bağlanılıyor…");
+        assert_eq!(status_lines(&View { servis_yok: true, ..View::default() }).0, "GTTS: ajan servisi çalışmıyor");
+        let kayitsiz = View { kayit: Some(Registration { kod: None, hata: Some("Kayıt tamamlanamadı: x".into()) }), ..View::default() };
+        assert_eq!(status_lines(&kayitsiz), ("GTTS: bu bilgisayar kayıtlı değil".into(), Some("Kayıt tamamlanamadı: x".into())));
+        // Kayıtsızken kod yoksa "kaydet" satırı yok; hata satırı var.
+        let menu = render(&kayitsiz).menu;
+        assert!(!menu.iter().any(|e| matches!(e, MenuEntry::Item { id: "kayit", .. })));
+        assert!(menu.iter().any(|e| matches!(e, MenuEntry::Item { id: "ayrinti", label, .. } if label == "Kayıt tamamlanamadı: x")));
+        let kodlu = View { kayit: Some(Registration { kod: Some("ABCD-EFGH".into()), hata: None }), ..View::default() };
+        assert!(render(&kodlu).menu.contains(&MenuEntry::Item { id: "kayit", label: "Bu bilgisayarı kaydet… (kod ABCD-EFGH)".into(), enabled: true }));
+    }
+
+    #[test]
+    fn durum_onceligi() {
+        let giris = Login { adres: "https://crm.test/device?kod=AB".into(), kod: "AB-CD".into(), bitis: Utc::now() };
+        let mut s = Status {
+            giris: Some(giris),
+            sorun: Some("Token başka bir çalışana ait".into()),
+            sunucuya_bagli: false,
+            bekleyen: 12,
+            saat_farki_sn: Some(400),
+            ..status()
+        };
+        let menu = render(&view(s.clone())).menu;
+        assert!(menu.contains(&MenuEntry::Item { id: "giris", label: "Yeniden giriş yap… (kod AB-CD)".into(), enabled: true }));
+        assert_eq!(status_lines(&view(s.clone())).0, "GTTS: yeniden giriş gerekli");
+        s.giris = None;
+        assert_eq!(status_lines(&view(s.clone())), ("GTTS: kayıtlar gönderilemiyor".into(), Some("Token başka bir çalışana ait".into())));
+        s.sorun = None;
+        assert_eq!(status_lines(&view(s.clone())).0, "GTTS: çevrimdışı, 12 kayıt bekliyor");
+        s.bekleyen = 250;
+        assert_eq!(status_lines(&view(s.clone())).0, "GTTS: çevrimdışı, 100+ kayıt bekliyor");
+        s.bekleyen = 0;
+        assert_eq!(status_lines(&view(s.clone())).0, "GTTS: çevrimdışı");
+        s.sunucuya_bagli = true;
+        assert_eq!(status_lines(&view(s.clone())).0, "GTTS: bilgisayarın saati 7 dk ileri; saati düzelt");
+        s.saat_farki_sn = Some(-3 * 3600 - 5 * 60);
+        assert_eq!(status_lines(&view(s.clone())).0, "GTTS: bilgisayarın saati 3 sa 5 dk geri; saati düzelt");
+        s.saat_farki_sn = None;
+        assert_eq!(status_lines(&view(s.clone())).0, "GTTS: kayıt yapılıyor");
+        s.toplaniyor = false;
+        assert_eq!(status_lines(&view(s.clone())).0, "GTTS: şu an kayıt yapılmıyor");
+        let kapaniyor = View { kapaniyor: Some(CloseReason::DevreDisi), ..view(s) };
+        assert_eq!(status_lines(&kapaniyor).0, "GTTS bu bilgisayarda durduruldu");
+    }
+
+    #[test]
+    fn toplanti_ipucu_ve_menu() {
+        let bas = Local::now().with_hour(10).and_then(|t| t.with_minute(5)).unwrap().with_timezone(&Utc);
+        let v = View { toplanti: Some(bas), ..view(status()) };
+        assert_eq!(status_lines(&v).0, "GTTS: toplantıdasın (10:05'ten beri)");
+        let r = render(&v);
+        assert!(r.menu.contains(&MenuEntry::Item { id: "toplanti", label: "Toplantıdan çıktım".into(), enabled: true }));
+        assert!(render(&view(status())).menu.contains(&MenuEntry::Item { id: "toplanti", label: "Toplantıya giriyorum…".into(), enabled: true }));
+    }
+
+    #[test]
+    fn ayrilma_eki() {
+        for ((sa, dk), ek) in [
+            ((10, 5), "'ten"),
+            ((10, 30), "'dan"),
+            ((10, 40), "'tan"),
+            ((10, 20), "'den"),
+            ((9, 0), "'dan"),
+            ((13, 0), "'ten"),
+            ((10, 0), "'dan"),
+            ((11, 0), "'den"),
+            ((16, 0), "'dan"),
+            ((0, 0), "'dan"),
+            ((14, 4), "'ten"),
+            ((14, 50), "'den"),
+        ] {
+            assert_eq!(ablative(sa, dk), ek, "{sa}:{dk:02}");
+        }
+    }
+
+    #[test]
+    fn yalnizca_gorunen_degisince_yeniden_cizilir() {
+        // Çevrimiçiyken bekleyen kayıt sayısı görünmez: çizim aynı kalır (menü yeniden kurulmaz).
+        let a = render(&view(Status { bekleyen: 3, ..status() }));
+        let b = render(&view(Status { bekleyen: 40, ..status() }));
+        assert_eq!(a, b);
+        // Çevrimdışıyken 100'ü geçince sayı "100+"te kalır.
+        let c = render(&view(Status { sunucuya_bagli: false, bekleyen: 150, ..status() }));
+        let d = render(&view(Status { sunucuya_bagli: false, bekleyen: 4000, ..status() }));
+        assert_eq!(c, d);
+    }
+
+    #[test]
+    fn sorun_bildir_baglanti_yokken_de_acik() {
+        let menu = render(&View::default()).menu;
+        assert!(menu.contains(&MenuEntry::Item { id: "sorun", label: "Sorun bildir…".into(), enabled: true }));
+        assert!(menu.contains(&MenuEntry::Item { id: "plan", label: "Sabah planı…".into(), enabled: false }));
+    }
+
+    #[test]
+    fn bildirim_sekmesi() {
+        assert_eq!(tab_for(Some("toplantilar"), Some("TOPLANTI")), "toplantilar");
+        assert_eq!(tab_for(None, Some("TOPLANTI")), "toplantilar");
+        assert_eq!(tab_for(Some("izin-talepleri"), None), "izinler");
+        assert_eq!(tab_for(None, Some("IZIN_ONAY")), "izinler");
+        assert_eq!(tab_for(Some("gecmis"), None), "gecmis");
+        assert_eq!(tab_for(Some("duzeltmeler"), None), "gecmis");
+        assert_eq!(tab_for(None, Some("DUZELTME")), "gecmis");
+        assert_eq!(tab_for(Some("istisnalar"), Some("ISTISNA")), "bugun");
+        assert_eq!(tab_for(Some("gorevler"), Some("TOPLANTI")), "bugun", "ekran türden önce gelir");
+        assert_eq!(tab_for(None, None), "bugun");
+        assert!(TABS.iter().all(|t| is_tab(t)));
+        assert!(!is_tab("x"));
+    }
+
+    #[test]
+    fn kisaltma() {
+        assert_eq!(clip("kısa", 10), "kısa");
+        assert_eq!(clip("çok uzun bir metin", 8), "çok uzu…");
     }
 
     #[test]
