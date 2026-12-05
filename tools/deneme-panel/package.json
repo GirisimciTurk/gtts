@@ -9,7 +9,7 @@
     "dev": "vite",
     "build": "vite build",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "echo \"@gtts/deneme-panel: test yok\""
+    "test": "node --test src/*.test.ts"
   },
   "dependencies": {
     "lucide-react": "^1.87.0",
