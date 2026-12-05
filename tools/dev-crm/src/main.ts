@@ -556,7 +556,9 @@ async function main() {
         } catch (err) {
           console.error("kişi listesi alınamadı:", err instanceof Error ? err.message : err);
         }
-        await new Promise((r) => setTimeout(r, 30_000));
+        // İlk liste gelene kadar kimse giremez (liste yukarıda boşaltıldı): kurulumda Zaman Servisi birkaç
+        // saniye sonra açılır, bu yüzden ilk liste 3 sn arayla denenir; sonra 30 sn'de bir yenilenir.
+        await new Promise((r) => setTimeout(r, ilkListe ? 3_000 : 30_000));
       }
     })();
   }
