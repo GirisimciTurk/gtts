@@ -2,6 +2,7 @@
   "name": "@gtts/api",
   "version": "0.1.0",
   "private": true,
+  "license": "AGPL-3.0-only",
   "description": "GTTS ortak API sözleşmesi: zod şemaları ve üretilen OpenAPI belgesi (Zaman Servisi, CRM, mobil uygulama)",
   "type": "module",
   "exports": {

@@ -2,6 +2,7 @@
   "name": "@gtts/deneme-panel",
   "version": "0.1.0",
   "private": true,
+  "license": "AGPL-3.0-only",
   "description": "Deneme paneli (React + Vite + Tailwind): gerçek CRM ekranları gelene kadar Zaman Servisini tarayıcıda denemek için; deneme CRM'i sunar",
   "type": "module",
   "scripts": {

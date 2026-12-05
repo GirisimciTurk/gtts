@@ -2,6 +2,7 @@
   "name": "@gtts/dev-crm",
   "version": "0.1.0",
   "private": true,
+  "license": "AGPL-3.0-only",
   "description": "Sahte CRM (OAuth2 cihaz akışı, token, JWKS, aktarım, deneme paneli): geliştirmede ve gerçek CRM bağlanana kadar deneme sunucusunda; yerel mTLS vekili",
   "type": "module",
   "scripts": {

@@ -4,7 +4,8 @@
 zamanını gönderir, bütün hesaplama Zaman Servisinde yapılır.
 
 - **Şartname (v2):** https://claude.ai/artifact/6ESdxvFmqGJa4rPfd1i5LT — bütün kararların kaynağı
-- **v1 şartname (PDF):** depo kökünde
+- **v1 şartname (PDF):** ekibin yerel kopyasında (depoda değil)
+- **Lisans:** [GNU Affero Genel Kamu Lisansı v3](LICENSE) (AGPL-3.0-only)
 
 > Çalışanlardan gerçek veri toplanmadan önce 0. aşamanın hukuki işleri tamamlanmalıdır:
 > aydınlatma metninin tebliği, KVKK m.9 yurt dışı aktarım sözleşmesi ve avukat incelemesi.
@@ -742,3 +743,12 @@ Sonraya bırakılan (macOS; Mac olmadan denenemiyor):
 - macOS (System keychain) anahtar deposu; token dosyasının da depoya taşınması
 - macOS ajanı (LaunchDaemon/Agent, olaylar, boşta algılama, tepsi, keychain)
 - macOS'ta ağ geçidi MAC adresi
+
+## Lisans
+
+Copyright © 2026 GirişimciTürk.
+
+GTTS özgür yazılımdır: [GNU Affero Genel Kamu Lisansı sürüm 3](LICENSE) (AGPL-3.0-only) koşullarıyla
+kullanılabilir, değiştirilebilir ve dağıtılabilir. Değiştirilmiş bir sürümü ağ üzerinden başkalarına hizmet
+olarak sunan, o sürümün kaynak kodunu da kullanıcılarına sunmak zorundadır. Yazılım hiçbir garanti
+olmadan sağlanır.
