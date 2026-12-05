@@ -46,6 +46,7 @@ const TYPES: Record<string, string> = {
   ".jpg": "image/jpeg",
   ".ico": "image/x-icon",
   ".woff2": "font/woff2",
+  ".webmanifest": "application/manifest+json",
 };
 
 async function readBody(req: http.IncomingMessage, limit = 16_384): Promise<string> {
@@ -173,7 +174,9 @@ export function panelHandler(o: PanelOptions) {
       return;
     }
 
-    if (req.method === "GET" && (p === "/panel/" || p.startsWith("/panel/assets/"))) {
+    // Uygulama olarak kurulma (PWA): manifest ve simgeler oturumsuz istenir (tarayıcı çerez göndermez).
+    const kok = /^\/panel\/[A-Za-z0-9_-]+\.(?:png|webmanifest)$/.test(p);
+    if (req.method === "GET" && (p === "/panel/" || p.startsWith("/panel/assets/") || kok)) {
       return serveStatic(res, p === "/panel/" ? "index.html" : p.slice("/panel/".length));
     }
     res.writeHead(404).end();

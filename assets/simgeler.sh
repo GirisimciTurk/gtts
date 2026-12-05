@@ -34,3 +34,11 @@ panel=tools/deneme-panel/src/assets
 mkdir -p "$panel"
 cp assets/isaret.svg assets/simge.svg "$panel/"
 magick assets/logo.jpeg -resize 512x512 -strip -quality 88 "$panel/logo.jpg"
+
+# Panelin telefona/masaüstüne uygulama olarak kurulması (PWA, public/manifest.webmanifest).
+pwa=tools/deneme-panel/public
+mkdir -p "$pwa"
+svg assets/simge.svg 192 300 "$pwa/simge-192.png"
+svg assets/simge.svg 512 600 "$pwa/simge-512.png"
+svg assets/simge-maskeli.svg 512 600 "$pwa/simge-maskeli-512.png"
+magick -density 300 assets/simge-maskeli.svg -resize 180x180 -background "#19191b" -flatten "PNG24:$pwa/apple-touch-icon.png"
