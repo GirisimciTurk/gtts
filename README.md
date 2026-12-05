@@ -410,8 +410,8 @@ Sahte CRM'de servis token'ı: `curl localhost:9000/oauth/token -d grant_type=cli
    - **Çalışan ayrıldı:** işten çıkarılan (CRM'den ayrılışı gelen ya da panelden çıkarılan) kişinin
      cihazına sunucu, yine yalnızca sertifikaya bakarak, 403 + `kod: CALISAN_KAYDI_KAPALI` döner. Bilgisayar
      kilitlenmez: ajan gönderilmemiş kuyruğu (ayrılanın kayıtları; yeni kayıtla başkasının adına gitmemeli)
-     ve GTTS kimliğini siler, tepsiyi kapatmaz. Windows'ta servis hata koduyla durur, kurtarma eylemi 5 sn
-     sonra yeniden başlatır; kayıtsız açılan servis girişi başlatır, tepsi giriş sayfasını açar ve "Bu
+     ve GTTS kimliğini siler, tepsiyi kapatmaz. Windows'ta servis süreci durum bildirmeden çıkar, kurtarma
+     eylemi 5 sn sonra yeniden başlatır (hata koduyla durmak kurtarma eylemini tetiklemez); kayıtsız açılan servis girişi başlatır, tepsi giriş sayfasını açar ve "Bu
      bilgisayarı kaydet" gösterir. Bilgisayarı devralan ya da GTTS'i yeniden kuran kendi hesabıyla girer;
      ayrılanın geçmiş kayıtları sunucuda kalır. Linux'ta ajan durur, `gtts-agent register` ile yeniden
      kaydedilir.

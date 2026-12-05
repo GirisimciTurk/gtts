@@ -114,9 +114,13 @@ fn run_service() -> anyhow::Result<()> {
                 }
                 Ok(())
             }
-            // Hata koduyla durur: kurtarma eylemi servisi 5 saniye sonra yeniden başlatır; kayıtsız açılan servis
-            // girişi başlatır, tepsi "Bu bilgisayarı kaydet" gösterir ve giriş sayfasını açar.
-            crate::RunEnd::Departed => anyhow::bail!("çalışanın kaydı kapalı; yeniden kayıt için servis yeniden başlatılıyor"),
+            // Kurtarma eylemi (MSI: 5 sn sonra yeniden başlat) yalnızca beklenmedik kapanışta çalışır; hata koduyla
+            // durmak sayılmaz (FailureActionsOnNonCrashFailures kapalı). Süreç durum bildirmeden çıkar; yeniden
+            // açılan servis kayıtsızdır, girişi başlatır; tepsi giriş sayfasını açar ve "Bu bilgisayarı kaydet" gösterir.
+            crate::RunEnd::Departed => {
+                tracing::warn!("çalışanın kaydı kapalı; servis yeniden kayıt için yeniden başlatılıyor");
+                std::process::exit(3)
+            }
             crate::RunEnd::Stopped => Ok(()),
         }
     });
