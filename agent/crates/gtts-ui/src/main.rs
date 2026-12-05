@@ -28,7 +28,7 @@ const WINDOWS: &[(&str, &str, f64, f64)] = &[
     ("hakkinda", "GTTS hakkında", 520.0, 200.0),
     ("hesap", "GTTS — Hesabım", 560.0, 660.0),
     ("sorun", "GTTS — Sorun bildir", 480.0, 470.0),
-    ("mola", "GTTS — Bilgisayardan uzaktaydınız", 420.0, 430.0),
+    ("mola", "GTTS — Bilgisayardan uzaktaydın", 420.0, 430.0),
     ("plan", "GTTS — Sabah planı", 500.0, 640.0),
     ("rapor", "GTTS — Akşam raporu", 580.0, 700.0),
     ("saha", "GTTS — Saha bildirimi", 480.0, 620.0),
