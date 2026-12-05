@@ -408,12 +408,12 @@ pub async fn run(config: config::Config) -> anyhow::Result<RunEnd> {
     // Ayarlar (boşta eşiği, kişisel cihaz toplama pencereleri): açılışta ve saatte bir; çevrimdışıyken ve cihaz
     // uzaktan devre dışı bırakıldıysa 5 dakikada bir (bağlantı gelince ya da yeniden etkinleştirilince hemen).
     // Windows'ta duyurulan yeni ajan sürümü çalışan bilgisayarın başında değilken kurulur (kurulum açık
-    // pencereleri kapatır): ekran kilitli, boşta ya da mesai penceresi dışında; en geç iki gün sonra.
+    // pencereleri kapatır): ekran kilitli ya da boşta; en geç iki gün sonra. Mesai dışı tek başına yetmez:
+    // akşam raporu mesai bitince yazılır, hafta sonu çalışan da olur.
     {
         let settings_sender = sender.clone();
         #[cfg(windows)]
-        let (update_server, update_root, update_gate, at_desk) =
-            (config.server_url.clone(), state.root().to_path_buf(), gate.clone(), at_desk.clone());
+        let (update_server, update_root, at_desk) = (config.server_url.clone(), state.root().to_path_buf(), at_desk.clone());
         tokio::spawn(async move {
             let mut tick = tokio::time::interval(DISABLED_PROBE);
             let mut last: Option<tokio::time::Instant> = None;
@@ -438,14 +438,13 @@ pub async fn run(config: config::Config) -> anyhow::Result<RunEnd> {
                     }
                 }
                 #[cfg(windows)]
-                if let Some((offer, since)) = &pending {
-                    let quiet = !at_desk() || !update_gate.work_window().0;
-                    if quiet || since.elapsed() >= UPDATE_MAX_DEFER {
-                        if let Err(e) = update::apply(&settings_sender.http_client(), &update_server, &update_root, offer).await {
-                            tracing::warn!(error = format!("{e:#}"), surum = %offer.surum, "ajan güncellenemedi; sonra yeniden denenecek");
-                        }
-                        pending = None;
+                if let Some((offer, since)) = &pending
+                    && (!at_desk() || since.elapsed() >= UPDATE_MAX_DEFER)
+                {
+                    if let Err(e) = update::apply(&settings_sender.http_client(), &update_server, &update_root, offer).await {
+                        tracing::warn!(error = format!("{e:#}"), surum = %offer.surum, "ajan güncellenemedi; sonra yeniden denenecek");
                     }
+                    pending = None;
                 }
             }
         });
