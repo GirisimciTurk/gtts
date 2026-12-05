@@ -732,7 +732,18 @@ function crmBilgisiYaz(crm) {
   const fark = new Intl.DateTimeFormat("en-GB", { timeZone: crm.saat_dilimi, timeZoneName: "longOffset" })
     .formatToParts(new Date()).find((x) => x.type === "timeZoneName")?.value ?? "";
   const satir = (etiket, deger) => [el("dt", {}, t(etiket)), el("dd", {}, deger)];
+  // Mesai (personel kartı): saatler tercih edilen saat biçimiyle, çalışma günleri kısa adlarıyla (Pzt–Cum).
+  const m = crm.mesai;
+  const gunKisa = new Intl.DateTimeFormat(tercih.bolge, { weekday: "short" });
+  const gunAdi = (n) => gunKisa.format(new Date(2026, 10, 1 + (n % 7), 12)); // 1 Kasım 2026 Pazar
+  const g = [...(m?.gunler ?? [])].sort((a, b) => a - b);
+  const ardisik = g.length > 2 && g.every((x, i) => i === 0 || x === g[i - 1] + 1);
+  const gunler = !g.length ? "—" : ardisik ? `${gunAdi(g[0])}–${gunAdi(g.at(-1))}` : g.map(gunAdi).join(", ");
+  const saatYaz = (ss) => saatMetni(new Date(`${bugunYerel()}T${ss}:00`).toISOString());
+  const saatler = m?.esnek ? t("Esnek mesai") : m?.baslangic && m?.bitis ? `${saatYaz(m.baslangic)} – ${saatYaz(m.bitis)}` : "—";
   $("a-crm").replaceChildren(
+    ...(m ? [...satir("Mesai saatleri", saatler), ...satir("Çalışma günleri", gunler)] : []),
+    ...(m?.mola_dk != null ? satir("Günlük mola hakkı", t("{n} dk", { n: m.mola_dk })) : []),
     ...satir("Ülke", ulke),
     ...satir("Saat dilimi", `${crm.saat_dilimi} (${fark.replace("GMT", "UTC")})`),
     ...satir("Ofis", crm.ofis ?? "—"),

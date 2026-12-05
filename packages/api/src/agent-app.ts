@@ -154,5 +154,16 @@ export const PreferencesResponse = z.object({
     ulke: z.string(),
     saat_dilimi: z.string(),
     ofis: z.string().nullable(),
+    /**
+     * Personel kartındaki mesai (İK belirler): saatler (SS:DD, yoksa null), çalışma günleri (1 Pazartesi …
+     * 7 Pazar), esnek mesai ve bugünkü günlük mola hakkı (dk; kişi ya da birim ayarı yoksa null).
+     */
+    mesai: z.object({
+      baslangic: z.string().nullable(),
+      bitis: z.string().nullable(),
+      gunler: z.array(z.number().int()),
+      esnek: z.boolean(),
+      mola_dk: z.number().int().nullable(),
+    }),
   }),
 });

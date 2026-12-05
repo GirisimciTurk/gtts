@@ -201,8 +201,10 @@ export function yerelAn(tarih, saat) {
   return `${tarih}T${saat}:00${isaret}${p(ofs / 60)}:${p(ofs % 60)}`;
 }
 
-export const bugunYerel = () => {
+/** Bugünün (ya da `gun` gün sonrasının) yerel tarihi, YYYY-AA-GG. */
+export const bugunYerel = (gun = 0) => {
   const d = new Date();
+  d.setDate(d.getDate() + gun);
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 };
 

@@ -27,7 +27,7 @@
       <label>Bitiş <input type="time" id="bit" value="11:00"></label>
     </div>
     <p class="alt" id="raporNotu" hidden>Raporun yalnızca tarihlerini gir; tanı ve hastane bilgisi yazma. Rapor İK'ya gider, yöneticin yalnızca "izinli" görür.</p>
-    <textarea id="not" maxlength="500" placeholder="Not (isteğe bağlı; geçmiş bir gün için gerekçe zorunlu)"></textarea>
+    <textarea id="not" maxlength="500" placeholder="Not (isteğe bağlı; bugün ya da geçmiş bir gün için gerekçe zorunlu)"></textarea>
     <div class="dugmeler"><button class="ana" id="gonder">Talep et</button></div>
   </section>
   <section>
@@ -43,7 +43,9 @@
     const hata = $("hata");
     const DURUM = { BEKLIYOR: "Onay bekliyor", ONAYLANDI: "Onaylandı", REDDEDILDI: "Reddedildi", IPTAL: "İptal" };
     let turler = [];
-    for (const id of ["ilk", "son", "yarimTarih", "saatTarih"]) $(id).value = bugunYerel();
+    // İzin çoğunlukla ileriki bir gün için istenir; bugün başlamış sayılır ve gerekçe ister.
+    for (const id of ["ilk", "son", "yarimTarih", "saatTarih"]) $(id).value = bugunYerel(1);
+    $("ilk").addEventListener("change", () => { if ($("son").value < $("ilk").value) $("son").value = $("ilk").value; });
     $("kapat").addEventListener("click", kapat);
 
     const secili = () => turler.find((t) => String(t.id) === $("tur").value);
@@ -94,17 +96,25 @@
           : null), ekler);
     }
 
+    // Aynı talep çift tıkta ya da yeniden denemede ikinci kez açılmasın: kimlik başarıya kadar korunur.
+    let talepId = crypto.randomUUID();
     $("gonder").addEventListener("click", async () => {
       hata.textContent = "";
-      const t = secili();
+      const tur = secili();
+      if (!tur) {
+        hata.textContent = t("İzin türleri yüklenemedi; pencereyi kapatıp yeniden açın.");
+        return;
+      }
       let aralik;
-      if (t.birim === "GUN") aralik = { kapsam: "GUN", ilk_gun: $("ilk").value, son_gun: $("son").value || $("ilk").value };
-      else if (t.birim === "YARIM_GUN") aralik = { kapsam: "YARIM_GUN", tarih: $("yarimTarih").value, yarim: document.querySelector("input[name=yarim]:checked").value };
+      if (tur.birim === "GUN") aralik = { kapsam: "GUN", ilk_gun: $("ilk").value, son_gun: $("son").value || $("ilk").value };
+      else if (tur.birim === "YARIM_GUN") aralik = { kapsam: "YARIM_GUN", tarih: $("yarimTarih").value, yarim: document.querySelector("input[name=yarim]:checked").value };
       else aralik = { kapsam: "SAAT", baslangic: yerelAn($("saatTarih").value, $("bas").value), bitis: yerelAn($("saatTarih").value, $("bit").value) };
-      const govde = { id: crypto.randomUUID(), leave_type_id: t.id, aralik };
+      const govde = { id: talepId, leave_type_id: tur.id, aralik };
       if ($("not").value.trim()) govde.not_metni = $("not").value.trim();
+      $("gonder").disabled = true;
       const r = await api("POST", "/agent/leave", govde);
-      if (r.durum === 200 || r.durum === 201) { $("not").value = ""; goster(r.govde); }
+      $("gonder").disabled = false;
+      if (r.durum === 200 || r.durum === 201) { $("not").value = ""; talepId = crypto.randomUUID(); goster(r.govde); }
       else hata.textContent = r.govde?.hata ?? t("Talep kaydedilemedi.");
     });
 

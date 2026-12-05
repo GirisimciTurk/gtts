@@ -22,7 +22,7 @@
       <label>Bitiş <input type="time" id="bit" value="18:00"></label>
     </div>
     <div class="satir"><input type="text" id="musteri" maxlength="100" placeholder="CRM müşteri numarası (isteğe bağlı)" style="flex:1"></div>
-    <textarea id="not" maxlength="500" placeholder="Kısa not (geçmiş bir gün için gerekçe zorunlu)"></textarea>
+    <textarea id="not" maxlength="500" placeholder="Kısa not (başlamış ya da geçmiş saha işi için gerekçe zorunlu)"></textarea>
     <div class="dugmeler"><button class="ana" id="bildir">Bildir</button></div>
   </section>
   <section>
@@ -42,14 +42,32 @@
       b.addEventListener("click", () => { [$("bas").value, $("bit").value] = b.dataset.aralik.split("-"); });
     }
     $("kapat").addEventListener("click", kapat);
+    // Hazır aralıklar kişinin mesaisinden (personel kartı); yoksa 09:00–18:00. Öğle 13:00'te bölünür.
+    api("GET", "/agent/preferences").then((r) => {
+      const m = r.durum === 200 ? r.govde.crm.mesai : null;
+      if (!m?.baslangic || !m?.bitis || m.bitis <= m.baslangic) return;
+      const ogle = m.baslangic < "13:00" && "13:00" < m.bitis ? "13:00" : null;
+      const [tam, sabah, ogleden] = document.querySelectorAll("[data-aralik]");
+      tam.dataset.aralik = `${m.baslangic}-${m.bitis}`;
+      sabah.hidden = ogleden.hidden = !ogle;
+      if (ogle) {
+        sabah.dataset.aralik = `${m.baslangic}-${ogle}`;
+        ogleden.dataset.aralik = `${ogle}-${m.bitis}`;
+      }
+      [$("bas").value, $("bit").value] = [m.baslangic, m.bitis];
+    });
 
+    // Aynı bildirim çift tıkta ya da yeniden denemede ikinci kez açılmasın: kimlik başarıya kadar korunur.
+    let bildirimId = crypto.randomUUID();
     $("bildir").addEventListener("click", async () => {
       hata.textContent = "";
-      const govde = { islem: "BILDIR", id: crypto.randomUUID(), baslangic: yerelAn($("tarih").value, $("bas").value), bitis: yerelAn($("tarih").value, $("bit").value) };
+      const govde = { islem: "BILDIR", id: bildirimId, baslangic: yerelAn($("tarih").value, $("bas").value), bitis: yerelAn($("tarih").value, $("bit").value) };
       if ($("musteri").value.trim()) govde.crm_musteri_id = $("musteri").value.trim();
       if ($("not").value.trim()) govde.not_metni = $("not").value.trim();
+      $("bildir").disabled = true;
       const r = await api("POST", "/agent/field-days", govde);
-      if (r.durum === 200 || r.durum === 201) { $("not").value = ""; $("musteri").value = ""; yukle(); }
+      $("bildir").disabled = false;
+      if (r.durum === 200 || r.durum === 201) { $("not").value = ""; $("musteri").value = ""; bildirimId = crypto.randomUUID(); yukle(); }
       else hata.textContent = r.govde?.hata ?? t("Bildirim kaydedilemedi.");
     });
 

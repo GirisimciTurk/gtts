@@ -48,6 +48,7 @@ import { LATE_TOLERANCE_MS } from "../compute/exceptions.js";
 import { addDays, businessDayOf, zonedToUtc } from "../compute/tz.js";
 import { HttpError } from "../http-error.js";
 import { loadPreferences } from "../preferences.js";
+import { breakAllowance } from "../compute/break-allowance.js";
 import { correctionSelect, createCorrection, toCorrection, type CorrectionRow } from "../corrections.js";
 
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
@@ -216,13 +217,22 @@ const adOf = async (db: Db, id: string) =>
 export const agentAppRoutes = (db: Db, auth: AgentAuthOptions | null): FastifyPluginAsyncZod =>
   async (app) => {
     async function preferencesOf(me: string) {
-      const [crm] = await queryRows<{ ulke: string; saat_dilimi: string; ofis: string | null }>(
+      const [e] = await queryRows<{
+        ulke: string; saat_dilimi: string; ofis: string | null;
+        baslangic: string | null; bitis: string | null; gunler: number[]; esnek: boolean;
+      }>(
         db,
-        sql`SELECT e.ulke, e.saat_dilimi, o.ad AS ofis FROM employees e LEFT JOIN offices o ON o.id = e.office_id WHERE e.id = ${me}`,
+        sql`SELECT e.ulke, e.saat_dilimi, o.ad AS ofis, to_char(e.mesai_baslangic, 'HH24:MI') AS baslangic,
+                   to_char(e.mesai_bitis, 'HH24:MI') AS bitis, e.calisma_gunleri::int[] AS gunler, e.esnek_mesai AS esnek
+            FROM employees e LEFT JOIN offices o ON o.id = e.office_id WHERE e.id = ${me}`,
       );
-      if (!crm) throw new HttpError(404, "Çalışan bulunamadı");
-      const { kayitli, ...tercihler } = (await loadPreferences(db, [me])).get(me)!;
-      return { tercihler, kayitli, crm };
+      if (!e) throw new HttpError(404, "Çalışan bulunamadı");
+      const [{ kayitli, ...tercihler }, molaDk] = await Promise.all([
+        loadPreferences(db, [me]).then((m) => m.get(me)!),
+        breakAllowance(db, me, businessDayOf(new Date(), e.saat_dilimi)),
+      ]);
+      const { ulke, saat_dilimi, ofis, ...mesai } = e;
+      return { tercihler, kayitli, crm: { ulke, saat_dilimi, ofis, mesai: { ...mesai, mola_dk: molaDk } } };
     }
 
     app.addHook("preHandler", requireDevice(db, auth));

@@ -1,4 +1,6 @@
 :root { color-scheme: light dark; font-family: system-ui, sans-serif; font-size: 14px; }
+/* `hidden` özniteliği sınıfın display değerine (ör. .satir flex) yenilmesin: izin penceresinde üç satır birden görünüyordu. */
+[hidden] { display: none !important; }
 body { margin: 0; padding: 20px; line-height: 1.45; }
 h1 { font-size: 17px; margin: 0 0 4px; }
 .alt { color: GrayText; margin: 0 0 16px; }

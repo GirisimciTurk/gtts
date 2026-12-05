@@ -95,14 +95,50 @@ fn read_sz(root: HKEY, subkey: &[u16], name: &str) -> Option<String> {
     Some(String::from_utf16_lossy(&buf[..end])).filter(|v| !v.is_empty())
 }
 
+const SIMGE_AYARLARI: &str = "Control Panel\\NotifyIconSettings";
+
+/// Explorer'ın bildirim alanı simge anahtarlarının adları (sıfırla biten UTF-16); anahtar yoksa (Windows 10)
+/// `None`.
+fn icon_keys() -> Option<std::collections::HashSet<Vec<u16>>> {
+    let kok = wide(SIMGE_AYARLARI);
+    let mut hkey: HKEY = std::ptr::null_mut();
+    // SAFETY: tutamaç aşağıda kapatılır; ad sıfırla biten UTF-16 dizedir.
+    if unsafe { RegOpenKeyExW(HKEY_CURRENT_USER, kok.as_ptr(), 0, KEY_READ, &mut hkey) } != 0 {
+        return None;
+    }
+    let adlar = subkeys(hkey).collect();
+    // SAFETY: yukarıda açılan tutamaç.
+    unsafe { RegCloseKey(hkey) };
+    Some(adlar)
+}
+
+/// Açık bir kayıt anahtarının alt anahtar adları (sıfırla biten UTF-16).
+fn subkeys(hkey: HKEY) -> impl Iterator<Item = Vec<u16>> {
+    (0..).map_while(move |i| {
+        let mut ad = [0u16; 256];
+        let mut len = ad.len() as u32;
+        // SAFETY: `ad` `len` karakterlik tampondur; kullanılmayan çıktılar boş işaretçi.
+        let rc = unsafe {
+            RegEnumKeyExW(hkey, i, ad.as_mut_ptr(), &mut len, std::ptr::null(), std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut())
+        };
+        (rc == 0).then(|| ad[..len as usize].iter().copied().chain(std::iter::once(0)).collect())
+    })
+}
+
 /// Explorer her bildirim alanı simgesi için `HKCU\Control Panel\NotifyIconSettings` altında bir anahtar
 /// açar; `IsPromoted = 1` simgeyi görev çubuğunda gösterir, yoksa simge gizli alanda ("^") kalır ve kişi
 /// GTTS'in çalıştığını görmez. Değer hiç yoksa (kişi seçim yapmamış) 1 yazılır; kişi simgeyi sonradan
-/// gizlerse Windows 0 yazar ve ona dokunulmaz. Yalnızca ana simge: ipucu "GTTS" ile başlar (balon için
-/// açılan geçici simgenin ipucu yoktur). Simge bulunduysa `Some(true)`, henüz yoksa `Some(false)`;
-/// anahtarın kendisi yoksa (Windows 10: simgeler zaten görünür) `None`.
-fn promote_icon() -> Option<bool> {
-    let kok = wide("Control Panel\\NotifyIconSettings");
+/// gizlerse Windows 0 yazar ve ona dokunulmaz.
+///
+/// Hangi anahtar GTTS'in: Explorer yeni simgenin anahtarını hemen açar ama içine yalnızca simgenin
+/// görüntüsünü yazar; yolu (`ExecutablePath`) ve ipucunu dakikalar, hatta oturum sonra yazar (Windows 11'de
+/// görüldü). Bu yüzden iki yol: `once` (simge eklenmeden önceki anahtar adları) verilirse sonradan beliren,
+/// yolu henüz yazılmamış ya da GTTS tepsisi olan anahtar bizimdir (simge eklendikten hemen sonra bakılır);
+/// her zaman da yolu `gtts-tray.exe` ve ipucu "GTTS" ile başlayan anahtar (önceki oturumlardan).
+/// Simge bulunduysa `Some(true)`, henüz yoksa `Some(false)`; anahtarın kendisi yoksa (Windows 10: simgeler
+/// zaten görünür) `None`.
+fn promote_icon(once: Option<&std::collections::HashSet<Vec<u16>>>) -> Option<bool> {
+    let kok = wide(SIMGE_AYARLARI);
     let mut hkey: HKEY = std::ptr::null_mut();
     // SAFETY: tutamaç aşağıda kapatılır; ad sıfırla biten UTF-16 dizedir.
     if unsafe { RegOpenKeyExW(HKEY_CURRENT_USER, kok.as_ptr(), 0, KEY_READ | KEY_SET_VALUE, &mut hkey) } != 0 {
@@ -110,19 +146,11 @@ fn promote_icon() -> Option<bool> {
     }
     let deger = wide("IsPromoted");
     let mut bulundu = false;
-    for i in 0.. {
-        let mut ad = [0u16; 256];
-        let mut len = ad.len() as u32;
-        // SAFETY: `ad` `len` karakterlik tampondur; kullanılmayan çıktılar boş işaretçi.
-        let rc = unsafe {
-            RegEnumKeyExW(hkey, i, ad.as_mut_ptr(), &mut len, std::ptr::null(), std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut())
-        };
-        if rc != 0 {
-            break;
-        }
-        let alt: Vec<u16> = ad[..len as usize].iter().copied().chain(std::iter::once(0)).collect();
-        let bizim = read_sz(hkey, &alt, "ExecutablePath").is_some_and(|y| y.to_lowercase().ends_with("\\gtts-tray.exe"))
-            && read_sz(hkey, &alt, "InitialTooltip").is_some_and(|t| t.starts_with("GTTS"));
+    for alt in subkeys(hkey) {
+        let yol = read_sz(hkey, &alt, "ExecutablePath");
+        let tepsi = yol.as_deref().is_some_and(|y| y.to_lowercase().ends_with("\\gtts-tray.exe"));
+        let yeni = once.is_some_and(|o| !o.contains(&alt)) && (yol.is_none() || tepsi);
+        let bizim = yeni || (tepsi && read_sz(hkey, &alt, "InitialTooltip").is_some_and(|t| t.starts_with("GTTS")));
         if !bizim {
             continue;
         }
@@ -394,6 +422,7 @@ pub async fn spawn(cmd: mpsc::UnboundedSender<TrayCommand>) -> Option<Tray> {
             // SAFETY: PeekMessage bu iş parçacığının mesaj kuyruğunu oluşturur.
             unsafe { PeekMessageW(&mut msg, std::ptr::null_mut(), 0, 0, PM_NOREMOVE) };
             let (mut status, mut meeting_open) = (None::<Status>, false);
+            let once = icon_keys();
             let tray = match build(None, false) {
                 Ok(t) => t,
                 Err(e) => {
@@ -402,12 +431,21 @@ pub async fn spawn(cmd: mpsc::UnboundedSender<TrayCommand>) -> Option<Tray> {
                     return;
                 }
             };
-            // Explorer simgenin ayar anahtarını eklendikten sonra açar; bazen dakikalar sonra (ya da Explorer
-            // yeniden başlayınca). Bulunana kadar: ilk iki dakika 2 sn'de bir, sonra dakikada bir.
-            std::thread::spawn(|| {
+            // Yeni simgenin anahtarı eklendikten hemen sonra belirir: ilk dakika saniyede bir yeni anahtarlara
+            // bakılır. Bulunamazsa (anahtar önceki çalışmadan kalma) yol ve ipucuyla: iki dakika 2 sn'de bir,
+            // sonra dakikada bir (Explorer yolu geç yazar).
+            std::thread::spawn(move || {
                 let basla = std::time::Instant::now();
-                while promote_icon() == Some(false) {
-                    let bekle = if basla.elapsed().as_secs() < 120 { 2 } else { 60 };
+                loop {
+                    let ilk_dakika = basla.elapsed().as_secs() < 60;
+                    if promote_icon(once.as_ref().filter(|_| ilk_dakika)) != Some(false) {
+                        break;
+                    }
+                    let bekle = match basla.elapsed().as_secs() {
+                        0..60 => 1,
+                        60..180 => 2,
+                        _ => 60,
+                    };
                     std::thread::sleep(std::time::Duration::from_secs(bekle));
                 }
             });
