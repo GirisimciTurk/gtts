@@ -86,7 +86,8 @@ describe.skipIf(!url)("plan, rapor ve saha", () => {
       const put = (tarih: string, gorevler: string[]) => call(ali, "PUT", `/agent/day/${tarih}/plan`, { gorevler, not_metni: "Sabah notu" });
       expect((await put(addDays(bugun, -1), [task.kendi])).statusCode).toBe(400);
       expect((await put(bugun, [task.baska])).statusCode).toBe(400);
-      expect((await put(bugun, Array.from({ length: 6 }, () => randomUUID()))).statusCode).toBe(400);
+      expect((await put(bugun, [])).statusCode).toBe(400);
+      expect((await put(bugun, Array.from({ length: 101 }, () => randomUUID()))).statusCode).toBe(400);
 
       expect((await put(bugun, [task.kendi, task.atanan])).json().plan.gorevler.sort()).toEqual([task.kendi, task.atanan].sort());
       const again = (await put(bugun, [task.dunden])).json();
@@ -170,6 +171,23 @@ describe.skipIf(!url)("plan, rapor ve saha", () => {
       const liste = (await call(ali, "GET", "/agent/day/bugun/work")).json();
       expect(liste.isler).toHaveLength(3);
       expect(bul(liste, task.kendi).tamamlandi).toBe(true);
+    });
+
+    it("iş sayısında sınır yok: 8 maddelik plan kaydedilir, hepsi listede", async () => {
+      const ekler = Array.from({ length: 5 }, () => randomUUID());
+      for (const [n, t] of ekler.entries()) {
+        await pool.query(`INSERT INTO tasks (id, atanan_id, olusturan_id, baslik) VALUES ($1, $2, $2, $3)`, [t, id.ali, `Ek iş ${n + 1}`]);
+      }
+      try {
+        const gorevler = [task.kendi, task.atanan, task.dunden, ...ekler];
+        expect((await call(ali, "PUT", `/agent/day/${bugun}/plan`, { gorevler })).statusCode).toBe(200);
+        const liste = (await call(ali, "GET", "/agent/day/bugun/work")).json();
+        expect(liste.isler).toHaveLength(8);
+        expect(bul(liste, task.kendi).tamamlandi).toBe(true);
+      } finally {
+        await call(ali, "PUT", `/agent/day/${bugun}/plan`, { gorevler: [task.kendi, task.atanan, task.dunden] });
+        await pool.query(`UPDATE tasks SET durum = 'TAMAMLANDI' WHERE id = ANY($1::uuid[])`, [ekler]);
+      }
     });
 
     it("planda olmayan, başkasının, geçmiş ya da kapanmış günün işi işaretlenmez", async () => {

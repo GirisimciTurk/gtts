@@ -3651,7 +3651,7 @@
         }
       },
       "put": {
-        "summary": "Sabah planını yazar (1–5 görev, isteğe bağlı not); gün kapanana kadar değiştirilebilir",
+        "summary": "Sabah planını yazar (en az 1 iş, isteğe bağlı not); gün kapanana kadar değiştirilebilir",
         "tags": [
           "ajan"
         ],
@@ -3664,7 +3664,7 @@
                 "properties": {
                   "gorevler": {
                     "minItems": 1,
-                    "maxItems": 5,
+                    "maxItems": 100,
                     "type": "array",
                     "items": {
                       "type": "string",

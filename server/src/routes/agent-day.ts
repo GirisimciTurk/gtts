@@ -263,7 +263,7 @@ export const agentDayRoutes = (db: Db, auth: AgentAuthOptions | null): FastifyPl
       {
         schema: {
           tags: ["ajan"],
-          summary: "Sabah planını yazar (1–5 görev, isteğe bağlı not); gün kapanana kadar değiştirilebilir",
+          summary: "Sabah planını yazar (en az 1 iş, isteğe bağlı not); gün kapanana kadar değiştirilebilir",
           security,
           params: DayParams,
           body: PlanRequest,

@@ -78,9 +78,12 @@ export const WorkItemParams = DayParams.extend({ task_id: z.uuid() });
  */
 export const WorkItemUpdate = z.object({ tamamlandi: z.boolean() });
 
-/** PUT /agent/day/{tarih}/plan — 1–5 görev ve isteğe bağlı not. */
+/**
+ * PUT /agent/day/{tarih}/plan — en az 1 iş (üst sınır yok; 100 yalnızca yanlışlıkla gelen dev listelere
+ * karşı teknik sınır) ve isteğe bağlı not.
+ */
 export const PlanRequest = z.object({
-  gorevler: z.array(z.uuid()).min(1).max(5),
+  gorevler: z.array(z.uuid()).min(1).max(100),
   not_metni: z.string().max(500).optional(),
 });
 
