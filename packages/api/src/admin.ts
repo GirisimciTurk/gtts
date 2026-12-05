@@ -103,7 +103,11 @@ export const ReadinessItem = z.object({
   durum: z.enum(["TAMAM", "UYARI", "EKSIK"]),
   /** Ne eksik ve etkisi ne; TAMAM'da kısa durum. */
   mesaj: z.string(),
-  /** Etkilenenler: ofis kodu ("ofissiz" ofisi olmayanlar), ülke ve yıl; sayı varsa kaç kişi. */
+  /**
+   * Etkilenenler: ofis kodu ("ofissiz" ofisi olmayanlar), ülke ve yıl; sayı varsa kaç kişi. TATIL_TAKVIMI'nde
+   * "TR 2026" onaylanmamış takvim, "TR 2028 dini bayramlar" dini bayram tarihleri hazır gelmeyen ve İK'nın da
+   * girmediği yıl.
+   */
   hedefler: z.array(z.object({ ad: z.string(), sayi: z.number().int().nullable() })),
 });
 export type ReadinessItem = z.infer<typeof ReadinessItem>;
