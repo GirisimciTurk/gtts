@@ -8,6 +8,7 @@ import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
 import {
   AccessLogResponse,
   AccountResponse,
+  DayParams,
   ErrorResponse,
   LeaveBalanceResponse,
   MyDayParams,
@@ -15,6 +16,9 @@ import {
   MyWeekQuery,
   MyWeekResponse,
   PersonalDataExport,
+  WorkItemParams,
+  WorkItemUpdate,
+  WorkResponse,
   type CorrectionChange,
   type DaySummary,
   type TimelineEntry,
@@ -23,6 +27,7 @@ import { queryRows, withViewer, type Db } from "../db/client.js";
 import { requireUser, type UserAuthOptions } from "../auth/user-token.js";
 import { accountOf, requestIp } from "../account.js";
 import { personalData } from "../personal-data.js";
+import { loadWork, setWorkDone, workDate } from "../daily-work.js";
 import { audit } from "../audit.js";
 import type { DayTotals, TimeEntry } from "../compute/day.js";
 import { computeEmployeeDay, loadEmployee, type EmployeeRow } from "../compute/recompute.js";
@@ -176,6 +181,46 @@ async function daySummary(
 export const meRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPluginAsyncZod =>
   async (app) => {
     app.addHook("preHandler", requireUser(db, auth));
+
+    // Günlük işlerim (panel, mobil): masaüstündeki listenin aynısı (daily-work.ts).
+    const workErrors = { 400: ErrorResponse, 401: ErrorResponse, 403: ErrorResponse, 404: ErrorResponse, 409: ErrorResponse };
+    app.get(
+      "/me/day/:tarih/work",
+      {
+        schema: {
+          tags: ["benim günüm"],
+          security: [{ crmKullanici: [] }],
+          summary: "Günlük işlerim: bugünün planındaki işler ve yapıldı işaretleri",
+          params: DayParams,
+          response: { 200: WorkResponse, ...workErrors },
+        },
+      },
+      async (req) => {
+        const emp = (await loadEmployee(db, req.authUser!.employeeId))!;
+        return loadWork(db, emp, workDate(emp, req.params.tarih, new Date()));
+      },
+    );
+
+    app.put(
+      "/me/day/:tarih/work/:task_id",
+      {
+        schema: {
+          tags: ["benim günüm"],
+          security: [{ crmKullanici: [] }],
+          summary: "İşi yapıldı işaretler ya da işareti kaldırır (yalnızca bugün, gün kapanmadan)",
+          params: WorkItemParams,
+          body: WorkItemUpdate,
+          response: { 200: WorkResponse, ...workErrors },
+        },
+      },
+      async (req) => {
+        const emp = (await loadEmployee(db, req.authUser!.employeeId))!;
+        const now = new Date();
+        const tarih = workDate(emp, req.params.tarih, now);
+        await setWorkDone(db, emp, tarih, req.params.task_id, req.body.tamamlandi, now);
+        return loadWork(db, emp, tarih);
+      },
+    );
 
     app.get(
       "/me/day/:tarih",

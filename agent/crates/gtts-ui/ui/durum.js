@@ -108,7 +108,63 @@ async function yenileBugun() {
       : [el("div", { class: "bos" }, t("Bugün planlı toplantı yok."))]),
   );
 
+  await isleriYukle();
   $("guncelleme").textContent = t("Son güncelleme {s}", { s: saatMetni(new Date().toISOString()) });
+}
+
+// ───────────── Günlük işlerim ─────────────
+// Sabah planındaki işler madde madde (yöneticinin atadıkları önce). Yapılan iş tıklanınca hemen
+// işaretlenir: sunucu göreve ve akşam raporuna yazar; gün kapanana kadar geri alınabilir.
+
+let isIstekleri = 0; // işaretleme sürerken 30 sn'lik yenileme listeyi eski hâliyle çizmesin
+
+async function isleriYukle() {
+  const r = await api("GET", "/agent/day/bugun/work");
+  if (isIstekleri) return;
+  if (r.durum === 0 && $("isler").childElementCount) return; // çevrimdışı: son liste kalsın
+  isleriCiz(r);
+}
+
+function isleriCiz(r) {
+  const liste = $("isler");
+  const w = r.durum === 200 ? r.govde : null;
+  $("is-sayac").hidden = !w?.isler.length;
+  $("is-ekle").hidden = !w?.plan_girildi || w.gun_kapali;
+  if (!w) return liste.replaceChildren(el("div", { class: "bos" }, hata(r, "İşler alınamadı.")));
+  if (!w.plan_girildi) {
+    const b = el("button", { class: "ana" }, "İşlerimi gir");
+    b.addEventListener("click", () => sonuc({ ac: "plan" }));
+    return liste.replaceChildren(el("div", { class: "bos" }, t("Bugünkü işlerini sabah planında madde madde gir; burada yaptıkça işaretlersin."), el("br"), b));
+  }
+  const yapilan = w.isler.filter((i) => i.tamamlandi).length;
+  $("is-sayac").textContent = t("{a}/{b} yapıldı", { a: yapilan, b: w.isler.length });
+  liste.replaceChildren(...w.isler.map((i) => {
+    const kutu = el("input", { type: "checkbox", checked: i.tamamlandi, disabled: w.gun_kapali });
+    kutu.addEventListener("change", () => isaretle(i, kutu));
+    return el("label", { class: i.tamamlandi ? "satir yapildi" : "satir", title: i.tamamlanma_zamani ? t("{s} yapıldı", { s: saatMetni(i.tamamlanma_zamani) }) : null },
+      kutu,
+      el("span", { class: "baslik" }, i.baslik),
+      i.atandi ? el("span", { class: "etiket" }, t("{ad} atadı", { ad: i.atayan?.ad_soyad ?? t("Yönetici") })) : null);
+  }));
+  if (w.gun_kapali) liste.append(el("div", { class: "bos" }, t("Gün kapandı; işaretler değişmez.")));
+}
+
+async function isaretle(is, kutu) {
+  const satir = kutu.closest(".satir");
+  satir.classList.toggle("yapildi", kutu.checked); // hemen görünsün; sunucu yanıtıyla yeniden çizilir
+  kutu.disabled = true;
+  isIstekleri++;
+  const r = await api("PUT", `/agent/day/bugun/work/${is.task_id}`, { tamamlandi: kutu.checked });
+  isIstekleri--;
+  if (r.durum === 200) {
+    $("hata").textContent = "";
+    if (!isIstekleri) isleriCiz(r);
+    return;
+  }
+  kutu.checked = !kutu.checked;
+  satir.classList.toggle("yapildi", kutu.checked);
+  kutu.disabled = false;
+  $("hata").textContent = hata(r, "İş işaretlenemedi.");
 }
 
 // ───────────── Bildirim çanı ─────────────

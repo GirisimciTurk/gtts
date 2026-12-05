@@ -21,6 +21,7 @@ describe.skipIf(!url)("plan, rapor ve saha", () => {
   let app: Awaited<ReturnType<typeof buildApp>>;
   let ali: RegisteredDevice;
   let ayse: RegisteredDevice;
+  let auth: Awaited<ReturnType<typeof createTestAuth>>;
   const id = { ali: randomUUID(), ayse: randomUUID(), mudur: randomUUID() };
   const task = { kendi: randomUUID(), atanan: randomUUID(), dunden: randomUUID(), baska: randomUUID() };
   const bugun = businessDayOf(new Date(), TZ);
@@ -50,7 +51,7 @@ describe.skipIf(!url)("plan, rapor ve saha", () => {
          ($4, $7, $7, 'Ayşenin görevi', now())`,
       [task.kendi, task.atanan, task.dunden, task.baska, id.ali, id.mudur, id.ayse],
     );
-    const auth = await createTestAuth();
+    auth = await createTestAuth();
     app = await buildApp(createDb(pool), { logger: false }, { userAuth: auth.userAuth, agentAuth: auth.agentAuth });
     ali = await registerDevice(app, auth, "CRM-1");
     ayse = await registerDevice(app, auth, "CRM-2");
@@ -107,6 +108,86 @@ describe.skipIf(!url)("plan, rapor ve saha", () => {
       await pool.query(`UPDATE employees SET gunluk_mola_dk = 45 WHERE id = $1`, [id.ali]);
       expect((await call(ali, "GET", "/agent/day/bugun/summary")).json().mola_hakki_sn).toBe(45 * 60);
       await pool.query(`UPDATE employees SET gunluk_mola_dk = NULL WHERE id = $1`, [id.ali]);
+    });
+  });
+
+  describe("günlük işlerim", () => {
+    type Is = { task_id: string; tamamlandi: boolean; tamamlanma_zamani: string | null };
+    let token: string;
+    const panel = (method: "GET" | "PUT", path: string, payload?: object) =>
+      app.inject({ method, url: `/api/v1${path}`, headers: { authorization: `Bearer ${token}` }, ...(payload ? { payload } : {}) });
+    const durum = async (taskId: string) => (await pool.query(`SELECT durum FROM tasks WHERE id = $1`, [taskId])).rows[0].durum;
+    const bul = (body: { isler: Is[] }, taskId: string) => body.isler.find((i) => i.task_id === taskId)!;
+
+    beforeAll(async () => {
+      token = await auth.userToken("CRM-1");
+    });
+    afterAll(async () => {
+      // Sonraki testler görevleri açık bekler.
+      await pool.query(`UPDATE tasks SET durum = 'ACIK' WHERE id = ANY($1::uuid[])`, [[task.kendi, task.atanan, task.dunden]]);
+      await call(ali, "PUT", `/agent/day/${bugun}/plan`, { gorevler: [task.dunden], not_metni: "Sabah notu" });
+    });
+
+    it("plan maddeleri sırayla gelir; masaüstünden tiklenir, panelden geri alınır", async () => {
+      expect((await call(ali, "PUT", `/agent/day/${bugun}/plan`, { gorevler: [task.kendi, task.atanan] })).statusCode).toBe(200);
+      const liste = await call(ali, "GET", "/agent/day/bugun/work");
+      expect(liste.statusCode).toBe(200);
+      expect(liste.json()).toMatchObject({ tarih: bugun, plan_girildi: true, gun_kapali: false });
+      // Yöneticinin atadığı önce.
+      expect(liste.json().isler.map((i: Is) => i.task_id)).toEqual([task.atanan, task.kendi]);
+      expect(liste.json().isler[0]).toMatchObject({
+        baslik: "Yöneticinin atadığı",
+        atandi: true,
+        atayan: { employee_id: id.mudur, ad_soyad: "Mehmet Yılmaz" },
+        tamamlandi: false,
+        tamamlanma_zamani: null,
+      });
+
+      const tik = await call(ali, "PUT", `/agent/day/bugun/work/${task.kendi}`, { tamamlandi: true });
+      expect(tik.statusCode).toBe(200);
+      expect(bul(tik.json(), task.kendi).tamamlandi).toBe(true);
+      expect(bul(tik.json(), task.kendi).tamamlanma_zamani).not.toBeNull();
+      expect(await durum(task.kendi)).toBe("TAMAMLANDI");
+
+      // Panel aynı listeyi görür ve işareti kaldırabilir.
+      const p = await panel("GET", "/me/day/bugun/work");
+      expect(p.statusCode).toBe(200);
+      expect(p.json()).toEqual(tik.json());
+      const geri = await panel("PUT", `/me/day/${bugun}/work/${task.kendi}`, { tamamlandi: false });
+      expect(geri.statusCode).toBe(200);
+      expect(bul(geri.json(), task.kendi)).toMatchObject({ tamamlandi: false, tamamlanma_zamani: null });
+      expect(await durum(task.kendi)).toBe("ACIK");
+    });
+
+    it("plan yeniden kaydedilince işaret korunur; plan penceresinde yapıldı olarak görünür", async () => {
+      await call(ali, "PUT", `/agent/day/bugun/work/${task.kendi}`, { tamamlandi: true });
+      const plan = (await call(ali, "GET", "/agent/day/bugun/plan")).json();
+      expect(plan.aday_gorevler.find((g: { id: string }) => g.id === task.kendi)).toMatchObject({ bugun_tamamlandi: true });
+      expect(plan.aday_gorevler.find((g: { id: string }) => g.id === task.atanan)).toMatchObject({ bugun_tamamlandi: false });
+
+      const kayit = await call(ali, "PUT", `/agent/day/${bugun}/plan`, { gorevler: [task.kendi, task.atanan, task.dunden] });
+      expect(kayit.statusCode).toBe(200);
+      const liste = (await call(ali, "GET", "/agent/day/bugun/work")).json();
+      expect(liste.isler).toHaveLength(3);
+      expect(bul(liste, task.kendi).tamamlandi).toBe(true);
+    });
+
+    it("planda olmayan, başkasının, geçmiş ya da kapanmış günün işi işaretlenmez", async () => {
+      const put = (d: RegisteredDevice, tarih: string, taskId: string) => call(d, "PUT", `/agent/day/${tarih}/work/${taskId}`, { tamamlandi: true });
+      expect((await put(ali, "bugun", task.baska)).statusCode).toBe(404);
+      expect((await put(ayse, "bugun", task.kendi)).statusCode).toBe(404);
+      expect((await put(ali, addDays(bugun, -1), task.atanan)).statusCode).toBe(400);
+      expect((await call(ali, "GET", `/agent/day/${addDays(bugun, 1)}/work`)).statusCode).toBe(400);
+      expect((await call(ayse, "GET", "/agent/day/bugun/work")).json()).toMatchObject({ plan_girildi: false, isler: [] });
+
+      await pool.query(`UPDATE daily_plans SET onaylandi = true WHERE employee_id = $1 AND is_gunu = $2`, [id.ali, bugun]);
+      try {
+        expect((await put(ali, "bugun", task.atanan)).statusCode).toBe(409);
+        expect((await call(ali, "GET", "/agent/day/bugun/work")).json().gun_kapali).toBe(true);
+      } finally {
+        await pool.query(`UPDATE daily_plans SET onaylandi = false WHERE employee_id = $1 AND is_gunu = $2`, [id.ali, bugun]);
+      }
+      expect(await durum(task.atanan)).toBe("ACIK");
     });
   });
 

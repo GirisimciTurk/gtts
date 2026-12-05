@@ -22,6 +22,9 @@ import {
   PlanResponse,
   ReportResponse,
   StartResponse,
+  WorkItemParams,
+  WorkItemUpdate,
+  WorkResponse,
   type PlanResponse as Plan,
   type ReportResponse as Report,
 } from "@gtts/api";
@@ -36,6 +39,7 @@ import type { TimeEntry } from "../compute/day.js";
 import { HttpError } from "../http-error.js";
 import { listOwnFieldDays, submitFieldDay } from "../field-days.js";
 import { currentDay } from "./me.js";
+import { loadWork, setWorkDone } from "../daily-work.js";
 
 /** Bu saate kadar plan girilmemişse gün "plan yok" sayılır (çalışanın yerel saati). */
 export const PLAN_DEADLINE_LOCAL = "11:00";
@@ -111,9 +115,17 @@ async function buildPlan(db: Db, emp: EmployeeRow, tarih: string, now: Date): Pr
   );
   const open = (await queryRows<TaskRow>(db, taskQuery(sql`t.atanan_id = ${emp.id} AND t.durum = 'ACIK'`))).map(toTask);
   const rank = (t: (typeof open)[number]) => (t.atandi && !planned.has(t.id) ? 0 : leftover.has(t.id) ? 1 : 2);
-  const aday = open
-    .sort((a, b) => rank(a) - rank(b) || b.olusturma_zamani.localeCompare(a.olusturma_zamani))
-    .map((t) => ({ ...t, dunden_kalan: leftover.has(t.id) }));
+  // Bugünün planında gün içinde "yapıldı" işaretlenen işler de listede kalır (plan yeniden kaydedilince düşmesin).
+  const todayIds = items.filter((i) => i.planli).map((i) => i.task_id);
+  const doneToday = (
+    await queryRows<TaskRow>(db, taskQuery(sql`t.atanan_id = ${emp.id} AND t.durum = 'TAMAMLANDI' AND t.id = ANY(${sql.param(todayIds)}::uuid[])`))
+  ).map(toTask);
+  const aday = [
+    ...open
+      .sort((a, b) => rank(a) - rank(b) || b.olusturma_zamani.localeCompare(a.olusturma_zamani))
+      .map((t) => ({ ...t, dunden_kalan: leftover.has(t.id), bugun_tamamlandi: false })),
+    ...doneToday.map((t) => ({ ...t, dunden_kalan: false, bugun_tamamlandi: true })),
+  ];
 
   const toplantilar = await queryRows<{ baslangic: Date; bitis: Date | null }>(
     db,
@@ -264,9 +276,13 @@ export const agentDayRoutes = (db: Db, auth: AgentAuthOptions | null): FastifyPl
         const tarih = resolveDate(emp, req.params.tarih, now);
         if (tarih !== businessDayOf(now, emp.saatDilimi)) throw new HttpError(400, "Plan yalnızca bugün için girilir");
         const gorevler = [...new Set(req.body.gorevler)];
+        // Açık görevler ya da bugünün planında olup gün içinde yapıldı işaretlenenler.
         const own = await queryRows<{ id: string }>(
           db,
-          sql`SELECT id FROM tasks WHERE id = ANY(${sql.param(gorevler)}::uuid[]) AND atanan_id = ${emp.id} AND durum = 'ACIK'`,
+          sql`SELECT t.id FROM tasks t WHERE t.id = ANY(${sql.param(gorevler)}::uuid[]) AND t.atanan_id = ${emp.id}
+                AND (t.durum = 'ACIK' OR EXISTS (
+                  SELECT 1 FROM daily_plan_items i JOIN daily_plans p ON p.id = i.plan_id
+                  WHERE i.task_id = t.id AND i.planli AND p.employee_id = ${emp.id} AND p.is_gunu = ${tarih}::date))`,
         );
         if (own.length !== gorevler.length) throw new HttpError(400, "Plan yalnızca size atanmış açık görevlerden oluşur");
 
@@ -280,7 +296,9 @@ export const agentDayRoutes = (db: Db, auth: AgentAuthOptions | null): FastifyPl
           if (plan.onaylandi) throw new HttpError(409, "Gün kapatıldı; plan değiştirilemez");
           await tx.execute(sql`
             UPDATE daily_plans SET plan_notu = ${req.body.not_metni ?? null}, plan_zamani = now() WHERE id = ${plan.id}`);
-          await tx.execute(sql`DELETE FROM daily_plan_items WHERE plan_id = ${plan.id} AND planli`);
+          // Plandan çıkarılanlar silinir; kalanların gün içindeki "yapıldı" işareti korunur.
+          await tx.execute(sql`
+            DELETE FROM daily_plan_items WHERE plan_id = ${plan.id} AND planli AND NOT (task_id = ANY(${sql.param(gorevler)}::uuid[]))`);
           for (const taskId of gorevler) {
             await tx.execute(sql`
               INSERT INTO daily_plan_items (plan_id, task_id, planli) VALUES (${plan.id}, ${taskId}, true)
@@ -288,6 +306,45 @@ export const agentDayRoutes = (db: Db, auth: AgentAuthOptions | null): FastifyPl
           }
         });
         return buildPlan(db, emp, tarih, now);
+      },
+    );
+
+    app.get(
+      "/agent/day/:tarih/work",
+      {
+        schema: {
+          tags: ["ajan"],
+          summary: "Günlük işlerim: bugünün planındaki işler ve yapıldı işaretleri",
+          security,
+          params: DayParams,
+          response: { 200: WorkResponse, ...errors },
+        },
+      },
+      async (req) => {
+        const emp = await employee(req.authDevice!.employeeId);
+        return loadWork(db, emp, resolveDate(emp, req.params.tarih, new Date()));
+      },
+    );
+
+    app.put(
+      "/agent/day/:tarih/work/:task_id",
+      {
+        schema: {
+          tags: ["ajan"],
+          summary: "İşi yapıldı işaretler ya da işareti kaldırır (yalnızca bugün, gün kapanmadan)",
+          description: "İşaret plan kalemine ve göreve yazılır: akşam raporunda \"Tamamlandı\" hazır gelir, görev tamamlanmış sayılır.",
+          security,
+          params: WorkItemParams,
+          body: WorkItemUpdate,
+          response: { 200: WorkResponse, ...errors },
+        },
+      },
+      async (req) => {
+        const emp = await employee(req.authDevice!.employeeId);
+        const now = new Date();
+        const tarih = resolveDate(emp, req.params.tarih, now);
+        await setWorkDone(db, emp, tarih, req.params.task_id, req.body.tamamlandi, now);
+        return loadWork(db, emp, tarih);
       },
     );
 
@@ -375,6 +432,13 @@ export const agentDayRoutes = (db: Db, auth: AgentAuthOptions | null): FastifyPl
           if (done.length > 0) {
             await tx.execute(sql`
               UPDATE tasks SET durum = 'TAMAMLANDI' WHERE id = ANY(${sql.param(done)}::uuid[]) AND atanan_id = ${emp.id}`);
+          }
+          // Gün içinde yapıldı işaretlenip raporda "devam" ya da "bloke" seçilen iş yeniden açılır.
+          const notDone = body.durumlar.filter((d) => d.durum !== "TAMAMLANDI").map((d) => d.task_id);
+          if (notDone.length > 0) {
+            await tx.execute(sql`
+              UPDATE tasks SET durum = 'ACIK'
+              WHERE id = ANY(${sql.param(notDone)}::uuid[]) AND atanan_id = ${emp.id} AND durum = 'TAMAMLANDI'`);
           }
           for (const a of body.dagitimlar) {
             await tx.execute(sql`

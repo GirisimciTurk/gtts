@@ -38,6 +38,11 @@ footer .hata { margin: 0; min-height: 0; }
 .degerler dt { color: GrayText; }
 .degerler dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
 .plan-uyari { margin-top: 14px; padding: 10px; border-radius: 8px; background: color-mix(in srgb, var(--sari) 12%, Canvas); font-size: 12px; display: grid; gap: 8px; }
+.isler .satir { cursor: pointer; font-size: 13px; }
+.isler .satir input { margin: 0; width: 16px; height: 16px; flex: none; }
+.isler .satir.yapildi .baslik { text-decoration: line-through; color: GrayText; }
+.isler .satir.yapildi { background: color-mix(in srgb, var(--yesil) 6%, Canvas); }
+.isler .bos button { margin-top: 6px; font-style: normal; }
 .kisayollar { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
 .kisayollar button { text-align: left; padding: 7px 10px; }
 .bildirim { font-size: 12px; padding: 5px 8px; border-left: 3px solid var(--mavi); background: color-mix(in srgb, var(--mavi) 6%, Canvas); border-radius: 0 6px 6px 0; }

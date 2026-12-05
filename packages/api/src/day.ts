@@ -26,7 +26,13 @@ export const PlanResponse = z.object({
     })
     .nullable(),
   /** Seçilebilecek açık görevler: yöneticinin yeni atadıkları ve dünden yarım kalanlar en üstte. */
-  aday_gorevler: z.array(AgentTask.extend({ dunden_kalan: z.boolean() })),
+  aday_gorevler: z.array(
+    AgentTask.extend({
+      dunden_kalan: z.boolean(),
+      /** Bugünün planında ve gün içinde "yapıldı" işaretlendi (Günlük işlerim); planda kalır. */
+      bugun_tamamlandi: z.boolean(),
+    }),
+  ),
   /** Bugünkü toplantılar (yalnızca saat ve süre). */
   toplantilar: z.array(Range.extend({ bitis: Timestamp.nullable() })),
   /** Önceki raporun "Yarın için not" alanı. */
@@ -39,6 +45,38 @@ export const PlanResponse = z.object({
   gun_kapali: z.boolean(),
 });
 export type PlanResponse = z.infer<typeof PlanResponse>;
+
+/**
+ * Günlük işlerim: bugünün sabah planındaki işler madde madde (masaüstü ana penceresi, panelde Bugünüm).
+ * GET /agent/day/{tarih}/work, GET /me/day/{tarih}/work.
+ */
+export const WorkItem = z.object({
+  task_id: z.uuid(),
+  baslik: z.string(),
+  /** Yöneticinin atadığı iş. */
+  atandi: z.boolean(),
+  atayan: z.object({ employee_id: z.uuid(), ad_soyad: z.string().nullable() }).nullable(),
+  tamamlandi: z.boolean(),
+  tamamlanma_zamani: Timestamp.nullable(),
+});
+export const WorkResponse = z.object({
+  tarih: z.iso.date(),
+  /** Sabah planı girildi mi; girilmediyse liste boştur. */
+  plan_girildi: z.boolean(),
+  /** Gün akşam raporuyla kapatıldı; işaretler değişmez. */
+  gun_kapali: z.boolean(),
+  isler: z.array(WorkItem),
+});
+export type WorkResponse = z.infer<typeof WorkResponse>;
+
+export const WorkItemParams = DayParams.extend({ task_id: z.uuid() });
+
+/**
+ * PUT …/work/{task_id} — iş yapıldı (ya da geri alındı). Plan kalemine ve göreve yazılır: akşam raporunda
+ * "Tamamlandı" hazır gelir, yöneticinin Görevler ekranında tamamlandı görünür. Yalnızca bugün, gün
+ * kapanmadan.
+ */
+export const WorkItemUpdate = z.object({ tamamlandi: z.boolean() });
 
 /** PUT /agent/day/{tarih}/plan — 1–5 görev ve isteğe bağlı not. */
 export const PlanRequest = z.object({

@@ -196,6 +196,23 @@ panel me/export | jq -e '(.bolumler[] | select(.ad == "sorun_bildirimleri") | .s
     || hata "Verilerimi indir eksik"
 echo "    cihazlar, sorun bildirimleri, sağlık, verilerim: tamam"
 
+adim "günlük işlerim"
+# Sabah planına madde madde iş girilir; masaüstünde tiklenen iş panelde de yapıldı görünür, panelden geri alınır.
+is_id="$(python3 -c 'import uuid; print(uuid.uuid4())')"
+tepsi api POST /agent/tasks "$(jq -n --arg i "$is_id" '{id: $i, baslik: "Gece testi: teklifi gönder"}')" \
+    | jq -e '.durum == 200 or .durum == 201' >/dev/null || hata "iş eklenemedi"
+tepsi api PUT /agent/day/bugun/plan "$(jq -n --arg i "$is_id" '{gorevler: [$i]}')" | jq -e '.durum == 200' >/dev/null \
+    || hata "sabah planı kaydedilemedi"
+tepsi api PUT "/agent/day/bugun/work/$is_id" '{"tamamlandi":true}' \
+    | jq -e --arg i "$is_id" '.durum == 200 and (.govde.isler | map(select(.task_id == $i and .tamamlandi)) | length == 1)' >/dev/null \
+    || hata "masaüstünden iş işaretlenemedi"
+panel me/day/bugun/work | jq -e --arg i "$is_id" '.plan_girildi and (.isler | map(select(.task_id == $i and .tamamlandi)) | length == 1)' >/dev/null \
+    || hata "panelde iş yapıldı görünmüyor"
+panel_yaz PUT "me/day/bugun/work/$is_id" '{"tamamlandi":false}' \
+    | jq -e --arg i "$is_id" '.isler | map(select(.task_id == $i and (.tamamlandi | not))) | length == 1' >/dev/null \
+    || hata "panelden işaret geri alınamadı"
+echo "    plan, masaüstünden tik, panelde görme ve geri alma: tamam"
+
 adim "kişiye özel şifre"
 # giris <e-posta> <şifre> <çerez dosyası> → HTTP durum kodu
 giris() {

@@ -1,10 +1,10 @@
-import type { AccessLogResponse as AccessLogSchema, MyDayResponse, MyWeekResponse } from "@gtts/api";
+import type { AccessLogResponse as AccessLogSchema, MyDayResponse, MyWeekResponse, WorkResponse } from "@gtts/api";
 import type { z } from "zod";
-import { Clock3, PencilLine } from "lucide-react";
+import { CheckCircle2, Clock3, PencilLine } from "lucide-react";
 import { useState } from "react";
-import { useApi } from "../api";
+import { ApiError, send, useApi } from "../api";
 import { DayTimeline, WeekChart } from "../components/charts";
-import { Async, Badge, Button, Card, DateNav, Drawer, Empty, Meter, PageHeader, RefreshButton, Skeleton, Stat, Table, Td } from "../components/ui";
+import { Async, Badge, Button, Card, DateNav, Drawer, Empty, Meter, Notice, PageHeader, RefreshButton, Skeleton, Stat, Table, Td } from "../components/ui";
 import { CorrectionForm, DUZELTME_TURU } from "./correction";
 import { bugun, GUN_DURUMU, oran, saat, sure, tarihKisa, zamanDamgasi } from "../format";
 
@@ -18,6 +18,69 @@ function StatsSkeleton() {
       </div>
       <Skeleton className="h-72" />
     </div>
+  );
+}
+
+/**
+ * Günlük işlerim: sabah planındaki işler madde madde (yöneticinin atadıkları önce). Bugün, gün kapanmadan
+ * işaretlenir; işaret göreve ve akşam raporuna yazılır. Geçmiş günler salt okunur.
+ */
+function DailyWork({ tarih }: { tarih: string }) {
+  const state = useApi<WorkResponse>(`me/day/${tarih}/work`);
+  const [son, setSon] = useState<WorkResponse | null>(null);
+  const [bekleyen, setBekleyen] = useState<string | null>(null);
+  const [hata, setHata] = useState<string | null>(null);
+  const w = son ?? state.data;
+  if (!w) return null;
+  const degisir = tarih === bugun() && !w.gun_kapali;
+  const yapilan = w.isler.filter((i) => i.tamamlandi).length;
+
+  async function isaretle(taskId: string, tamamlandi: boolean) {
+    setBekleyen(taskId);
+    setHata(null);
+    try {
+      setSon(await send<WorkResponse>("PUT", `me/day/${tarih}/work/${taskId}`, { tamamlandi }));
+    } catch (e) {
+      setHata(e instanceof ApiError ? e.message : String(e));
+    } finally {
+      setBekleyen(null);
+    }
+  }
+
+  return (
+    <Card title="Günlük işlerim" action={w.isler.length > 0 && <Badge tone={yapilan === w.isler.length ? "good" : "neutral"}>{yapilan}/{w.isler.length} yapıldı</Badge>}>
+      {!w.plan_girildi ? (
+        <Empty title="Bu gün için iş girilmemiş">İşler sabah, masaüstü uygulamasının plan ekranında madde madde girilir; burada yaptıkça işaretlenir.</Empty>
+      ) : (
+        <ul className="divide-y divide-hairline">
+          {w.isler.map((i) => (
+            <li key={i.task_id}>
+              <label className={`flex items-center gap-3 px-5 py-2.5 text-sm ${degisir ? "cursor-pointer hover:bg-ink/3" : ""}`}>
+                <input
+                  type="checkbox"
+                  className="h-4 w-4"
+                  checked={i.tamamlandi}
+                  disabled={!degisir || bekleyen !== null}
+                  onChange={(e) => void isaretle(i.task_id, e.target.checked)}
+                />
+                <span className={`flex-1 ${i.tamamlandi ? "text-ink-2 line-through" : ""}`}>{i.baslik}</span>
+                {i.atandi && <Badge tone="info">{i.atayan?.ad_soyad ?? "Yönetici"} atadı</Badge>}
+                {i.tamamlandi && i.tamamlanma_zamani && (
+                  <span className="inline-flex items-center gap-1 text-xs text-ink-2">
+                    <CheckCircle2 size={13} /> {saat(i.tamamlanma_zamani)}
+                  </span>
+                )}
+              </label>
+            </li>
+          ))}
+        </ul>
+      )}
+      {(hata || w.gun_kapali) && (
+        <div className="px-5 pb-3">
+          {hata ? <Notice tone="critical">{hata}</Notice> : <div className="pt-2 text-xs text-ink-2">Gün kapandı; işaretler değişmez.</div>}
+        </div>
+      )}
+    </Card>
   );
 }
 
@@ -97,6 +160,7 @@ export function MyDayPage() {
                   tone={o.aciklanmamis_sn > 3600 ? "warning" : undefined}
                 />
               </div>
+              <DailyWork key={tarih} tarih={tarih} />
               <Card title="Günün akışı">
                 {d.zaman_cizelgesi.length === 0 ? (
                   <Empty title="Bu gün için kayıt yok">Ajan olay gönderdikçe zaman çizelgesi burada oluşur.</Empty>

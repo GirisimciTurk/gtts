@@ -19,6 +19,7 @@ h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: G
 .satir { display: flex; gap: 8px; align-items: center; padding: 6px 8px; border: 1px solid color-mix(in srgb, CanvasText 12%, transparent); border-radius: 6px; }
 .satir .baslik { flex: 1; }
 .etiket { font-size: 11px; padding: 1px 6px; border-radius: 10px; background: color-mix(in srgb, #2563eb 14%, Canvas); color: #1d4ed8; white-space: nowrap; }
+.etiket.gri { background: color-mix(in srgb, CanvasText 6%, Canvas); color: GrayText; }
 .etiket.uyari { background: color-mix(in srgb, #d97706 16%, Canvas); color: #92400e; }
 .bilgi { padding: 8px 10px; border-radius: 6px; background: color-mix(in srgb, #d97706 12%, Canvas); margin-bottom: 12px; display: flex; gap: 8px; align-items: center; justify-content: space-between; }
 .sure { color: GrayText; white-space: nowrap; font-variant-numeric: tabular-nums; }

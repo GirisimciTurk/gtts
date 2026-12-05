@@ -14,7 +14,9 @@
     import { pencereVerisi, kapat, ertele, api, saatMetni, tarihMetni, el, t } from "./ortak.js";
 
     // Şartname v2 → Sabah planı: 1–5 görev, isteğe bağlı not (≤500), toplantılar salt okunur,
-    // dünkü "yarın için not", ertele (30 dk) bir kez.
+    // dünkü "yarın için not", ertele (30 dk) bir kez. Plan henüz girilmediyse yöneticinin atadığı işler
+    // işaretli gelir; kişi kendi işlerini tek tek ekler. Seçilenler gün boyu ana penceredeki "Günlük
+    // işlerim" listesinde madde madde durur, yapılanlar orada işaretlenir (burada "yapıldı" görünür).
     const veri = (await pencereVerisi()) ?? {};
     const tarih = new URLSearchParams(location.search).get("tarih") ?? veri.tarih ?? "bugun";
     const icerik = document.getElementById("icerik");
@@ -37,7 +39,7 @@
           el("div", { class: "dugmeler" }, el("button", { onclick: kapat }, "Kapat")));
         return;
       }
-      const secili = new Set(p.plan?.gorevler ?? []);
+      const secili = new Set(p.plan?.gorevler ?? p.aday_gorevler.filter((g) => g.atandi).slice(0, 5).map((g) => g.id));
       const parcalar = [];
 
       if (p.kapanmamis_rapor) {
@@ -54,10 +56,11 @@
 
       const liste = el("div", { class: "liste" });
       const satir = (g, isaretli) => el("label", { class: "satir" },
-        el("input", { type: "checkbox", value: g.id, checked: isaretli, onchange: sinirla }),
+        el("input", { type: "checkbox", value: g.id, checked: isaretli, onchange: sinirla, ...(g.bugun_tamamlandi ? { "data-yapildi": "" } : {}) }),
         el("span", { class: "baslik" }, g.baslik),
         g.atandi ? el("span", { class: "etiket" }, t("{ad} atadı", { ad: g.atayan?.ad_soyad ?? t("Yönetici") })) : null,
-        g.dunden_kalan ? el("span", { class: "etiket uyari" }, "dünden kaldı") : null);
+        g.dunden_kalan ? el("span", { class: "etiket uyari" }, "dünden kaldı") : null,
+        g.bugun_tamamlandi ? el("span", { class: "etiket gri" }, "yapıldı") : null);
       function sinirla() {
         const isaretli = liste.querySelectorAll("input:checked");
         hata.textContent = isaretli.length > 5 ? t("En fazla 5 görev seçebilirsin.") : "";
@@ -65,7 +68,7 @@
       for (const g of p.aday_gorevler) liste.append(satir(g, secili.has(g.id)));
       if (!p.aday_gorevler.length) liste.append(el("p", { class: "bos" }, "Açık görevin yok; aşağıdan ekleyebilirsin."));
 
-      const yeniBaslik = el("input", { type: "text", maxlength: "200", placeholder: "Yeni görev başlığı" });
+      const yeniBaslik = el("input", { type: "text", maxlength: "200", placeholder: "Bugün yapacağın bir iş (Enter ile ekle)" });
       const yeniEkle = async () => {
         const baslik = yeniBaslik.value.trim();
         if (!baslik) return;
@@ -91,8 +94,9 @@
         if (not.value.trim()) govde.not_metni = not.value.trim();
         const r = await api("PUT", `/agent/day/${p.tarih}/plan`, govde);
         if (r.durum !== 200) { kaydet.disabled = false; hata.textContent = r.govde?.hata ?? t("Plan kaydedilemedi."); return; }
-        if (zamanlayici.checked) {
-          await api("PUT", "/agent/timer", { event_uuid: crypto.randomUUID(), task_id: gorevler[0], cihaz_zamani: new Date().toISOString() });
+        const ilkAcik = [...liste.querySelectorAll("input:checked:not([data-yapildi])")][0]?.value;
+        if (zamanlayici.checked && ilkAcik) {
+          await api("PUT", "/agent/timer", { event_uuid: crypto.randomUUID(), task_id: ilkAcik, cihaz_zamani: new Date().toISOString() });
         }
         kapat();
       } }, "Kaydet");
@@ -103,7 +107,9 @@
       dugmeler.append(kaydet);
 
       parcalar.push(
-        el("section", {}, el("h2", {}, "Görevler (1–5)"), liste, el("div", { class: "yeni" }, yeniBaslik, el("button", { onclick: yeniEkle }, "Ekle"))),
+        el("section", {}, el("h2", {}, "Bugünkü işlerin (1–5)"),
+          el("p", { class: "alt" }, "Yöneticinin atadıkları işaretli gelir. Kendi işlerini aşağıdan tek tek ekle; gün içinde ana penceredeki Günlük işlerim listesinden yaptıkça işaretlersin."),
+          liste, el("div", { class: "yeni" }, yeniBaslik, el("button", { onclick: yeniEkle }, "Ekle"))),
         el("section", {}, not),
         el("label", {}, zamanlayici, " ", t("İlk görev için zamanlayıcıyı başlat")),
         hata, dugmeler);
