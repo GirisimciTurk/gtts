@@ -93,7 +93,7 @@ export const passwordResetRoutes = (db: Db, auth: UserAuthOptions | null): Fasti
         if (t.ik_goruldu) roller.add("IK");
         const eksik = uncoveredPermissions(u.yetki, await loadPermissions(db, t.id, roller));
         if (eksik.length > 0) {
-          throw new HttpError(403, `Bu kişinin sende olmayan yetkisi var (${eksik.join(", ")}); şifresini bu yetkileri kapsayan biri sıfırlar`);
+          throw new HttpError(403, `Bu kişinin sende olmayan yetkisi var: ${eksik.join(", ")}. Şifresini bu yetkileri kapsayan biri sıfırlar`);
         }
 
         const [kim] = await queryRows<{ ad: string }>(db, sql`SELECT coalesce(ad_soyad, crm_personel_id) AS ad FROM employees WHERE id = ${u.employeeId}`);
