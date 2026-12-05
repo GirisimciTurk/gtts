@@ -1,6 +1,7 @@
 # GTTS ajanı — kullanıcı süreci (tepsi simgesi, boşta algılama).
 # Kurulum: /usr/lib/systemd/user/gtts-tray.service; paket "systemctl --global enable gtts-tray" çalıştırır.
-# Çökerse systemd yeniden başlatır.
+# Çökerse systemd yeniden başlatır. graphical-session.target'ı kurmayan masaüstlerinde (XFCE, MATE, LXQt…)
+# birimi /etc/xdg/autostart/gtts-tray.desktop başlatır. Oturumda tek tepsi çalışır: ikinci kopya 75 ile çıkar.
 
 [Unit]
 Description=GTTS çalışma süresi ajanı (tepsi)

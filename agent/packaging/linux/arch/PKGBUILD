@@ -8,7 +8,7 @@ pkgdesc="GTTS çalışma süresi ajanı (sistem servisi, tepsi, pencereler)"
 arch=('x86_64')
 license=('AGPL-3.0-only')
 depends=('systemd' 'webkit2gtk-4.1' 'gtk3')
-backup=('etc/gtts-agent/agent.env')
+backup=('etc/gtts-agent/agent.env' 'etc/xdg/autostart/gtts-tray.desktop')
 install=gtts-agent.install
 options=('!strip' '!debug')
 
@@ -20,5 +20,6 @@ package() {
     install -Dm755 "$bin/gtts-ui" "$pkgdir/usr/bin/gtts-ui"
     install -Dm644 "$linux/gtts-agent.service" "$pkgdir/usr/lib/systemd/system/gtts-agent.service"
     install -Dm644 "$linux/gtts-tray.service" "$pkgdir/usr/lib/systemd/user/gtts-tray.service"
+    install -Dm644 "$linux/gtts-tray-autostart.desktop" "$pkgdir/etc/xdg/autostart/gtts-tray.desktop"
     install -Dm644 "$linux/agent.env.example" "$pkgdir/etc/gtts-agent/agent.env"
 }
