@@ -149,6 +149,18 @@ describe.skipIf(!url)("dış sistemler", () => {
     expect(denetim.rows.map((r) => r.hedef)).toEqual(["mesai 2026-10-01/2026-10-31", "izin 2026-10-01/2026-10-31"]);
   });
 
+  it("izin raporu: arifedeki tam gün izin yarım gün sayılır", async () => {
+    const arife = randomUUID();
+    await pool.query(`INSERT INTO holidays (id, tarih, ad, ulke, kapsam, tur) VALUES ($1, '2026-10-08', 'Test arifesi', 'TR', 'OGLEDEN_SONRA', 'RESMI')`, [arife]);
+    try {
+      const i = (await ext(bordro.api_anahtari, `izin?${EKIM}`)).json<ExtReportResponse>();
+      if (i.tur !== "izin") throw new Error(i.tur);
+      expect(i.veri.toplam).toEqual({ kisi_sayisi: 1, izinli_kisi: 1, izinli_gun: 2 });
+    } finally {
+      await pool.query(`DELETE FROM holidays WHERE id = $1`, [arife]);
+    }
+  });
+
   it("kişi bazında veri yalnızca izin verilmişse", async () => {
     const toplu = await tanimla({ ad: "Pano", birimler: [u.sirket], rapor_turleri: ["toplanti", "zaman", "mesai"] });
     const kisili = await tanimla({ ad: "Analiz", birimler: [u.sirket], rapor_turleri: ["toplanti", "mesai"], kisi_bazinda: true });

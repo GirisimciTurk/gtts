@@ -26,6 +26,7 @@ import { audit } from "../audit.js";
 import { WEEKLY_LIMIT_SN } from "../compute/exceptions.js";
 import { overtimeDecisions, weekApproval } from "./overtime.js";
 import { addDays, businessDayOf } from "../compute/tz.js";
+import { halfDayHolidaySql } from "../compute/holidays.js";
 import { loadPreferences } from "../preferences.js";
 import { xlsx, type Sayfa } from "../reports/xlsx.js";
 import { csv } from "../reports/csv.js";
@@ -49,7 +50,12 @@ type SummaryRow = {
   tatil_calismasi_sn: number | null;
   aciklanmamis_sn: number | null;
   gunluk_sinir_asildi: boolean;
+  /** Arifeye denk gelen tam gün izin: yarım gün sayılır. */
+  yarim_tatil: boolean;
 };
+
+/** İzinli gün payı: tam gün izin 1 (arifede 0,5), yarım gün izin 0,5; hafta tatili ve resmi tatil izin sayılmaz. */
+const izinPayi = (r: SummaryRow) => (r.gun_durumu === "IZIN" ? (r.yarim_tatil ? 0.5 : 1) : r.gun_durumu === "YARIM_GUN_IZIN" ? 0.5 : 0);
 
 /**
  * Ayın bordrosu (JSON biçimi). Uygulama rolüyle okunur: İK'nın genel görünümü (`mesai_ozetleri`)
@@ -73,11 +79,12 @@ export async function payroll(db: Db, ay: string, ofis: string | undefined, now:
   const [gunler, haftalar, [kuyruk], kararlar] = await Promise.all([
     queryRows<SummaryRow>(
       db,
-      sql`SELECT employee_id, is_gunu::text, gun_durumu, gelis, cikis, tahmini_cikis, net_calisma_sn, beklenen_sn,
-                 tatil_calismasi_sn, aciklanmamis_sn, gunluk_sinir_asildi
-          FROM daily_summaries
-          WHERE employee_id = ANY(${sql.param(ids)}::uuid[]) AND is_gunu BETWEEN ${ilk}::date AND ${son}::date
-          ORDER BY is_gunu`,
+      sql`SELECT s.employee_id, s.is_gunu::text, s.gun_durumu, s.gelis, s.cikis, s.tahmini_cikis, s.net_calisma_sn, s.beklenen_sn,
+                 s.tatil_calismasi_sn, s.aciklanmamis_sn, s.gunluk_sinir_asildi,
+                 (s.gun_durumu = 'IZIN' AND ${halfDayHolidaySql(sql`s.is_gunu`, "e")}) AS yarim_tatil
+          FROM daily_summaries s JOIN employees e ON e.id = s.employee_id
+          WHERE s.employee_id = ANY(${sql.param(ids)}::uuid[]) AND s.is_gunu BETWEEN ${ilk}::date AND ${son}::date
+          ORDER BY s.is_gunu`,
     ),
     queryRows<{ employee_id: string; hafta: string; net: string }>(
       db,
@@ -141,7 +148,7 @@ export async function payroll(db: Db, ay: string, ofis: string | undefined, now:
         onay_bekleyen_hafta: h.filter((w) => w.onay_bekliyor).length,
         tatil_calismasi_sn: sum((r) => r.tatil_calismasi_sn),
         aciklanmamis_sn: sum((r) => r.aciklanmamis_sn),
-        izin_gun: say("IZIN") + 0.5 * say("YARIM_GUN_IZIN"),
+        izin_gun: g.reduce((n, r) => n + izinPayi(r), 0),
         raporlu_gun: say("RAPORLU"),
         devamsiz_gun: g.filter((r) => r.gelis === null && (r.beklenen_sn ?? 0) > 0 && r.gun_durumu === "NORMAL").length,
       },

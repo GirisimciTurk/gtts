@@ -113,6 +113,24 @@ describe.skipIf(!url)("GET /crm-reports/payroll", () => {
     expect(rows).toContainEqual({ yapan: id.ik, hedef: "2026-10" });
   });
 
+  it("arifedeki tam gün izin yarım gün sayılır (bakiyeden düşülenle aynı); başka ülkenin arifesi sayılmaz", async () => {
+    const arife = randomUUID();
+    await pool.query(`INSERT INTO holidays (id, tarih, ad, ulke, kapsam, tur) VALUES ($1, '2026-10-16', 'Test arifesi', 'TR', 'OGLEDEN_SONRA', 'RESMI')`, [arife]);
+    await gun(id.ali, "2026-10-16", 0, "IZIN", 0);
+    try {
+      const izin = async () =>
+        (await get("ik", "ay=2026-10", ["IK"])).json().kisiler.find((k: { crm_personel_id: string }) => k.crm_personel_id === "ali").toplam.izin_gun;
+      expect(await izin()).toBe(2); // 1 (12 Ekim) + 0,5 (yarım gün izin) + 0,5 (arife)
+      await pool.query(`UPDATE holidays SET ulke = 'US' WHERE id = $1`, [arife]);
+      expect(await izin()).toBe(2.5);
+      await pool.query(`UPDATE holidays SET ulke = 'TR', aktif = false WHERE id = $1`, [arife]);
+      expect(await izin()).toBe(2.5);
+    } finally {
+      await pool.query(`DELETE FROM daily_summaries WHERE employee_id = $1 AND is_gunu = '2026-10-16'`, [id.ali]);
+      await pool.query(`DELETE FROM holidays WHERE id = $1`, [arife]);
+    }
+  });
+
   it("CSV: Excel uyumlu, başlıklar ve sayılar isteyenin diline ve bölgesine göre", async () => {
     const ozet = await get("ik", "ay=2026-10&format=csv", ["IK"]);
     expect(ozet.statusCode).toBe(200);

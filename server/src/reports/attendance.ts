@@ -8,6 +8,7 @@ import { sql } from "drizzle-orm";
 import type { LeaveReport, Preferences, WorkHoursReport } from "@gtts/api";
 import { queryRows, type Db } from "../db/client.js";
 import type { Sayfa } from "./xlsx.js";
+import { halfDayHolidaySql } from "../compute/holidays.js";
 
 type Row = {
   employee_id: string; crm_personel_id: string; ad_soyad: string | null; unit_id: string; unit_ad: string; son_gun: string;
@@ -24,8 +25,9 @@ async function rows(db: Db, from: string, to: string, kapsam: string[]): Promise
                COALESCE(SUM(s.net_calisma_sn), 0)::int AS net,
                COALESCE(SUM(s.beklenen_sn), 0)::int AS beklenen,
                COALESCE(SUM(s.tatil_calismasi_sn), 0)::int AS tatil,
-               COALESCE(SUM(CASE s.gun_durumu WHEN 'IZIN' THEN 1 WHEN 'RAPORLU' THEN 1
-                                              WHEN 'YARIM_GUN_IZIN' THEN 0.5 ELSE 0 END), 0)::float AS izinli
+               COALESCE(SUM(CASE s.gun_durumu
+                              WHEN 'IZIN' THEN CASE WHEN ${halfDayHolidaySql(sql`s.is_gunu`, "e")} THEN 0.5 ELSE 1 END
+                              WHEN 'RAPORLU' THEN 1 WHEN 'YARIM_GUN_IZIN' THEN 0.5 ELSE 0 END), 0)::float AS izinli
         FROM daily_summaries s
         JOIN employees e ON e.id = s.employee_id
         JOIN unit_memberships m ON m.employee_id = s.employee_id AND m.baslangic <= s.is_gunu AND (m.bitis IS NULL OR m.bitis > s.is_gunu)

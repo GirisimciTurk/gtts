@@ -418,6 +418,29 @@ describe("beklenen çalışma takvimi", () => {
     expect(c.gunDurumu).toBe("SAATLIK_IZIN");
     expect(c.beklenenMs).toBe(7 * H * 1000);
   });
+
+  it("izin yalnızca çalışma gününde izin günüdür; izindeki hafta tatili ve resmi tatil kendi durumunu korur", () => {
+    // Cuma–Pazartesi tam gün izin.
+    const izin = { aralik: { baslangic: at("05:00", "2026-12-04"), bitis: at("05:00", "2026-12-08") }, birim: "GUN" as const, ozelNitelikli: false };
+    const gun = (d: string, holidays: { kapsam: "TAM" | "OGLEDEN_SONRA"; baslangicSaati: null }[] = []) =>
+      dayCalendar(d, businessDayWindow(d, TZ), emp, holidays, [izin], []);
+    expect(gun("2026-12-04").gunDurumu).toBe("IZIN");
+    expect(gun("2026-12-05")).toMatchObject({ gunDurumu: "HAFTA_TATILI", beklenenMs: 0 });
+    expect(gun("2026-12-06")).toMatchObject({ gunDurumu: "HAFTA_TATILI", beklenenMs: 0 });
+    expect(gun("2026-12-07", [{ kapsam: "TAM", baslangicSaati: null }])).toMatchObject({ gunDurumu: "TATIL", beklenenMs: 0 });
+    // Arifedeki tam gün izin izin günü görünür (bordro yarım gün sayar), çalışma beklenmez.
+    expect(gun("2026-12-07", [{ kapsam: "OGLEDEN_SONRA", baslangicSaati: null }])).toMatchObject({ gunDurumu: "IZIN", beklenenMs: 0 });
+    // Hafta sonuna denk gelen saatlik ya da yarım gün izin de hafta tatilini değiştirmez.
+    const cumartesi = (birim: "SAAT" | "YARIM_GUN") =>
+      dayCalendar("2026-12-05", businessDayWindow("2026-12-05", TZ), emp, [], [{ aralik: iv("10:00", "12:00"), birim, ozelNitelikli: false }], []).gunDurumu;
+    expect(cumartesi("SAAT")).toBe("HAFTA_TATILI");
+    expect(cumartesi("YARIM_GUN")).toBe("HAFTA_TATILI");
+  });
+
+  it("sağlık raporu takvim günüyle sayılır: hafta tatili de raporlu gündür", () => {
+    const rapor = { aralik: { baslangic: at("05:00", "2026-12-04"), bitis: at("05:00", "2026-12-08") }, birim: "GUN" as const, ozelNitelikli: true };
+    expect(dayCalendar("2026-12-05", businessDayWindow("2026-12-05", TZ), emp, [], [rapor], []).gunDurumu).toBe("RAPORLU");
+  });
 });
 
 describe("kişisel cihaz toplama penceresi", () => {
