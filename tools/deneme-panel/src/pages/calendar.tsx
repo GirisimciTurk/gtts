@@ -11,7 +11,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { send, useApi } from "../api";
 import { Feedback, useAction } from "../components/action";
 import { Async, Badge, Button, Card, Empty, Field, Input, Notice, PageHeader, Segmented, Select, Table, Td } from "../components/ui";
-import { tarihKisa, zamanDamgasi } from "../format";
+import { bugun, tarihKisa, zamanDamgasi } from "../format";
 import { can, type Yetkim } from "../manage";
 
 type Holidays = z.infer<typeof HolidaysResponse>;
@@ -70,8 +70,15 @@ export function showCalendar(y: Yetkim): boolean {
 }
 
 export function CalendarPage() {
-  const buYil = new Date().getFullYear();
+  const buYil = Number(bugun().slice(0, 4));
   const [yil, setYil] = useState(String(buYil));
+  /** Açık yılın kaydedilmemiş değişikliği: başka yıla geçmeden sorulur (geçince düzenleyici sıfırlanır). */
+  const [degisti, setDegisti] = useState(false);
+  const yilSec = (v: string) => {
+    if (v === yil || (degisti && !window.confirm(`${yil} takviminde kaydedilmemiş değişiklik var; ${v} yılına geçersen kaybolur. Geçilsin mi?`))) return;
+    setDegisti(false);
+    setYil(v);
+  };
   return (
     <>
       <PageHeader
@@ -80,19 +87,19 @@ export function CalendarPage() {
       >
         <Segmented
           value={yil}
-          onChange={setYil}
+          onChange={yilSec}
           options={[buYil - 1, buYil, buYil + 1].map((y) => ({ value: String(y), label: String(y) }))}
         />
       </PageHeader>
       <div className="space-y-6">
-        <HolidayEditor key={yil} yil={Number(yil)} />
+        <HolidayEditor key={yil} yil={Number(yil)} onDegisti={setDegisti} />
         <LeaveTypesCard />
       </div>
     </>
   );
 }
 
-function HolidayEditor({ yil }: { yil: number }) {
+function HolidayEditor({ yil, onDegisti }: { yil: number; onDegisti: (d: boolean) => void }) {
   const state = useApi<Holidays>(`holidays?yil=${yil}`);
   const offices = useApi<Offices>("manage/offices");
   const [liste, setListe] = useState<Satir[]>([]);
@@ -106,6 +113,7 @@ function HolidayEditor({ yil }: { yil: number }) {
       setDegisti(false);
     }
   }, [state.data]);
+  useEffect(() => onDegisti(degisti), [degisti, onDegisti]);
 
   const ekle = (e: FormEvent) => {
     e.preventDefault();

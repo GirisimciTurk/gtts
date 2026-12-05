@@ -3,27 +3,37 @@
  * kullanmak için. Oturumdaki kişi adına kısa ömürlü CRM token'ı üretip istekleri Zaman Servisine
  * iletir; yetkiyi Zaman Servisi uygular (çalışan kendi gününü, yönetici ekibini görür; yönetim
  * işlemleri /manage yetkilerine bağlı). Token tarayıcıya verilmez; oturum HttpOnly, SameSite=Strict
- * çerezle tutulur. Yazma istekleri (POST/PATCH/PUT/DELETE) ayrıca `x-gtts-panel: 1` başlığı ve JSON
- * gövde ister (başka sitenin form gönderimiyle tetiklenemez).
+ * çerezle tutulur. Giriş, çıkış ve yazma istekleri (POST/PATCH/PUT/DELETE) ayrıca `x-gtts-panel: 1`
+ * başlığı ve JSON gövde ister (başka sitenin form gönderimiyle tetiklenemez). Hatalı girişler hesap ve
+ * IP başına sınırlanır (limits.ts).
  *
  *   GET  /panel/                 derlenmiş uygulama (DEV_CRM_PANEL_DIR, varsayılan tools/deneme-panel/dist)
  *   POST /panel/giris            {"email","password"} → çerez
  *   POST /panel/cikis
  *   GET  /panel/ben              oturumdaki kişi, roller, organizasyondaki adlar, şifre geçici mi
  *   POST /panel/sifre            {"mevcut","yeni"} → kişi kendi şifresini belirler
- *   POST /panel/personel-sifre   {"employee_id","sifre"} → yönetici geçici şifre verir (PERSONEL_DUZENLE)
+ *   POST /panel/personel-sifre   {"employee_id","sifre"} → yönetici geçici şifre verir: yetkiyi Zaman Servisi
+ *                                denetler, denetim kaydına yazar ve kişiye bildirir
+ *                                (POST /manage/employees/{id}/password-reset); şifre yalnızca 200'de kaydedilir
  *   *    /panel/api/<yol>        Zaman Servisine /api/v1/<yol> (GET, POST, PATCH, PUT, DELETE)
  *
- * İşe alma (POST /panel/api/manage/employees) gövdesindeki `sifre` Zaman Servisine iletilmez: işe alma
- * başarılı olursa (yetkiyi Zaman Servisi denetler) yeni kişinin geçici şifresi olarak burada saklanır.
+ * İşe alma (POST /panel/api/manage/employees) gövdesindeki `sifre` ve toplu aktarmadaki (POST
+ * /panel/api/manage/employees/import) kişi başına `sifre` Zaman Servisine iletilmez: işe alma başarılı
+ * olursa (yetkiyi Zaman Servisi denetler) yeni kişilerin geçici şifresi olarak burada saklanır.
+ *
+ * Zaman Servisi kişinin artık etkin çalışan olmadığını söylerse (403) oturum kapanır; panel giriş
+ * ekranına döner. İstekler kişinin IP'siyle (X-Forwarded-For) iletilir: Hesabım'daki oturum bilgisi.
  */
 import { randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import type http from "node:http";
 import path from "node:path";
-import type { ManageMeResponse, ManagedEmployee } from "@gtts/api";
+import { beklemeMetni, istemciIp, type GirisSiniri } from "./limits.js";
 import { passwordProblem, type Passwords } from "./passwords.js";
+
+/** Şifre denetimi: "sifresiz" kişiye özel şifresi olmayan hesap (giremez). */
+export type GirisSonucu = "tamam" | "yanlis" | "sifresiz";
 
 interface PanelOptions {
   issuer: string;
@@ -32,8 +42,13 @@ interface PanelOptions {
   staticDir: string;
   findUser: (email: string | null | undefined) => Promise<{ sub: string; roller: string[] } | undefined>;
   names: Map<string, string>;
-  checkPassword: (sub: string, given: string | null | undefined) => Promise<boolean>;
+  /** Organizasyon dosyasındaki token rolleri (şifre sıfırlamada hedefin yetkileri bunlarla hesaplanır). */
+  fileRoles: Map<string, string[]>;
+  checkPassword: (sub: string, given: string | null | undefined) => Promise<GirisSonucu>;
+  /** Geçiş kipi (DENEME_ORTAK_SIFRE_GECIS=1): şifresi olmayan ortak şifreyle girer; panel kendi şifresini belirlemesini ister. */
+  ortakSifreGecisi: boolean;
   passwords: Passwords;
+  limit: GirisSiniri;
   issue: (sub: string, roller: string[]) => Promise<string>;
 }
 
@@ -45,6 +60,12 @@ interface Session {
 
 const SESSION_MS = 12 * 3_600_000;
 const COOKIE = "gtts_deneme";
+const SIFRESIZ = "Şifren tanımlı değil; yöneticinden ya da İK'dan geçici şifre iste.";
+const KAPANDI = "Hesabın artık etkin değil; oturumun kapatıldı.";
+/** Zaman Servisinin etkin olmayan kullanıcıya verdiği 403 (Türkçe ve İngilizce). */
+const ETKIN_DEGIL = new Set(["Kullanıcı aktif bir çalışan değil", "The user is not an active employee"]);
+/** Şifre sıfırlama Zaman Servisinde yalnızca /panel/personel-sifre üzerinden çağrılır (şifre burada kaydedilir). */
+const SIFIRLAMA_YOLU = /^\/panel\/api\/manage\/employees\/[^/]+\/password-reset\/?$/;
 const TYPES: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
   ".js": "text/javascript; charset=utf-8",
@@ -72,6 +93,9 @@ function json(res: http.ServerResponse, status: number, body: unknown, headers: 
   res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store", ...headers }).end(JSON.stringify(body));
 }
 
+const isJson = (req: http.IncomingMessage) => req.headers["content-type"]?.split(";")[0]?.trim().toLowerCase() === "application/json";
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
 export function panelHandler(o: PanelOptions) {
   const base = `${o.issuer}/panel`;
   const basePath = new URL(base).pathname;
@@ -81,6 +105,13 @@ export function panelHandler(o: PanelOptions) {
   if (!existsSync(path.join(root, "index.html"))) {
     console.warn(`deneme paneli derlenmemiş: ${root}/index.html yok (pnpm --filter @gtts/deneme-panel build)`);
   }
+  const clearCookie = `${COOKIE}=; Path=${basePath}; HttpOnly; SameSite=Strict; Max-Age=0${secure}`;
+
+  // Süresi dolan oturumlar bellekte birikmesin.
+  setInterval(() => {
+    const now = Date.now();
+    for (const [id, x] of sessions) if (x.expires < now) sessions.delete(id);
+  }, 10 * 60_000).unref();
 
   const cookieId = (req: http.IncomingMessage) => /(?:^|;\s*)gtts_deneme=([A-Za-z0-9_-]+)/.exec(req.headers.cookie ?? "")?.[1];
   const session = (req: http.IncomingMessage): Session | null => {
@@ -97,6 +128,34 @@ export function panelHandler(o: PanelOptions) {
   const dropSessions = (sub: string, keep?: string) => {
     for (const [id, x] of sessions) if (x.sub === sub && id !== keep) sessions.delete(id);
   };
+  // Kurtarma komutu (src/sifre.ts) şifre verince kişinin açık oturumları kapanır.
+  o.passwords.watch((sub) => dropSessions(sub));
+
+  /** Zaman Servisine kişinin adına istek (token burada üretilir; IP Hesabım'daki oturum bilgisi için iletilir). */
+  const upstream = async (s: Session, req: http.IncomingMessage, yol: string, init: { method?: string; body?: string } = {}) =>
+    fetch(`${o.apiUrl}/${yol}`, {
+      method: init.method ?? "GET",
+      headers: {
+        authorization: `Bearer ${await o.issue(s.sub, s.roller)}`,
+        "x-forwarded-for": istemciIp(req),
+        ...(init.body !== undefined ? { "content-type": "application/json" } : {}),
+      },
+      ...(init.body !== undefined ? { body: init.body } : {}),
+    });
+
+  /** Yanıt "etkin çalışan değil" ise kişinin bütün oturumları kapanır ve true döner. */
+  const etkinDegil = (s: Session, status: number, govde: Buffer): boolean => {
+    if (status !== 403) return false;
+    try {
+      const hata = (JSON.parse(govde.toString("utf8")) as { hata?: unknown }).hata;
+      if (typeof hata !== "string" || !ETKIN_DEGIL.has(hata)) return false;
+    } catch {
+      return false;
+    }
+    dropSessions(s.sub);
+    console.log(`oturum kapatıldı: ${s.sub} artık etkin çalışan değil`);
+    return true;
+  };
 
   const serveStatic = async (res: http.ServerResponse, rel: string) => {
     const file = path.resolve(root, rel);
@@ -106,7 +165,7 @@ export function panelHandler(o: PanelOptions) {
       "cache-control": rel.startsWith("assets/") ? "public, max-age=31536000, immutable" : "no-cache",
       "x-content-type-options": "nosniff",
       ...(rel === "index.html"
-        ? { "content-security-policy": "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'" }
+        ? { "content-security-policy": "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'" }
         : {}),
     });
     res.end(await readFile(file));
@@ -118,18 +177,33 @@ export function panelHandler(o: PanelOptions) {
     // Göreli adresler (./assets, ./ben) /panel/ altında çözülsün.
     if (p === "/panel") return void res.writeHead(308, { location: `${base}/` }).end();
 
+    // Giriş ve çıkış da başka sitenin formundan tetiklenemesin: panel başlığı ve JSON gövde.
+    if ((p === "/panel/giris" || p === "/panel/cikis") && req.method === "POST") {
+      if (req.headers["x-gtts-panel"] !== "1") return json(res, 403, { hata: "Panel başlığı eksik" });
+      if (!isJson(req)) return json(res, 415, { hata: "JSON bekleniyor" });
+    }
+
     if (p === "/panel/giris" && req.method === "POST") {
-      let body: { email?: string; password?: string } = {};
+      let body: { email?: unknown; password?: unknown };
       try {
         body = JSON.parse(await readBody(req)) as typeof body;
       } catch {
         return json(res, 400, { hata: "Geçersiz istek" });
       }
-      const user = await o.findUser(body.email);
-      if (!user || !(await o.checkPassword(user.sub, body.password))) {
-        await new Promise((r) => setTimeout(r, 1000));
-        return json(res, 401, { hata: "E-posta ya da şifre hatalı" });
+      const email = typeof body.email === "string" ? body.email.trim().slice(0, 254) : "";
+      const password = typeof body.password === "string" ? body.password : "";
+      const ip = istemciIp(req);
+      const user = await o.findUser(email);
+      const hesap = user?.sub ?? `e:${email.toLowerCase()}`;
+      const bekle = o.limit.bekle(hesap, ip);
+      if (bekle > 0) return json(res, 429, { hata: beklemeMetni(bekle) }, { "retry-after": String(bekle) });
+      const sonuc: GirisSonucu = user ? await o.checkPassword(user.sub, password) : (await o.passwords.check("", ""), "yanlis");
+      if (!user || sonuc !== "tamam") {
+        o.limit.hata(hesap, ip);
+        await sleep(1000);
+        return json(res, 401, { hata: sonuc === "sifresiz" ? SIFRESIZ : "E-posta ya da şifre hatalı" });
       }
+      o.limit.basari(hesap);
       const id = randomBytes(24).toString("base64url");
       sessions.set(id, { sub: user.sub, roller: user.roller, expires: Date.now() + SESSION_MS });
       return json(res, 200, { tamam: true }, {
@@ -140,7 +214,7 @@ export function panelHandler(o: PanelOptions) {
     if (p === "/panel/cikis" && req.method === "POST") {
       const id = cookieId(req);
       if (id) sessions.delete(id);
-      return json(res, 200, { tamam: true }, { "set-cookie": `${COOKIE}=; Path=${basePath}; Max-Age=0${secure}` });
+      return json(res, 200, { tamam: true }, { "set-cookie": clearCookie });
     }
 
     const s = session(req);
@@ -152,7 +226,8 @@ export function panelHandler(o: PanelOptions) {
         ad_soyad: o.names.get(s.sub) ?? s.sub,
         roller: s.roller,
         kisiler: Object.fromEntries(o.names),
-        sifre_gecici: o.passwords.temporary(s.sub),
+        // Ortak şifreyle girmiş (geçiş kipi) kişi de geçici şifreli sayılır: Hesabım'dan kendi şifresini belirlesin.
+        sifre_gecici: o.passwords.temporary(s.sub) || (o.ortakSifreGecisi && !o.passwords.has(s.sub)),
       });
     }
 
@@ -160,23 +235,23 @@ export function panelHandler(o: PanelOptions) {
     const sifreIstegi = async (): Promise<Record<string, unknown> | null> => {
       if (!s) return (json(res, 401, { hata: "Oturum yok" }), null);
       if (req.headers["x-gtts-panel"] !== "1") return (json(res, 403, { hata: "Panel başlığı eksik" }), null);
+      if (!isJson(req)) return (json(res, 415, { hata: "JSON bekleniyor" }), null);
       try {
         return JSON.parse(await readBody(req)) as Record<string, unknown>;
       } catch {
         return (json(res, 400, { hata: "Geçersiz istek" }), null);
       }
     };
-    const zaman = async <T,>(sub: string, roller: string[], yol: string): Promise<T> => {
-      const r = await fetch(`${o.apiUrl}/${yol}`, { headers: { authorization: `Bearer ${await o.issue(sub, roller)}` } });
-      if (!r.ok) throw new Error(`${yol} → ${r.status}`);
-      return (await r.json()) as T;
-    };
 
     if (p === "/panel/sifre" && req.method === "POST") {
       const b = await sifreIstegi();
       if (!b || !s) return;
-      if (typeof b.mevcut !== "string" || !(await o.checkPassword(s.sub, b.mevcut))) {
-        await new Promise((r) => setTimeout(r, 1000));
+      const ip = istemciIp(req);
+      const bekle = o.limit.bekle(s.sub, ip);
+      if (bekle > 0) return json(res, 429, { hata: beklemeMetni(bekle) }, { "retry-after": String(bekle) });
+      if (typeof b.mevcut !== "string" || (await o.checkPassword(s.sub, b.mevcut)) !== "tamam") {
+        o.limit.hata(s.sub, ip);
+        await sleep(1000);
         return json(res, 403, { hata: "Mevcut şifre hatalı" });
       }
       const sorun = passwordProblem(b.yeni);
@@ -193,18 +268,38 @@ export function panelHandler(o: PanelOptions) {
       if (!b || !s) return;
       const sorun = passwordProblem(b.sifre);
       if (sorun) return json(res, 400, { hata: sorun });
-      // Yetki Zaman Servisinden: kişi kapsamda olmalı (PersonDrawer'daki kart düzenleme kuralının aynısı;
-      // kendisi Hesabım'dan değiştirir, genel müdürün ve ayrılanın şifresi verilmez).
-      const [ben, liste] = await Promise.all([
-        zaman<ManageMeResponse>(s.sub, s.roller, "manage/me"),
-        zaman<{ personel: ManagedEmployee[] }>(s.sub, s.roller, "manage/employees?durum=aktif").catch(() => ({ personel: [] as ManagedEmployee[] })),
-      ]);
-      const hedef = liste.personel.find((k) => k.id === b.employee_id);
-      const kapsam = ben.yetkiler.find((y) => y.yetki === "PERSONEL_DUZENLE");
-      const izinli =
-        hedef && hedef.aktif && !hedef.genel_mudur && hedef.id !== ben.employee_id &&
-        kapsam && (kapsam.sirket || (hedef.birim !== null && kapsam.birimler.includes(hedef.birim.id)));
-      if (!izinli) return json(res, 403, { hata: "Bu kişinin şifresini verme yetkin yok" });
+      if (typeof b.employee_id !== "string" || !/^[0-9a-f-]{36}$/i.test(b.employee_id)) return json(res, 400, { hata: "Geçersiz istek" });
+      // Kişinin personel numarası: panel karttan gönderir; göndermeyen istemcide personel listesinden.
+      let no = typeof b.crm_personel_id === "string" ? b.crm_personel_id : null;
+      try {
+        if (!no) {
+          const r = await upstream(s, req, "manage/employees?durum=aktif");
+          const liste = r.ok ? ((await r.json()) as { personel: { id: string; crm_personel_id: string }[] }).personel : [];
+          no = liste.find((k) => k.id === b.employee_id)?.crm_personel_id ?? null;
+          if (!no) return json(res, 403, { hata: "Bu kişinin şifresini verme yetkin yok" });
+        }
+      } catch {
+        return json(res, 502, { hata: "Sunucuya ulaşılamadı, biraz sonra yeniden dene." });
+      }
+      // Yetkiyi Zaman Servisi denetler (kapsam, kendisi, genel müdür, yöneticisi, kendinden geniş yetki), denetim
+      // kaydına yazar ve kişiye bildirir. Hedefin token rolleri (İK, muhasebe, sistem yöneticisi) yalnızca CRM'de
+      // bilinir: personel numarasıyla birlikte gönderilir, Zaman Servisi numaranın bu kişiye ait olduğunu denetler.
+      let yanit: Response;
+      try {
+        yanit = await upstream(s, req, `manage/employees/${b.employee_id}/password-reset`, {
+          method: "POST",
+          body: JSON.stringify({ crm_personel_id: no, hedef_roller: o.fileRoles.get(no) ?? [] }),
+        });
+      } catch {
+        return json(res, 502, { hata: "Sunucuya ulaşılamadı, biraz sonra yeniden dene." });
+      }
+      const govde = Buffer.from(await yanit.arrayBuffer());
+      if (etkinDegil(s, yanit.status, govde)) return json(res, 401, { hata: KAPANDI }, { "set-cookie": clearCookie });
+      if (!yanit.ok) {
+        res.writeHead(yanit.status, { "content-type": yanit.headers.get("content-type") ?? "application/json", "cache-control": "no-store" });
+        return void res.end(govde);
+      }
+      const hedef = JSON.parse(govde.toString("utf8")) as { crm_personel_id: string };
       await o.passwords.set(hedef.crm_personel_id, b.sifre as string, true);
       dropSessions(hedef.crm_personel_id);
       console.log(`geçici şifre verildi: ${hedef.crm_personel_id} (veren ${s.sub})`);
@@ -215,53 +310,90 @@ export function panelHandler(o: PanelOptions) {
       if (!s) return json(res, 401, { hata: "Oturum yok" });
       const method = req.method ?? "GET";
       if (!["GET", "POST", "PATCH", "PUT", "DELETE"].includes(method)) return json(res, 405, { hata: "Desteklenmeyen yöntem" });
+      if (SIFIRLAMA_YOLU.test(p)) return json(res, 403, { hata: "Şifre sıfırlama kişinin kartından yapılır" });
       let body: string | undefined;
       let ilkSifre: string | undefined;
+      /** Toplu aktarmada satır sırası → geçici şifre. */
+      let topluSifre: (string | undefined)[] | undefined;
       if (method !== "GET") {
         if (req.headers["x-gtts-panel"] !== "1") return json(res, 403, { hata: "Panel başlığı eksik" });
         body = await readBody(req, 1_048_576);
-        if (body && !req.headers["content-type"]?.startsWith("application/json")) return json(res, 415, { hata: "JSON bekleniyor" });
+        if (body && !isJson(req)) return json(res, 415, { hata: "JSON bekleniyor" });
+        const isim = method === "POST" ? p.replace(/\/$/, "") : "";
         // İşe alırken verilen ilk şifre ayrılır; Zaman Servisine gitmez.
-        if (method === "POST" && p === "/panel/api/manage/employees" && body) {
+        if ((isim === "/panel/api/manage/employees" || isim === "/panel/api/manage/employees/import") && body) {
           let g: Record<string, unknown>;
           try {
             g = JSON.parse(body) as Record<string, unknown>;
           } catch {
             return json(res, 400, { hata: "Geçersiz istek" });
           }
-          if ("sifre" in g) {
+          if (isim === "/panel/api/manage/employees" && "sifre" in g) {
             const sorun = passwordProblem(g.sifre);
             if (sorun) return json(res, 400, { hata: sorun });
             ilkSifre = g.sifre as string;
             delete g.sifre;
             body = JSON.stringify(g);
           }
+          if (isim === "/panel/api/manage/employees/import" && Array.isArray(g.kisiler)) {
+            const kisiler = g.kisiler as unknown[];
+            topluSifre = [];
+            for (const [i, k] of kisiler.entries()) {
+              if (!k || typeof k !== "object" || !("sifre" in k)) continue;
+              const kisi = k as Record<string, unknown>;
+              const sorun = passwordProblem(kisi.sifre);
+              if (sorun) return json(res, 400, { hata: `${i + 1}. kişi: ${sorun}` });
+              topluSifre[i] = kisi.sifre as string;
+              delete kisi.sifre;
+            }
+            body = JSON.stringify(g);
+          }
         }
       }
       const target = new URL(`${o.apiUrl}/${p.slice("/panel/api/".length)}${url.search}`);
       if (!target.href.startsWith(`${o.apiUrl}/`)) return json(res, 400, { hata: "Geçersiz yol" });
-      const upstream = await fetch(target, {
-        method,
-        headers: {
-          authorization: `Bearer ${await o.issue(s.sub, s.roller)}`,
-          ...(body ? { "content-type": "application/json" } : {}),
-        },
-        ...(body ? { body } : {}),
-      });
-      const yanit = Buffer.from(await upstream.arrayBuffer());
-      if (ilkSifre && upstream.status === 201) {
+      let up: Response;
+      try {
+        up = await upstream(s, req, target.href.slice(o.apiUrl.length + 1), { method, ...(body ? { body } : {}) });
+      } catch (e) {
+        console.error(`Zaman Servisine ulaşılamadı: ${e instanceof Error ? e.message : e}`);
+        return json(res, 502, { hata: "Sunucuya ulaşılamadı, biraz sonra yeniden dene." });
+      }
+      const yanit = Buffer.from(await up.arrayBuffer());
+      if (etkinDegil(s, up.status, yanit)) return json(res, 401, { hata: KAPANDI }, { "set-cookie": clearCookie });
+      if (ilkSifre && up.status === 201) {
         const yeni = JSON.parse(yanit.toString("utf8")) as { crm_personel_id: string };
         try {
           await o.passwords.set(yeni.crm_personel_id, ilkSifre, true);
           console.log(`geçici şifre verildi: ${yeni.crm_personel_id} (işe alan ${s.sub})`);
         } catch (e) {
           console.error(e);
-          return json(res, 500, { hata: "Personel eklendi ama şifresi kaydedilemedi; kartından yeniden şifre verin" });
+          return json(res, 500, { hata: "Personel eklendi ama şifresi kaydedilemedi; kartından yeniden şifre ver" });
         }
       }
-      const ek = upstream.headers.get("content-disposition");
-      res.writeHead(upstream.status, {
-        "content-type": upstream.headers.get("content-type") ?? "application/octet-stream",
+      if (topluSifre && up.status === 200) {
+        const sonuc = JSON.parse(yanit.toString("utf8")) as { uygulandi: boolean; satirlar: { sira: number; personel_no: string | null }[] };
+        if (sonuc.uygulandi) {
+          const kaydedilemeyen: string[] = [];
+          for (const r of sonuc.satirlar) {
+            const sifre = topluSifre[r.sira];
+            if (!sifre || !r.personel_no) continue;
+            try {
+              await o.passwords.set(r.personel_no, sifre, true);
+            } catch (e) {
+              console.error(e);
+              kaydedilemeyen.push(r.personel_no);
+            }
+          }
+          console.log(`toplu aktarım: ${sonuc.satirlar.length} kişiye geçici şifre (aktaran ${s.sub})`);
+          if (kaydedilemeyen.length > 0) {
+            return json(res, 500, { hata: `Personel eklendi ama şu kişilerin şifresi kaydedilemedi; kartlarından yeniden şifre ver: ${kaydedilemeyen.join(", ")}` });
+          }
+        }
+      }
+      const ek = up.headers.get("content-disposition");
+      res.writeHead(up.status, {
+        "content-type": up.headers.get("content-type") ?? "application/octet-stream",
         "cache-control": "no-store",
         // Rapor dosyaları (CSV, XLSX) indirilirken dosya adı.
         ...(ek ? { "content-disposition": ek } : {}),

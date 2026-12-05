@@ -17,11 +17,12 @@ import type {
 import type { z } from "zod";
 import { Check, Download, FileSpreadsheet, Palmtree, Plus, Undo2, X } from "lucide-react";
 import { useState, type FormEvent } from "react";
-import { download, send, useApi } from "../api";
+import { api, download, send, useApi } from "../api";
 import { Feedback, useAction } from "../components/action";
-import { Async, Badge, Button, Card, Drawer, Empty, Field, Input, Notice, PageHeader, RefreshButton, Select, Stat, Table, Td } from "../components/ui";
-import { bugun, GUN_DURUMU, saat, sure, tarihKisa, zamanDamgasi } from "../format";
-import type { Yetkim } from "../manage";
+import { Async, Badge, Button, Card, Drawer, Empty, Field, Input, Notice, PageHeader, RefreshButton, Select, Stat, Table, Td, tiklanirSatir } from "../components/ui";
+import { bugun, GUN_DURUMU, KATEGORILER, saat, sure, tarihKisa, yerelAn, yerelSaat, yerelTarih, zamanDamgasi } from "../format";
+import { yonetirYaDaIk, type Yetkim } from "../manage";
+import { rozetleriYenile } from "../nav";
 
 type Payroll = z.infer<typeof PayrollResponse>;
 type PayrollPerson = Payroll["kisiler"][number];
@@ -112,7 +113,7 @@ export function PayrollPage() {
                     {p.kisiler.map((k) => {
                       const fark = k.toplam.net_calisma_sn - k.toplam.beklenen_sn;
                       return (
-                        <tr key={k.employee_id} className="cursor-pointer hover:bg-ink/[0.03]" onClick={() => setSecili(k)}>
+                        <tr key={k.employee_id} {...tiklanirSatir(() => setSecili(k))}>
                           <Td>
                             <div className="font-medium whitespace-nowrap">{kisiAdi(k)}</div>
                             <div className="text-xs whitespace-nowrap text-ink-2">
@@ -216,12 +217,15 @@ const IZIN_DURUMU: Record<NonNullable<LeaveRequest["durum"]>, { ad: string; tone
 const HAREKET = { HAK_EDIS: "Hak ediş", KULLANIM: "Kullanım", DUZELTME: "Düzeltme" } as const;
 
 function izinAraligi(i: { baslangic: string; bitis: string }): string {
-  const b = new Date(i.baslangic);
-  const s = new Date(i.bitis);
-  const ayniGun = b.toLocaleDateString("sv-SE") === new Date(s.getTime() - 1).toLocaleDateString("sv-SE");
-  const t = (d: Date) => d.toLocaleDateString("tr-TR", { day: "numeric", month: "short" });
-  const tamGun = b.getHours() === 5 && b.getMinutes() === 0 && s.getHours() === 5 && s.getMinutes() === 0;
-  if (tamGun) return ayniGun ? t(b) : `${t(b)} – ${t(new Date(s.getTime() - 86_400_000))}`;
+  const b = Date.parse(i.baslangic);
+  const s = Date.parse(i.bitis);
+  // Tam gün izin iş günü sınırlarında (05:00–05:00) başlar ve biter.
+  const tamGun = yerelSaat(b) === "05:00" && yerelSaat(s) === "05:00";
+  const t = (an: number) => new Date(`${yerelTarih(an)}T12:00:00Z`).toLocaleDateString("tr-TR", { day: "numeric", month: "short", timeZone: "UTC" });
+  if (tamGun) {
+    const son = s - 86_400_000;
+    return yerelTarih(b) === yerelTarih(son) ? t(b) : `${t(b)} – ${t(son)}`;
+  }
   return `${t(b)} ${saat(i.baslangic)}–${saat(i.bitis)}`;
 }
 
@@ -334,7 +338,7 @@ function LeaveForm({ turler, onDone }: { turler: LeaveTypes["turler"]; onDone: (
   const [f, setF] = useState({ ilk: bugun(), son: bugun(), tarih: bugun(), yarim: "SABAH", bas: "09:00", bit: "11:00", not: "" });
   const [sonuc, setSonuc] = useState<number | null>(null);
   const a = useAction();
-  const iso = (tarih: string, s: string) => new Date(`${tarih}T${s}:00`).toISOString();
+  const iso = (tarih: string, s: string) => yerelAn(tarih, s);
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     if (!tur) return;
@@ -425,12 +429,54 @@ function duzeltmeOzeti(c: Correction): string {
   if (d.tur === "MESAI") return [d.gelis && `geliş ${saat(d.gelis)}`, d.cikis && `çıkış ${saat(d.cikis)}`].filter(Boolean).join(", ");
   const aralik = `${saat(d.aralik.baslangic)}–${saat(d.aralik.bitis)}`;
   if (d.tur === "SINIFLANDIRMA") return `${aralik} → ${KATEGORI[d.kategori]}`;
-  if (d.tur === "SAHA") return `${aralik}${d.crm_musteri_id ? ` · müşteri ${d.crm_musteri_id}` : ""}`;
+  if (d.tur === "SAHA") return `${aralik} sahada${d.crm_musteri_id ? ` · müşteri ${d.crm_musteri_id}` : ""}${d.not_metni ? ` · ${d.not_metni}` : ""}`;
   return aralik;
 }
 
-export function showApprovals(y: Yetkim): boolean {
-  return y.genel_mudur || y.yetkiler.some((s) => s.yetki === "IK" || s.kaynaklar.includes("YONETICI"));
+/** Talep anındaki kayıt (sunucu doldurur): geliş/çıkış ya da aralıktaki zaman çizelgesi. */
+type EskiDeger = {
+  gelis?: string | null;
+  cikis?: string | null;
+  tahmini_cikis?: boolean;
+  zaman_cizelgesi?: { baslangic: string; bitis: string; kategori: string }[];
+};
+
+/** Şimdiki kayıt: MESAI'de değişen saatler, aralık türlerinde aralığa düşen süre kategori kategori. */
+function eskiOzeti(c: Correction): string {
+  const e = (c.eski_deger && typeof c.eski_deger === "object" ? c.eski_deger : {}) as EskiDeger;
+  const d = c.yeni_deger;
+  if (d.tur === "MESAI") {
+    const p: string[] = [];
+    if (d.gelis) p.push(`geliş ${e.gelis ? saat(e.gelis) : "yok"}`);
+    if (d.cikis) p.push(`çıkış ${e.cikis ? `${saat(e.cikis)}${e.tahmini_cikis ? " (tahmini)" : ""}` : "yok"}`);
+    return p.join(", ") || "—";
+  }
+  if (!Array.isArray(e.zaman_cizelgesi)) return "—";
+  const bas = Date.parse(d.aralik.baslangic);
+  const bit = Date.parse(d.aralik.bitis);
+  const top = new Map<string, number>();
+  for (const z of e.zaman_cizelgesi) {
+    const sn = (Math.min(bit, Date.parse(z.bitis)) - Math.max(bas, Date.parse(z.baslangic))) / 1000;
+    if (sn > 0) top.set(z.kategori, (top.get(z.kategori) ?? 0) + sn);
+  }
+  if (top.size === 0) return "kayıt yok";
+  return [...top]
+    .sort((a, b) => b[1] - a[1])
+    .map(([k, sn]) => `${(KATEGORILER.find((x) => x.id === k)?.ad ?? k).toLocaleLowerCase("tr")} ${sure(sn)}`)
+    .join(", ");
+}
+
+export const showApprovals = (y: Yetkim): boolean => yonetirYaDaIk(y);
+
+/** Karar vermen beklenen talep sayısı (menüdeki rozet). */
+export async function onayBekleyen(): Promise<number> {
+  const [i, d, s, f] = await Promise.all([
+    api<LeaveRequests>("leave-requests?bekleyen=true"),
+    api<Corrections>("corrections?bekleyen=true"),
+    api<FieldDays>("field-days?bekleyen=true"),
+    api<Overtime>("overtime?bekleyen=true"),
+  ]);
+  return [i.izinler, d.duzeltmeler, s.saha_gunleri, f.haftalar].reduce((n, l) => n + l.filter((x) => x.karar_verebilir).length, 0);
 }
 
 export function ApprovalsPage() {
@@ -443,6 +489,7 @@ export function ApprovalsPage() {
     duzeltmeler.reload();
     saha.reload();
     fazla.reload();
+    rozetleriYenile();
   };
   const toplam =
     (izinler.data?.izinler.length ?? 0) + (duzeltmeler.data?.duzeltmeler.length ?? 0) + (saha.data?.saha_gunleri.length ?? 0) + (fazla.data?.haftalar.length ?? 0);
@@ -462,14 +509,14 @@ export function ApprovalsPage() {
           {(d) =>
             d.izinler.length > 0 && (
               <Card title={`İzin talepleri (${d.izinler.length})`}>
-                <Table head={["Çalışan", "Tarih", "Tür", "Gün", "Not", ""]}>
+                <Table stack head={["Çalışan", "Tarih", "Tür", "Gün", "Not", ""]}>
                   {d.izinler.map((i) => (
                     <tr key={i.id}>
                       <Td className="font-medium">{kisiAdi(i.calisan)}</Td>
-                      <Td className="whitespace-nowrap">{izinAraligi(i)}</Td>
-                      <Td>{i.tur ?? "İzin"}</Td>
-                      <Td className="tabular">{i.dusulen_gun === null ? "—" : gun(i.dusulen_gun)}</Td>
-                      <Td className="max-w-56 text-ink-2">{i.not_metni ?? "—"}</Td>
+                      <Td label="Tarih" className="whitespace-nowrap">{izinAraligi(i)}</Td>
+                      <Td label="Tür">{i.tur ?? "İzin"}</Td>
+                      <Td label="Gün" className="tabular">{i.dusulen_gun === null ? "—" : gun(i.dusulen_gun)}</Td>
+                      <Td label="Not" className="max-w-56 text-ink-2 max-sm:max-w-none">{i.not_metni ?? "—"}</Td>
                       <Td className="text-right">{i.karar_verebilir && <Decide path={`leave-requests/${i.id}/decision`} onDone={yenile} />}</Td>
                     </tr>
                   ))}
@@ -482,16 +529,17 @@ export function ApprovalsPage() {
           {(d) =>
             d.duzeltmeler.length > 0 && (
               <Card title={`Zaman düzeltmeleri (${d.duzeltmeler.length})`}>
-                <Table head={["Çalışan", "Gün", "Değişiklik", "Gerekçe", ""]}>
+                <Table stack head={["Çalışan", "Gün", "Değişiklik", "Gerekçe", ""]}>
                   {d.duzeltmeler.map((c) => (
                     <tr key={c.id}>
                       <Td className="font-medium">{kisiAdi(c.calisan)}</Td>
-                      <Td className="whitespace-nowrap">{tarihKisa(c.tarih)}</Td>
+                      <Td label="Gün" className="whitespace-nowrap">{tarihKisa(c.tarih)}</Td>
                       <Td>
-                        <div>{DUZELTME_TURU[c.tur]}</div>
-                        <div className="text-xs text-ink-2">{duzeltmeOzeti(c)}</div>
+                        <div className="font-medium">{DUZELTME_TURU[c.tur]}</div>
+                        <div className="text-xs text-ink-2">Şimdi: {eskiOzeti(c)}</div>
+                        <div className="text-xs">İstenen: {duzeltmeOzeti(c)}</div>
                       </Td>
-                      <Td className="max-w-64 text-ink-2">{c.gerekce}</Td>
+                      <Td label="Gerekçe" className="max-w-64 text-ink-2 max-sm:max-w-none">{c.gerekce}</Td>
                       <Td className="text-right">{c.karar_verebilir && <Decide path={`corrections/${c.id}/decision`} onDone={yenile} />}</Td>
                     </tr>
                   ))}
@@ -504,11 +552,11 @@ export function ApprovalsPage() {
           {(d) =>
             d.haftalar.length > 0 && (
               <Card title={`Fazla çalışma (${d.haftalar.length})`}>
-                <Table head={["Çalışan", "Hafta", "Net çalışma", "45 saati aşan", ""]}>
+                <Table stack head={["Çalışan", "Hafta", "Net çalışma", "45 saati aşan", ""]}>
                   {d.haftalar.map((h) => (
                     <tr key={`${h.calisan.employee_id}-${h.hafta}`}>
                       <Td className="font-medium">{kisiAdi(h.calisan)}</Td>
-                      <Td className="whitespace-nowrap">
+                      <Td className="whitespace-nowrap max-sm:whitespace-normal">
                         {tarihKisa(h.hafta)} haftası
                         {h.karar && (
                           <div className="text-xs text-warning-ink">
@@ -516,8 +564,8 @@ export function ApprovalsPage() {
                           </div>
                         )}
                       </Td>
-                      <Td className="tabular whitespace-nowrap">{sure(h.net_calisma_sn)}</Td>
-                      <Td className="tabular font-medium whitespace-nowrap">{sure(h.fazla_sn)}</Td>
+                      <Td label="Net çalışma" className="tabular whitespace-nowrap">{sure(h.net_calisma_sn)}</Td>
+                      <Td label="45 saati aşan" className="tabular font-medium whitespace-nowrap">{sure(h.fazla_sn)}</Td>
                       <Td className="text-right">{h.karar_verebilir && <OvertimeDecide h={h} onDone={yenile} />}</Td>
                     </tr>
                   ))}
@@ -530,13 +578,13 @@ export function ApprovalsPage() {
           {(d) =>
             d.saha_gunleri.length > 0 && (
               <Card title={`Saha bildirimleri (${d.saha_gunleri.length})`}>
-                <Table head={["Çalışan", "Zaman", "Müşteri", "Not", ""]}>
+                <Table stack head={["Çalışan", "Zaman", "Müşteri", "Not", ""]}>
                   {d.saha_gunleri.map((s) => (
                     <tr key={s.id}>
                       <Td className="font-medium">{kisiAdi(s.calisan)}</Td>
-                      <Td className="whitespace-nowrap">{izinAraligi(s.aralik)}</Td>
-                      <Td>{s.crm_musteri_id ?? "—"}</Td>
-                      <Td className="max-w-56 text-ink-2">{s.not_metni ?? "—"}</Td>
+                      <Td label="Zaman" className="whitespace-nowrap">{izinAraligi(s.aralik)}</Td>
+                      <Td label="Müşteri">{s.crm_musteri_id ?? "—"}</Td>
+                      <Td label="Not" className="max-w-56 text-ink-2 max-sm:max-w-none">{s.not_metni ?? "—"}</Td>
                       <Td className="text-right">{s.karar_verebilir && <Decide path={`field-days/${s.id}/decision`} onDone={yenile} />}</Td>
                     </tr>
                   ))}
@@ -559,7 +607,7 @@ function Decide({ path, onDone }: { path: string; onDone: () => void }) {
     void a.run(() => send("POST", path, k === "ONAYLA" ? { karar: k } : { karar: k, gerekce: gerekce.trim() })).then((ok) => ok && onDone());
   if (red)
     return (
-      <div className="ml-auto flex max-w-72 flex-col items-end gap-2">
+      <div className="flex flex-col items-end gap-2 sm:ml-auto sm:max-w-72 max-sm:items-stretch">
         <Input autoFocus placeholder="Ret gerekçesi" maxLength={500} value={gerekce} onChange={(e) => setGerekce(e.target.value)} />
         <div className="flex gap-2">
           <Button onClick={() => setRed(false)}>Vazgeç</Button>

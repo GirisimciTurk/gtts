@@ -8,7 +8,7 @@
   "scripts": {
     "start": "tsx src/main.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "echo \"@gtts/dev-crm: test yok\""
+    "test": "tsx --test src/*.test.ts"
   },
   "dependencies": {
     "@gtts/api": "workspace:*",

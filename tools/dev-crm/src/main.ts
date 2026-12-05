@@ -7,8 +7,12 @@
  * Deneme sunucusu (README → Deneme ortamı): gerçek CRM bağlanana kadar pilot sunucuda ürünü denemek
  * için. DEV_CRM_ISSUER (ör. https://gtts.sirket.com/deneme-crm, Caddy önekini siler),
  * DEV_CRM_HOST=0.0.0.0, DEV_CRM_PROXY=0, DEV_CRM_DEV_TOKEN=0, kullanıcılar ve organizasyon
- * DEV_CRM_DATA_FILE'dan (deploy/deneme/deneme-crm.example.json), ortak şifre DEV_CRM_PASSWORD_FILE'dan;
- * yönetici işe alırken kişiye özel şifre verebilir, kişi panelde değiştirir (passwords.ts).
+ * DEV_CRM_DATA_FILE'dan (deploy/deneme/deneme-crm.example.json). Herkes kişiye özel şifresiyle girer
+ * (2026-12-05: ortak deneme şifresi kalktı): yönetici işe alırken ya da sonradan geçici şifre verir, kişi
+ * panelde değiştirir (passwords.ts); kimse giremiyorsa operatör konteynerde src/sifre.ts ile verir.
+ * Ortak şifre (DEV_CRM_PASSWORD[_FILE], isteğe bağlı) yalnızca yerel geliştirmede geçer; deneme sunucusunda
+ * geçiş süresince DENEME_ORTAK_SIFRE_GECIS=1 ile kişiye özel şifresi olmayan hesaplar onunla girebilir
+ * (açılışta ve kişi listesi ilk geldiğinde kaç hesabın şifresiz olduğu uyarı olarak yazılır).
  * DEV_CRM_API_URL verilirse ilk açılışta (bir kez) ofisleri, birimleri ve personeli Zaman Servisine
  * aktarır; sonra personel GTTS'te yönetilir ve giriş için kişi listesi GTTS'ten (GET /sync/people)
  * alınır. /panel altında deneme panelini sunar (Bugünüm, Ekip, Yönetim…).
@@ -18,7 +22,8 @@
  *   GET  /.well-known/openid-configuration
  *   GET  /jwks                               imza anahtarları
  *   POST /oauth/device_authorization         RFC 8628 cihaz akışı başlatma
- *   GET  /device, POST /device               kullanıcının kodu girip onayladığı sayfa
+ *   GET  /device, POST /device               kullanıcının kodu ve şifresini girip cihazı onayladığı ya da
+ *                                            reddettiği sayfa (iki adım, CSRF çerezi, hatalı giriş sınırı)
  *   POST /oauth/token                        device_code, refresh_token ve client_credentials (crm-sync) grant'leri
  *   POST /dev/token                          {"sub","roller"} → CRM ekranı token'ı (yalnızca geliştirme)
  *   /panel/...                               deneme paneli (DEV_CRM_API_URL varsa; panel.ts, tools/deneme-panel)
@@ -31,7 +36,7 @@
  */
 import "reflect-metadata";
 import { randomBytes, timingSafeEqual } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import http from "node:http";
 import https from "node:https";
@@ -39,10 +44,12 @@ import path from "node:path";
 import type { TLSSocket } from "node:tls";
 import { fileURLToPath } from "node:url";
 import * as x509 from "@peculiar/x509";
-import { SignJWT, exportJWK, generateKeyPair, importJWK, type JWK } from "jose";
 import type { SyncPeopleResponse } from "@gtts/api";
 import { pushToTimeService, type CrmData } from "./data.js";
-import { panelHandler } from "./panel.js";
+import { girisFormu, onayFormu, sayfa, sonucSayfasi } from "./device-page.js";
+import { SYNC_CLIENT, issuer, signingKey } from "./keys.js";
+import { beklemeMetni, girisSiniri, istemciIp } from "./limits.js";
+import { panelHandler, type GirisSonucu } from "./panel.js";
 import { Passwords } from "./passwords.js";
 
 x509.cryptoProvider.set(globalThis.crypto);
@@ -56,13 +63,25 @@ const PROXY_ENABLED = process.env.DEV_CRM_PROXY !== "0";
 const DEV_TOKEN_ENABLED = process.env.DEV_CRM_DEV_TOKEN !== "0";
 const UPSTREAM = new URL(process.env.DEV_UPSTREAM ?? "http://localhost:8080");
 const ISSUER = (process.env.DEV_CRM_ISSUER ?? `http://localhost:${CRM_PORT}`).replace(/\/$/, "");
-const AUDIENCE = "gtts-zaman-servisi";
 const AGENT_CLIENT = "gtts-ajan";
-const PASSWORD = process.env.DEV_CRM_PASSWORD_FILE
-  ? readFileSync(process.env.DEV_CRM_PASSWORD_FILE, "utf8").trim()
-  : (process.env.DEV_CRM_PASSWORD ?? "gtts");
-/** CRM servis hesabı (client credentials): /sync/employees için. */
-const SYNC_CLIENT = "crm-sync";
+/** Deneme sunucusunda (DEV_CRM_DATA_FILE ya da DEV_CRM_DEV_TOKEN=0) ortak şifre geçmez; yerel geliştirmede geçer. */
+const SHARED_PASSWORD_ENABLED = !process.env.DEV_CRM_DATA_FILE && process.env.DEV_CRM_DEV_TOKEN !== "0";
+/**
+ * Geçiş kipi (deneme sunucusu, DENEME_ORTAK_SIFRE_GECIS=1): herkes kendi şifresini belirleyene kadar kişiye
+ * özel şifresi olmayan hesap ortak şifreyle girebilir (2026-12-05 öncesi davranış). Varsayılan kapalı.
+ */
+const ORTAK_SIFRE_GECIS = process.env.DENEME_ORTAK_SIFRE_GECIS === "1";
+/** Yerel geliştirmenin ortak şifresi (isteğe bağlı; dosya okunamazsa boş, verilmezse "gtts"). */
+const PASSWORD = ((): string => {
+  if (process.env.DEV_CRM_PASSWORD_FILE) {
+    try {
+      return readFileSync(process.env.DEV_CRM_PASSWORD_FILE, "utf8").trim();
+    } catch {
+      return "";
+    }
+  }
+  return process.env.DEV_CRM_PASSWORD ?? "gtts";
+})();
 /** Deneme sunucusunda (DEV_CRM_DATA_FILE) dışarıdan servis token'ı alınamaz; aktarımı kendisi yapar. */
 const SYNC_SECRET: string | null = process.env.DEV_CRM_SYNC_SECRET_FILE
   ? readFileSync(process.env.DEV_CRM_SYNC_SECRET_FILE, "utf8").trim()
@@ -88,21 +107,6 @@ const FILE_ROLES = new Map<string, string[]>((DATA?.personel ?? []).map((p) => [
 
 const file = (name: string) => path.join(DEV_DIR, name);
 const rand = (n = 32) => randomBytes(n).toString("base64url");
-
-// ───────────── İmza anahtarı ─────────────
-
-async function signingKey() {
-  const p = file("crm-signing-key.json");
-  if (existsSync(p)) {
-    const jwk = JSON.parse(await readFile(p, "utf8")) as JWK;
-    const { d: _d, ...pub } = jwk;
-    return { key: await importJWK(jwk, "ES256"), publicJwk: pub };
-  }
-  const { privateKey, publicKey } = await generateKeyPair("ES256", { extractable: true });
-  const jwk = { ...(await exportJWK(privateKey)), kid: rand(8), alg: "ES256", use: "sig" };
-  await writeFile(p, JSON.stringify(jwk), { mode: 0o600 });
-  return { key: privateKey, publicJwk: { ...(await exportJWK(publicKey)), kid: jwk.kid, alg: "ES256", use: "sig" } };
-}
 
 // ───────────── Yerel TLS sertifikası (localhost) ─────────────
 
@@ -160,10 +164,33 @@ async function tlsMaterial(): Promise<{ key: string; cert: string }> {
 interface DeviceGrant {
   userCode: string;
   expires: number;
+  /** Kodu isteyen bilgisayarın bildirdiği ad ve platform (ajan gönderirse; onay adımında gösterilir). */
+  cihazAdi?: string;
+  platform?: string;
   sub?: string;
   denied?: boolean;
 }
 const grants = new Map<string, DeviceGrant>(); // device_code → grant
+/** Onay adımı: giriş doğrulandıktan sonraki Onayla/Reddet formu (5 dk, tek kullanımlık, CSRF çerezine bağlı). */
+interface DeviceApproval {
+  deviceCode: string;
+  sub: string;
+  eposta: string;
+  csrf: string;
+  expires: number;
+}
+const approvals = new Map<string, DeviceApproval>();
+const CSRF_COOKIE = "gtts_cihaz";
+
+/** Ajanın gönderdiği serbest metin: denetim karakterleri atılır, kısaltılır. */
+const temizMetin = (v: string | null, n: number) => v?.replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, n) || undefined;
+
+/** İki metni sabit zamanda karşılaştırır. */
+function ayni(a: string, b: string): boolean {
+  const x = Buffer.from(a);
+  const y = Buffer.from(b);
+  return x.length === y.length && timingSafeEqual(x, y);
+}
 const refreshTokens = new Map<string, string>(); // refresh_token → sub
 
 /** Yenileme token'ları diskte tutulur: yeniden başlatmada ajanların yeniden kayıt olması gerekmesin. */
@@ -184,9 +211,14 @@ function userCode() {
   return `${Array.from({ length: 4 }, pick).join("")}-${Array.from({ length: 4 }, pick).join("")}`;
 }
 
-async function readBody(req: http.IncomingMessage): Promise<string> {
+async function readBody(req: http.IncomingMessage, limit = 65_536): Promise<string> {
   const chunks: Buffer[] = [];
-  for await (const c of req) chunks.push(c as Buffer);
+  let size = 0;
+  for await (const c of req) {
+    size += (c as Buffer).length;
+    if (size > limit) throw new Error("gövde çok büyük");
+    chunks.push(c as Buffer);
+  }
   return Buffer.concat(chunks).toString("utf8");
 }
 
@@ -194,7 +226,7 @@ function json(res: http.ServerResponse, status: number, body: unknown) {
   res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store" }).end(JSON.stringify(body));
 }
 
-/** GTTS işareti ve uygulama simgesi (assets/, logo değişince assets/simgeler.sh). */
+/** Uygulama simgesi (assets/, logo değişince assets/simgeler.sh): sekme simgesi ve panel yoksa logo. */
 const readAsset = (name: string) => {
   try {
     return readFileSync(path.join(ROOT, "assets", name), "utf8");
@@ -202,48 +234,151 @@ const readAsset = (name: string) => {
     return "";
   }
 };
-const ISARET = readAsset("isaret.svg").replace(/<!--[\s\S]*?-->/g, "").replace("<svg ", '<svg width="44" height="44" aria-hidden="true" ');
 const SIMGE = readAsset("simge.svg");
-const FAVICON = SIMGE ? `<link rel="icon" href="data:image/svg+xml;base64,${Buffer.from(SIMGE).toString("base64")}">` : "";
-
-function html(res: http.ServerResponse, body: string) {
-  res.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(
-    `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-     <title>GTTS girişi</title>${FAVICON}
-     <body style="font-family:system-ui;max-width:28rem;margin:4rem auto;padding:0 1rem">
-     <div style="display:flex;align-items:center;gap:.6rem;margin-bottom:1.5rem">${ISARET}<strong style="font-size:1.4rem;letter-spacing:.04em">GTTS</strong></div>
-     ${body}</body>`,
-  );
-}
+const SIMGE_URI = SIMGE ? `data:image/svg+xml;base64,${Buffer.from(SIMGE).toString("base64")}` : "";
+const FAVICON = SIMGE_URI ? `<link rel="icon" href="${SIMGE_URI}">` : "";
+const PANEL_DIR = process.env.DEV_CRM_PANEL_DIR ?? path.join(ROOT, "tools/deneme-panel/dist");
+/** Cihaz sayfasındaki logo: panelin giriş ekranındakiyle aynı (derlenmiş panelde, oturumsuz sunulur); yoksa simge. */
+const LOGO = ((): string => {
+  if (!process.env.DEV_CRM_API_URL) return SIMGE_URI;
+  try {
+    const ad = readdirSync(path.join(PANEL_DIR, "assets")).find((f) => /^logo-[\w-]+\.jpg$/.test(f));
+    return ad ? `panel/assets/${ad}` : SIMGE_URI;
+  } catch {
+    return SIMGE_URI;
+  }
+})();
+const SAYFA = { logo: LOGO, favicon: FAVICON };
 
 const passwords = new Passwords(file("sifreler.json"));
 
-/** Kişiye özel şifresi varsa onunla, yoksa ortak şifreyle (sabit zamanlı karşılaştırma). */
-async function checkPassword(sub: string, given: string | null | undefined): Promise<boolean> {
+/**
+ * Kişiye özel şifreyle giriş. Şifresi olmayan hesap giremez ("sifresiz": yöneticisinden ya da İK'dan
+ * geçici şifre ister); ortak şifre yalnızca yerel geliştirmede ve geçiş kipinde, yalnızca şifresi olmayan
+ * hesapta geçer (kişiye özel şifresi olan hiçbir zaman ortak şifreyle giremez).
+ */
+async function checkPassword(sub: string, given: string | null | undefined): Promise<GirisSonucu> {
   const own = await passwords.check(sub, given ?? "");
-  if (own !== null) return own;
-  const a = Buffer.from(given ?? "");
-  const b = Buffer.from(PASSWORD);
-  return a.length === b.length && timingSafeEqual(a, b);
+  if (own !== null) return own ? "tamam" : "yanlis";
+  if ((SHARED_PASSWORD_ENABLED || ORTAK_SIFRE_GECIS) && PASSWORD) return ayni(given ?? "", PASSWORD) ? "tamam" : "yanlis";
+  return "sifresiz";
 }
 
-const esc = (s: string) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
+/** Geçiş kipinde: kaç etkin hesabın kişiye özel şifresi yok (yalnızca sayı; ad ya da e-posta yazılmaz). */
+function sifresizUyarisi(kaynak: string) {
+  if (!ORTAK_SIFRE_GECIS) return;
+  const subs = new Set([...USERS.values()].map((u) => u.sub));
+  const sifresiz = [...subs].filter((s) => !passwords.has(s)).length;
+  console.warn(
+    `UYARI: ortak şifre geçiş kipi açık (DENEME_ORTAK_SIFRE_GECIS=1): ${subs.size} etkin hesaptan ${sifresiz} tanesinin ` +
+      `kişiye özel şifresi yok ve ortak şifreyle girebiliyor (${kaynak}). Herkes kendi şifresini belirleyince kipi kapatın.`,
+  );
+}
+
+const SIFRESIZ = "Şifren tanımlı değil; yöneticinden ya da İK'dan geçici şifre iste.";
+const siniri = girisSiniri();
+
+// ───────────── Cihaz onayı sayfası ─────────────
+
+type FindUser = (email: string | null | undefined) => Promise<{ sub: string; roller: string[] } | undefined>;
+
+/** "bcdf ghjk", "BCDFGHJK" → "BCDF-GHJK" (ajanın gösterdiği biçim). */
+const kodBicimi = (v: string) => {
+  const h = v.toUpperCase().replace(/[^A-Z]/g, "");
+  return h.length === 8 ? `${h.slice(0, 4)}-${h.slice(4)}` : v.trim().toUpperCase().slice(0, 16);
+};
+
+/**
+ * İki adım: (1) kod, e-posta ve şifre; (2) kodu isteyen bilgisayarın adıyla Onayla / Reddet. Formlar
+ * çerezle eşleşen CSRF değeri taşır (SameSite=Strict: başka siteden gönderilen form geçmez). Hatalı
+ * girişler panel girişiyle aynı sınıra sayılır; reddedilen kodda ajan access_denied alır.
+ */
+function deviceHandler(findUser: FindUser) {
+  const cookiePath = new URL(`${ISSUER}/device`).pathname;
+  const secure = ISSUER.startsWith("https://") ? "; Secure" : "";
+  const csrfOf = (req: http.IncomingMessage) =>
+    new RegExp(`(?:^|;\\s*)${CSRF_COOKIE}=([A-Za-z0-9_-]{20,64})(?:;|$)`).exec(req.headers.cookie ?? "")?.[1];
+  const yeniden = (kod?: string | null) => `device${kod ? `?user_code=${encodeURIComponent(kodBicimi(kod))}` : ""}`;
+  const gelistirme = () => (DATA ? undefined : `Geliştirme CRM'i. Kullanıcılar: ${[...USERS.keys()].join(", ")}`);
+
+  return async (req: http.IncomingMessage, res: http.ServerResponse, url: URL): Promise<void> => {
+    if (req.method === "GET") {
+      const csrf = csrfOf(req) ?? rand(24);
+      return sayfa(res, SAYFA, girisFormu({ csrf, kod: kodBicimi(url.searchParams.get("user_code") ?? ""), gelistirme: gelistirme() }), {
+        "set-cookie": `${CSRF_COOKIE}=${csrf}; Path=${cookiePath}; HttpOnly; SameSite=Strict; Max-Age=1800${secure}`,
+      });
+    }
+    if (req.method !== "POST") return void res.writeHead(405, { allow: "GET, POST" }).end();
+    const form = new URLSearchParams(await readBody(req, 8192));
+    const csrf = csrfOf(req);
+    if (!csrf || !ayni(form.get("csrf") ?? "", csrf)) {
+      const metin = "Sayfanın süresi doldu ya da form başka bir siteden gönderildi. Baştan başla.";
+      return sayfa(res, SAYFA, sonucSayfasi.hata(metin, yeniden(form.get("user_code"))), {}, 403);
+    }
+    const ip = istemciIp(req);
+
+    if (form.get("adim") === "karar") {
+      const anahtar = form.get("onay") ?? "";
+      const a = approvals.get(anahtar);
+      approvals.delete(anahtar);
+      if (!a || a.expires < Date.now() || !ayni(a.csrf, csrf)) {
+        return sayfa(res, SAYFA, sonucSayfasi.hata("Onay adımının süresi doldu. Kodu yeniden gir.", yeniden()), {}, 400);
+      }
+      const grant = grants.get(a.deviceCode);
+      if (!grant || grant.expires < Date.now() || grant.sub || grant.denied) {
+        return sayfa(res, SAYFA, sonucSayfasi.hata("Kodun süresi dolmuş ya da kod kullanılmış. GTTS kurulumunda yeni kod al.", yeniden()), {}, 400);
+      }
+      const karar = form.get("karar");
+      if (karar === "reddet") {
+        grant.denied = true;
+        console.log(`cihaz kaydı reddedildi: ${a.sub}${grant.cihazAdi ? ` (${grant.cihazAdi})` : ""}`);
+        return sayfa(res, SAYFA, sonucSayfasi.reddedildi());
+      }
+      if (karar !== "onayla") return sayfa(res, SAYFA, sonucSayfasi.hata("Onayla ya da Reddet'i seç.", yeniden()), {}, 400);
+      grant.sub = a.sub;
+      console.log(`cihaz onaylandı: ${a.sub}${grant.cihazAdi ? ` (${grant.cihazAdi})` : ""}`);
+      return sayfa(res, SAYFA, sonucSayfasi.onaylandi(NAMES.get(a.sub) ?? a.sub));
+    }
+
+    const kod = kodBicimi(form.get("user_code") ?? "");
+    const eposta = (form.get("email") ?? "").trim().slice(0, 254);
+    const tekrar = (uyari: string, durum: number, ek: Record<string, string> = {}) =>
+      sayfa(res, SAYFA, girisFormu({ csrf, kod, eposta, uyari, gelistirme: gelistirme() }), ek, durum);
+    const user = await findUser(eposta);
+    const hesap = user?.sub ?? `e:${eposta.toLowerCase()}`;
+    const bekle = siniri.bekle(hesap, ip);
+    if (bekle > 0) return tekrar(beklemeMetni(bekle), 429, { "retry-after": String(bekle) });
+    const kayit = [...grants.entries()].find(([, g]) => g.userCode === kod);
+    if (!kayit || kayit[1].expires < Date.now() || kayit[1].sub || kayit[1].denied) {
+      siniri.hata(null, ip);
+      return tekrar("Kod geçersiz ya da süresi dolmuş. GTTS kurulumunun gösterdiği kodu gir; süresi dolduysa kurulumda yeni kod al.", 400);
+    }
+    // Bilinmeyen e-postada da şifre denetimi kadar beklenir (hesabın varlığı süreden anlaşılmasın).
+    const sonuc: GirisSonucu = user ? await checkPassword(user.sub, form.get("password")) : (await passwords.check("", ""), "yanlis");
+    if (!user || sonuc !== "tamam") {
+      siniri.hata(hesap, ip);
+      await new Promise((r) => setTimeout(r, 1000));
+      return tekrar(sonuc === "sifresiz" ? SIFRESIZ : "E-posta ya da şifre hatalı.", 401);
+    }
+    siniri.basari(hesap);
+    const onay = rand(24);
+    approvals.set(onay, { deviceCode: kayit[0], sub: user.sub, eposta, csrf, expires: Date.now() + 300_000 });
+    const g = kayit[1];
+    return sayfa(
+      res,
+      SAYFA,
+      onayFormu({ csrf, onay, adSoyad: NAMES.get(user.sub) ?? user.sub, eposta, ...(g.cihazAdi ? { cihazAdi: g.cihazAdi } : {}), ...(g.platform ? { platform: g.platform } : {}) }),
+    );
+  };
+}
 
 async function main() {
   await mkdir(DEV_DIR, { recursive: true });
-  const signer = await signingKey();
+  const signer = await signingKey(DEV_DIR);
   await loadRefreshTokens();
   await passwords.load();
 
-  const issue = (sub: string, claims: Record<string, unknown>, ttl: string) =>
-    new SignJWT(claims)
-      .setProtectedHeader({ alg: "ES256", kid: signer.publicJwk.kid! })
-      .setIssuer(ISSUER)
-      .setAudience(AUDIENCE)
-      .setSubject(sub)
-      .setIssuedAt()
-      .setExpirationTime(ttl)
-      .sign(signer.key);
+  const issue = issuer(signer, ISSUER);
 
   const tokenResponse = async (sub: string) => {
     const refresh = rand();
@@ -283,14 +418,25 @@ async function main() {
     ? panelHandler({
         issuer: ISSUER,
         apiUrl: API_URL,
-        staticDir: process.env.DEV_CRM_PANEL_DIR ?? path.join(ROOT, "tools/deneme-panel/dist"),
+        staticDir: PANEL_DIR,
         findUser,
         names: NAMES,
+        fileRoles: FILE_ROLES,
         checkPassword,
+        ortakSifreGecisi: ORTAK_SIFRE_GECIS,
         passwords,
+        limit: siniri,
         issue: (sub, roller) => issue(sub, { roller }, "10m"),
       })
     : null;
+  // Süresi dolan cihaz kodları ve onay adımları bellekte birikmesin.
+  setInterval(() => {
+    const now = Date.now();
+    for (const [k, g] of grants) if (g.expires < now) grants.delete(k);
+    for (const [k, a] of approvals) if (a.expires < now) approvals.delete(k);
+  }, 60_000).unref();
+
+  const devicePage = deviceHandler(findUser);
 
   const crm = http.createServer(async (req, res) => {
     const url = new URL(req.url ?? "/", ISSUER);
@@ -311,7 +457,12 @@ async function main() {
         if (form.get("client_id") !== AGENT_CLIENT) return json(res, 400, { error: "invalid_client" });
         const deviceCode = rand();
         const code = userCode();
-        grants.set(deviceCode, { userCode: code, expires: Date.now() + 600_000 });
+        grants.set(deviceCode, {
+          userCode: code,
+          expires: Date.now() + 600_000,
+          cihazAdi: temizMetin(form.get("cihaz_adi"), 64),
+          platform: temizMetin(form.get("platform"), 16),
+        });
         return json(res, 200, {
           device_code: deviceCode,
           user_code: code,
@@ -322,31 +473,7 @@ async function main() {
         });
       }
 
-      if (url.pathname === "/device") {
-        if (req.method === "GET") {
-          const code = esc(url.searchParams.get("user_code") ?? "");
-          return html(
-            res,
-            `<h2>GTTS ajanı girişi</h2>${DATA ? "<p>Deneme CRM'i: gerçek CRM bağlanana kadar kullanılır.</p>" : `<p>Geliştirme CRM'i. Kullanıcılar: ${esc([...USERS.keys()].join(", "))}</p>`}
-             <form method="post">
-               <p><label>Kod<br><input name="user_code" value="${code}" required></label></p>
-               <p><label>Şirket e-postası<br><input name="email" type="email" required></label></p>
-               <p><label>CRM şifresi<br><input name="password" type="password" required></label></p>
-               <button>Giriş yap ve cihazı onayla</button>
-             </form>`,
-          );
-        }
-        const form = new URLSearchParams(await readBody(req));
-        const grant = [...grants.values()].find((g) => g.userCode === form.get("user_code")?.trim().toUpperCase());
-        const sub = (await findUser(form.get("email")))?.sub;
-        if (!grant || grant.expires < Date.now()) return html(res, "<p>Kod geçersiz ya da süresi dolmuş.</p>");
-        if (!sub || !(await checkPassword(sub, form.get("password")))) {
-          await new Promise((r) => setTimeout(r, 1000));
-          return html(res, "<p>E-posta ya da şifre hatalı.</p>");
-        }
-        grant.sub = sub;
-        return html(res, `<p>Cihaz onaylandı (${esc(sub)}). Bu pencereyi kapatabilirsiniz.</p>`);
-      }
+      if (url.pathname === "/device") return await devicePage(req, res, url);
 
       if (req.method === "POST" && url.pathname === "/oauth/token") {
         const form = new URLSearchParams(await readBody(req));
@@ -393,7 +520,7 @@ async function main() {
       json(res, 404, { error: "not_found" });
     } catch (err) {
       console.error(err);
-      json(res, 500, { error: "server_error" });
+      json(res, 500, { error: "server_error", hata: "Sunucuda beklenmeyen bir hata oldu; biraz sonra yeniden dene." });
     }
   });
 
@@ -401,7 +528,12 @@ async function main() {
   // e-postası değişen kişiler) GTTS'ten ilk liste gelene kadar bile giriş yapamasın.
   if (API_URL && DATA && existsSync(file("ilk-aktarim-tamam"))) USERS.clear();
   crm.listen(CRM_PORT, CRM_HOST);
-  console.log(`sahte CRM:  ${ISSUER}  (${USERS.size} kullanıcı${DATA ? "" : `: ${[...USERS.keys()].join(", ")}, şifre: ${PASSWORD}`})`);
+  console.log(
+    `sahte CRM:  ${ISSUER}  (${USERS.size} kullanıcı${SHARED_PASSWORD_ENABLED ? `: ${[...USERS.keys()].join(", ")}, ortak şifre: ${PASSWORD}` : ""})`,
+  );
+  if (ORTAK_SIFRE_GECIS && !PASSWORD) console.warn("UYARI: DENEME_ORTAK_SIFRE_GECIS=1 ama ortak şifre (DEV_CRM_PASSWORD_FILE) okunamadı; geçiş kipi etkisiz");
+  // Kişi listesi GTTS'ten gelecekse sayı ilk listeden sonra yazılır (dosyadaki eski liste yanıltmasın).
+  if (!(API_URL && DATA && USERS.size === 0)) sifresizUyarisi("açılış");
 
   if (API_URL && DATA) {
     const data = DATA;
@@ -415,8 +547,15 @@ async function main() {
       } else {
         console.log("ilk aktarım daha önce yapıldı; personel GTTS'te yönetiliyor");
       }
+      let ilkListe = true;
       for (;;) {
-        await refreshUsers().catch((err) => console.error("kişi listesi alınamadı:", err instanceof Error ? err.message : err));
+        try {
+          await refreshUsers();
+          if (ilkListe) sifresizUyarisi("GTTS kişi listesi");
+          ilkListe = false;
+        } catch (err) {
+          console.error("kişi listesi alınamadı:", err instanceof Error ? err.message : err);
+        }
         await new Promise((r) => setTimeout(r, 30_000));
       }
     })();

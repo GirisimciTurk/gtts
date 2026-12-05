@@ -2,8 +2,8 @@ import type { AuditResponse, ManagedEmployeesResponse } from "@gtts/api";
 import type { z } from "zod";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { Fragment, useEffect, useState } from "react";
-import { api, useApi } from "../api";
-import { Async, Button, Card, Empty, Field, Input, PageHeader, RefreshButton, Select, Table, Td } from "../components/ui";
+import { api, ApiError, useApi } from "../api";
+import { Async, Button, Card, Empty, Field, Input, Notice, PageHeader, RefreshButton, Select, Table, Td, tiklanirSatir } from "../components/ui";
 import { zamanDamgasi } from "../format";
 import type { Yetkim } from "../manage";
 
@@ -17,6 +17,7 @@ const ISLEM: Record<string, string> = {
   PERSONEL_TOPLU_EKLE: "Toplu işe alma",
   PERSONEL_DUZENLE: "Personel kartı",
   PERSONEL_CIKAR: "İşten çıkarma",
+  SIFRE_SIFIRLAMA: "Şifre sıfırlama",
   BIRIM_EKLE: "Birim açma",
   BIRIM_DUZENLE: "Birim değişikliği",
   OFIS_OGLE: "Öğle arası",
@@ -120,17 +121,22 @@ export function AuditPage() {
   const [sonraki, setSonraki] = useState<number | null>(null);
   const [acik, setAcik] = useState<number | null>(null);
   const [yukleniyor, setYukleniyor] = useState(false);
+  const [devamHata, setDevamHata] = useState<string | null>(null);
   useEffect(() => {
     setEk([]);
+    setDevamHata(null);
     setSonraki(state.data?.sonraki ?? null);
   }, [state.data]);
   const devam = async () => {
     if (sonraki === null) return;
     setYukleniyor(true);
+    setDevamHata(null);
     try {
       const r = await api<Audit>(`manage/audit?limit=50&once=${sonraki}${q ? `&${q}` : ""}`);
       setEk((e) => [...e, ...r.kayitlar]);
       setSonraki(r.sonraki);
+    } catch (e) {
+      setDevamHata(e instanceof ApiError ? e.message : String(e));
     } finally {
       setYukleniyor(false);
     }
@@ -146,14 +152,17 @@ export function AuditPage() {
           <Field label="İşlem">
             <Select value={f.islem} onChange={(v) => setF({ ...f, islem: v })} placeholder="Hepsi" options={(state.data?.islemler ?? []).map((i) => ({ value: i, label: islemAdi(i) }))} />
           </Field>
-          <Field label="Kişi (yapan ya da hedef)">
-            <Select
-              value={f.kisi}
-              onChange={(v) => setF({ ...f, kisi: v })}
-              placeholder="Herkes"
-              options={(people.data?.personel ?? []).map((p) => ({ value: p.id, label: p.ad_soyad ?? p.crm_personel_id }))}
-            />
-          </Field>
+          {!people.error && (
+            <Field label="Kişi (yapan ya da hedef)">
+              <Select
+                value={f.kisi}
+                onChange={(v) => setF({ ...f, kisi: v })}
+                placeholder={people.data ? "Herkes" : "Yükleniyor…"}
+                disabled={!people.data}
+                options={(people.data?.personel ?? []).map((p) => ({ value: p.id, label: p.ad_soyad ?? p.crm_personel_id }))}
+              />
+            </Field>
+          )}
           <Field label="Başlangıç">
             <Input type="date" value={f.from} onChange={(e) => setF({ ...f, from: e.target.value })} />
           </Field>
@@ -174,7 +183,7 @@ export function AuditPage() {
                   <Table head={["", "Zaman", "Yapan", "İşlem", "Hedef"]}>
                     {list.map((k) => (
                       <Fragment key={k.id}>
-                        <tr className="cursor-pointer hover:bg-ink/[0.03]" onClick={() => setAcik(acik === k.id ? null : k.id)}>
+                        <tr aria-expanded={acik === k.id} {...tiklanirSatir(() => setAcik(acik === k.id ? null : k.id))}>
                           <Td className="w-6 text-ink-2">{acik === k.id ? <ChevronDown size={14} /> : <ChevronRight size={14} />}</Td>
                           <Td className="whitespace-nowrap text-ink-2">{zamanDamgasi(k.zaman)}</Td>
                           <Td className="whitespace-nowrap font-medium">{k.yapan.ad ?? k.yapan.crm_personel_id ?? "Sistem"}</Td>
@@ -194,6 +203,11 @@ export function AuditPage() {
                       </Fragment>
                     ))}
                   </Table>
+                  {devamHata && (
+                    <div className="mt-4">
+                      <Notice tone="critical">{devamHata}</Notice>
+                    </div>
+                  )}
                   {sonraki !== null && (
                     <div className="mt-4 flex justify-center">
                       <Button onClick={() => void devam()} disabled={yukleniyor}>

@@ -44,12 +44,12 @@ export function DayTimeline({ entries }: { entries: TimelineEntry[] }) {
 
   return (
     <div className="relative">
-      <div className="grid grid-cols-[12rem_1fr] gap-x-4">
+      <div className="grid grid-cols-[8.5rem_1fr] gap-x-3 sm:grid-cols-[12rem_1fr] sm:gap-x-4">
         <div />
         <div className="relative mb-2 h-4 text-[11px] text-ink-2 tabular">
           {ticks.map((t) => (
             <span key={t} className="absolute -translate-x-1/2" style={{ left: `${pct(t)}%` }}>
-              {new Date(t).toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" })}
+              {saat(new Date(t).toISOString())}
             </span>
           ))}
         </div>

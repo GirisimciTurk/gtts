@@ -1,17 +1,22 @@
 import type {
   ExceptionsResponse,
   ExceptionType,
+  ManagedUnitsResponse,
   NotificationsResponse as NotificationsSchema,
   PlansResponse,
   PresenceResponse,
   PresenceState,
   SummariesResponse as SummariesSchema,
+  TimelineResponse as TimelineSchema,
 } from "@gtts/api";
 import type { z } from "zod";
 import {
   Ban,
   Bell,
   CalendarClock,
+  CheckCheck,
+  ChevronRight,
+  Download,
   CircleCheck,
   CircleDashed,
   CircleDot,
@@ -28,13 +33,42 @@ import {
   Wifi,
   WifiOff,
 } from "lucide-react";
-import { useMemo, useState, type ReactNode } from "react";
-import { useApi, type Me } from "../api";
-import { Async, Avatar, Badge, Card, cx, DateNav, Empty, Meter, PageHeader, RefreshButton, Segmented, Table, Td, type Tone } from "../components/ui";
-import { bugun, goreli, GUN_DURUMU, gunEkle, oran, saat, sure, tarihKisa } from "../format";
+import { useMemo, useState, type FormEvent, type ReactNode } from "react";
+import { api, csvBlob, saveBlob, send, useApi, type Me } from "../api";
+import { Feedback, useAction } from "../components/action";
+import { DayTimeline } from "../components/charts";
+import { Async, Avatar, Badge, Button, Card, cx, DateNav, Drawer, Empty, Field, Input, Meter, PageHeader, RefreshButton, Segmented, Select, Table, Td, tiklanirSatir, type Tone } from "../components/ui";
+import { bugun, goreli, GUN_DURUMU, gunEkle, oran, saat, sure, tarihKisa, tarihUzun, yerelSaat } from "../format";
+import { can, canAny, unitOptions, yonetirYaDaIk, type Yetkim } from "../manage";
+import { acilisGunu, git, rozetleriYenile } from "../nav";
+import { showCalendar } from "./calendar";
 
 type SummariesResponse = z.infer<typeof SummariesSchema>;
+type SummaryRow = SummariesResponse["ozetler"][number];
 type NotificationsResponse = z.infer<typeof NotificationsSchema>;
+type Notification = NotificationsResponse["bildirimler"][number];
+type Units = z.infer<typeof ManagedUnitsResponse>;
+type Timeline = z.infer<typeof TimelineSchema>;
+
+/**
+ * Ekip seçici: yöneticiye ve İK'ya, personelini görebildiği birimler (alt birimler dahil). Organizasyonu
+ * görme yetkisi yoksa (403) ya da seçilecek birim yoksa gizlenir; sunucu yine kendi kuralını uygular.
+ */
+function EkipSecici({ yetki, value, onChange, bos }: { yetki: Yetkim; value: string; onChange: (v: string) => void; bos: string }) {
+  const acik = yonetirYaDaIk(yetki) && canAny(yetki, "PERSONEL_GORUNTULE");
+  const units = useApi<Units>(acik ? "manage/units" : null);
+  const secenek = useMemo(
+    () => (units.data ? unitOptions(units.data.birimler, (u) => u.crm_birim_id !== null && can(yetki, "PERSONEL_GORUNTULE", u.id), (u) => u.crm_birim_id!) : []),
+    [units.data, yetki],
+  );
+  if (!acik || secenek.length === 0) return null;
+  return (
+    <label className="w-56">
+      <span className="sr-only">Ekip</span>
+      <Select value={value} onChange={onChange} placeholder={bos} options={secenek} />
+    </label>
+  );
+}
 
 // ───────────── Canlı durum ─────────────
 
@@ -124,12 +158,14 @@ function TaskIcon({ durum }: { durum: "TAMAMLANDI" | "DEVAM" | "BLOKE" | null })
   return <CircleDashed size={16} className="text-ink-2" aria-label="Rapor girilmedi" />;
 }
 
-export function PlansPage() {
-  const [tarih, setTarih] = useState(bugun());
-  const state = useApi<PlansResponse>(`plans?tarih=${tarih}`);
+export function PlansPage({ yetki }: { yetki: Yetkim }) {
+  const [tarih, setTarih] = useState(acilisGunu);
+  const [ekip, setEkip] = useState("");
+  const state = useApi<PlansResponse>(`plans?tarih=${tarih}${ekip ? `&ekip=${encodeURIComponent(ekip)}` : ""}`);
   return (
     <>
       <PageHeader title="Ekip planları" description="Sabah planları, akşam raporları ve bloke olan işler. Süreler gün kapandıktan sonra görünür.">
+        <EkipSecici yetki={yetki} value={ekip} onChange={setEkip} bos="Kendi ekibim" />
         <DateNav value={tarih} onChange={setTarih} />
         <RefreshButton onClick={state.reload} loading={state.loading} />
       </PageHeader>
@@ -222,14 +258,72 @@ export function PlansPage() {
 
 // ───────────── Günlük özetler ─────────────
 
-export function SummariesPage() {
+const SUTUNLAR = ["Kişi", "Personel no", "Tarih", "Gün", "Geliş", "Çıkış", "Tahmini çıkış", "Net çalışma (dk)", "Beklenen (dk)", "Toplantı (dk)", "Görev oranı (%)"];
+
+/** Görünen satırların CSV'si (Excel'in Türkçe sürümünde açılır); süreler dakika. */
+function ozetCsv(rows: SummaryRow[]): Blob {
+  const dk = (sn: number | null) => (sn === null ? "" : Math.round(sn / 60));
+  return csvBlob([
+    SUTUNLAR,
+    ...rows.map((r) => [
+      r.calisan.ad_soyad ?? "",
+      r.calisan.crm_personel_id,
+      r.tarih,
+      GUN_DURUMU[r.gun_durumu],
+      r.gelis ? yerelSaat(r.gelis) : "",
+      r.cikis ? yerelSaat(r.cikis) : "",
+      r.tahmini_cikis ? "evet" : "",
+      dk(r.net_calisma_sn),
+      dk(r.beklenen_sn),
+      dk(r.toplanti_sn),
+      r.gorev_orani === null ? "" : Math.round(r.gorev_orani * 100),
+    ]),
+  ]);
+}
+
+export function SummariesPage({ yetki }: { yetki: Yetkim }) {
   const [aralik, setAralik] = useState<"7" | "30">("7");
+  const [ekip, setEkip] = useState("");
+  const [kisi, setKisi] = useState("");
+  const [cizelge, setCizelge] = useState<SummaryRow | null>(null);
   const to = bugun();
   const from = gunEkle(to, -Number(aralik));
-  const state = useApi<SummariesResponse>(`summaries?from=${from}&to=${to}`);
+  const state = useApi<SummariesResponse>(`summaries?from=${from}&to=${to}${ekip ? `&ekip=${encodeURIComponent(ekip)}` : ""}`);
+  const kisiler = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const r of state.data?.ozetler ?? []) m.set(r.calisan.employee_id, r.calisan.ad_soyad ?? r.calisan.crm_personel_id);
+    return [...m].map(([value, label]) => ({ value, label })).sort((a, b) => a.label.localeCompare(b.label, "tr"));
+  }, [state.data]);
+  const rows = useMemo(
+    () =>
+      (state.data?.ozetler ?? [])
+        .filter((r) => !kisi || r.calisan.employee_id === kisi)
+        .sort((a, b) => b.tarih.localeCompare(a.tarih) || (a.calisan.ad_soyad ?? "").localeCompare(b.calisan.ad_soyad ?? "", "tr")),
+    [state.data, kisi],
+  );
+  // Ayrıntılı çizelge yalnızca yönetici zincirine (TAM görünüm); kendi günün Bugünüm'de açılır.
+  const ac = (r: SummaryRow) => (r.calisan.employee_id === yetki.employee_id ? git("bugun", { tarih: r.tarih }) : setCizelge(r));
   return (
     <>
-      <PageHeader title="Günlük özetler" description="Görebildiğin kişilerin kapanmış günleri. Bir gün, ertesi sabah 05:00'ten sonra kesinleşir.">
+      <PageHeader
+        title="Günlük özetler"
+        description="Görebildiğin kişilerin kapanmış günleri. Bir gün, ertesi sabah 05:00'ten sonra kesinleşir. Yönettiğin birinin satırına tıklayınca gerekçe yazarak dakika düzeyinde çizelgesini açarsın."
+      >
+        <EkipSecici
+          yetki={yetki}
+          value={ekip}
+          onChange={(v) => {
+            setEkip(v);
+            setKisi("");
+          }}
+          bos="Bütün ekipler"
+        />
+        {kisiler.length > 1 && (
+          <label className="w-48">
+            <span className="sr-only">Kişi</span>
+            <Select value={kisi} onChange={setKisi} placeholder="Herkes" options={kisiler} />
+          </label>
+        )}
         <Segmented
           value={aralik}
           onChange={setAralik}
@@ -238,22 +332,26 @@ export function SummariesPage() {
             { value: "30", label: "Son 30 gün" },
           ]}
         />
+        <Button disabled={rows.length === 0} onClick={() => saveBlob(ozetCsv(rows), `gunluk-ozetler-${from}-${to}.csv`)}>
+          <Download size={15} /> CSV
+        </Button>
         <RefreshButton onClick={state.reload} loading={state.loading} />
       </PageHeader>
       <Async state={state}>
-        {(s) => {
-          const rows = [...s.ozetler].sort((a, b) => b.tarih.localeCompare(a.tarih) || (a.calisan.ad_soyad ?? "").localeCompare(b.calisan.ad_soyad ?? "", "tr"));
+        {() => {
           return (
             <Card>
               {rows.length === 0 ? (
-                <Empty title="Kapanmış gün yok">Günler kapandıkça (gece yarısından sonra) burada listelenir.</Empty>
+                <Empty title="Kapanmış gün yok">Günler kapandıkça (ertesi sabah 05:00'ten sonra) burada listelenir.</Empty>
               ) : (
-                <Table head={["Kişi", "Tarih", "Gün", "Geliş", "Çıkış", "Net çalışma", "Toplantı", "Görev oranı"]}>
+                <Table head={["Kişi", "Tarih", "Gün", "Geliş", "Çıkış", "Net çalışma", "Toplantı", "Görev oranı", ""]}>
                   {rows.map((r) => {
                     const ad = r.calisan.ad_soyad ?? r.calisan.crm_personel_id;
                     const doluluk = r.net_calisma_sn !== null && r.beklenen_sn ? r.net_calisma_sn / r.beklenen_sn : null;
+                    const acilir = r.gorunum === "TAM";
+                    const satir = acilir ? tiklanirSatir(() => ac(r)) : null;
                     return (
-                      <tr key={`${r.calisan.employee_id}-${r.tarih}`} className="tabular">
+                      <tr key={`${r.calisan.employee_id}-${r.tarih}`} {...satir} className={cx("tabular", satir?.className)}>
                         <Td>
                           <div className="flex items-center gap-2.5">
                             <Avatar name={ad} size={28} />
@@ -284,6 +382,7 @@ export function SummariesPage() {
                         </Td>
                         <Td className="text-ink-2">{sure(r.toplanti_sn)}</Td>
                         <Td>{oran(r.gorev_orani)}</Td>
+                        <Td className="w-8 text-ink-2">{acilir && <ChevronRight size={16} aria-label="Zaman çizelgesi" />}</Td>
                       </tr>
                     );
                   })}
@@ -293,7 +392,79 @@ export function SummariesPage() {
           );
         }}
       </Async>
+      <Drawer
+        open={cizelge !== null}
+        onClose={() => setCizelge(null)}
+        title={cizelge ? (cizelge.calisan.ad_soyad ?? cizelge.calisan.crm_personel_id) : ""}
+        subtitle={cizelge ? `${tarihUzun(cizelge.tarih)} · zaman çizelgesi` : undefined}
+      >
+        {cizelge && <TimelineView key={`${cizelge.calisan.employee_id}-${cizelge.tarih}`} employeeId={cizelge.calisan.employee_id} tarih={cizelge.tarih} />}
+      </Drawer>
     </>
+  );
+}
+
+/**
+ * Dakika düzeyinde zaman çizelgesi: gerekçe (en az 10 karakter) istenir; her bakış çalışanın "Verimi kim
+ * gördü" ekranına yazılır.
+ */
+function TimelineView({ employeeId, tarih }: { employeeId: string; tarih: string }) {
+  const [gerekce, setGerekce] = useState("");
+  const [veri, setVeri] = useState<Timeline | null>(null);
+  const a = useAction();
+  const yeterli = gerekce.trim().length >= 10;
+  const ac = (e: FormEvent) => {
+    e.preventDefault();
+    void a.run(async () => setVeri(await api<Timeline>(`employees/${employeeId}/timeline/${tarih}?gerekce=${encodeURIComponent(gerekce.trim())}`)));
+  };
+  if (!veri)
+    return (
+      <form onSubmit={ac} className="space-y-4">
+        <Field label="Neden bakıyorsun" hint="En az 10 karakter. Kişi bu gerekçeyi ve bakış zamanını “Verimi kim gördü” ekranında görür.">
+          <Input autoFocus required minLength={10} maxLength={500} value={gerekce} placeholder="Ör. Fazla çalışma talebini değerlendirmek için" onChange={(e) => setGerekce(e.target.value)} />
+        </Field>
+        <Feedback a={{ ...a, done: null }} />
+        <Button type="submit" variant="primary" disabled={!yeterli || a.busy}>
+          {a.busy ? "Açılıyor…" : "Çizelgeyi aç"}
+        </Button>
+      </form>
+    );
+  const o = veri.ozet;
+  return (
+    <div className="space-y-5">
+      <div className="grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
+        <div>
+          <div className="text-xs text-ink-2">Geliş</div>
+          <div className="font-medium tabular">{saat(o.gelis)}</div>
+        </div>
+        <div>
+          <div className="text-xs text-ink-2">Çıkış</div>
+          <div className="font-medium tabular">
+            {o.devam_ediyor ? "Sürüyor" : saat(o.cikis)}
+            {!o.devam_ediyor && o.tahmini_cikis && <span className="ml-1 text-xs text-warning-ink">tahmini</span>}
+          </div>
+        </div>
+        <div>
+          <div className="text-xs text-ink-2">Net çalışma</div>
+          <div className="font-medium tabular">{sure(o.net_calisma_sn)}</div>
+        </div>
+        <div>
+          <div className="text-xs text-ink-2">Açıklanmamış</div>
+          <div className="font-medium tabular">{sure(o.aciklanmamis_sn)}</div>
+        </div>
+      </div>
+      {veri.zaman_cizelgesi.length === 0 ? <Empty title="Bu gün için kayıt yok" /> : <DayTimeline entries={veri.zaman_cizelgesi} />}
+      {veri.gorevler.length > 0 && (
+        <div className="text-sm">
+          <div className="mb-1.5 text-xs font-medium text-ink-2">Çizelgedeki görevler</div>
+          <ul className="list-disc space-y-0.5 pl-5">
+            {veri.gorevler.map((g) => (
+              <li key={g.id}>{g.baslik}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -320,12 +491,14 @@ const TONE_TEXT: Record<Tone, string> = {
   neutral: "bg-ink-2/12 text-ink-2",
 };
 
-export function ExceptionsPage() {
-  const [tarih, setTarih] = useState(bugun());
-  const state = useApi<ExceptionsResponse>(`exceptions?tarih=${tarih}`);
+export function ExceptionsPage({ yetki }: { yetki: Yetkim }) {
+  const [tarih, setTarih] = useState(acilisGunu);
+  const [ekip, setEkip] = useState("");
+  const state = useApi<ExceptionsResponse>(`exceptions?tarih=${tarih}${ekip ? `&ekip=${encodeURIComponent(ekip)}` : ""}`);
   return (
     <>
-      <PageHeader title="İstisnalar" description="Geç gelme, erken çıkma, plan yok, açıklanmamış süre ve yasal sınırlar.">
+      <PageHeader title="İstisnalar" description="Yönettiğin kişilerin (İK için herkesin yasal sınırları) geç gelme, erken çıkma, plan yok, açıklanmamış süre ve yasal sınır uyarıları.">
+        <EkipSecici yetki={yetki} value={ekip} onChange={setEkip} bos="Bütün ekipler" />
         <DateNav value={tarih} onChange={setTarih} />
         <RefreshButton onClick={state.reload} loading={state.loading} />
       </PageHeader>
@@ -369,48 +542,109 @@ export function ExceptionsPage() {
 
 // ───────────── Bildirimler ─────────────
 
-export function NotificationsPage() {
+/** Bildirimin açacağı ekran (#/ekran?parametre); panelde karşılığı yoksa null (yalnızca okundu işaretlenir). */
+function hedefEkran(b: Notification, yetki: Yetkim): { ekran: string; params?: Record<string, string> } | null {
+  const l = (b.baglanti ?? {}) as Record<string, unknown>;
+  const tarih = typeof l.tarih === "string" ? l.tarih : undefined;
+  switch (l.ekran) {
+    case "istisnalar":
+      // Kendi istisnan Bugünüm'de, ekibininki İstisnalar'da.
+      if (l.employee_id === yetki.employee_id || !yonetirYaDaIk(yetki)) return { ekran: "bugun", params: tarih ? { tarih } : {} };
+      return { ekran: "istisnalar", params: tarih ? { tarih } : {} };
+    case "gorevler":
+      return { ekran: "gorevler" };
+    case "hesap":
+      return { ekran: "hesap" };
+    case "tatil-takvimi":
+      return showCalendar(yetki) ? { ekran: "tatiller" } : null;
+    default:
+      return null;
+  }
+}
+
+export function NotificationsPage({ yetki }: { yetki: Yetkim }) {
   const state = useApi<NotificationsResponse>("notifications?limit=100");
   const [sadeceOkunmamis, setSadeceOkunmamis] = useState<"hepsi" | "okunmamis">("hepsi");
+  /** Bu ekranda okundu işaretlenenler (liste yeniden yüklenmeden). */
+  const [okunan, setOkunan] = useState<Set<string>>(new Set());
+  const a = useAction();
+  const okunmamis = (b: Notification) => b.okundu === null && !okunan.has(b.id);
   const liste = useMemo(
     () => (state.data?.bildirimler ?? []).filter((b) => sadeceOkunmamis === "hepsi" || b.okundu === null),
     [state.data, sadeceOkunmamis],
   );
+  const sayi = state.data ? (state.data.bildirimler.some((b) => okunan.has(b.id)) ? state.data.bildirimler.filter(okunmamis).length : state.data.okunmamis_sayisi) : 0;
+
+  const isaretle = async (govde: { idler: string[] } | { hepsi: true }) => {
+    await send("POST", "notifications/read", govde);
+    setOkunan((s) => new Set([...s, ...("hepsi" in govde ? (state.data?.bildirimler ?? []).map((b) => b.id) : govde.idler)]));
+    rozetleriYenile();
+  };
+  const ac = (b: Notification) => {
+    const h = hedefEkran(b, yetki);
+    void (okunmamis(b) ? isaretle({ idler: [b.id] }) : Promise.resolve())
+      .catch(() => {})
+      .finally(() => h && git(h.ekran, h.params));
+  };
+
   return (
     <>
-      <PageHeader title="Bildirimler" description="İstisnalar, toplantılar, görevler ve tatil takvimi bildirimleri (90 gün tutulur).">
+      <PageHeader title="Bildirimler" description="İstisnalar, toplantılar, görevler, hesap ve tatil takvimi bildirimleri (90 gün tutulur). Bildirime tıklayınca okundu sayılır ve ilgili ekran açılır.">
+        <Button disabled={sayi === 0 || a.busy} onClick={() => void a.run(() => isaretle({ hepsi: true }))}>
+          <CheckCheck size={15} /> Tümünü okundu say
+        </Button>
         <Segmented
           value={sadeceOkunmamis}
           onChange={setSadeceOkunmamis}
           options={[
             { value: "hepsi", label: "Hepsi" },
-            { value: "okunmamis", label: `Okunmamış${state.data ? ` (${state.data.okunmamis_sayisi})` : ""}` },
+            { value: "okunmamis", label: `Okunmamış${state.data ? ` (${sayi})` : ""}` },
           ]}
         />
         <RefreshButton onClick={state.reload} loading={state.loading} />
       </PageHeader>
+      {a.error && (
+        <div className="mb-4">
+          <Feedback a={a} />
+        </div>
+      )}
       <Async state={state}>
         {() => (
           <Card>
             {liste.length === 0 ? (
               <Empty title="Bildirim yok" />
             ) : (
-              <ul className="divide-y divide-hairline">
-                {liste.map((b) => (
-                  <li key={b.id} className="flex gap-3 py-3.5 first:pt-0 last:pb-0">
-                    <div className="relative mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-ink/5 text-ink-2">
-                      <Bell size={15} />
-                      {b.okundu === null && <span className="absolute -top-0.5 -right-0.5 h-2.5 w-2.5 rounded-full bg-accent ring-2 ring-[var(--surface)]" />}
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-baseline justify-between gap-3">
-                        <div className={cx("text-sm", b.okundu === null && "font-semibold")}>{b.baslik}</div>
-                        <div className="shrink-0 text-xs text-ink-2">{goreli(b.olusturma)}</div>
-                      </div>
-                      <div className="mt-0.5 text-sm text-ink-2">{b.govde}</div>
-                    </div>
-                  </li>
-                ))}
+              <ul className="-my-1 divide-y divide-hairline">
+                {liste.map((b) => {
+                  const yeni = okunmamis(b);
+                  const hedef = hedefEkran(b, yetki);
+                  return (
+                    <li key={b.id}>
+                      <button
+                        type="button"
+                        onClick={() => ac(b)}
+                        disabled={!yeni && !hedef}
+                        className="-mx-2 flex w-[calc(100%+1rem)] gap-3 rounded-lg px-2 py-3 text-left enabled:hover:bg-ink/[0.03] disabled:cursor-default"
+                      >
+                        <div className="relative mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-ink/5 text-ink-2">
+                          <Bell size={15} />
+                          {yeni && <span className="absolute -top-0.5 -right-0.5 h-2.5 w-2.5 rounded-full bg-accent ring-2 ring-[var(--surface)]" />}
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-baseline justify-between gap-3">
+                            <div className={cx("text-sm", yeni && "font-semibold")}>
+                              {b.baslik}
+                              {yeni && <span className="sr-only"> (okunmamış)</span>}
+                            </div>
+                            <div className="shrink-0 text-xs text-ink-2">{goreli(b.olusturma)}</div>
+                          </div>
+                          <div className="mt-0.5 text-sm text-ink-2">{b.govde}</div>
+                        </div>
+                        {hedef && <ChevronRight size={16} className="mt-1 shrink-0 text-ink-2" aria-hidden />}
+                      </button>
+                    </li>
+                  );
+                })}
               </ul>
             )}
           </Card>

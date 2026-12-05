@@ -90,20 +90,30 @@ export function parseTable(metin: string): string[][] {
   return rows.filter((r) => r.some((c) => c.trim() !== ""));
 }
 
-const GUN_ADI: Record<string, number> = { pzt: 1, pts: 1, sal: 2, çar: 3, car: 3, per: 4, cum: 5, cmt: 6, paz: 7 };
+/**
+ * Gün adları: önce tam adlar (ilk üç harfe bakmak "Pazartesi"yi Pazar, "Cumartesi"yi Cuma yapardı),
+ * sonra kısaltmalar. Türkçe karakterli ve karaktersiz yazımlar.
+ */
+const GUN_ADI: Record<string, number> = {
+  pazartesi: 1, salı: 2, sali: 2, çarşamba: 3, carsamba: 3, perşembe: 4, persembe: 4, cuma: 5, cumartesi: 6, pazar: 7,
+  pzt: 1, pts: 1, pt: 1, sal: 2, çar: 3, car: 3, çrş: 3, crs: 3, per: 4, prş: 4, prs: 4, cum: 5, cmt: 6, cts: 6, ct: 6, paz: 7, pz: 7,
+};
 
-/** "Pzt-Cum", "Pzt, Çar, Cum", "1-5", "1,2,3" → [1..]. */
+/** "Pzt-Cum", "Pazartesi - Cuma", "Pzt, Çar, Cum", "1-5", "1,2,3", "hafta içi", "her gün" → [1..7] (1 = Pazartesi). */
 export function parseGunler(v: string): number[] | null {
-  const parcalar = v
+  const metin = v
     .toLocaleLowerCase("tr")
-    .split(/[,;\s]+/)
-    .filter(Boolean);
-  const gun = (p: string) => (/^[1-7]$/.test(p) ? Number(p) : GUN_ADI[p.slice(0, 3)]);
+    .trim()
+    .replace(/\.(?=\s|$|[-–—,;])/g, "")
+    .replace(/\s*[-–—]\s*/g, "-");
+  if (/^hafta ?içi$|^hafta ?ici$/.test(metin)) return [1, 2, 3, 4, 5];
+  if (/^her ?gün$|^her ?gun$/.test(metin)) return [1, 2, 3, 4, 5, 6, 7];
+  const gun = (p: string) => (/^[1-7]$/.test(p) ? Number(p) : GUN_ADI[p]);
   const out = new Set<number>();
-  for (const p of parcalar) {
-    const [a, b] = p.split(/[-–]/);
+  for (const p of metin.split(/[,;\s/]+/).filter(Boolean)) {
+    const [a, b, fazla] = p.split("-");
     const x = gun(a ?? "");
-    if (!x) return null;
+    if (!x || fazla !== undefined) return null;
     if (b === undefined) out.add(x);
     else {
       const y = gun(b);
@@ -111,7 +121,7 @@ export function parseGunler(v: string): number[] | null {
       for (let d = x; d <= y; d++) out.add(d);
     }
   }
-  return out.size ? [...out].sort() : null;
+  return out.size ? [...out].sort((a, b) => a - b) : null;
 }
 
 /** "2026-12-01" ya da "01.12.2026" → "2026-12-01". */
@@ -128,6 +138,18 @@ function parseSaat(v: string): string | null {
 }
 
 const norm = (s: string) => s.trim().toLocaleLowerCase("tr").replace(/\s+/g, " ");
+/**
+ * Birim ve ofis eşleştirmesi için: Türkçe harfler katlanır. "IST" Türkçe küçük harfle "ıst" olur; "ist",
+ * "Yazilim" ve "YAZILIM" da kendi kayıtlarını bulsun.
+ */
+const katla = (s: string) =>
+  norm(s)
+    .replace(/ı/g, "i")
+    .replace(/ş/g, "s")
+    .replace(/ç/g, "c")
+    .replace(/ğ/g, "g")
+    .replace(/ö/g, "o")
+    .replace(/ü/g, "u");
 
 export function toRows(tablo: string[][], units: ManagedUnit[], offices: ManagedOffice[]): { satirlar: ImportRow[]; eksik: string[] } {
   const [baslik, ...veri] = tablo;
@@ -143,7 +165,7 @@ export function toRows(tablo: string[][], units: ManagedUnit[], offices: Managed
     .filter(([a]) => !alanlar.includes(a))
     .map(([, ad]) => ad);
   const birimAd = new Map<string, ManagedUnit[]>();
-  for (const u of units) birimAd.set(norm(u.ad), [...(birimAd.get(norm(u.ad)) ?? []), u]);
+  for (const u of units) birimAd.set(katla(u.ad), [...(birimAd.get(katla(u.ad)) ?? []), u]);
   const satirlar = veri.map((hucreler, i): ImportRow => {
     const ham: Record<string, string> = {};
     alanlar.forEach((a, j) => {
@@ -153,12 +175,12 @@ export function toRows(tablo: string[][], units: ManagedUnit[], offices: Managed
     if (!ham.ad_soyad) return hata("Ad soyad boş");
     if (!ham.eposta || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(ham.eposta)) return hata("E-posta geçersiz");
     const b = ham.birim ?? "";
-    const adla = birimAd.get(norm(b)) ?? [];
+    const adla = birimAd.get(katla(b)) ?? [];
     const unit = units.find((u) => u.crm_birim_id && u.crm_birim_id === b) ?? (adla.length === 1 ? adla[0] : undefined);
     if (!unit) return hata(adla.length > 1 ? `"${b}" adında birden çok birim var; CRM birim kodunu yazın` : `Birim bulunamadı: ${b || "(boş)"}`);
     const kisi: Record<string, unknown> = { ad_soyad: ham.ad_soyad, eposta: ham.eposta, birim_id: unit.id };
     if (ham.ofis) {
-      const o = offices.find((x) => x.kod.toLocaleLowerCase("tr") === norm(ham.ofis!) || norm(x.ad) === norm(ham.ofis!));
+      const o = offices.find((x) => katla(x.kod) === katla(ham.ofis!) || katla(x.ad) === katla(ham.ofis!));
       if (!o) return hata(`Ofis bulunamadı: ${ham.ofis}`);
       kisi.ofis_kodu = o.kod;
     }

@@ -1,0 +1,107 @@
+/**
+ * Cihaz onayı sayfası (GET/POST /device): deneme panelinin giriş ekranıyla aynı görünüm (renkler
+ * tools/deneme-panel/src/index.css'ten, koyu tema dahil). Satır içi stil dışında betik yok; sayfa
+ * çerçevelenemez ve önbelleğe alınmaz.
+ */
+import type http from "node:http";
+
+export const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+
+const STIL = `
+:root{color-scheme:light;--page:#f6f7f9;--surface:#fff;--ink:#191919;--ink-2:#666;--accent:#2370cd;--critical-ink:#b42324;--good-ink:#006c10;--ring:rgba(0,0,0,.1)}
+@media (prefers-color-scheme:dark){:root{color-scheme:dark;--page:#0b0b0b;--surface:#191919;--ink:#efefef;--ink-2:#9c9c9c;--accent:#519ced;--critical-ink:#f07070;--good-ink:#53c556;--ring:rgba(255,255,255,.15)}}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;display:grid;place-items:center;padding:2rem 1rem;background:var(--page);color:var(--ink);font:14px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{width:100%;max-width:24rem}
+.ust{display:flex;flex-direction:column;align-items:center;gap:.75rem;margin-bottom:2rem}
+.ust img{width:7rem;height:7rem;border-radius:1.5rem;box-shadow:0 0 0 1px var(--ring),0 1px 2px rgba(0,0,0,.05)}
+.ust span{font-size:.875rem;color:var(--ink-2)}
+.kart{background:var(--surface);border-radius:1rem;padding:1.75rem;box-shadow:0 0 0 1px var(--ring),0 1px 2px rgba(0,0,0,.05)}
+.kart>*+*{margin-top:1rem}
+h1{margin:0;font-size:1.125rem;font-weight:600}
+p{margin:0}
+.ikincil{color:var(--ink-2);font-size:.875rem;margin-top:.25rem}
+label{display:block}
+label span{display:block;font-size:.875rem;font-weight:500;margin-bottom:.375rem}
+input{width:100%;height:2.5rem;border:0;border-radius:.5rem;background:var(--page);color:inherit;padding:0 .75rem;font:inherit;font-size:16px;box-shadow:inset 0 0 0 1px var(--ring);outline:none}
+input:focus{box-shadow:inset 0 0 0 2px var(--accent)}
+input[name=user_code]{text-transform:uppercase;letter-spacing:.08em;font-variant-numeric:tabular-nums}
+button{width:100%;height:2.5rem;border:0;border-radius:.5rem;font:inherit;font-weight:500;cursor:pointer}
+button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.birincil{background:var(--accent);color:#fff}
+.ikinci{background:transparent;color:var(--ink);box-shadow:inset 0 0 0 1px var(--ring)}
+.dugmeler{display:grid;gap:.5rem}
+.form{display:grid;gap:1rem}
+.form button{margin-top:.25rem}
+.uyari{border-radius:.5rem;padding:.5rem .75rem;font-size:.875rem;background:color-mix(in srgb,var(--critical-ink) 10%,transparent);color:var(--critical-ink)}
+.bilgi{border-radius:.5rem;padding:.75rem;font-size:.875rem;background:var(--page);box-shadow:inset 0 0 0 1px var(--ring)}
+.tamam{color:var(--good-ink)}
+.alt{margin-top:1.5rem;text-align:center;font-size:.75rem;color:var(--ink-2)}
+a{color:var(--accent)}
+`;
+
+export interface SayfaOptions {
+  /** GTTS logosu (img src: panelin derlenmiş logosu ya da veri adresi). */
+  logo: string;
+  favicon: string;
+}
+
+export function sayfa(res: http.ServerResponse, o: SayfaOptions, govde: string, ek: Record<string, string> = {}, durum = 200): void {
+  res
+    .writeHead(durum, {
+      "content-type": "text/html; charset=utf-8",
+      "cache-control": "no-store",
+      "x-content-type-options": "nosniff",
+      "referrer-policy": "no-referrer",
+      "content-security-policy": "default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
+      ...ek,
+    })
+    .end(
+      `<!doctype html><html lang="tr"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">` +
+        `<title>GTTS · Bilgisayar kaydı</title>${o.favicon}<style>${STIL}</style>` +
+        `<main><div class="ust">${o.logo ? `<img src="${esc(o.logo)}" alt="GTTS">` : "<strong>GTTS</strong>"}<span>Bilgisayar kaydı</span></div>` +
+        `<div class="kart">${govde}</div>` +
+        `<p class="alt">GTTS saati çalışma süreni ve görevlerini kaydeder.</p></main></html>`,
+    );
+}
+
+export function girisFormu(o: { csrf: string; kod: string; eposta?: string; uyari?: string; gelistirme?: string }): string {
+  return `<div><h1>Bilgisayarını kaydet</h1>
+    <p class="ikincil">GTTS kurulumunun gösterdiği kodu, şirket e-postanı ve şifreni gir. Sonraki adımda kaydı onaylarsın.</p></div>
+    ${o.gelistirme ? `<p class="bilgi">${esc(o.gelistirme)}</p>` : ""}
+    ${o.uyari ? `<p class="uyari" role="alert">${esc(o.uyari)}</p>` : ""}
+    <form method="post" class="form">
+      <input type="hidden" name="adim" value="giris"><input type="hidden" name="csrf" value="${esc(o.csrf)}">
+      <label><span>Kod</span><input name="user_code" value="${esc(o.kod)}" required autocomplete="off" autocapitalize="characters" spellcheck="false" ${o.kod ? "" : "autofocus"}></label>
+      <label><span>E-posta</span><input name="email" type="email" value="${esc(o.eposta ?? "")}" required autocomplete="username" ${o.kod && !o.eposta ? "autofocus" : ""}></label>
+      <label><span>Şifre</span><input name="password" type="password" required autocomplete="current-password" ${o.kod && o.eposta ? "autofocus" : ""}></label>
+      <button class="birincil">Devam</button>
+    </form>`;
+}
+
+const PLATFORM: Record<string, string> = { windows: "Windows", linux: "Linux", macos: "macOS" };
+
+export function onayFormu(o: { csrf: string; onay: string; adSoyad: string; eposta: string; cihazAdi?: string; platform?: string }): string {
+  const platform = o.platform ? (PLATFORM[o.platform.toLowerCase()] ?? o.platform) : "";
+  const kaynak = o.cihazAdi
+    ? `Bu kod <strong>${esc(o.cihazAdi)}</strong>${platform ? ` (${esc(platform)})` : ""} bilgisayarından istendi; senin bilgisayarın değilse onaylama.`
+    : `Bu kod${platform ? ` bir ${esc(platform)} bilgisayarından` : ""} istendi. Kodu kendi bilgisayarındaki GTTS kurulumundan almadıysan onaylama.`;
+  return `<div><h1>Kaydı onayla</h1><p class="ikincil">${esc(o.adSoyad)} · ${esc(o.eposta)}</p></div>
+    <p class="bilgi">${kaynak}</p>
+    <form method="post" class="dugmeler">
+      <input type="hidden" name="adim" value="karar"><input type="hidden" name="csrf" value="${esc(o.csrf)}"><input type="hidden" name="onay" value="${esc(o.onay)}">
+      <button class="birincil" name="karar" value="onayla" autofocus>Onayla</button>
+      <button class="ikinci" name="karar" value="reddet">Reddet</button>
+    </form>`;
+}
+
+export const sonucSayfasi = {
+  onaylandi: (adSoyad: string) =>
+    `<div><h1 class="tamam">Cihaz onaylandı</h1></div>
+     <p>Bu bilgisayar <strong>${esc(adSoyad)}</strong> adına kaydedildi. Bu sekmeyi kapatabilirsin; GTTS saatin yanındaki simgede çalışıyor.</p>`,
+  reddedildi: () =>
+    `<div><h1>Kayıt reddedildi</h1></div>
+     <p>Bu kodu isteyen bilgisayar kaydedilmedi. Kodu sana başkası verdiyse yöneticine haber ver.</p>`,
+  hata: (metin: string, yeniden: string) =>
+    `<div><h1>Kayıt tamamlanmadı</h1></div><p class="uyari" role="alert">${esc(metin)}</p><p><a href="${esc(yeniden)}">Baştan başla</a></p>`,
+};

@@ -28,7 +28,7 @@ import {
   UserPlus,
   Users,
 } from "lucide-react";
-import { useMemo, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { randomPassword, send, setPersonPassword, useApi } from "../api";
 import { TemporaryPassword } from "../components/password";
 import {
@@ -42,6 +42,7 @@ import {
   Drawer,
   Empty,
   Field,
+  FieldGroup,
   Input,
   Notice,
   PageHeader,
@@ -51,11 +52,12 @@ import {
   Table,
   Tabs,
   Td,
+  tiklanirSatir,
 } from "../components/ui";
 import { bugun, tarihKisa, zamanDamgasi } from "../format";
 import { Feedback, useAction } from "../components/action";
 import { ImportPanel } from "./import-drawer";
-import { can, canAny, GUNLER, gunlerKisa, KAYNAK, YALNIZ_SIRKET, YETKI, YETKILER, type Yetkim } from "../manage";
+import { can, canAny, GUNLER, gunlerKisa, KAYNAK, unitOptions, YALNIZ_SIRKET, YETKI, YETKILER, type Yetkim } from "../manage";
 
 type Employees = z.infer<typeof ManagedEmployeesResponse>;
 type Units = z.infer<typeof ManagedUnitsResponse>;
@@ -63,21 +65,6 @@ type Offices = z.infer<typeof ManagedOfficesResponse>;
 type Perms = z.infer<typeof PermissionsResponse>;
 type EmpPerms = z.infer<typeof EmployeePermissionsResponse>;
 type Tasks = z.infer<typeof TasksResponse>;
-
-/** Birimleri ağaç sırasında, girintili seçenekler olarak verir. */
-function unitOptions(units: ManagedUnit[], filter?: (u: ManagedUnit) => boolean) {
-  const children = new Map<string | null, ManagedUnit[]>();
-  for (const u of units) children.set(u.ust_birim_id, [...(children.get(u.ust_birim_id) ?? []), u]);
-  const ids = new Set(units.map((u) => u.id));
-  const roots = units.filter((u) => u.ust_birim_id === null || !ids.has(u.ust_birim_id));
-  const out: { value: string; label: string }[] = [];
-  const walk = (u: ManagedUnit, depth: number) => {
-    if (!filter || filter(u)) out.push({ value: u.id, label: `${" ".repeat(depth)}${u.ad}` });
-    for (const c of (children.get(u.id) ?? []).sort((a, b) => a.ad.localeCompare(b.ad, "tr"))) walk(c, depth + 1);
-  };
-  for (const r of roots) walk(r, 0);
-  return out;
-}
 
 const dk = (sn: number | null) => (sn === null ? "" : String(Math.round(sn / 60)));
 
@@ -104,6 +91,10 @@ export function PersonnelPage({ yetki }: { yetki: Yetkim }) {
     state.reload();
     units.reload();
   };
+  // Liste yenilenince açık kart da güncellenir (ör. planlanan çıkış iptal edildi).
+  useEffect(() => {
+    setSecili((s) => (s && state.data?.personel.find((p) => p.id === s.id)) ?? s);
+  }, [state.data]);
 
   return (
     <>
@@ -144,7 +135,7 @@ export function PersonnelPage({ yetki }: { yetki: Yetkim }) {
               ) : (
                 <Table head={["Kişi", "Birim", "Mesai", "Mola hakkı", durum === "aktif" ? "İşe giriş" : "Ayrılış", ""]}>
                   {list.map((p) => (
-                    <tr key={p.id} className="cursor-pointer hover:bg-ink/[0.03]" onClick={() => setSecili(p)}>
+                    <tr key={p.id} {...tiklanirSatir(() => setSecili(p))}>
                       <Td>
                         <div className="flex items-center gap-2.5">
                           <Avatar name={p.ad_soyad ?? p.crm_personel_id} size={32} />
@@ -154,6 +145,7 @@ export function PersonnelPage({ yetki }: { yetki: Yetkim }) {
                               {p.genel_mudur && <Crown size={13} className="text-warning-ink" aria-label="Genel müdür" />}
                             </div>
                             <div className="truncate text-xs text-ink-2">{p.eposta ?? p.crm_personel_id}</div>
+                            {p.aktif && p.ayrilis && <div className="text-xs text-warning-ink">Ayrılacak: {tarihKisa(p.ayrilis)}</div>}
                           </div>
                         </div>
                       </Td>
@@ -184,7 +176,7 @@ export function PersonnelPage({ yetki }: { yetki: Yetkim }) {
                           </>
                         )}
                       </Td>
-                      <Td className="whitespace-nowrap text-ink-2">{tarihKisa((durum === "aktif" ? p.ise_giris : p.ayrilis) ?? "") || "—"}</Td>
+                      <Td className="whitespace-nowrap text-ink-2">{tarihKisa((durum === "aktif" ? p.ise_giris : p.ayrilis) ?? "")}</Td>
                       <Td className="w-8 text-ink-2">
                         <ChevronRight size={16} />
                       </Td>
@@ -250,9 +242,9 @@ function HoursFields({ v, set, disabled }: {
           <Input type="time" value={v.mesai_bitis} disabled={disabled} onChange={(e) => set({ mesai_bitis: e.target.value })} />
         </Field>
       </div>
-      <Field label="Çalışma günleri">
+      <FieldGroup label="Çalışma günleri">
         <ChipToggle options={GUNLER} value={v.calisma_gunleri} disabled={disabled} onChange={(g) => set({ calisma_gunleri: g })} />
-      </Field>
+      </FieldGroup>
     </>
   );
 }
@@ -360,6 +352,9 @@ function PersonDrawer({ kisi, yetki, units, offices, ilkSifre, onClose, onChange
   // Kendi şifresini Hesabım'dan değiştirir; genel müdürün ve ayrılanın şifresi verilmez (deneme CRM'i de denetler).
   const sifreVer = !ben && !dokunulmaz && can(yetki, "PERSONEL_DUZENLE", birim);
   const [tab, setTab] = useState<PersonTab>("kart");
+  /** İşten çıkarma ya da çıkışın iptali sonrası bilgi (kart sekmesinde gösterilir). */
+  const [bilgi, setBilgi] = useState<string | null>(null);
+  const planli = kisi.aktif && kisi.ayrilis !== null;
 
   return (
     <Drawer
@@ -370,10 +365,16 @@ function PersonDrawer({ kisi, yetki, units, offices, ilkSifre, onClose, onChange
           {kisi.ad_soyad ?? kisi.crm_personel_id}
           {kisi.genel_mudur && <Badge tone="warning" icon={<Crown size={12} />}>Genel müdür</Badge>}
           {!kisi.aktif && <Badge tone="neutral">Ayrıldı {tarihKisa(kisi.ayrilis ?? "")}</Badge>}
+          {planli && <Badge tone="warning">Ayrılacak {tarihKisa(kisi.ayrilis ?? "")}</Badge>}
         </span>
       }
       subtitle={`${kisi.crm_personel_id} · ${kisi.birim?.ad ?? "Birimi yok"}`}
     >
+      {bilgi && (
+        <div className="mb-4">
+          <Notice tone="good">{bilgi}</Notice>
+        </div>
+      )}
       {ilkSifre && (
         <div className="mb-4">
           <Notice tone="good">
@@ -389,7 +390,7 @@ function PersonDrawer({ kisi, yetki, units, offices, ilkSifre, onClose, onChange
           { value: "kart", label: "Kart" },
           { value: "mesai", label: "Mesai ve mola" },
           { value: "yetki", label: "Yetkiler" },
-          { value: "cikis", label: "İşten çıkar", hidden: !cikar },
+          { value: "cikis", label: planli ? "Çıkış planı" : "İşten çıkar", hidden: !cikar },
         ]}
       />
       {tab === "kart" && (
@@ -400,7 +401,16 @@ function PersonDrawer({ kisi, yetki, units, offices, ilkSifre, onClose, onChange
       )}
       {tab === "mesai" && <HoursTab kisi={kisi} mesai={duzenle("MESAI_DUZENLE")} mola={duzenle("MOLA_DUZENLE")} onChanged={onChanged} />}
       {tab === "yetki" && <PermissionsTab kisi={kisi} yetki={yetki} units={units} edit={yetkiVer} />}
-      {tab === "cikis" && <TerminateTab kisi={kisi} onChanged={onChanged} />}
+      {tab === "cikis" && cikar && (
+        <TerminateTab
+          kisi={kisi}
+          onDone={(k, mesaj) => {
+            setBilgi(mesaj);
+            setTab("kart");
+            onChanged(k);
+          }}
+        />
+      )}
     </Drawer>
   );
 }
@@ -559,11 +569,14 @@ function PasswordReset({ kisi }: { kisi: ManagedEmployee }) {
   const a = useAction();
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    void a.run(() => setPersonPassword(kisi.id, sifre), `Geçici şifre verildi: ${sifre}. Kişiye iletin; girişte kendi şifresini belirlemesi istenir.`);
+    void a.run(
+      () => setPersonPassword(kisi.id, kisi.crm_personel_id, sifre),
+      `Geçici şifre verildi: ${sifre}. Kişiye ilet; girişte kendi şifresini belirlemesi istenir. Kişiye bildirim gitti, işlem denetim kaydına yazıldı.`,
+    );
   };
   return (
     <form onSubmit={submit} className="mt-6 space-y-3 border-t border-hairline pt-5">
-      <Field label="Yeni geçici şifre" hint="Şifresini unutan kişi için. Eski şifresi hemen geçersiz olur.">
+      <Field label="Yeni geçici şifre" hint="Şifresini unutan ya da hiç şifresi olmayan kişi için. Eski şifresi ve açık oturumları hemen geçersiz olur.">
         <TemporaryPassword required value={sifre} onChange={setSifre} />
       </Field>
       <Feedback a={a} />
@@ -576,22 +589,61 @@ function PasswordReset({ kisi }: { kisi: ManagedEmployee }) {
   );
 }
 
-function TerminateTab({ kisi, onChanged }: { kisi: ManagedEmployee; onChanged: (k?: ManagedEmployee) => void }) {
+/**
+ * İşten çıkarma: bugün ya da geçmiş bir gün hemen pasifleştirir; ileri bir gün planlanır (kişi o günün
+ * sonuna kadar çalışır, plan iptal edilebilir). Sonuç kart sekmesinde bildirilir.
+ */
+function TerminateTab({ kisi, onDone }: { kisi: ManagedEmployee; onDone: (k: ManagedEmployee | undefined, mesaj: string) => void }) {
   const [ayrilis, setAyrilis] = useState(bugun());
   const [gerekce, setGerekce] = useState("");
   const [onay, setOnay] = useState(false);
   const a = useAction();
+  const ad = kisi.ad_soyad ?? kisi.crm_personel_id;
+  const ileri = ayrilis > bugun();
+
+  if (kisi.aktif && kisi.ayrilis) {
+    const iptal = () =>
+      void a.run(async () => {
+        const k = await send<ManagedEmployee | null>("DELETE", `manage/employees/${kisi.id}/terminate`);
+        onDone(k && typeof k === "object" && "id" in k ? k : undefined, `${ad} için planlanan çıkış iptal edildi; çalışmaya devam ediyor.`);
+      });
+    return (
+      <div className="space-y-4">
+        <Notice tone="info">
+          Ayrılacak: <strong>{tarihKisa(kisi.ayrilis)}</strong>. {ad} o günün sonuna kadar çalışmaya devam eder; ertesi gün panele ve ajana giriş
+          yapamaz, ekip üyeliği kapanır.
+        </Notice>
+        <Feedback a={a} />
+        <div className="flex justify-end">
+          <Button disabled={a.busy} onClick={iptal}>
+            Çıkışı iptal et
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
+  const cikar = () =>
+    void a.run(async () => {
+      const k = await send<ManagedEmployee>("POST", `manage/employees/${kisi.id}/terminate`, { ayrilis, gerekce: gerekce || null });
+      onDone(
+        k,
+        k.aktif
+          ? `${ad} ${tarihKisa(ayrilis)} günü ayrılacak; o güne kadar çalışmaya devam eder. Planı “Çıkış planı” sekmesinden iptal edebilirsin.`
+          : `${ad} işten çıkarıldı (ayrılış ${tarihKisa(ayrilis)}). Panele ve ajana artık giriş yapamaz.`,
+      );
+    });
   return (
     <div className="space-y-4">
       <Notice tone="info">
-        Kişi pasifleşir: panele ve ajana giriş yapamaz, ajanının gönderdiği kayıtlar reddedilir, ekip üyeliği ayrılış gününde kapanır, verdiği
-        vekaletler sona erer. Geçmiş verisi saklama süresi dolana kadar raporlarda kalır.
+        Kişi ayrılış gününün sonunda pasifleşir: panele ve ajana giriş yapamaz, ajanının gönderdiği kayıtlar reddedilir, ekip üyeliği kapanır,
+        verdiği vekaletler sona erer. Geçmiş verisi saklama süresi dolana kadar raporlarda kalır.
       </Notice>
       {kisi.yonettigi.length > 0 && (
         <Notice tone="critical">Önce yöneticisi olduğu birimlere yeni yönetici ata: {kisi.yonettigi.map((y) => y.ad).join(", ")}.</Notice>
       )}
-      <Field label="Ayrılış tarihi" hint="Bugünden ileri olamaz.">
-        <Input type="date" max={bugun()} value={ayrilis} onChange={(e) => setAyrilis(e.target.value)} />
+      <Field label="Ayrılış tarihi" hint={ileri ? "İleri tarih: kişi o günün sonuna kadar çalışır; plan iptal edilebilir." : "Son çalışma günü. Bugün ya da geçmiş bir gün hemen uygulanır."}>
+        <Input type="date" required value={ayrilis} onChange={(e) => setAyrilis(e.target.value)} />
       </Field>
       <Field label="Not (isteğe bağlı)" hint="Denetim kaydına yazılır.">
         <Input value={gerekce} maxLength={500} onChange={(e) => setGerekce(e.target.value)} />
@@ -604,14 +656,10 @@ function TerminateTab({ kisi, onChanged }: { kisi: ManagedEmployee; onChanged: (
       <div className="flex justify-end">
         <Button
           variant="danger"
-          disabled={!onay || a.busy || kisi.yonettigi.length > 0}
-          onClick={() =>
-            void a.run(async () =>
-              onChanged(await send<ManagedEmployee>("POST", `manage/employees/${kisi.id}/terminate`, { ayrilis, gerekce: gerekce || null })),
-            )
-          }
+          disabled={!onay || !ayrilis || a.busy || kisi.yonettigi.length > 0}
+          onClick={cikar}
         >
-          <UserMinus size={15} /> İşten çıkar
+          <UserMinus size={15} /> {ileri ? "Çıkışı planla" : "İşten çıkar"}
         </Button>
       </div>
     </div>
@@ -862,7 +910,7 @@ function UnitTree({ units, yetki, onSelect, onAdd }: { units: ManagedUnit[]; yet
   return (
     <Table head={["Birim", "Yönetici", "Kişi", "Günlük mola hakkı", "Boşta eşiği", ""]}>
       {rows.map(({ u, depth }) => (
-        <tr key={u.id} className="cursor-pointer hover:bg-ink/[0.03]" onClick={() => onSelect(u)}>
+        <tr key={u.id} {...tiklanirSatir(() => onSelect(u))}>
           <Td>
             <div className="flex items-center gap-2" style={{ paddingLeft: `${depth * 1.25}rem` }}>
               {u.tur === "SIRKET" ? <Building2 size={15} className="text-accent" /> : <Users size={15} className="text-ink-2" />}
@@ -982,7 +1030,7 @@ function NewUnitDrawer({ ust, people, onClose, onSaved }: { ust: ManagedUnit; pe
         <Field label="Ad">
           <Input required autoFocus value={f.ad} onChange={(e) => setF({ ...f, ad: e.target.value })} />
         </Field>
-        <Field label="Tür">
+        <FieldGroup label="Tür">
           <Segmented
             value={f.tur}
             onChange={(tur) => setF({ ...f, tur })}
@@ -991,7 +1039,7 @@ function NewUnitDrawer({ ust, people, onClose, onSaved }: { ust: ManagedUnit; pe
               { value: "EKIP", label: "Ekip" },
             ]}
           />
-        </Field>
+        </FieldGroup>
         <Field label="Yönetici">
           <Select
             value={f.yonetici_id}

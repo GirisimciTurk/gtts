@@ -27,11 +27,12 @@ import {
   X,
   Bug,
 } from "lucide-react";
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { Fragment, useEffect, useState, type FormEvent, type ReactNode } from "react";
 import isaret from "./assets/isaret.svg";
 import logo from "./assets/logo.jpg";
-import { ApiError, getMe, login, logout, useApi, type Me } from "./api";
-import { can, canAny, type Yetkim } from "./manage";
+import { api, ApiError, cikisNedeni, getMe, login, logout, ULASILAMADI, useApi, type Me } from "./api";
+import { can, canAny, yonetirYaDaIk, type Yetkim } from "./manage";
+import { hashParcalari, rozetDinle } from "./nav";
 import { PermissionsPage, PersonnelPage, TasksPage, UnitsPage } from "./pages/manage";
 import { Avatar, Button, cx, Notice, Skeleton } from "./components/ui";
 import { DevicesPage, HealthPage, OfficesPage } from "./pages/admin";
@@ -39,7 +40,7 @@ import { FeedbackDrawer, IssueReportsPage } from "./pages/feedback";
 import { ErrorsPage } from "./pages/errors";
 import { AccessLogPage, MyDayPage, MyWeekPage } from "./pages/me";
 import { AccountPage } from "./pages/account";
-import { ApprovalsPage, LeavePage, PayrollPage, showApprovals } from "./pages/hr";
+import { ApprovalsPage, LeavePage, onayBekleyen, PayrollPage, showApprovals } from "./pages/hr";
 import { AuditPage, showAudit } from "./pages/audit";
 import { CalendarPage, showCalendar } from "./pages/calendar";
 import { ShiftsPage, showShifts } from "./pages/shifts";
@@ -52,23 +53,26 @@ interface Route {
   grup: "Ben" | "Ekip" | "Yönetim" | "Sistem";
   /** Menüde görünme koşulu (etkin yetkiler); yoksa herkese. */
   goster?: (y: Yetkim) => boolean;
+  /** Menüdeki sayı rozeti. */
+  rozet?: "bildirim" | "onay";
   render: (me: Me, y: Yetkim, reloadMe: () => void) => ReactNode;
 }
 
 const sistem = (y: Yetkim) => can(y, "SISTEM_YONETIMI");
 
 const ROUTES: Route[] = [
-  { id: "bugun", ad: "Bugünüm", icon: <Sun size={16} />, grup: "Ben", render: () => <MyDayPage /> },
+  { id: "bugun", ad: "Bugünüm", icon: <Sun size={16} />, grup: "Ben", render: (_m, y) => <MyDayPage yetki={y} /> },
   { id: "hafta", ad: "Haftam", icon: <CalendarDays size={16} />, grup: "Ben", render: () => <MyWeekPage /> },
   { id: "izin", ad: "İzinlerim", icon: <Palmtree size={16} />, grup: "Ben", render: (_m, y) => <LeavePage yetki={y} /> },
   { id: "hesap", ad: "Hesabım", icon: <CircleUserRound size={16} />, grup: "Ben", render: (me, _y, reloadMe) => <AccountPage sifreGecici={me.sifre_gecici} onPasswordChanged={reloadMe} /> },
   { id: "erisim", ad: "Verimi kim gördü", icon: <Eye size={16} />, grup: "Ben", render: () => <AccessLogPage /> },
   { id: "canli", ad: "Canlı durum", icon: <Activity size={16} />, grup: "Ekip", render: (me) => <PresencePage me={me} /> },
-  { id: "planlar", ad: "Ekip planları", icon: <ClipboardList size={16} />, grup: "Ekip", render: () => <PlansPage /> },
-  { id: "ozetler", ad: "Günlük özetler", icon: <Table2 size={16} />, grup: "Ekip", render: () => <SummariesPage /> },
-  { id: "istisnalar", ad: "İstisnalar", icon: <TriangleAlert size={16} />, grup: "Ekip", render: () => <ExceptionsPage /> },
-  { id: "bildirimler", ad: "Bildirimler", icon: <Bell size={16} />, grup: "Ekip", render: () => <NotificationsPage /> },
-  { id: "onaylar", ad: "Onay kuyruğu", icon: <Inbox size={16} />, grup: "Ekip", goster: showApprovals, render: () => <ApprovalsPage /> },
+  { id: "planlar", ad: "Ekip planları", icon: <ClipboardList size={16} />, grup: "Ekip", render: (_m, y) => <PlansPage yetki={y} /> },
+  { id: "ozetler", ad: "Günlük özetler", icon: <Table2 size={16} />, grup: "Ekip", render: (_m, y) => <SummariesPage yetki={y} /> },
+  // İstisnalar yöneticiye (yönettiği kişiler) ve İK'ya üretilir; diğerlerine liste hep boştur.
+  { id: "istisnalar", ad: "İstisnalar", icon: <TriangleAlert size={16} />, grup: "Ekip", goster: yonetirYaDaIk, render: (_m, y) => <ExceptionsPage yetki={y} /> },
+  { id: "bildirimler", ad: "Bildirimler", icon: <Bell size={16} />, grup: "Ekip", rozet: "bildirim", render: (_m, y) => <NotificationsPage yetki={y} /> },
+  { id: "onaylar", ad: "Onay kuyruğu", icon: <Inbox size={16} />, grup: "Ekip", goster: showApprovals, rozet: "onay", render: () => <ApprovalsPage /> },
   { id: "gorevler", ad: "Görevler", icon: <BriefcaseBusiness size={16} />, grup: "Ekip", render: (_m, y) => <TasksPage yetki={y} /> },
   { id: "personel", ad: "Personel", icon: <UserCog size={16} />, grup: "Yönetim", goster: (y) => canAny(y, "PERSONEL_GORUNTULE"), render: (_m, y) => <PersonnelPage yetki={y} /> },
   {
@@ -107,7 +111,8 @@ function unvan(y: Yetkim | null): string {
   return y.yetkiler.length ? "Yetkili" : "Çalışan";
 }
 
-function useHash(): [string, (id: string) => void] {
+/** Adres çubuğundaki ekran (#/ekran?parametre): [ekran, tam adres, ekrana git]. */
+function useHash(): [string, string, (id: string) => void] {
   const read = () => window.location.hash.replace(/^#\/?/, "");
   const [hash, setHash] = useState(read);
   useEffect(() => {
@@ -115,7 +120,46 @@ function useHash(): [string, (id: string) => void] {
     window.addEventListener("hashchange", on);
     return () => window.removeEventListener("hashchange", on);
   }, []);
-  return [hash, (id) => (window.location.hash = `/${id}`)];
+  return [hashParcalari()[0], hash, (id) => (window.location.hash = `/${id}`)];
+}
+
+/**
+ * Menü rozetleri: okunmamış bildirim ve karar bekleyen talep sayısı. Dakikada bir (sekme görünürken),
+ * ekran değişince ve bir ekran "sayı değişti" dediğinde yenilenir. Hata olursa son sayı kalır.
+ */
+function useRozetler(onayAcik: boolean, ekran: string): Record<"bildirim" | "onay", number> {
+  const [r, setR] = useState({ bildirim: 0, onay: 0 });
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    const yenile = () => setTick((t) => t + 1);
+    const birak = rozetDinle(yenile);
+    const z = setInterval(() => document.visibilityState === "visible" && yenile(), 60_000);
+    return () => {
+      birak();
+      clearInterval(z);
+    };
+  }, []);
+  useEffect(() => {
+    let alive = true;
+    void Promise.all([
+      api<{ okunmamis_sayisi: number }>("notifications?okunmamis=true&limit=1").then((x) => x.okunmamis_sayisi, () => null),
+      onayAcik ? onayBekleyen().catch(() => null) : Promise.resolve(0),
+    ]).then(([bildirim, onay]) => alive && setR((s) => ({ bildirim: bildirim ?? s.bildirim, onay: onay ?? s.onay })));
+    return () => {
+      alive = false;
+    };
+  }, [onayAcik, ekran, tick]);
+  return r;
+}
+
+function Rozet({ n, ad }: { n: number; ad: string }) {
+  if (n <= 0) return null;
+  return (
+    <span className="ml-auto rounded-full bg-accent px-1.5 py-px text-[11px] font-semibold text-white tabular">
+      {n > 99 ? "99+" : n}
+      <span className="sr-only"> {ad}</span>
+    </span>
+  );
 }
 
 function Logo() {
@@ -134,6 +178,8 @@ function LoginPage({ onDone }: { onDone: () => void }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
+  // Oturum kapandıysa nedeni (süre doldu, hesap kapatıldı) bir kez gösterilir.
+  const [neden] = useState(cikisNedeni);
   const [busy, setBusy] = useState(false);
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -143,7 +189,8 @@ function LoginPage({ onDone }: { onDone: () => void }) {
       await login(email, password);
       onDone();
     } catch (err) {
-      setError(err instanceof ApiError && err.status === 401 ? "E-posta ya da şifre hatalı." : "Giriş yapılamadı.");
+      // Sunucunun metni: hatalı şifre, şifresi tanımlı olmayan hesap, çok fazla deneme (bekleme süresiyle).
+      setError(err instanceof ApiError ? err.message : ULASILAMADI);
     } finally {
       setBusy(false);
     }
@@ -169,7 +216,7 @@ function LoginPage({ onDone }: { onDone: () => void }) {
               autoComplete="username"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              className="h-10 w-full rounded-lg bg-page px-3 text-sm ring-1 ring-black/10 outline-none focus:ring-2 focus:ring-accent dark:ring-white/15"
+              className="h-10 w-full rounded-lg bg-page px-3 text-base ring-1 ring-black/10 outline-none focus:ring-2 focus:ring-accent sm:text-sm dark:ring-white/15"
             />
           </label>
           <label className="block space-y-1.5">
@@ -180,15 +227,22 @@ function LoginPage({ onDone }: { onDone: () => void }) {
               autoComplete="current-password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              className="h-10 w-full rounded-lg bg-page px-3 text-sm ring-1 ring-black/10 outline-none focus:ring-2 focus:ring-accent dark:ring-white/15"
+              className="h-10 w-full rounded-lg bg-page px-3 text-base ring-1 ring-black/10 outline-none focus:ring-2 focus:ring-accent sm:text-sm dark:ring-white/15"
             />
           </label>
-          {error && <div className="rounded-lg bg-critical/10 px-3 py-2 text-sm text-critical-ink">{error}</div>}
+          {neden && !error && <Notice tone="info">{neden}</Notice>}
+          {error && (
+            <div role="alert" className="rounded-lg bg-critical/10 px-3 py-2 text-sm text-critical-ink">
+              {error}
+            </div>
+          )}
           <Button type="submit" variant="primary" disabled={busy}>
             {busy ? "Giriş yapılıyor…" : "Giriş yap"}
           </Button>
         </form>
-        <p className="mt-6 text-center text-xs text-ink-2">Gerçek CRM ekranları gelene kadar Zaman Servisini denemek içindir.</p>
+        <p className="mt-6 text-center text-xs text-ink-2">
+          Şifren yoksa ya da unuttuysan yöneticinden ya da İK'dan geçici şifre iste. Gerçek CRM ekranları gelene kadar Zaman Servisini denemek içindir.
+        </p>
       </div>
     </div>
   );
@@ -198,11 +252,13 @@ function Shell({ me, reloadMe }: { me: Me; reloadMe: () => void }) {
   const yetkiState = useApi<Yetkim>("manage/me");
   const yetki: Yetkim = yetkiState.data ?? { employee_id: "", genel_mudur: false, yetkiler: [] };
   const routes = ROUTES.filter((r) => !r.goster || r.goster(yetki));
-  const [hash, go] = useHash();
-  const route = routes.find((r) => r.id === hash) ?? routes[0]!;
+  const [ekran, adres, go] = useHash();
+  const route = routes.find((r) => r.id === ekran) ?? routes[0]!;
   const [menu, setMenu] = useState(false);
   const [sorun, setSorun] = useState(false);
   const gruplar = ["Ben", "Ekip", "Yönetim", "Sistem"] as const;
+  const rozet = useRozetler(yetkiState.data !== null && showApprovals(yetkiState.data), route.id);
+  const rozetAdi = { bildirim: "okunmamış", onay: "karar bekliyor" } as const;
 
   const nav = (
     <nav className="space-y-6">
@@ -227,6 +283,7 @@ function Shell({ me, reloadMe }: { me: Me; reloadMe: () => void }) {
                   >
                     {r.icon}
                     {r.ad}
+                    {r.rozet && <Rozet n={rozet[r.rozet]} ad={rozetAdi[r.rozet]} />}
                   </button>
                 </li>
               ))}
@@ -268,7 +325,7 @@ function Shell({ me, reloadMe }: { me: Me; reloadMe: () => void }) {
         aria-label="Çıkış"
         title="Çıkış"
         className="grid h-8 w-8 place-items-center rounded-lg text-ink-2 hover:bg-ink/5 hover:text-ink"
-        onClick={() => logout().then(() => window.location.reload())}
+        onClick={() => void logout().finally(() => window.location.reload())}
       >
         <LogOut size={16} />
       </button>
@@ -287,8 +344,9 @@ function Shell({ me, reloadMe }: { me: Me; reloadMe: () => void }) {
 
       <header className="sticky top-0 z-30 flex items-center justify-between border-b border-hairline bg-surface/90 px-4 py-3 backdrop-blur lg:hidden">
         <Logo />
-        <button aria-label="Menü" className="grid h-9 w-9 place-items-center rounded-lg hover:bg-ink/5" onClick={() => setMenu((m) => !m)}>
+        <button aria-label="Menü" aria-expanded={menu} className="relative grid h-9 w-9 place-items-center rounded-lg hover:bg-ink/5" onClick={() => setMenu((m) => !m)}>
           {menu ? <X size={18} /> : <Menu size={18} />}
+          {!menu && rozet.bildirim + rozet.onay > 0 && <span className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-accent" />}
         </button>
       </header>
       {menu && (
@@ -309,7 +367,17 @@ function Shell({ me, reloadMe }: { me: Me; reloadMe: () => void }) {
             </Notice>
           </div>
         )}
-        {yetkiState.loading && !yetkiState.data ? <Skeleton className="h-40 w-full" /> : route.render(me, yetki, reloadMe)}
+        {yetkiState.error && (
+          <div className="mb-6">
+            <Notice tone="critical">
+              <span className="flex flex-wrap items-center justify-between gap-2">
+                <span>Yetkilerin alınamadı ({yetkiState.error.message}); menüde yalnızca herkese açık ekranlar var.</span>
+                <Button onClick={yetkiState.reload}>Yeniden dene</Button>
+              </span>
+            </Notice>
+          </div>
+        )}
+        {yetkiState.loading && !yetkiState.data ? <Skeleton className="h-40 w-full" /> : <Fragment key={adres}>{route.render(me, yetki, reloadMe)}</Fragment>}
       </main>
       <FeedbackDrawer open={sorun} onClose={() => setSorun(false)} sayfa={route.ad} />
     </div>
@@ -334,16 +402,38 @@ function Acilis() {
   );
 }
 
+/** Oturum bilgisi alınamadı (sunucu ya da ağ): giriş ekranına atmadan yeniden denetir. */
+function Ulasilamadi({ hata, onRetry }: { hata: string; onRetry: () => void }) {
+  return (
+    <div className="acilis" role="alert">
+      <img src={isaret} alt="GTTS" style={{ animation: "none" }} />
+      <p>{hata}</p>
+      <Button onClick={onRetry}>Yeniden dene</Button>
+    </div>
+  );
+}
+
 export function App() {
-  const [me, setMe] = useState<Me | null | "giris">(null);
+  const [me, setMe] = useState<Me | null | "giris" | { hata: string }>(null);
   const load = () =>
     getMe()
       .then(setMe)
-      .catch(() => setMe("giris"));
+      // Yalnızca oturum yoksa giriş ekranı; sunucuya ulaşılamıyorsa yeniden dene.
+      .catch((e: unknown) => setMe(e instanceof ApiError && e.status === 401 ? "giris" : { hata: e instanceof ApiError ? e.message : ULASILAMADI }));
   useEffect(() => {
     void load();
   }, []);
   if (me === null) return <Acilis />;
   if (me === "giris") return <LoginPage onDone={() => void load()} />;
+  if ("hata" in me)
+    return (
+      <Ulasilamadi
+        hata={me.hata}
+        onRetry={() => {
+          setMe(null);
+          void load();
+        }}
+      />
+    );
   return <Shell me={me} reloadMe={() => void load()} />;
 }
