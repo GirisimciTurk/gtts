@@ -2,6 +2,9 @@
 #
 #   irm https://<sunucu>/depo/windows/kur.ps1 | iex
 #
+# Yönetici olmayan PowerShell'de çalıştırılırsa kurulum yapılmaz: Windows yönetici onayı (UAC) istenir ve
+# betik yönetici penceresinde baştan çalışır; onay verilmezse durur.
+#
 # Kişisel bilgisayarda önce:  $env:GTTS_SAHIPLIK = "KISISEL"
 #
 # 1. Şirketin GTTS imza sertifikası bu bilgisayarda güvenilir olur (Güvenilen Kök Sertifika Yetkilileri
@@ -21,13 +24,25 @@
     $ozellikler = "__OZELLIKLER__"
     $sertifika = "__SERTIFIKA__"
 
-    $kimlik = [Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()
-    if (-not $kimlik.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
-        Write-Host "PowerShell'i yönetici olarak açın: Başlat menüsünde PowerShell'e sağ tıklayıp 'Yönetici olarak çalıştır'." -ForegroundColor Red
-        return
-    }
     if ($env:GTTS_SAHIPLIK -and $env:GTTS_SAHIPLIK -cnotmatch '^(SIRKET|KISISEL)$') {
         Write-Host "GTTS_SAHIPLIK SIRKET ya da KISISEL olmalı." -ForegroundColor Red
+        return
+    }
+    $kimlik = [Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()
+    if (-not $kimlik.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
+        # Kurulum yönetici yetkisi ister: aynı betik yönetici penceresinde baştan çalıştırılır. Ortam
+        # değişkenleri yükseltilen sürece geçmediği için sahiplik komutla birlikte verilir.
+        Write-Host "GTTS kurulumu yönetici yetkisi ister; Windows onay soracak." -ForegroundColor Yellow
+        $komut = "[Console]::OutputEncoding = [Text.Encoding]::UTF8; "
+        if ($env:GTTS_SAHIPLIK) { $komut += "`$env:GTTS_SAHIPLIK = '$($env:GTTS_SAHIPLIK)'; " }
+        $komut += "irm '$depo/kur.ps1' | iex"
+        try {
+            Start-Process -FilePath "powershell.exe" -Verb RunAs -ErrorAction Stop `
+                -ArgumentList @("-NoProfile", "-ExecutionPolicy", "Bypass", "-NoExit", "-Command", $komut)
+            Write-Host "Kurulum açılan yönetici penceresinde sürüyor."
+        } catch {
+            Write-Host "Yönetici onayı verilmedi; GTTS kurulmadı. Yönetici hesabıyla yeniden deneyin ya da BT birimine başvurun." -ForegroundColor Red
+        }
         return
     }
     [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12

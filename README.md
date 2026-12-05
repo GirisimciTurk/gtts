@@ -537,6 +537,12 @@ Yayımcılar deposuna ekler, depodaki güncel MSI'ı indirir (PowerShell indirdi
 sormaz), SHA-256 özetini ve şirket sertifikasıyla imzalı olduğunu denetler, sessizce kurar; kuruluysa
 yalnızca sertifikayı ekler. Sonraki güncellemeleri ajan kendisi kurar ve imzacının aynı olduğunu denetler.
 
+Kurulum yalnızca yönetici yetkisiyle yapılır. `kur.ps1` yönetici olmayan PowerShell'de çalıştırılırsa
+Windows yönetici onayı (UAC) ister ve kendini yönetici penceresinde baştan çalıştırır (sahiplik seçimi
+korunur); onay verilmezse kurmadan durur. Deneme ortamının `gtts-kur.cmd`'si de aynı şekilde onay ister.
+MSI'ın `Privileged` başlatma koşulu vardır: çift tıklayınca UAC sorar, yetkisiz sessiz kurulum
+(`msiexec /qn`) yarıda kalmadan "yönetici yetkisi ister" iletisiyle durur.
+
 - Sertifika: kendinden imzalı, `CN=GTTS`, yalnızca kod imzalama, 2031-12-05'e kadar. Açık kısmı
   `agent/packaging/windows/gtts-imza.cer`; gizli anahtar `GTTS_WINDOWS_SIGN_PFX` ve
   `GTTS_WINDOWS_SIGN_PASSWORD` gizlerinde, yedeği sistem yöneticisinde. CI ikisinin aynı sertifika

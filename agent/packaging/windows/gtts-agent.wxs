@@ -17,6 +17,11 @@
     <!-- Pilotta aynı sürüm numarasıyla birden çok derleme çıkar: aynı sürüm de yükseltme sayılır. -->
     <MajorUpgrade AllowSameVersionUpgrades="yes" DowngradeErrorMessage="Bu bilgisayarda daha yeni bir GTTS ajanı kurulu." />
     <MediaTemplate EmbedCab="yes" />
+    <!-- Kurulum yalnızca yönetici yetkisiyle: servis kurar, HKLM'ye ve ProgramData'ya yazar. Çift tıklayınca
+         Windows yönetici onayı (UAC) ister; yetkisiz sessiz kurulum (yönetici olmayan msiexec /qn) yarıda
+         kalmadan bu iletiyle durur. Ajanın kendi güncellemesi servis (LocalSystem) olarak çalışır. -->
+    <Launch Condition="Privileged"
+            Message="GTTS kurulumu yönetici yetkisi ister. Kurulum dosyasına sağ tıklayıp &quot;Yönetici olarak çalıştır&quot;ı seçin ya da yönetici PowerShell'de kurun." />
     <!-- Kullanıcı oturumlarındaki tepsi ve pencereler kapatılır. Restart Manager yalnızca servis
          oturumundakileri kapatır; kalırlarsa kaldırmada silinmiş ikiliden, yükseltmede eski sürümle
          çalışmayı sürdürürler (Windows 11'de görüldü). Yeni servis açılınca tepsiyi açık oturumlarda
