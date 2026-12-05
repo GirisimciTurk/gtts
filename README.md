@@ -118,11 +118,10 @@ bir önceki sürümün koduyla da çalışmalı: sütun ve tablo eklenir, kaldı
 
 Dış imajlar (`postgres`, `caddy`, `redis`, `rustfs`, `clamav`, Dockerfile'lardaki `node`) özetle
 sabitlidir; Dependabot haftada bir güncelleme PR'ı açar (`.github/dependabot.yml`), bağımlılıklardaki
-bilinen açıklar "Güvenlik taraması" iş akışında (`cargo audit`, `pnpm audit`) PR'larda ve haftada
+bilinen açıklar "Güvenlik taraması" iş akışında (`cargo audit`, `pnpm audit`) her push'ta ve haftada
 bir denetlenir.
 
-Gece uçtan uca testi (`.github/workflows/gece.yml`, İstanbul saatiyle 02:00, son 25 saatte değişiklik
-olduysa; elle de başlatılır): main'in
+Gece uçtan uca testi (`.github/workflows/gece.yml`, İstanbul saatiyle 02:00; elle de başlatılır): main'in
 kaynağıyla bütün yığını kurar (alan adı `localhost`, Caddy'nin yerel CA'sı, deneme CRM'i), gerçek ajanı
 cihaz girişiyle kaydeder (kod betikle onaylanır), tepsi kanalından hesap bilgisi, tanılamalı sorun
 bildirimi ve bir ek gönderir; panelden cihaz sürümünü, bildirimleri, sistem sağlığını ve "Verilerimi
@@ -551,12 +550,8 @@ kurar. Kurulum servisi durdurup yeniden başlatır, ayarlar (sunucu adresi, sahi
 kurulum aynı sürüm için 6 saat sonra yeniden denenir; günlük `C:\ProgramData\GTTS\guncelleme\`.
 Elle: `gtts-agent install-update <dosya.msi>` (yönetici).
 
-CI push'ta koşmaz: kuruluşun Free planındaki aylık 2000 Actions dakikasını Aralık'ın ilk 5 gününde push
-başına CI bitirdi. Değişiklikler kurulumdan önce yerelde denenir (`pnpm typecheck`, testler,
-`deploy/e2e/uctan-uca.sh`); CI her gece İstanbul saatiyle 01:00'de son 25 saatin değişikliklerini toplu
-dener, değişiklik yoksa yalnızca kapsam işi koşar. PR'larda (Dependabot) Linux işleri koşar. Windows
-derlemesi (ajan testleri ve MSI; Windows dakikaları iki kat, MSI ~20 dakika) gecede yalnızca `agent/` ya
-da CI değiştiyse yapılır; hemen gerekirse elle başlatılır (Windows ve macOS dahil):
+Depo açık olduğundan GitHub'ın standart makineleri ücretsizdir: CI her push'ta sunucuyu, Linux ve Windows
+ajanını, paketleri ve MSI'ı derler (MSI ~20 dakika). macOS derlemesi yalnızca elle başlatılır:
 
 ```sh
 gh workflow run ci.yml --ref main
@@ -573,9 +568,8 @@ deploy/depo-yayinla.sh --deneme --alan <alan> root@<sunucu>:/opt/gtts/deploy/dep
 
 ## Hazır paketler (GitHub sürümü)
 
-Windows paketi derlenen her CI çalışmasında (gece ya da elle), bütün derleme ve kurulum denemeleri geçince `son-surum` sürümü (GitHub
-Release) o commit'e taşınır ve dosyaları sabit adlarla yenilenir; bağlantılar hep son derlemeyi verir
-(depo özel olduğu için GitHub'da oturum açık olmalı):
+main'e her push'ta (ya da elle başlatılan CI'da), bütün derleme ve kurulum denemeleri geçince `son-surum` sürümü (GitHub
+Release) o commit'e taşınır ve dosyaları sabit adlarla yenilenir; bağlantılar hep son derlemeyi verir:
 
 | Dosya | Ne için |
 | --- | --- |

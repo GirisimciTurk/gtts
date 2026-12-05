@@ -1,16 +1,12 @@
 name: CI
 
 on:
-  # Push'ta koşmaz: kuruluşun Free planındaki aylık 2000 dakikayı Aralık'ın ilk 5 gününde push başına CI
-  # (116 çalışma) bitirdi. Değişiklikler kurulumdan önce yerelde denenir (typecheck, testler,
-  # deploy/e2e/uctan-uca.sh); CI her gece İstanbul 01:00'de son 25 saatin değişikliklerini toplu dener.
-  # Değişiklik yoksa yalnızca Kapsam işi koşar. Windows (ajan testleri, ~20 dakikalık MSI; dakikası 2 kat)
-  # yalnızca ajan ya da CI değiştiyse. PR'larda (Dependabot) Linux işleri koşar.
+  # Depo açık (5 Aralık 2026): GitHub'ın standart makineleri açık depolarda ücretsizdir. Her push ve PR'da
+  # sunucu, Linux ve Windows ajanı koşar; MSI ve paketler push'ta (PR'da değil).
+  push:
+    branches: [main]
   pull_request:
-  schedule:
-    - cron: "0 22 * * *"
-  # Elle çalıştırma: Windows ve macOS derlemeleri her zaman dahildir. Kuruluş Free planında; özel depoda
-  # macOS dakikaları 10 kat sayıldığı için yalnızca elle (karar: 1 Aralık 2026).
+  # Elle çalıştırma: macOS ajan derlemesi de dahil olur (macOS işleri ertelendi; yalnızca elle).
   workflow_dispatch:
 
 permissions:
@@ -21,14 +17,16 @@ permissions:
 env:
   GTTS_SURUM: 0.1.${{ github.run_number }}
 
-# Aynı PR'daki eski çalışma, yenisi gelince iptal edilir; gece ve elle çalışmayı PR iptal etmez.
+# Aynı daldaki eski çalışma, yenisi gelince iptal edilir (Windows/Tauri derlemesi uzun sürer); elle
+# çalışmayı push iptal etmez.
 concurrency:
   group: ci-${{ github.ref }}-${{ github.event_name }}
   cancel-in-progress: true
 
 jobs:
-  # Bu çalışmada ne koşacak. degisti: sunucu, imaj, ekler; ajan: Linux ajanı ve paketler; windows: Windows
-  # ajanı ve MSI. Elle: hepsi. PR: Windows dışında hepsi. Gece: son 25 saatte değişen.
+  # Bu çalışmada ne koşacak (depo özelken dakika kotası için gece/değişiklik ayrımı yapılırdı; açık depoda
+  # her olayda hepsi). degisti: sunucu, imaj, ekler; ajan: Linux ajanı ve paketler; windows: Windows ajanı
+  # ve MSI (MSI PR'da koşmaz).
   kapsam:
     name: Kapsam
     runs-on: ubuntu-latest
@@ -37,20 +35,9 @@ jobs:
       ajan: ${{ steps.bak.outputs.ajan }}
       windows: ${{ steps.bak.outputs.windows }}
     steps:
-      - uses: actions/checkout@v7
-        if: github.event_name == 'schedule'
-        with:
-          fetch-depth: 0
       - id: bak
-        env:
-          OLAY: ${{ github.event_name }}
         run: |
-          degisti() { [ -n "$(git log --since='25 hours ago' --format=%h -- "$@")" ] && echo true || echo false; }
-          case "$OLAY" in
-            workflow_dispatch) d=true; a=true; w=true ;;
-            schedule) d=$(degisti .); a=$(degisti agent .github/workflows/ci.yml); w=$a ;;
-            *) d=true; a=true; w=false ;;
-          esac
+          d=true; a=true; w=true
           echo "Sunucu: $d, Linux ajanı: $a, Windows: $w"
           { echo "degisti=$d"; echo "ajan=$a"; echo "windows=$w"; } >> "$GITHUB_OUTPUT"
 
@@ -193,7 +180,7 @@ jobs:
   msi:
     name: Windows paketi (MSI)
     needs: kapsam
-    if: needs.kapsam.outputs.windows == 'true'
+    if: needs.kapsam.outputs.windows == 'true' && github.event_name != 'pull_request'
     runs-on: windows-latest
     env:
       GTTS_SIGN_TIMESTAMP_URL: ${{ vars.GTTS_SIGN_TIMESTAMP_URL }}
@@ -411,7 +398,7 @@ jobs:
   # kurulum denemeleri geçince GitHub'daki
   # "son-surum" sürümü (Release) bu commit'e taşınır ve dosyaları sabit adlarla değiştirilir. Bağlantılar
   # hep son derlemeyi verir: https://github.com/GirisimciTurk/gtts/releases/latest/download/<dosya>
-  # (depo özel: indirmek için GitHub'da oturum açık olmalı). İmza gizleri yoksa paketler deneme imzalıdır.
+  # İmza gizleri yoksa paketler deneme imzalıdır.
   surum:
     name: Sürüm (GitHub Release)
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
