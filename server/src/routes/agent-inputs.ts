@@ -196,11 +196,14 @@ export const agentInputRoutes = (db: Db, auth: AgentAuthOptions | null): Fastify
           return { toplanti_id: m.id, baslangic: m.baslangic.toISOString(), bitis: iso(m.bitis), oneri_gonderilen: result.oneri };
         }
 
-        // BITIR: düzenleyenin kaydı ve kabul edilmiş katılımcı kayıtları birlikte biter.
+        // BITIR: düzenleyenin kaydı ve kabul edilmiş katılımcı kayıtları birlikte biter. Katılımcı kayıtlarını yalnızca
+        // düzenleyen bitirir: başkasının toplantı kimliğiyle gelen istek hiçbir kaydı değiştirmez (404).
         const ended = await db.transaction(async (tx) => {
           const rows = await tx.execute(sql`
             UPDATE calendar_events SET bitis = ${zaman.toISOString()}
-            WHERE (id = ${body.toplanti_id} AND employee_id = ${me} OR kaynak_toplanti = ${body.toplanti_id})
+            WHERE (id = ${body.toplanti_id} AND employee_id = ${me}
+                   OR kaynak_toplanti = ${body.toplanti_id}
+                      AND EXISTS (SELECT 1 FROM calendar_events d WHERE d.id = ${body.toplanti_id} AND d.employee_id = ${me}))
               AND bitis IS NULL AND baslangic < ${zaman.toISOString()}
             RETURNING employee_id`);
           for (const r of rows.rows as { employee_id: string }[]) await enqueueDays(tx, r.employee_id, [zaman]);

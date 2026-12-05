@@ -207,6 +207,20 @@ describe.skipIf(!url)("ajan girdileri", () => {
       await call(ali, "POST", "/agent/meeting", { islem: "BITIR", toplanti_id: t, zaman: minutesAgo(1) });
     });
 
+    it("katılımcı düzenleyenin toplantı kimliğiyle hiçbir kaydı bitiremez; düzenleyen hepsini bitirir", async () => {
+      const t = randomUUID();
+      await call(ali, "POST", "/agent/meeting", { islem: "BASLAT", toplanti_id: t, zaman: minutesAgo(20), katilimcilar: [id.ayse] });
+      const oneri = (await call(ayse, "GET", "/agent/meeting/suggestions")).json().oneriler.find((o: { toplanti_id: string }) => o.toplanti_id === t);
+      await call(ayse, "POST", `/agent/meeting/suggestions/${oneri.oneri_id}`, { karar: "KABUL" });
+      const bitisler = async () =>
+        (await pool.query(`SELECT bitis FROM calendar_events WHERE id = $1 OR kaynak_toplanti = $1`, [t])).rows.map((r) => r.bitis);
+      expect(await bitisler()).toEqual([null, null]);
+      expect((await call(ayse, "POST", "/agent/meeting", { islem: "BITIR", toplanti_id: t, zaman: minutesAgo(5) })).statusCode).toBe(404);
+      expect(await bitisler()).toEqual([null, null]);
+      await call(ali, "POST", "/agent/meeting", { islem: "BITIR", toplanti_id: t, zaman: minutesAgo(1) });
+      expect((await bitisler()).filter((b) => b === null)).toEqual([]);
+    });
+
     it("bitirilmeyen toplantı 2 saat sonra bitmiş sayılır (canlı durum)", async () => {
       const presence = async () => {
         const token = await auth.userToken("CRM-2");
