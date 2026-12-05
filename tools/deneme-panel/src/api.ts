@@ -113,7 +113,8 @@ export const changeMyPassword = (mevcut: string, yeni: string) => sifreIstegi("s
  * Yönetici kişiye geçici şifre verir (kişi Hesabım'dan değiştirir). Yetkiyi Zaman Servisi denetler ve
  * denetim kaydına yazar; personel numarası, kişinin CRM rollerinin bulunması için gönderilir.
  */
-export const setPersonPassword = (employeeId: string, sifre: string) => sifreIstegi("personel-sifre", { employee_id: employeeId, sifre });
+export const setPersonPassword = (employeeId: string, crmPersonelId: string, sifre: string) =>
+  sifreIstegi("personel-sifre", { employee_id: employeeId, crm_personel_id: crmPersonelId, sifre });
 
 /** Okunaklı rastgele şifre: karışabilen harfler (0/O, 1/l/I) yok. */
 export function randomPassword(n = 10): string {
