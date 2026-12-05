@@ -184,8 +184,14 @@ describe.skipIf(!url)("anlık bildirimler", () => {
     expect(ilk.okunmamis_sayisi).toBeGreaterThan(1);
     expect(ilk.bildirimler[0]).toEqual({
       id: expect.any(String), tur: expect.any(String), baslik: expect.any(String), govde: expect.any(String),
-      olusturma: expect.any(String), okundu: null,
+      baglanti: expect.any(Object), olusturma: expect.any(String), okundu: null,
     });
+    // Bağlantı CRM listesindekiyle aynıdır; bağlantısız bildirimde null.
+    const ilkBaglanti = (await pool.query(`SELECT baglanti FROM notifications WHERE id = $1`, [ilk.bildirimler[0].id])).rows[0].baglanti;
+    expect(ilk.bildirimler[0].baglanti).toEqual(ilkBaglanti);
+    await pool.query(`UPDATE notifications SET baglanti = '{}' WHERE id = $1`, [ilk.bildirimler[0].id]);
+    expect((await inbox()).json().bildirimler[0].baglanti).toBeNull();
+    await pool.query(`UPDATE notifications SET baglanti = $2 WHERE id = $1`, [ilk.bildirimler[0].id, ilkBaglanti]);
     // 30 günden eski bildirim listede ve sayıda yer almaz.
     const eski = hepsi.at(-1)!.id;
     await pool.query(`UPDATE notifications SET olusturma = now() - interval '31 days' WHERE id = $1`, [eski]);
