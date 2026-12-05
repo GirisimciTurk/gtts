@@ -26,7 +26,7 @@
 <body>
   <div class="acilis" id="acilis" role="status"><img src="isaret.svg" alt="GTTS"><div class="acilis-cubuk"><span></span></div><p>Sunucuya bağlanılıyor…</p></div>
   <h1>Hesabım</h1>
-  <p class="alt">Bu bilgisayar kimin adına kayıt yapıyor, hangi ağdasınız. Destek isterken "Bilgileri kopyala" ile hepsini iletebilirsiniz.</p>
+  <p class="alt">Bu bilgisayar kimin adına kayıt yapıyor, hangi ağdasın. Destek isterken "Bilgileri kopyala" ile hepsini iletebilirsin.</p>
 
   <section>
     <h2>Hesap</h2>
@@ -42,7 +42,7 @@
         <span>Şirket bilgisayarı<br><small>Kayıt her zaman sürer.</small></span></label>
       <label class="secenek"><input type="radio" name="sahiplik" value="KISISEL">
         <span>Kişisel bilgisayarım<br><small>Yalnızca mesai saatlerinde kayıt yapılır (mesaiden 1 saat önce – 2 saat sonrasına kadar).</small></span></label>
-      <p class="not" id="sahiplik-sonuc">Değişiklik yöneticinizin göreceği kayda yazılır.</p>
+      <p class="not" id="sahiplik-sonuc">Değişiklik, sistem yöneticisinin gördüğü denetim kaydına yazılır.</p>
     </div>
   </section>
 
@@ -50,7 +50,7 @@
     <h2>Ağ</h2>
     <dl id="ag"></dl>
     <div id="arayuzler" style="margin-top: 8px"></div>
-    <p class="not">MAC ve yerel IP adresleri bu pencerede bilgisayarınızdan okunur, sunucuya gönderilmez.</p>
+    <p class="not">MAC ve yerel IP adresleri bu pencerede bilgisayarından okunur, sunucuya gönderilmez.</p>
   </section>
 
   <section id="diger-bolum" hidden>
@@ -58,18 +58,19 @@
     <div class="liste" id="diger"></div>
   </section>
 
-  <div class="hata" id="hata"></div>
-  <div class="dugmeler">
-    <button id="kopyala">Bilgileri kopyala</button>
-    <button id="sorun">Sorun bildir</button>
-    <button class="ana" id="kapat">Kapat</button>
+  <div class="eylemler">
+    <div class="hata" id="hata" role="alert"></div>
+    <div class="dugmeler">
+      <button id="kopyala">Bilgileri kopyala</button>
+      <button id="sorun">Sorun bildir</button>
+      <button class="ana" id="kapat">Kapat</button>
+    </div>
   </div>
   <script type="module">
-    import { api, kapat, sonuc, el, t, gunMetni, saatMetni, kisaTarihMetni } from "./ortak.js";
+    import { api, kapat, sonuc, el, ham, t, gunMetni, saatMetni, yilliTarihMetni, hataMetni } from "./ortak.js";
     const { invoke } = window.__TAURI__.core;
     const $ = (id) => document.getElementById(id);
     $("kapat").addEventListener("click", kapat);
-    addEventListener("keydown", (e) => { if (e.key === "Escape") kapat(); });
 
     const PLATFORM = { windows: "Windows", macos: "macOS", linux: "Linux" };
     const SAHIPLIK = { SIRKET: "Şirket cihazı", KISISEL: "Kişisel cihaz" };
@@ -80,7 +81,8 @@
     /** dl içine etiket/değer satırları yazar (değeri boş olan satır atlanır); kopyalanacak metne de ekler. */
     function doldur(dl, baslik, satirlar) {
       const dolu = satirlar.filter(([, d]) => d != null && d !== "");
-      dl.replaceChildren(...dolu.flatMap(([e, d, kod]) => [el("dt", {}, e), el("dd", kod ? { class: "kod" } : {}, d)]));
+      // Değerler (ad, cihaz adı, adresler) sözlükten çevrilmez; etiketler çevrilir.
+      dl.replaceChildren(...dolu.flatMap(([e, d, kod]) => [el("dt", {}, e), el("dd", kod ? { class: "kod" } : {}, typeof d === "string" ? ham(d) : d)]));
       kopya.push([baslik, dolu.map(([e, d]) => [t(e), typeof d === "string" ? d : d.textContent])]);
     }
     const zaman = (iso) => (iso ? `${gunMetni(iso)} ${saatMetni(iso)}` : null);
@@ -92,7 +94,7 @@
       invoke("yerel_bilgiler").catch((e) => ({ hata: String(e) })),
     ]);
     const h = hesap.durum === 200 ? hesap.govde : null;
-    if (!h) $("hata").textContent = hesap.govde?.hata ?? t("Hesap bilgisi sunucudan alınamadı; bu bilgisayardaki bilgiler aşağıda.");
+    if (!h) $("hata").textContent = `${hataMetni(hesap, "Hesap bilgisi sunucudan alınamadı.")} ${t("Bu bilgisayardaki bilgiler aşağıda.")}`;
 
     // Hesap
     if (h) {
@@ -109,15 +111,21 @@
 
     // Bu bilgisayar
     const bu = h?.cihazlar.find((c) => c.id === h.bu_cihaz);
-    const kayit = !durum ? t("Ajan servisi çalışmıyor")
-      : durum.toplaniyor ? (durum.sunucuya_bagli ? t("Kayıt yapılıyor") : t("Çevrimdışı — kayıtlar cihazda bekliyor"))
-      : t("Kayıt yapılmıyor");
+    // Yeni ajan oturum bitişini (giris), sunucunun reddini (sorun), bekleyen kayıt sayısını ve saat sapmasını
+    // da verir; eski ajanda bu alanlar yoktur.
+    const kayit = !durum ? t("GTTS servisi çalışmıyor")
+      : !durum.toplaniyor ? t("Kayıt yapılmıyor")
+      : durum.giris ? t("Yeniden giriş gerekiyor")
+      : durum.sorun ? `${t("Sunucu kayıtları kabul etmiyor")} (${t(durum.sorun)})`
+      : durum.sunucuya_bagli ? t("Kayıt yapılıyor") : t("Çevrimdışı — kayıtlar cihazda bekliyor");
     doldur($("bilgisayar"), "Bu bilgisayar", [
       ["Cihaz adı", bu?.cihaz_adi ?? yerel.bilgisayar_adi ?? "—"],
       ["Sahiplik", bu ? t(SAHIPLIK[bu.sahiplik]) : durum ? t(SAHIPLIK[durum.sahiplik] ?? durum.sahiplik) : null],
       ["Platform", bu ? PLATFORM[bu.platform] : null],
-      ["Kayıt tarihi", bu ? kisaTarihMetni(bu.kayit_zamani) : null],
+      ["Kayıt tarihi", bu ? yilliTarihMetni(bu.kayit_zamani) : null],
       ["Durum", kayit],
+      ["Bekleyen kayıt", durum?.bekleyen ? String(durum.bekleyen) : null],
+      ["Saat farkı", durum?.saat_farki_sn ? t("{n} sn", { n: durum.saat_farki_sn }) : null],
       ["GTTS sürümü", yerel.surum, true],
       ["Cihaz kimliği", durum?.device_id ?? h?.bu_cihaz, true],
     ]);
@@ -139,7 +147,7 @@
           radyolar.forEach((x) => (x.disabled = false));
           if (yanit.durum !== 200) {
             isaretle();
-            $("hata").textContent = yanit.govde?.hata ?? t("Kaydedilemedi; yeniden deneyin.");
+            $("hata").textContent = hataMetni(yanit, "Kaydedilemedi; yeniden dene.");
             return;
           }
           simdiki = yanit.govde.sahiplik;
@@ -149,7 +157,7 @@
           const bolum = kopya.find(([b]) => b === "Bu bilgisayar");
           const satir = bolum?.[1].find(([e]) => e === t("Sahiplik"));
           if (satir) satir[1] = metin;
-          $("sahiplik-sonuc").textContent = t("Kaydedildi: {s}. Değişiklik yöneticinizin göreceği kayda yazıldı.", { s: metin });
+          $("sahiplik-sonuc").textContent = t("Kaydedildi: {s}. Değişiklik, sistem yöneticisinin gördüğü denetim kaydına yazıldı.", { s: metin });
         });
       }
     }

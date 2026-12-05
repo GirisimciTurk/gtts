@@ -10,10 +10,12 @@
   <h1>Seni toplantıya eklediler</h1>
   <p class="alt">Kabul edersen aynı aralık senin kaydına da toplantı olarak işlenir.</p>
   <div class="liste" id="liste"></div>
-  <div class="hata" id="hata"></div>
-  <div class="dugmeler"><button id="kapat">Kapat</button></div>
+  <div class="eylemler">
+    <div class="hata" id="hata" role="alert"></div>
+    <div class="dugmeler"><button id="kapat">Kapat</button></div>
+  </div>
   <script type="module">
-    import { kapat, api, saatMetni, gunMetni, el, t } from "./ortak.js";
+    import { kapat, api, saatMetni, gunMetni, el, t, hataMetni } from "./ortak.js";
 
     const liste = document.getElementById("liste");
     const hata = document.getElementById("hata");
@@ -21,19 +23,28 @@
 
     async function yukle() {
       const r = await api("GET", "/agent/meeting/suggestions");
-      if (r.durum !== 200) { hata.textContent = r.govde?.hata ?? t("Öneriler alınamadı."); return; }
+      if (r.durum !== 200) { hata.textContent = hataMetni(r, "Öneriler alınamadı."); return; }
       if (!r.govde.oneriler.length) return kapat();
       liste.replaceChildren(...r.govde.oneriler.map((o) => {
+        const red = el("button", { class: "kucuk" }, "Katılmadım");
+        const kabul = el("button", { class: "ana kucuk" }, "Kabul et");
+        // Karar gidene kadar iki düğme de kilitli (çift tıkta iki istek gitmesin).
         const karar = async (k) => {
+          hata.textContent = "";
+          red.disabled = kabul.disabled = true;
           const s = await api("POST", `/agent/meeting/suggestions/${o.oneri_id}`, { karar: k });
-          if (s.durum === 200) yukle(); else hata.textContent = s.govde?.hata ?? t("Kaydedilemedi.");
+          if (s.durum === 200) return yukle();
+          red.disabled = kabul.disabled = false;
+          hata.textContent = hataMetni(s, "Kaydedilemedi.");
         };
+        red.addEventListener("click", () => karar("RED"));
+        kabul.addEventListener("click", () => karar("KABUL"));
         return el("div", { class: "satir" },
           el("span", { class: "baslik" },
             `${o.duzenleyen.ad_soyad ?? t("Bir çalışma arkadaşın")} · ${gunMetni(o.baslangic)} ${saatMetni(o.baslangic)} – ${o.bitis ? saatMetni(o.bitis) : t("sürüyor")}`),
-          el("button", { onclick: () => karar("RED") }, "Katılmadım"),
-          el("button", { class: "ana", onclick: () => karar("KABUL") }, "Kabul et"));
+          red, kabul);
       }));
+      liste.querySelector("button.ana")?.focus();
     }
     yukle();
   </script>

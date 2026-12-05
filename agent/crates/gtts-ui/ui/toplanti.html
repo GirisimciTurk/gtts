@@ -4,46 +4,71 @@
 <meta charset="utf-8">
 <title>Toplantıya giriyorum</title>
 <link rel="stylesheet" href="ortak.css">
+<style>
+  /* Kişi listesi pencerenin kalan yüksekliğini doldurur ve kendi içinde kayar; düğmeler her boyda görünür. */
+  html, body { height: 100%; }
+  body { box-sizing: border-box; display: flex; flex-direction: column; }
+  #ara { width: 100%; box-sizing: border-box; margin-bottom: 8px; }
+  #kisiler { flex: 1 1 auto; min-height: 72px; overflow: auto; align-content: start; }
+  #sayac { margin-top: 6px; font-size: 12px; }
+</style>
 </head>
 <body>
   <div class="acilis" id="acilis" role="status"><img src="isaret.svg" alt="GTTS"><div class="acilis-cubuk"><span></span></div><p>Sunucuya bağlanılıyor…</p></div>
   <h1>Toplantıya giriyorum</h1>
-  <p class="alt">Toplantı süresince mola penceresi açılmaz. İstersen katılımcıları seç: aynı aralık onların ajanında önerilir, onaylarlarsa onların kaydına da işlenir.</p>
-  <input type="text" id="ara" placeholder="Ad ya da e-posta ara" style="width:100%;box-sizing:border-box;margin-bottom:8px">
-  <div class="liste" id="kisiler" style="max-height:300px;overflow:auto"></div>
-  <div class="hata" id="hata"></div>
-  <div class="dugmeler">
-    <button id="vazgec">Vazgeç</button>
-    <button class="ana" id="basla">Toplantıyı başlat</button>
+  <p class="alt">Toplantı süresince mola penceresi açılmaz. İstersen katılımcıları seç: aynı aralık onlara da önerilir, onaylarlarsa onların kaydına da işlenir.</p>
+  <input type="text" id="ara" placeholder="Ad ya da e-posta ile ara" aria-label="Ad ya da e-posta ile ara">
+  <div class="liste" id="kisiler"></div>
+  <div class="sure" id="sayac"></div>
+  <div class="eylemler">
+    <div class="hata" id="hata" role="alert"></div>
+    <div class="dugmeler">
+      <button id="vazgec">Vazgeç</button>
+      <button class="ana" id="basla">Toplantıyı başlat</button>
+    </div>
   </div>
   <script type="module">
-    import { kapat, sonuc, api, el, t } from "./ortak.js";
+    import { kapat, sonuc, api, el, ham, t, hataMetni } from "./ortak.js";
 
+    // Katılımcı sınırı sunucununkiyle aynı (anlık toplantıya en fazla 30 kişi).
+    const EN_FAZLA = 30;
     const liste = document.getElementById("kisiler");
+    const sayac = document.getElementById("sayac");
     const r = await api("GET", "/agent/people");
     const kisiler = r.durum === 200 ? r.govde.kisiler : [];
-    if (r.durum !== 200) document.getElementById("hata").textContent = t("Çalışan listesi alınamadı; toplantı yine de başlatılabilir.");
+    if (r.durum !== 200) {
+      document.getElementById("hata").textContent = `${hataMetni(r, "Çalışan listesi alınamadı.")} ${t("Toplantı yine de başlatılabilir.")}`;
+    }
+
+    function sayGuncelle() {
+      const n = liste.querySelectorAll("input:checked").length;
+      sayac.textContent = n ? t("{n}/{max} kişi seçildi", { n, max: EN_FAZLA }) : t("En fazla {max} kişi seçebilirsin.", { max: EN_FAZLA });
+      for (const k of liste.querySelectorAll("input[type=checkbox]")) k.disabled = !k.checked && n >= EN_FAZLA;
+    }
 
     const satirlar = kisiler.map((k) => {
       const ad = k.ad_soyad ?? k.eposta ?? k.employee_id;
       const satir = el("label", { class: "satir" },
-        el("input", { type: "checkbox", value: k.employee_id }),
-        el("span", { class: "baslik" }, ad),
-        k.eposta && k.ad_soyad ? el("span", { class: "sure" }, k.eposta) : null);
+        el("input", { type: "checkbox", value: k.employee_id, onchange: sayGuncelle }),
+        el("span", { class: "baslik" }, ham(ad)),
+        k.eposta && k.ad_soyad ? el("span", { class: "sure" }, ham(k.eposta)) : null);
       satir.dataset.ara = `${ad} ${k.eposta ?? ""}`.toLocaleLowerCase("tr");
       return satir;
     });
     liste.replaceChildren(...(satirlar.length ? satirlar : [el("p", { class: "bos" }, "Listelenecek çalışan yok.")]));
+    if (satirlar.length) sayGuncelle();
 
     document.getElementById("ara").addEventListener("input", (e) => {
       const q = e.target.value.trim().toLocaleLowerCase("tr");
       for (const s of satirlar) s.hidden = q !== "" && !s.dataset.ara.includes(q);
     });
     document.getElementById("vazgec").addEventListener("click", kapat);
-    document.getElementById("basla").addEventListener("click", () => {
-      const katilimcilar = [...liste.querySelectorAll("input:checked")].map((i) => i.value);
+    document.getElementById("basla").addEventListener("click", (e) => {
+      e.currentTarget.disabled = true;
+      const katilimcilar = [...liste.querySelectorAll("input:checked")].map((i) => i.value).slice(0, EN_FAZLA);
       sonuc({ katilimcilar });
     });
+    document.getElementById("ara").focus();
   </script>
 </body>
 </html>
