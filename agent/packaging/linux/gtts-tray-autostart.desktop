@@ -1,0 +1,20 @@
+# GTTS tepsisi — XDG otomatik başlatma. Kurulum: /etc/xdg/autostart/gtts-tray.desktop.
+#
+# Tepsi normalde systemd kullanıcı birimiyle (gtts-tray.service, graphical-session.target) başlar. Bu hedefi
+# kurmayan masaüstlerinde (ör. XFCE, MATE, LXQt, yalın pencere yöneticileri) tepsi hiç açılmıyordu: oturum
+# açılışında bu girdi çalışır. Önce birimi başlatmayı dener (çökerse systemd yeniden başlatır; Çıkış'ı
+# bilir); bunun için oturumun ekran değişkenlerini systemd kullanıcı oturumuna verir. systemd kullanıcı
+# oturumu yoksa tepsiyi doğrudan başlatır.
+# systemd'nin otomatik başlatma üreticisini kullanan masaüstlerinde (GNOME, KDE) X-systemd-skip ile atlanır:
+# orada birim graphical-session.target ile zaten başlar. İki yol aynı oturumda çalışsa da tepsi tek kopya
+# kalır (ikinci kopya hemen çıkar).
+[Desktop Entry]
+Type=Application
+Name=GTTS
+Comment=GTTS çalışma süresi ajanı (tepsi)
+TryExec=/usr/bin/gtts-tray
+Exec=sh -c "systemctl --user import-environment DISPLAY WAYLAND_DISPLAY XAUTHORITY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE 2>/dev/null; systemctl --user start gtts-tray.service 2>/dev/null || exec /usr/bin/gtts-tray"
+Icon=dialog-information
+NoDisplay=true
+Terminal=false
+X-systemd-skip=true

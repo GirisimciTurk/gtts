@@ -5,23 +5,30 @@
 //!
 //! Pencereler sunucuya doğrudan bağlanmaz: `api` komutu ajan servisi (sistem süreci) üzerinden,
 //! izinli yollarla çağırır.
+//!
+//! Tepsi açık pencereye standart girdiden komut verir (satır başına bir): `odaklan` pencereyi öne
+//! getirir (aynı pencere yeniden istendi), `sekme <ad>` ana pencerede o sekmeye geçer.
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use std::sync::Arc;
+use std::sync::{
+    Arc, Mutex,
+    atomic::{AtomicBool, Ordering},
+};
 
 use gtts_agent_core::client::{self, AgentClient};
 use serde_json::Value;
-use tauri::{State, Theme, WebviewUrl, WebviewWindow, WebviewWindowBuilder, webview::PageLoadEvent, window::Color};
+use tauri::{LogicalSize, Manager, State, Theme, WebviewUrl, WebviewWindow, WebviewWindowBuilder, webview::PageLoadEvent, window::Color};
 use tokio::sync::OnceCell;
 
-/// Açılabilecek pencereler: (ad, başlık, genişlik, yükseklik).
+/// Açılabilecek pencereler: (ad, başlık, genişlik, yükseklik). Boyut istenen ilk boyuttur; ekranın
+/// çalışma alanına sığmazsa küçültülür (1366×768 dizüstünde %125–150 ölçekte bile tamamı görünsün).
 const WINDOWS: &[(&str, &str, f64, f64)] = &[
     ("durum", "GTTS", 720.0, 720.0),
     ("hakkinda", "GTTS hakkında", 520.0, 200.0),
     ("hesap", "GTTS — Hesabım", 560.0, 660.0),
     ("sorun", "GTTS — Sorun bildir", 480.0, 470.0),
-    ("mola", "GTTS — Bilgisayardan uzaktaydınız", 420.0, 430.0),
+    ("mola", "GTTS — Bilgisayardan uzaktaydın", 420.0, 430.0),
     ("plan", "GTTS — Sabah planı", 500.0, 640.0),
     ("rapor", "GTTS — Akşam raporu", 580.0, 700.0),
     ("saha", "GTTS — Saha bildirimi", 480.0, 620.0),
@@ -33,9 +40,18 @@ const WINDOWS: &[(&str, &str, f64, f64)] = &[
 /// "Ertele" ile kapanışın çıkış kodu; tepsi sabah planını 30 dk sonra yeniden açar.
 const EXIT_POSTPONE: i32 = 10;
 
+/// Pencerenin küçültülebileceği en küçük boyut (mantıksal piksel; istenen boyut daha küçükse o).
+/// Sayfalar kaydırılabilir: küçük pencerede içerik kaybolmaz.
+const MIN_SIZE: (f64, f64) = (360.0, 240.0);
+/// İlk boyut çalışma alanına sığdırılırken bırakılan toplam pay (genişlik, yükseklik; mantıksal piksel).
+/// Windows'ta başlık çubuğu hesaba katılır; Linux'ta katılmaz, yükseklik payı başlığı da karşılar.
+const EDGE_MARGIN: (f64, f64) = if cfg!(windows) { (32.0, 32.0) } else { (32.0, 80.0) };
+
 struct UiState {
-    /// Pencereye özel veri (tepsinin komut satırında verdiği JSON).
-    data: Value,
+    /// Pencereye özel veri (tepsinin komut satırında verdiği JSON); tepsi sekme isterse güncellenir.
+    data: Mutex<Value>,
+    /// Sayfa veriyi okudu mu: okuduysa sonraki sekme isteği sayfada sekmeye tıklanarak yapılır.
+    data_read: AtomicBool,
     client: OnceCell<Arc<AgentClient>>,
 }
 
@@ -47,7 +63,8 @@ struct ApiResult {
 
 #[tauri::command]
 fn pencere_verisi(state: State<'_, UiState>) -> Value {
-    state.data.clone()
+    state.data_read.store(true, Ordering::SeqCst);
+    state.data.lock().expect("kilit").clone()
 }
 
 /// Ajan servisine bağlanır; bağlantı yeni kurulduysa ilk durum mesajını bekler (en fazla 5 sn).
@@ -186,6 +203,104 @@ fn sonuc(app: tauri::AppHandle, veri: Value) {
     app.exit(0);
 }
 
+/// Tepsinin standart girdiden verdiği komut.
+#[derive(Debug, PartialEq)]
+enum Command<'a> {
+    /// Aynı pencere yeniden istendi: öne getir.
+    Focus,
+    /// Ana pencerede bu sekmeye geç (ad yalnızca küçük harf, `-` ve `_`).
+    Tab(&'a str),
+}
+
+fn parse_command(line: &str) -> Option<Command<'_>> {
+    let line = line.trim();
+    if line == "odaklan" {
+        return Some(Command::Focus);
+    }
+    let ad = line.strip_prefix("sekme ")?.trim();
+    let valid = !ad.is_empty() && ad.len() <= 32 && ad.bytes().all(|b| b.is_ascii_lowercase() || b == b'-' || b == b'_');
+    valid.then_some(Command::Tab(ad))
+}
+
+/// Sekmeye geçen betik: sayfadaki sekme düğmesine tıklar (kullanıcı tıklamış gibi; sekmenin verisi yüklenir).
+/// `ad` yalnızca `[a-z_-]` olabilir (parse_command denetler).
+fn tab_script(ad: &str) -> String {
+    format!(r#"document.querySelector('[data-sekme="{ad}"]')?.click()"#)
+}
+
+/// Pencere ilk kez gösterildi mi (sayfa yüklenince ya da en geç 2 sn sonra; yeniden yüklemede tekrarlanmaz).
+static SHOWN: AtomicBool = AtomicBool::new(false);
+/// Pencere henüz gösterilmeden odak istendi: gösterilince öne gelir.
+static FOCUS_PENDING: AtomicBool = AtomicBool::new(false);
+
+/// Pencereyi ilk kez gösterir; `focus` ise ya da bu arada istendiyse öne getirir.
+fn show_first(w: &WebviewWindow, focus: bool) {
+    if SHOWN.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let _ = w.show();
+    if focus || FOCUS_PENDING.load(Ordering::SeqCst) {
+        bring_to_front(w);
+    }
+}
+
+/// Pencereyi öne getirir ve klavye odağını sayfaya verir (Esc ve kısayollar hemen çalışsın).
+/// Windows'ta odağı alabilmesi için tepsi bu sürece ön plan iznini verir (AllowSetForegroundWindow).
+fn bring_to_front(w: &WebviewWindow) {
+    let _ = w.unminimize();
+    let _ = w.show();
+    let _ = w.set_focus();
+    let webview: &tauri::Webview = w.as_ref();
+    let _ = webview.set_focus();
+}
+
+/// Tepsinin komutlarını standart girdiden okur. Girdi kapanınca (tepsi çıktı ya da elle başlatıldı)
+/// okuma biter, pencere açık kalır.
+fn listen_commands(w: WebviewWindow) {
+    std::thread::spawn(move || {
+        for line in std::io::stdin().lines() {
+            let Ok(line) = line else { break };
+            match parse_command(&line) {
+                Some(Command::Focus) => {
+                    if SHOWN.load(Ordering::SeqCst) {
+                        bring_to_front(&w);
+                    } else {
+                        FOCUS_PENDING.store(true, Ordering::SeqCst);
+                    }
+                }
+                Some(Command::Tab(ad)) => {
+                    // Sayfa veriyi henüz okumadıysa o sekmede açılır; okuduysa sekmeye tıklanır.
+                    let state = w.state::<UiState>();
+                    {
+                        let mut data = state.data.lock().expect("kilit");
+                        if data.is_null() {
+                            *data = Value::Object(serde_json::Map::new());
+                        }
+                        if let Some(o) = data.as_object_mut() {
+                            o.insert("sekme".into(), Value::from(ad));
+                        }
+                    }
+                    if state.data_read.load(Ordering::SeqCst) {
+                        let _ = w.eval(tab_script(ad));
+                    }
+                }
+                None => eprintln!("bilinmeyen komut: {line}"),
+            }
+        }
+    });
+}
+
+/// İmlecin bulunduğu ekranın çalışma alanı ortası (mantıksal): pencere tıklanan (tepsi, menü) ekranda açılır.
+/// Okunamazsa (Wayland) None; birincil ekran kullanılır.
+fn cursor_screen_center(app: &tauri::App) -> Option<(f64, f64)> {
+    let imlec = app.cursor_position().ok()?;
+    let ekran = app.monitor_from_point(imlec.x, imlec.y).ok()??;
+    let (alan, olcek) = (ekran.work_area(), ekran.scale_factor());
+    let x = (f64::from(alan.position.x) + f64::from(alan.size.width) / 2.0) / olcek;
+    let y = (f64::from(alan.position.y) + f64::from(alan.size.height) / 2.0) / olcek;
+    Some((x, y))
+}
+
 fn main() {
     // WebKitGTK'nin DMA-BUF çizim yolu bazı Wayland bileşiklerinde (ör. COSMIC, AMD + NVIDIA) beyaz açılış
     // ekranı ve yavaş tepki veriyor; paylaşılan bellek yolu bu küçük pencereler için yeterli ve akıcı.
@@ -202,26 +317,39 @@ fn main() {
         eprintln!("bilinmeyen pencere: {name}");
         std::process::exit(2);
     };
+    // Tepsi kendiliğinden açtığı ve kişinin o an beklemediği pencerede (toplantı önerisi) odağı almaz:
+    // yazmakta olduğu pencereden tuşlar kaçmasın.
+    let focus = std::env::var_os("GTTS_ODAK").is_none_or(|v| v != "0");
 
     tauri::Builder::default()
-        .manage(UiState { data, client: OnceCell::new() })
+        .manage(UiState { data: Mutex::new(data), data_read: AtomicBool::new(false), client: OnceCell::new() })
         .invoke_handler(tauri::generate_handler![yerel_bilgiler, ajan_durumu, baslik, ek_yukle, pencere_verisi, api, kapat, ertele, sonuc])
         .setup(move |app| {
             // Pencere sayfa yüklenene kadar gizli kalır: boş (beyaz) kare görünmez, ilk görünen kare
             // açılış ekranıdır (logo; veri gelince sayfa). Yükleme olayı gelmezse en geç 2 sn'de görünür.
-            let window = WebviewWindowBuilder::new(app, id, WebviewUrl::App(format!("{id}.html").into()))
+            // Bütün pencereler boyutlandırılabilir; ilk boyut imlecin bulunduğu ekranın çalışma alanına
+            // (görev çubuğu hariç) sığdırılıp ortalanır. Yalnızca mola penceresi her zaman üstte: dönüşte
+            // başka pencerelerin arkasında kalıp gözden kaçmasın; diğerleri kişinin işini örtmez.
+            let mut builder = WebviewWindowBuilder::new(app, id, WebviewUrl::App(format!("{id}.html").into()))
                 .title(title)
                 .inner_size(width, height)
-                .resizable(matches!(id, "plan" | "rapor" | "saha" | "hesap"))
-                .always_on_top(true)
-                .center()
+                .min_inner_size(width.min(MIN_SIZE.0), height.min(MIN_SIZE.1))
+                .resizable(true)
+                .always_on_top(id == "mola")
+                .focused(focus)
                 .visible(false)
-                .on_page_load(|w, p| {
+                .prevent_overflow_with_margin(LogicalSize::new(EDGE_MARGIN.0, EDGE_MARGIN.1))
+                .center()
+                .on_page_load(move |w, p| {
                     if p.event() == PageLoadEvent::Finished {
-                        let _ = w.show();
+                        show_first(&w, focus);
                     }
-                })
-                .build()?;
+                });
+            // Ortalama ve sığdırma verilen konumun ekranında yapılır.
+            if let Some((x, y)) = cursor_screen_center(app) {
+                builder = builder.position(x, y);
+            }
+            let window = builder.build()?;
             // Web görünümünün zemini sayfanın zeminiyle aynı (koyu temada CSS Canvas = #1e1e1e).
             if window.theme().ok() == Some(Theme::Dark) {
                 let _ = window.set_background_color(Some(Color(0x1e, 0x1e, 0x1e, 0xff)));
@@ -229,10 +357,33 @@ fn main() {
             let yedek = window.clone();
             std::thread::spawn(move || {
                 std::thread::sleep(std::time::Duration::from_secs(2));
-                let _ = yedek.show();
+                show_first(&yedek, focus);
             });
+            listen_commands(window);
             Ok(())
         })
         .run(tauri::generate_context!())
         .expect("pencere açılamadı");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tepsi_komutlari() {
+        assert_eq!(parse_command("odaklan"), Some(Command::Focus));
+        assert_eq!(parse_command("odaklan\r"), Some(Command::Focus));
+        assert_eq!(parse_command("sekme toplantilar"), Some(Command::Tab("toplantilar")));
+        assert_eq!(parse_command("sekme  izinler "), Some(Command::Tab("izinler")));
+        assert_eq!(parse_command("sekme"), None);
+        assert_eq!(parse_command("sekme Bugun"), None);
+        assert_eq!(parse_command("sekme a\"]');alert(1);//"), None);
+        assert_eq!(parse_command("kapat"), None);
+    }
+
+    #[test]
+    fn sekme_betigi() {
+        assert_eq!(tab_script("gecmis"), r#"document.querySelector('[data-sekme="gecmis"]')?.click()"#);
+    }
 }
