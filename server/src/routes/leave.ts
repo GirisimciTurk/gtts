@@ -187,14 +187,14 @@ export async function submitLeave(db: Db, employeeId: string, b: z.infer<typeof 
     throw new HttpError(400, "Başlamış ya da geçmiş tarihli izin için gerekçe yazılmalı");
   }
 
-  const [overlap] = await queryRows<{ id: string }>(
-    db,
-    sql`SELECT id FROM leave_requests WHERE employee_id = ${employeeId} AND id <> ${b.id} AND durum IN ('BEKLIYOR','ONAYLANDI')
-        AND tstzrange(baslangic, bitis) && tstzrange(${aralik.baslangic.toISOString()}, ${aralik.bitis.toISOString()})`,
-  );
-  if (overlap) throw new HttpError(409, "Bu aralıkla çakışan bir izin talebi var");
-
   return db.transaction(async (tx) => {
+    // Çakışma denetimi ve yazma aynı işlemde, kişi başına kilitle: eşzamanlı iki talep birbirini görür.
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`izin-talebi:${employeeId}`}))`);
+    const { rows: overlap } = await tx.execute<{ id: string }>(sql`
+      SELECT id FROM leave_requests WHERE employee_id = ${employeeId} AND id <> ${b.id} AND durum IN ('BEKLIYOR','ONAYLANDI')
+        AND tstzrange(baslangic, bitis) && tstzrange(${aralik.baslangic.toISOString()}, ${aralik.bitis.toISOString()})
+      LIMIT 1`);
+    if (overlap.length > 0) throw new HttpError(409, "Bu aralıkla çakışan bir izin talebi var");
     const res = await tx.execute(sql`
       INSERT INTO leave_requests (id, employee_id, leave_type_id, baslangic, bitis, dusulen_gun, durum, talep_eden, not_metni)
       VALUES (${b.id}, ${employeeId}, ${type.id}, ${aralik.baslangic.toISOString()}, ${aralik.bitis.toISOString()}, ${dusulen},

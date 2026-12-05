@@ -88,6 +88,10 @@ export const ManagedEmployee = z.object({
   /** Uygulanan mola hakkı (kişi ya da birim zinciri); null: kural yok. */
   etkin_mola_dk: z.number().int().nullable(),
   ise_giris: z.iso.date().nullable(),
+  /**
+   * Ayrılış tarihi. `aktif` true iken dolu ise ileri tarihli (planlanmış) ayrılıştır: kişi o günün sonuna
+   * kadar çalışır, gün bitince pasifleşir; DELETE /manage/employees/{id}/terminate ile geri alınır.
+   */
   ayrilis: z.iso.date().nullable(),
   aktif: z.boolean(),
   /** Yöneticisi olduğu birimler. */
@@ -160,7 +164,12 @@ export const EmployeeUpdate = z
 export type EmployeeUpdate = z.infer<typeof EmployeeUpdate>;
 
 export const EmployeeTerminate = z.object({
-  /** Son çalışma gününden sonraki gün değil, ayrılış tarihi; bugünden ileri olamaz. */
+  /**
+   * Ayrılış tarihi (son çalışma günü; çalışanın saat dilimiyle). Bugün ya da geçmiş: kişi hemen pasifleşir.
+   * İleri tarih (en fazla bir yıl): çıkış planlanır, kişi o günün sonuna kadar aktif kalır; gün bitince
+   * günlük iş pasifleştirir (denetim kaydı PERSONEL_CIKAR). Planlı çıkış yeniden gönderilerek değiştirilir,
+   * DELETE /manage/employees/{id}/terminate ile geri alınır.
+   */
   ayrilis: z.iso.date(),
   gerekce: z.string().max(500).nullable().default(null),
 });
