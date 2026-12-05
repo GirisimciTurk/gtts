@@ -234,15 +234,3 @@ export function useApi<T>(path: string | null): Loaded<T> {
   const reload = useCallback(() => setTick((t) => t + 1), []);
   return { ...state, reload };
 }
-
-/** Okunmamış bildirim ve onay bekleyen talep sayıları (menüdeki rozetler); dakikada bir yenilenir. */
-export function usePoll<T>(path: string | null, ms = 60_000): Loaded<T> {
-  const s = useApi<T>(path);
-  const { reload } = s;
-  useEffect(() => {
-    if (path === null) return;
-    const z = setInterval(() => document.visibilityState === "visible" && reload(), ms);
-    return () => clearInterval(z);
-  }, [path, ms, reload]);
-  return s;
-}
