@@ -43,6 +43,9 @@ pub enum SendError {
     /// Yönetici cihazı uzaktan sildi (410, CIHAZ_SILINDI).
     #[error("cihaz silindi: {0}")]
     Deleted(String),
+    /// Cihazın kayıtlı olduğu çalışanın kaydı kapalı (403, CALISAN_KAYDI_KAPALI): işten ayrılmış.
+    #[error("çalışanın kaydı kapalı: {0}")]
+    Departed(String),
     #[error(transparent)]
     Token(#[from] TokenError),
     #[error("{0:#}")]
@@ -52,6 +55,7 @@ pub enum SendError {
 /// Sunucunun uzaktan komutları (bkz. server auth/agent-auth.ts).
 const DISABLED_CODE: &str = "CIHAZ_DEVRE_DISI";
 const DELETED_CODE: &str = "CIHAZ_SILINDI";
+const DEPARTED_CODE: &str = "CALISAN_KAYDI_KAPALI";
 
 /// Cihazın sunucudaki durumu: yönetici panelden devre dışı bırakabilir ya da silebilir.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -61,6 +65,9 @@ pub enum Remote {
     Disabled(String),
     /// Silindi: ajan bu bilgisayardaki GTTS kimliğini siler ve durur.
     Deleted(String),
+    /// Çalışan ayrıldı: ajan bu bilgisayardaki GTTS kimliğini siler; bilgisayar yeniden kayda açılır
+    /// (bilgisayarı devralan kendi hesabıyla girer). Devre dışı bırakmanın aksine beklemez.
+    Departed(String),
 }
 
 /// Gövdesi okunmuş sunucu yanıtı (uzaktan komut denetimi için gövde önceden okunur).
@@ -91,6 +98,7 @@ pub fn classify(status: StatusCode, body: &[u8]) -> Option<Remote> {
     match (status, v["kod"].as_str()) {
         (StatusCode::GONE, Some(DELETED_CODE)) => Some(Remote::Deleted(mesaj)),
         (StatusCode::FORBIDDEN, Some(DISABLED_CODE)) => Some(Remote::Disabled(mesaj)),
+        (StatusCode::FORBIDDEN, Some(DEPARTED_CODE)) => Some(Remote::Departed(mesaj)),
         (StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN | StatusCode::GONE, _) => None,
         // Sunucuya ulaşılamadı (vekilin 502'si gibi): cihazın durumu bilinmiyor.
         _ if status.is_server_error() => None,
@@ -230,6 +238,10 @@ impl Sender {
                     self.set_remote(Remote::Disabled(m.clone()));
                     return Err(SendError::Disabled(m));
                 }
+                Some(Remote::Departed(m)) => {
+                    self.set_remote(Remote::Departed(m.clone()));
+                    return Err(SendError::Departed(m));
+                }
                 Some(Remote::Normal) => self.set_remote(Remote::Normal),
                 None => {}
             }
@@ -247,8 +259,8 @@ impl Sender {
 
     fn set_remote(&self, r: Remote) {
         self.remote.send_if_modified(|cur| {
-            // Silinen cihaz geri dönmez (ajan kimliği silip durur).
-            if *cur == r || matches!(cur, Remote::Deleted(_)) {
+            // Silinen ya da çalışanı ayrılan cihaz geri dönmez (ajan kimliği siler).
+            if *cur == r || matches!(cur, Remote::Deleted(_) | Remote::Departed(_)) {
                 return false;
             }
             *cur = r;
@@ -354,6 +366,7 @@ mod tests {
             Some(Remote::Deleted("Cihaz yönetici tarafından silindi".into()))
         );
         assert!(matches!(classify(StatusCode::FORBIDDEN, &body(DISABLED_CODE)), Some(Remote::Disabled(_))));
+        assert!(matches!(classify(StatusCode::FORBIDDEN, &body(DEPARTED_CODE)), Some(Remote::Departed(_))));
         // Kodsuz 403 (ör. token başkasına ait) ve 401 durumu değiştirmez; 410 da ancak kodla silme sayılır.
         assert_eq!(classify(StatusCode::FORBIDDEN, r#"{"hata":"Token cihazın sahibine ait değil"}"#.as_bytes()), None);
         assert_eq!(classify(StatusCode::UNAUTHORIZED, b""), None);

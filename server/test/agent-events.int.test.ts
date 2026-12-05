@@ -143,6 +143,18 @@ describe.skipIf(!url)("ajan uç noktaları", () => {
       expect(res.statusCode).toBe(403);
     });
 
+    it("ayrılan çalışanın cihazı token'sız da yeniden kayıt kodu alır", async () => {
+      await pool.query(`INSERT INTO employees (id, crm_personel_id, office_id) VALUES ($1, 'CRM-AYRILAN', 1)`, [randomUUID()]);
+      const eski = await registerDevice(app, auth, "CRM-AYRILAN");
+      await pool.query(`UPDATE employees SET aktif = false WHERE crm_personel_id = 'CRM-AYRILAN'`);
+      const { authorization: _, ...tokensuz } = eski.headers;
+      for (const headers of [eski.headers, tokensuz]) {
+        const res = await post({ ...heartbeat(), device_id: eski.deviceId }, headers);
+        expect(res.statusCode).toBe(403);
+        expect(res.json()).toMatchObject({ kod: "CALISAN_KAYDI_KAPALI" });
+      }
+    });
+
     it("yapılandırma yoksa 503 döner", async () => {
       const bare = await buildApp(createDb(pool), { logger: false });
       const res = await bare.inject({ method: "POST", url: "/api/v1/agent/events", payload: heartbeat() });

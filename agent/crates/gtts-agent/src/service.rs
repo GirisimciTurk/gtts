@@ -106,13 +106,19 @@ fn run_service() -> anyhow::Result<()> {
         // Kurulum/yükseltme tepsiyi kapatır; açık oturumlarda yeniden başlatılır (platform/tray_launch.rs).
         crate::platform::tray_launch::SERVICE.store(true, std::sync::atomic::Ordering::Relaxed);
         crate::platform::tray_launch::ensure_tray_in_sessions();
-        if crate::run(config).await? == crate::RunEnd::Deleted {
-            // Servis temiz durur (çıkış kodu 0): kurtarma eylemi yeniden başlatmaz.
-            if let Err(e) = crate::config::registry::write_hklm_string(SILINDI_ANAHTARI, "Zaman", &chrono::Utc::now().to_rfc3339()) {
-                tracing::warn!(error = %e, "silinme işareti yazılamadı");
+        match crate::run(config).await? {
+            crate::RunEnd::Deleted => {
+                // Servis temiz durur (çıkış kodu 0): kurtarma eylemi yeniden başlatmaz.
+                if let Err(e) = crate::config::registry::write_hklm_string(SILINDI_ANAHTARI, "Zaman", &chrono::Utc::now().to_rfc3339()) {
+                    tracing::warn!(error = %e, "silinme işareti yazılamadı");
+                }
+                Ok(())
             }
+            // Hata koduyla durur: kurtarma eylemi servisi 5 saniye sonra yeniden başlatır; kayıtsız açılan servis
+            // girişi başlatır, tepsi "Bu bilgisayarı kaydet" gösterir ve giriş sayfasını açar.
+            crate::RunEnd::Departed => anyhow::bail!("çalışanın kaydı kapalı; yeniden kayıt için servis yeniden başlatılıyor"),
+            crate::RunEnd::Stopped => Ok(()),
         }
-        Ok(())
     });
     handle.set_service_status(status(ServiceState::Stopped, ServiceControlAccept::empty(), u32::from(result.is_err())))?;
     result

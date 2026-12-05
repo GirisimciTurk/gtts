@@ -13,7 +13,7 @@
  */
 import { sql } from "drizzle-orm";
 import type { FastifyReply, FastifyRequest } from "fastify";
-import { DEVICE_DELETED_CODE, DEVICE_DISABLED_CODE } from "@gtts/api";
+import { DEVICE_DELETED_CODE, DEVICE_DISABLED_CODE, EMPLOYEE_INACTIVE_CODE } from "@gtts/api";
 import { queryRows, type Db } from "../db/client.js";
 import { verifyDeviceCertificate, type DeviceCa } from "./device-ca.js";
 import { bearer, verifyCrmToken, type UserAuthOptions } from "./user-token.js";
@@ -119,7 +119,9 @@ export function requireDevice(db: Db, opts: AgentAuthOptions | null) {
       await commandDelivered(db, device.id);
       return reply.code(403).send({ hata: "Cihaz yönetici tarafından devre dışı bırakıldı", kod: DEVICE_DISABLED_CODE });
     }
-    if (!device.calisanAktif) return reply.code(403).send({ hata: "Çalışanın kaydı kapalı", kod: DEVICE_DISABLED_CODE });
+    // Ayrılan çalışanın bilgisayarı: ajan kimliğini silip yeniden kayda açılır (devralan ya da yeniden kuran
+    // kendi hesabıyla girer). Token beklenmez: ayrılanın CRM oturumu zaten kapalıdır.
+    if (!device.calisanAktif) return reply.code(403).send({ hata: "Çalışanın kaydı kapalı", kod: EMPLOYEE_INACTIVE_CODE });
 
     const sub = await agentToken(opts, req);
     if (!sub) return reply.code(401).send({ hata: "Geçerli bir ajan token'ı gerekli" });

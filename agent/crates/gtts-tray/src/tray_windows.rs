@@ -5,6 +5,8 @@
 //! Cihaz kaydı: bilgisayar kayıtlı değilken servis giriş kodunu `HKLM\SOFTWARE\GTTS\Kayit`e yazar;
 //! tepsi onu 5 sn'de bir okur, ilk görüşte tarayıcıda giriş sayfasını açar ve menüde "Bu bilgisayarı
 //! kaydet" gösterir.
+//! Windows 11 yeni simgeleri görev çubuğunun gizli alanına ("^") koyar: tepsi ilk açılışta kendi simgesini
+//! görünür yapar (`promote_icon`).
 
 use std::sync::mpsc as std_mpsc;
 
@@ -17,7 +19,10 @@ use tray_icon::{
 use windows_sys::Win32::{
     Foundation::{ERROR_ALREADY_EXISTS, GetLastError, HWND},
     System::{
-        Registry::{HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ, RegGetValueW},
+        Registry::{
+            HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ, KEY_SET_VALUE, REG_DWORD, RRF_RT_REG_DWORD, RRF_RT_REG_SZ,
+            RegCloseKey, RegEnumKeyExW, RegGetValueW, RegOpenKeyExW, RegSetKeyValueW,
+        },
         Threading::{CreateMutexW, GetCurrentThreadId},
     },
     UI::{
@@ -63,13 +68,18 @@ fn wide(s: &str) -> Vec<u16> {
 }
 
 fn read_hklm(subkey: &str, name: &str) -> Option<String> {
-    let (subkey, name) = (wide(subkey), wide(name));
+    read_sz(HKEY_LOCAL_MACHINE, &wide(subkey), name)
+}
+
+/// `subkey` sıfırla biten UTF-16 dizedir.
+fn read_sz(root: HKEY, subkey: &[u16], name: &str) -> Option<String> {
+    let name = wide(name);
     let mut buf = vec![0u16; 1024];
     let mut len = (buf.len() * 2) as u32;
     // SAFETY: tampon `len` bayttır; işaretçiler çağrı boyunca yaşar.
     let rc = unsafe {
         RegGetValueW(
-            HKEY_LOCAL_MACHINE,
+            root,
             subkey.as_ptr(),
             name.as_ptr(),
             RRF_RT_REG_SZ,
@@ -83,6 +93,59 @@ fn read_hklm(subkey: &str, name: &str) -> Option<String> {
     }
     let end = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
     Some(String::from_utf16_lossy(&buf[..end])).filter(|v| !v.is_empty())
+}
+
+/// Explorer her bildirim alanı simgesi için `HKCU\Control Panel\NotifyIconSettings` altında bir anahtar
+/// açar; `IsPromoted = 1` simgeyi görev çubuğunda gösterir, yoksa simge gizli alanda ("^") kalır ve kişi
+/// GTTS'in çalıştığını görmez. Değer hiç yoksa (kişi seçim yapmamış) 1 yazılır; kişi simgeyi sonradan
+/// gizlerse Windows 0 yazar ve ona dokunulmaz. Yalnızca ana simge: ipucu "GTTS" ile başlar (balon için
+/// açılan geçici simgenin ipucu yoktur). Simge bulunduysa `Some(true)`, henüz yoksa `Some(false)`;
+/// anahtarın kendisi yoksa (Windows 10: simgeler zaten görünür) `None`.
+fn promote_icon() -> Option<bool> {
+    let kok = wide("Control Panel\\NotifyIconSettings");
+    let mut hkey: HKEY = std::ptr::null_mut();
+    // SAFETY: tutamaç aşağıda kapatılır; ad sıfırla biten UTF-16 dizedir.
+    if unsafe { RegOpenKeyExW(HKEY_CURRENT_USER, kok.as_ptr(), 0, KEY_READ | KEY_SET_VALUE, &mut hkey) } != 0 {
+        return None;
+    }
+    let deger = wide("IsPromoted");
+    let mut bulundu = false;
+    for i in 0.. {
+        let mut ad = [0u16; 256];
+        let mut len = ad.len() as u32;
+        // SAFETY: `ad` `len` karakterlik tampondur; kullanılmayan çıktılar boş işaretçi.
+        let rc = unsafe {
+            RegEnumKeyExW(hkey, i, ad.as_mut_ptr(), &mut len, std::ptr::null(), std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut())
+        };
+        if rc != 0 {
+            break;
+        }
+        let alt: Vec<u16> = ad[..len as usize].iter().copied().chain(std::iter::once(0)).collect();
+        let bizim = read_sz(hkey, &alt, "ExecutablePath").is_some_and(|y| y.to_lowercase().ends_with("\\gtts-tray.exe"))
+            && read_sz(hkey, &alt, "InitialTooltip").is_some_and(|t| t.starts_with("GTTS"));
+        if !bizim {
+            continue;
+        }
+        bulundu = true;
+        let (mut v, mut vlen) = (0u32, 4u32);
+        // SAFETY: `v` 4 baytlık DWORD tamponudur.
+        let var = unsafe {
+            RegGetValueW(hkey, alt.as_ptr(), deger.as_ptr(), RRF_RT_REG_DWORD, std::ptr::null_mut(), (&raw mut v).cast(), &mut vlen)
+        } == 0;
+        if !var {
+            let bir = 1u32;
+            // SAFETY: 4 baytlık DWORD yazılır; anahtar KEY_SET_VALUE ile açıldı.
+            let rc = unsafe { RegSetKeyValueW(hkey, alt.as_ptr(), deger.as_ptr(), REG_DWORD, (&raw const bir).cast(), 4) };
+            if rc == 0 {
+                tracing::info!("tepsi simgesi görev çubuğunda gösteriliyor");
+            } else {
+                tracing::warn!(kod = rc, "tepsi simgesi görünür yapılamadı");
+            }
+        }
+    }
+    // SAFETY: yukarıda açılan tutamaç.
+    unsafe { RegCloseKey(hkey) };
+    Some(bulundu)
 }
 
 /// Ajan servisi cihaz uzaktan silinince buraya silinme zamanını yazar (agent: service.rs SILINDI_ANAHTARI).
@@ -339,6 +402,15 @@ pub async fn spawn(cmd: mpsc::UnboundedSender<TrayCommand>) -> Option<Tray> {
                     return;
                 }
             };
+            // Explorer simgenin ayar anahtarını eklendikten sonra açar; bazen dakikalar sonra (ya da Explorer
+            // yeniden başlayınca). Bulunana kadar: ilk iki dakika 2 sn'de bir, sonra dakikada bir.
+            std::thread::spawn(|| {
+                let basla = std::time::Instant::now();
+                while promote_icon() == Some(false) {
+                    let bekle = if basla.elapsed().as_secs() < 120 { 2 } else { 60 };
+                    std::thread::sleep(std::time::Duration::from_secs(bekle));
+                }
+            });
             let mut balloon = Balloon::new();
             let (mut kayit, mut sayfa_acildi) = (None::<Kayit>, false);
             // SAFETY: iş parçacığı zamanlayıcısı; WM_TIMER bu iş parçacığının döngüsüne gelir.

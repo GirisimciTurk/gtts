@@ -40,14 +40,16 @@ hata() {
 }
 
 ajan_pid=""
+ajan2_pid=""
 bitir() {
     kod=$?
     [ -n "$ajan_pid" ] && kill "$ajan_pid" 2>/dev/null || true
+    [ -n "$ajan2_pid" ] && kill "$ajan2_pid" 2>/dev/null || true
     if [ "$kod" -ne 0 ]; then
         echo "==> başarısız; günlükler:" >&2
         dc ps -a >&2 || true
         dc logs --tail 60 migrate bucket-init server deneme-crm caddy >&2 || true
-        for g in kayit ajan; do [ -f "$is/$g.log" ] && { echo "--- $g.log" >&2; tail -n 60 "$is/$g.log" >&2; }; done
+        for g in kayit ajan kayit2 ajan2 kayit3; do [ -f "$is/$g.log" ] && { echo "--- $g.log" >&2; tail -n 60 "$is/$g.log" >&2; }; done
     fi
     if [ "${E2E_KEEP:-0}" != 1 ]; then
         dc down -v --remove-orphans >/dev/null 2>&1 || true
@@ -273,6 +275,46 @@ curl -fsS $ca -b "$kc" -o /dev/null https://localhost/deneme-crm/panel/ben 2>/de
 [ "$(giris "$yeni_eposta" "$gecici" "$kc")" = 200 ] || hata "geçici şifreyle girilemedi"
 ben "$kc" | jq -e '.sifre_gecici == true' >/dev/null || hata "yöneticinin verdiği şifre geçici sayılmadı"
 echo "    ilk şifre, kendi şifresi, geçici şifre, oturum kapanması: tamam"
+
+adim "işten çıkarılanın bilgisayarı"
+# Ayrılan çalışanın bilgisayarı kilitlenmez: ajan eski kimliği siler, bilgisayarı devralan (ya da GTTS'i
+# yeniden kuran) kendi hesabıyla kaydeder.
+ajan2() { GTTS_STATE_DIR="$is/ajan2" GTTS_SOCKET="$is/ajan2.sock" "$ajan" "$@"; }
+cihaz_kaydet() { # <e-posta> <şifre> <günlük>
+    ajan2 register --sahiplik SIRKET > "$3" 2>&1 &
+    kp=$!
+    k=""
+    i=0
+    while [ -z "$k" ]; do
+        i=$((i + 1)); [ $i -lt 60 ] || hata "ikinci ajan cihaz kodu yazmadı"; sleep 1
+        k="$(sed -n 's/^Kod: \([A-Z0-9-]*\).*/\1/p' "$3")"
+    done
+    curl -fsS $ca --data-urlencode "user_code=$k" --data-urlencode "email=$1" --data-urlencode "password=$2" \
+        https://localhost/deneme-crm/device | grep -q 'Cihaz onaylandı' || hata "ikinci cihaz kodu onaylanmadı ($1)"
+    wait "$kp" || hata "ikinci ajan kaydı başarısız ($1)"
+}
+cihaz_kaydet "$yeni_eposta" "$gecici" "$is/kayit2.log"
+ajan2 > "$is/ajan2.log" 2>&1 &
+ajan2_pid=$!
+i=0
+until [ -S "$is/ajan2.sock" ]; do
+    i=$((i + 1)); [ $i -lt 30 ] || hata "ikinci ajanın kanalı açılmadı"; sleep 1
+done
+tepsi2() { python3 "$is/deploy/e2e/tepsi.py" "$is/ajan2.sock" "$@"; }
+tepsi2 api GET /agent/account | jq -e '.durum == 200' >/dev/null || hata "ikinci ajan sunucuya bağlanamadı"
+panel_yaz POST "manage/employees/$kisi_id/terminate" "$(jq -n --arg t "$(TZ=Europe/Istanbul date +%F)" '{ayrilis: $t}')" >/dev/null \
+    || hata "işten çıkarılamadı"
+tepsi2 api GET /agent/account >/dev/null 2>&1 || true
+i=0
+while kill -0 "$ajan2_pid" 2>/dev/null; do
+    i=$((i + 1)); [ $i -lt 30 ] || hata "ayrılanın ajanı kimliği silip durmadı"; sleep 1
+done
+ajan2_pid=""
+grep -q 'çalışanın kaydı kapalı' "$is/ajan2.log" || hata "ajan ayrılma nedenini yazmadı"
+[ ! -e "$is/ajan2/device.json" ] || hata "ayrılanın cihaz kimliği silinmedi"
+cihaz_kaydet "$eposta" "$sifre" "$is/kayit3.log"
+[ -e "$is/ajan2/device.json" ] || hata "bilgisayarı devralan kaydedemedi"
+echo "    ayrılanın kimliği silindi, bilgisayar yeniden kaydedildi: tamam"
 
 adim "yedek"
 dc run --rm backup node server/dist/tools/backup.js --simdi > "$is/yedek.log" 2>&1 || { cat "$is/yedek.log" >&2; hata "yedek alınamadı"; }

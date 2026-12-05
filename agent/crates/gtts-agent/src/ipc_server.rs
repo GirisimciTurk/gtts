@@ -77,6 +77,8 @@ impl IpcState {
             Remote::Normal => None,
             Remote::Disabled(mesaj) => Some(Message::Kapat { neden: CloseReason::DevreDisi, mesaj }),
             Remote::Deleted(mesaj) => Some(Message::Kapat { neden: CloseReason::Silindi, mesaj }),
+            // Tepsi açık kalır: ajan yeniden kayda geçince "Bu bilgisayarı kaydet" gösterir.
+            Remote::Departed(_) => None,
         }
     }
 }

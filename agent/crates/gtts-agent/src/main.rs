@@ -44,6 +44,8 @@ pub enum RunEnd {
     Stopped,
     /// Yönetici cihazı uzaktan sildi; bu bilgisayardaki GTTS kimliği silindi.
     Deleted,
+    /// Cihazın çalışanı ayrıldı; GTTS kimliği silindi, bilgisayar yeniden kayda açılır.
+    Departed,
 }
 
 const USAGE: &str = "Kullanım:
@@ -232,7 +234,7 @@ pub async fn run(config: config::Config) -> anyhow::Result<RunEnd> {
                     }
                 }
                 Ok(_) => {}
-                Err(sender::SendError::Disabled(_) | sender::SendError::Deleted(_)) => {}
+                Err(sender::SendError::Disabled(_) | sender::SendError::Deleted(_) | sender::SendError::Departed(_)) => {}
                 Err(e) => tracing::warn!(error = %e, "ajan ayarları alınamadı; son bilinen ayarlar geçerli"),
             }
         }
@@ -333,7 +335,7 @@ pub async fn run(config: config::Config) -> anyhow::Result<RunEnd> {
             _ = flush.tick() => {
                 match sender.flush(&queue).await {
                     Ok(()) => {}
-                    Err(sender::SendError::Disabled(_) | sender::SendError::Deleted(_)) => {}
+                    Err(sender::SendError::Disabled(_) | sender::SendError::Deleted(_) | sender::SendError::Departed(_)) => {}
                     Err(e @ (sender::SendError::Rejected(..) | sender::SendError::Token(oauth::TokenError::SessionEnded))) => {
                         tracing::error!(error = %e, "gönderim reddedildi; olaylar kuyrukta bekliyor");
                     }
@@ -373,6 +375,22 @@ pub async fn run(config: config::Config) -> anyhow::Result<RunEnd> {
                             tracing::error!(?kalan, "bazı dosyalar silinemedi; cihaz yine de kayıtsız sayılır");
                         }
                         return Ok(RunEnd::Deleted);
+                    }
+                    sender::Remote::Departed(mesaj) => {
+                        // İşten ayrılanın bilgisayarı başkasına verilebilir ya da GTTS yeniden kurulabilir: eski
+                        // kimlik kalırsa her açılışta aynı ret gelir. Gönderilmemiş olaylar ayrılan kişinindir
+                        // (sunucu zaten reddeder) ve yeni kayıtla başkasının adına gitmemeli: silinir.
+                        tracing::warn!(mesaj, "bu bilgisayarın kayıtlı olduğu çalışanın kaydı kapalı; GTTS kimliği siliniyor, bilgisayar yeniden kayda açılıyor");
+                        gate.set_disabled(true);
+                        match queue.lock().expect("kuyruk kilidi").clear() {
+                            Ok(n) => tracing::info!(silinen = n, "gönderilmemiş olaylar silindi"),
+                            Err(e) => tracing::error!(error = %e, "kuyruk boşaltılamadı"),
+                        }
+                        let kalan = state.wipe();
+                        if !kalan.is_empty() {
+                            tracing::error!(?kalan, "bazı dosyalar silinemedi; cihaz yine de kayıtsız sayılır");
+                        }
+                        return Ok(RunEnd::Departed);
                     }
                 }
             }

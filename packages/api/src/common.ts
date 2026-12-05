@@ -12,6 +12,8 @@ export type ErrorResponse = z.infer<typeof ErrorResponse>;
 /** Ajanın uzaktan komut olarak yorumladığı ret kodları (bkz. server auth/agent-auth.ts). */
 export const DEVICE_DISABLED_CODE = "CIHAZ_DEVRE_DISI";
 export const DEVICE_DELETED_CODE = "CIHAZ_SILINDI";
+/** Cihazın çalışanı ayrıldı: ajan kimliği siler ve bilgisayarı yeniden kayda açar (devralan kendi hesabıyla girer). */
+export const EMPLOYEE_INACTIVE_CODE = "CALISAN_KAYDI_KAPALI";
 
 export const HealthResponse = z.object({
   durum: z.enum(["ok", "bozuk"]),

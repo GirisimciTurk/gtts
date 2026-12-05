@@ -407,6 +407,14 @@ Sahte CRM'de servis token'ı: `curl localhost:9000/oauth/token -d grant_type=cli
      `gtts-agent register --sahiplik …` (işareti kaldırır) ya da kaldırıp yeniden kurun. Sunucudaki geçmiş
      kayıtlar silinmez; yeniden kaydedilen bilgisayar yeni bir cihaz olur. Linux'ta systemd kimlik
      bilgisi deposundaki şifreli anahtarlar sertleştirilmiş servisten silinemez (sertifikasız işe yaramaz).
+   - **Çalışan ayrıldı:** işten çıkarılan (CRM'den ayrılışı gelen ya da panelden çıkarılan) kişinin
+     cihazına sunucu, yine yalnızca sertifikaya bakarak, 403 + `kod: CALISAN_KAYDI_KAPALI` döner. Bilgisayar
+     kilitlenmez: ajan gönderilmemiş kuyruğu (ayrılanın kayıtları; yeni kayıtla başkasının adına gitmemeli)
+     ve GTTS kimliğini siler, tepsiyi kapatmaz. Windows'ta servis hata koduyla durur, kurtarma eylemi 5 sn
+     sonra yeniden başlatır; kayıtsız açılan servis girişi başlatır, tepsi giriş sayfasını açar ve "Bu
+     bilgisayarı kaydet" gösterir. Bilgisayarı devralan ya da GTTS'i yeniden kuran kendi hesabıyla girer;
+     ayrılanın geçmiş kayıtları sunucuda kalır. Linux'ta ajan durur, `gtts-agent register` ile yeniden
+     kaydedilir.
 
 CRM'in ajan için sağlaması gerekenler: `gtts-ajan` istemcisi, cihaz akışı ve `refresh_token` grant'i,
 erişim token'ında `azp: "gtts-ajan"`, en fazla 1 saat ömür, aynı JWKS. Örnek uygulama: `tools/dev-crm`.
@@ -731,7 +739,7 @@ Yapılan:
 - Kişisel cihazda "Güne başla" / "Günü kapat"
 - Kuyruk şifrelemesi (satır düzeyi XChaCha20-Poly1305) ve Linux anahtar deposu (systemd-creds)
 - Sertifika yenileme (`POST /agent/renew`; ajan bitişe 30 gün kala kendisi yeniler, önceki sertifika bir sonraki yenilemeye kadar geçerli)
-- Windows sistem servisi: servis denetim iletilerinden oturum/kilit/uyku olayları (WTS), named pipe tepsi kanalı (SYSTEM/yönetici/etkileşimli kullanıcı, session 0 reddi), DPAPI anahtar deposu, ağ geçidi MAC (GetIpForwardTable2/GetIpNetTable2), MSI paketi (WiX 5; CI'da kurulum, yükseltme ve kaldırma denenir; ayarlar HKLM\SOFTWARE\GTTS'ten, servis kayıt yapılana kadar bekler); tepsi (tray-icon, kendi Win32 mesaj döngüsü, menü Linux'la aynı) ve boşta algılama (GetLastInputInfo, ES_DISPLAY_REQUIRED varken boşta sayılmaz), her oturumda HKLM Run ile başlar. Windows hedefine çapraz derlenip CI'da test edilir; gerçek Windows makinesinde denenmedi
+- Windows sistem servisi: servis denetim iletilerinden oturum/kilit/uyku olayları (WTS), named pipe tepsi kanalı (SYSTEM/yönetici/etkileşimli kullanıcı, session 0 reddi), DPAPI anahtar deposu, ağ geçidi MAC (GetIpForwardTable2/GetIpNetTable2), MSI paketi (WiX 5; CI'da kurulum, yükseltme ve kaldırma denenir; ayarlar HKLM\SOFTWARE\GTTS'ten, servis kayıt yapılana kadar bekler); tepsi (tray-icon, kendi Win32 mesaj döngüsü, menü Linux'la aynı; Windows 11 yeni simgeleri görev çubuğunun gizli alanına koyduğu için tepsi kendi simgesini görünür yapar: `HKCU\Control Panel\NotifyIconSettings` → `IsPromoted = 1`, yalnızca değer yoksa, kişi sonradan gizlerse dokunulmaz) ve boşta algılama (GetLastInputInfo, ES_DISPLAY_REQUIRED varken boşta sayılmaz), her oturumda HKLM Run ile başlar. Windows hedefine çapraz derlenip CI'da test edilir; gerçek Windows makinesinde denenmedi
 - Pencereler: saha bildirimi (bildirim, durum, gerçekleşen saatler), toplantı katılımcısı seçimi, gelen toplantı önerileri (5 dk'da bir yoklanır)
 - Yönetim (sistem yöneticisi): `GET /admin/devices` (durum, son bağlantı, komutun cihaza ulaştığı an), cihazı uzaktan devre dışı bırakma / etkinleştirme / silme (`POST /admin/devices/{id}/disable|enable|delete`; bkz. "Ajan kimliği" 5), `GET/PUT /admin/offices/{kod}`; `audit_log`
 - Aylık bordro çıktısı (`GET /crm-reports/payroll?ay=&ofis=&format=json|csv|xlsx&gorunum=ozet|gunluk`; yalnızca İK ve muhasebe): kişi başına çalışılan gün, net çalışma, beklenen, haftalık 45 saati aşan süre (Pazartesi–Pazar; hafta bittiği ayın çıktısına yazılır; yalnızca TR), tatilde çalışma, izinli / raporlu / devamsız gün, açıklanmamış süre (bilgi); günlük görünümde geliş-çıkış çalışanın yerel saatiyle. Kaynak kapanmış günlerin özetleri; `kesin` ay bitip kuyruk boşalınca true. CSV Excel uyumlu (UTF-8 BOM, `;`), başlıklar ve sayılar isteyenin dil ve bölge tercihine göre; XLSX iki sayfalı (özet, günlük; dondurulmuş kalın başlık, biçimli sayı hücreleri), bağımlılıksız yazıcı `server/src/reports/xlsx.ts` (Node zlib); her çıktı `audit_log`'a (`BORDRO_CIKTISI`)
