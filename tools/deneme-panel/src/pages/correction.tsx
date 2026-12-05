@@ -8,7 +8,7 @@ import { useState, type FormEvent } from "react";
 import { send } from "../api";
 import { Feedback, useAction } from "../components/action";
 import { Button, Field, Input, Notice, Select } from "../components/ui";
-import { gunEkle, saat } from "../format";
+import { gunEkle, saat, yerelAn } from "../format";
 
 type Baglam = MyDayResponse["duzeltme_baglami"];
 type Tur = "MESAI" | "SINIFLANDIRMA" | "GOREV" | "SAHA";
@@ -20,10 +20,9 @@ export const DUZELTME_TURU: Record<Tur, string> = {
   SAHA: "Müşterideydim",
 };
 
-/** İş günü 05:00'te başlar: 05:00'ten önceki saat ertesi takvim gününe düşer. */
+/** İş günü 05:00'te başlar: 05:00'ten önceki saat ertesi takvim gününe düşer (şirket saatiyle). */
 function an(tarih: string, hhmm: string): string {
-  const gun = hhmm < "05:00" ? gunEkle(tarih, 1) : tarih;
-  return new Date(`${gun}T${hhmm}:00`).toISOString();
+  return yerelAn(hhmm < "05:00" ? gunEkle(tarih, 1) : tarih, hhmm);
 }
 
 export function CorrectionForm({ tarih, baglam, gelis, cikis, onDone }: { tarih: string; baglam: Baglam; gelis: string | null; cikis: string | null; onDone: () => void }) {
@@ -35,7 +34,6 @@ export function CorrectionForm({ tarih, baglam, gelis, cikis, onDone }: { tarih:
     bit: "",
     kategori: "TOPLANTI",
     task_id: baglam.gorevler[0]?.id ?? "",
-    musteri: "",
     not: "",
     gerekce: "",
   });
@@ -52,7 +50,7 @@ export function CorrectionForm({ tarih, baglam, gelis, cikis, onDone }: { tarih:
           ? { tur, aralik: aralik(), kategori: f.kategori }
           : tur === "GOREV"
             ? { tur, aralik: aralik(), task_id: f.task_id }
-            : { tur, aralik: aralik(), crm_musteri_id: f.musteri.trim() || null, not_metni: f.not.trim() || null };
+            : { tur, aralik: aralik(), crm_musteri_id: null, not_metni: f.not.trim() || null };
     const ok = await a.run(() => send("POST", "corrections", { tarih, degisiklik, gerekce: f.gerekce.trim() }), "Talep yöneticine gönderildi");
     if (ok) setTimeout(onDone, 1200);
   };
@@ -103,14 +101,9 @@ export function CorrectionForm({ tarih, baglam, gelis, cikis, onDone }: { tarih:
         </Field>
       )}
       {tur === "SAHA" && (
-        <div className="grid grid-cols-2 gap-3">
-          <Field label="Müşteri (isteğe bağlı)">
-            <Input maxLength={100} value={f.musteri} onChange={(e) => setF({ ...f, musteri: e.target.value })} />
-          </Field>
-          <Field label="Not (isteğe bağlı)">
-            <Input maxLength={500} value={f.not} onChange={(e) => setF({ ...f, not: e.target.value })} />
-          </Field>
-        </div>
+        <Field label="Nerede, hangi müşteride (isteğe bağlı)" hint="Yöneticin görür. Müşteri kaydı CRM'den seçilir; burada yalnızca not olarak yazılır.">
+          <Input maxLength={500} value={f.not} placeholder="Ör. ABC Lojistik, Tuzla deposu kurulumu" onChange={(e) => setF({ ...f, not: e.target.value })} />
+        </Field>
       )}
       <Field label="Gerekçe" hint="Yöneticin bu açıklamayı görür.">
         <Input required maxLength={1000} value={f.gerekce} placeholder="Ör. Ajan kapalıydı, 08:45'te geldim" onChange={(e) => setF({ ...f, gerekce: e.target.value })} />

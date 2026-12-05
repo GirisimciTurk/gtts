@@ -4,7 +4,7 @@ import { Building2, CircleCheck, Clock, Laptop, Monitor, OctagonAlert, PauseCirc
 import { useState, type FormEvent, type ReactNode } from "react";
 import { send, useApi } from "../api";
 import { Feedback, useAction } from "../components/action";
-import { Async, Avatar, Badge, Button, Card, Drawer, Empty, Field, Input, Meter, Notice, PageHeader, RefreshButton, Segmented, Select, Stat, Table, Td } from "../components/ui";
+import { Async, Avatar, Badge, Button, Card, Drawer, Empty, Field, FieldGroup, Input, Meter, Notice, PageHeader, RefreshButton, Segmented, Select, Stat, Table, Td } from "../components/ui";
 import { goreli, sure, zamanDamgasi } from "../format";
 
 type Devices = z.infer<typeof AdminDevicesResponse>;
@@ -382,7 +382,7 @@ function OfficeForm({ ofis, onDone }: { ofis: Office | null; onDone: () => void 
         </Field>
       </div>
       <div className="grid grid-cols-2 gap-3">
-        <Field label="Tür">
+        <FieldGroup label="Tür">
           <Segmented
             value={f.tur}
             onChange={(v) => setF({ ...f, tur: v })}
@@ -391,24 +391,24 @@ function OfficeForm({ ofis, onDone }: { ofis: Office | null; onDone: () => void 
               { value: "YURT_DISI", label: "Yurt dışı" },
             ]}
           />
-        </Field>
+        </FieldGroup>
         <Field label="Saat dilimi" hint="IANA adı, ör. Europe/Istanbul, America/New_York.">
           <Input required maxLength={100} value={f.saat_dilimi} onChange={(e) => setF({ ...f, saat_dilimi: e.target.value })} />
         </Field>
       </div>
-      <Field label="Öğle arası" hint="Bu saatlerdeki boşta kalma kendiliğinden mola sayılır.">
+      <FieldGroup label="Öğle arası" hint="Bu saatlerdeki boşta kalma kendiliğinden mola sayılır.">
         <div className="space-y-2">
           <label className="flex items-center gap-2 text-sm">
             <input type="checkbox" checked={f.ogle} onChange={(e) => setF({ ...f, ogle: e.target.checked })} /> Ofisin öğle arası var
           </label>
           {f.ogle && (
             <div className="grid grid-cols-2 gap-3">
-              <Input type="time" required value={f.ogle_baslangic} onChange={(e) => setF({ ...f, ogle_baslangic: e.target.value })} />
-              <Input type="time" required value={f.ogle_bitis} onChange={(e) => setF({ ...f, ogle_bitis: e.target.value })} />
+              <Input type="time" aria-label="Öğle arası başlangıcı" required value={f.ogle_baslangic} onChange={(e) => setF({ ...f, ogle_baslangic: e.target.value })} />
+              <Input type="time" aria-label="Öğle arası bitişi" required value={f.ogle_bitis} onChange={(e) => setF({ ...f, ogle_bitis: e.target.value })} />
             </div>
           )}
         </div>
-      </Field>
+      </FieldGroup>
       <NetworkHelper
         kod={ofis?.kod ?? null}
         mevcut={maclar}
@@ -433,16 +433,27 @@ function OfficeForm({ ofis, onDone }: { ofis: Office | null; onDone: () => void 
           value={f.maclar}
           placeholder="aa:bb:cc:dd:ee:ff"
           onChange={(e) => setF({ ...f, maclar: e.target.value })}
-          className="w-full rounded-lg border border-hairline bg-surface px-3 py-2 font-mono text-sm outline-none focus:border-accent"
+          className="w-full rounded-lg border border-hairline bg-surface px-3 py-2 font-mono text-base outline-none focus:border-accent sm:text-sm"
         />
       </Field>
-      <Field label="Ofis müdürü (isteğe bağlı)">
-        <Select
-          value={f.mudur}
-          onChange={(v) => setF({ ...f, mudur: v })}
-          placeholder="Yok"
-          options={[{ value: "", label: "Yok" }, ...(people.data?.personel ?? []).map((k) => ({ value: k.crm_personel_id, label: k.ad_soyad ?? k.crm_personel_id }))]}
-        />
+      <Field
+        label="Ofis müdürü (isteğe bağlı)"
+        hint={people.error ? "Personel listesini görme yetkin yok: müdürün CRM personel numarasını yaz; boş bırakırsan müdür olmaz." : "Ofisteki herkesin geliş ve çıkışını görür."}
+      >
+        {people.error ? (
+          <Input maxLength={100} placeholder="Ör. P-0042" value={f.mudur} onChange={(e) => setF({ ...f, mudur: e.target.value.trim() })} />
+        ) : (
+          <Select
+            value={f.mudur}
+            onChange={(v) => setF({ ...f, mudur: v })}
+            placeholder={people.data ? "Yok" : "Yükleniyor…"}
+            disabled={!people.data}
+            options={[
+              ...(people.data?.personel ?? []).map((k) => ({ value: k.crm_personel_id, label: k.ad_soyad ?? k.crm_personel_id })),
+              ...(f.mudur && people.data && !people.data.personel.some((k) => k.crm_personel_id === f.mudur) ? [{ value: f.mudur, label: f.mudur }] : []),
+            ]}
+          />
+        )}
       </Field>
       <Feedback a={a} />
       <Button type="submit" variant="primary" disabled={a.busy || !!a.done || !!hataliMac}>
