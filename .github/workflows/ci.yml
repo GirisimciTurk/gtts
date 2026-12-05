@@ -1,12 +1,12 @@
 name: CI
 
 on:
-  push:
-    branches: [main]
+  # Push'ta koşmaz: kuruluşun Free planındaki aylık 2000 dakikayı Aralık'ın ilk 5 gününde push başına CI
+  # (116 çalışma) bitirdi. Değişiklikler kurulumdan önce yerelde denenir (typecheck, testler,
+  # deploy/e2e/uctan-uca.sh); CI her gece İstanbul 01:00'de son 25 saatin değişikliklerini toplu dener.
+  # Değişiklik yoksa yalnızca Kapsam işi koşar. Windows (ajan testleri, ~20 dakikalık MSI; dakikası 2 kat)
+  # yalnızca ajan ya da CI değiştiyse. PR'larda (Dependabot) Linux işleri koşar.
   pull_request:
-  # Windows (ajan testleri ve MSI) push'ta derlenmez: özel depoda Windows dakikaları 2 kat sayılır, MSI işi
-  # ~20 dakika sürer ve 5 Aralık 2026'da Actions harcama sınırı doldu. Her gece İstanbul 01:00'de, son 25
-  # saatte ajan değiştiyse derlenir (karar: 5 Aralık 2026). Push'ta Linux ajanı, sunucu ve paketler koşar.
   schedule:
     - cron: "0 22 * * *"
   # Elle çalıştırma: Windows ve macOS derlemeleri her zaman dahildir. Kuruluş Free planında; özel depoda
@@ -21,18 +21,20 @@ permissions:
 env:
   GTTS_SURUM: 0.1.${{ github.run_number }}
 
-# Aynı daldaki eski çalışma, yenisi gelince iptal edilir; gece ve elle çalışmayı push iptal etmez.
+# Aynı PR'daki eski çalışma, yenisi gelince iptal edilir; gece ve elle çalışmayı PR iptal etmez.
 concurrency:
   group: ci-${{ github.ref }}-${{ github.event_name }}
   cancel-in-progress: true
 
 jobs:
-  # Bu çalışmada Windows derlenecek mi: elle her zaman; gecede son 25 saatte ajan ya da CI değiştiyse;
-  # push ve PR'da hayır.
+  # Bu çalışmada ne koşacak. degisti: sunucu, imaj, ekler; ajan: Linux ajanı ve paketler; windows: Windows
+  # ajanı ve MSI. Elle: hepsi. PR: Windows dışında hepsi. Gece: son 25 saatte değişen.
   kapsam:
     name: Kapsam
     runs-on: ubuntu-latest
     outputs:
+      degisti: ${{ steps.bak.outputs.degisti }}
+      ajan: ${{ steps.bak.outputs.ajan }}
       windows: ${{ steps.bak.outputs.windows }}
     steps:
       - uses: actions/checkout@v7
@@ -43,17 +45,19 @@ jobs:
         env:
           OLAY: ${{ github.event_name }}
         run: |
+          degisti() { [ -n "$(git log --since='25 hours ago' --format=%h -- "$@")" ] && echo true || echo false; }
           case "$OLAY" in
-            workflow_dispatch) w=true ;;
-            schedule) [ -n "$(git log --since='25 hours ago' --format=%h -- agent .github/workflows/ci.yml)" ] && w=true || w=false ;;
-            *) w=false ;;
+            workflow_dispatch) d=true; a=true; w=true ;;
+            schedule) d=$(degisti .); a=$(degisti agent .github/workflows/ci.yml); w=$a ;;
+            *) d=true; a=true; w=false ;;
           esac
-          echo "Windows derlemesi: $w"
-          echo "windows=$w" >> "$GITHUB_OUTPUT"
+          echo "Sunucu: $d, Linux ajanı: $a, Windows: $w"
+          { echo "degisti=$d"; echo "ajan=$a"; echo "windows=$w"; } >> "$GITHUB_OUTPUT"
 
   server:
     name: Zaman Servisi
-    if: github.event_name != 'schedule'
+    needs: kapsam
+    if: needs.kapsam.outputs.degisti == 'true'
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -89,7 +93,8 @@ jobs:
   # kırılabilir; bu ancak kurulumda görülüyordu (5 Aralık 2026).
   imaj:
     name: Sunucu imajı
-    if: github.event_name != 'schedule'
+    needs: kapsam
+    if: needs.kapsam.outputs.degisti == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -101,7 +106,8 @@ jobs:
   # Sürümler deploy/docker-compose.yml ile aynıdır.
   ekler:
     name: Ek deposu, ClamAV ve SMTP
-    if: github.event_name != 'schedule'
+    needs: kapsam
+    if: needs.kapsam.outputs.degisti == 'true'
     runs-on: ubuntu-latest
     services:
       rustfs:
@@ -150,7 +156,7 @@ jobs:
   agent:
     name: Ajan (${{ matrix.os }})
     needs: kapsam
-    if: github.event_name != 'schedule' || needs.kapsam.outputs.windows == 'true'
+    if: needs.kapsam.outputs.ajan == 'true'
     strategy:
       fail-fast: false
       matrix:

@@ -1,11 +1,9 @@
-# Bilinen güvenlik açıkları (RustSec veritabanı, npm danışma kayıtları): her push ve PR'da ve haftada bir
-# (yeni açıklanan açıklar kod değişmeden de çıkar). Açık bulunursa iş kırmızı olur; bakımı bırakılmış ya
+# Bilinen güvenlik açıkları (RustSec veritabanı, npm danışma kayıtları): PR'larda (Dependabot) ve haftada
+# bir (yeni açıklanan açıklar kod değişmeden de çıkar); push'ta koşmaz (Actions dakikaları, ci.yml). Açık bulunursa iş kırmızı olur; bakımı bırakılmış ya
 # da geri çekilmiş paket uyarıları yalnızca yazılır.
 name: Güvenlik taraması
 
 on:
-  push:
-    branches: [main]
   pull_request:
   schedule:
     - cron: "0 4 * * 1"
