@@ -50,6 +50,16 @@ jobs:
           pnpm --filter @gtts/server openapi
           git diff --exit-code packages/api/openapi.json
 
+  # Sunucu imajı derlenebiliyor mu: kayan temel imaj etiketi (node:24-alpine) değişince paket kurulumu
+  # kırılabilir; bu ancak kurulumda görülüyordu (5 Aralık 2026).
+  imaj:
+    name: Sunucu imajı
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker build -q -f deploy/server.Dockerfile -t gtts-server:ci .
+      - run: docker run --rm --entrypoint pg_dump gtts-server:ci --version | grep -q ' 16\.'
+
   # Ek deposu (RustFS: nesne kilidi, uygulama ve imha hesaplarının politikaları), gerçek ClamAV ve
   # özet e-postası için SMTP (Mailpit).
   # Sürümler deploy/docker-compose.yml ile aynıdır.
