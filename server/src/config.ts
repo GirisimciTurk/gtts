@@ -44,6 +44,8 @@ const Env = z.object({
   S3_BUCKET: z.string().min(1).optional(),
   S3_ACCESS_KEY_FILE: z.string().min(1).optional(),
   S3_SECRET_KEY_FILE: z.string().min(1).optional(),
+  /** Paket deposu (Caddy /depo/ olarak sunar): windows/surum.json varsa Windows ajanı kendini günceller. */
+  AGENT_UPDATE_DIR: z.string().min(1).optional(),
   /** Virüs taraması: clamav (varsayılan) ya da yok (yalnızca geliştirme). */
   ATTACHMENT_SCAN: z.enum(["clamav", "yok"]).default("clamav"),
   CLAMAV_HOST: z.string().min(1).default("clamav"),

@@ -28,6 +28,7 @@ import { holidayRoutes } from "./routes/holidays.js";
 import { agentLeaveRoutes } from "./routes/agent-leave.js";
 import { attachmentRoutes, type AttachmentDeps } from "./routes/attachments.js";
 import { noScanner } from "./attachments/scanner.js";
+import type { UpdateManifest } from "./agent/update-manifest.js";
 import { agentAttachmentRoutes } from "./routes/agent-attachments.js";
 import multipart from "@fastify/multipart";
 import { agentRegisterRoutes } from "./routes/agent-register.js";
@@ -61,6 +62,8 @@ export interface AppDeps {
   requestStats?: RequestStats;
   /** Ek deposuna ayrılan alan (bayt); varsayılan 200 GB. */
   attachmentQuotaBytes?: number;
+  /** Paket deposundaki ajan sürüm bilgisi (Windows otomatik güncellemesi); yoksa güncelleme duyurulmaz. */
+  agentUpdates?: UpdateManifest | null;
   /** Kurulum hazırlık listesi için: alarm e-postası ve yedek servisi tanımlı mı (sunucu ayarlarından). */
   readiness?: { alarmEmail: boolean; backupExpected: boolean };
 }
@@ -176,7 +179,7 @@ export async function buildApp(db: Db, opts: FastifyServerOptions = {}, deps: Ap
       await v1.register(healthRoutes(db));
       await v1.register(agentRegisterRoutes(db, deps.agentAuth ?? null));
       await v1.register(agentEventsRoutes(db, deps.agentAuth ?? null));
-      await v1.register(agentConfigRoutes(db, deps.agentAuth ?? null));
+      await v1.register(agentConfigRoutes(db, deps.agentAuth ?? null, deps.agentUpdates ?? null));
       await v1.register(agentInputRoutes(db, deps.agentAuth ?? null));
       await v1.register(agentDayRoutes(db, deps.agentAuth ?? null));
       await v1.register(agentAppRoutes(db, deps.agentAuth ?? null));
@@ -202,6 +205,7 @@ export async function buildApp(db: Db, opts: FastifyServerOptions = {}, deps: Ap
       await v1.register(adminRoutes(db, deps.userAuth ?? null, {
         stats: requestStats,
         quotaBytes: deps.attachmentQuotaBytes ?? DEFAULT_ATTACHMENT_QUOTA_BYTES,
+        updates: deps.agentUpdates ?? null,
         readiness: {
           alarmEmail: deps.readiness?.alarmEmail ?? false,
           backupExpected: deps.readiness?.backupExpected ?? false,

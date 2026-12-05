@@ -8,6 +8,7 @@ import { scheduleDailyCompute } from "./jobs/daily-compute.js";
 import { scheduleHealthChecks, ScannerWatch } from "./jobs/system-health.js";
 import { FsStore, S3Store, type ObjectStore } from "./attachments/store.js";
 import { ClamdScanner, noScanner } from "./attachments/scanner.js";
+import { UpdateManifest } from "./agent/update-manifest.js";
 import { SmtpMailer } from "./jobs/email-digest.js";
 import { httpSender } from "./jobs/report-delivery.js";
 
@@ -62,6 +63,7 @@ const app = await buildApp(
   {
     userAuth, agentAuth, attachments, reportDeliveryAllowPrivate: config.REPORT_DELIVERY_ALLOW_PRIVATE, ekypHookSecret,
     attachmentQuotaBytes: config.ATTACHMENT_QUOTA_GB * 1024 ** 3,
+    agentUpdates: config.AGENT_UPDATE_DIR ? new UpdateManifest(config.AGENT_UPDATE_DIR) : null,
     readiness: { alarmEmail: !!config.SMTP_HOST && config.ALARM_EMAIL.length > 0, backupExpected: config.BACKUP_EXPECTED },
   },
 );

@@ -19,6 +19,17 @@ use crate::{
     platform,
 };
 use gtts_agent_core::{ipc::Message, settings::AgentSettings};
+
+use crate::update::UpdateOffer;
+
+/// `GET /agent/config` yanıtı: kapının ayarları ve (yalnızca Windows'ta) güncelleme duyurusu.
+#[derive(serde::Deserialize)]
+struct ConfigResponse {
+    #[serde(flatten)]
+    settings: AgentSettings,
+    #[serde(default)]
+    guncelleme: Option<UpdateOffer>,
+}
 use tokio::sync::{broadcast, watch};
 
 #[derive(Debug, thiserror::Error)]
@@ -245,8 +256,14 @@ impl Sender {
         });
     }
 
-    /// Ajan ayarlarını çeker ve kapıyı günceller.
-    pub async fn refresh_settings(&self) -> Result<(), SendError> {
+    /// Cihaz sertifikalı istemci (güncelleme indirmesi de aynı sunucudan bununla yapılır).
+    #[cfg_attr(not(windows), allow(dead_code))]
+    pub fn http_client(&self) -> reqwest::Client {
+        self.http.read().expect("istemci kilidi").clone()
+    }
+
+    /// Ajan ayarlarını çeker ve kapıyı günceller. Sunucu yeni bir Windows ajanı sürümü duyurduysa döndürür.
+    pub async fn refresh_settings(&self) -> Result<Option<UpdateOffer>, SendError> {
         let url = format!("{}/agent/config", self.server_url);
         // Bağlantı durumu ayar isteğinden de güncellenir: açılışta kuyrukta olay yokken panel ilk
         // gönderime kadar (~1 dk) yanlışlıkla "çevrimdışı" göstermesin.
@@ -266,9 +283,9 @@ impl Sender {
                 _ => anyhow::anyhow!("ayarlar alınamadı ({status}): {text}").into(),
             });
         }
-        let settings: AgentSettings = res.json().await.context("ayar yanıtı okunamadı")?;
-        self.gate.update(settings);
-        Ok(())
+        let body: ConfigResponse = res.json().await.context("ayar yanıtı okunamadı")?;
+        self.gate.update(body.settings);
+        Ok(body.guncelleme)
     }
 
     /// Kuyruk boşalana kadar 500'lük gruplar halinde gönderir.

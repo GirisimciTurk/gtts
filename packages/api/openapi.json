@@ -865,6 +865,33 @@
                       "type": "string",
                       "format": "date-time",
                       "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                    },
+                    "guncelleme": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "surum": {
+                              "type": "string"
+                            },
+                            "yol": {
+                              "type": "string"
+                            },
+                            "sha256": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "surum",
+                            "yol",
+                            "sha256"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     }
                   },
                   "required": [
@@ -876,7 +903,8 @@
                     "ogle_arasi",
                     "sahiplik",
                     "toplama_pencereleri",
-                    "gecerlilik_bitis"
+                    "gecerlilik_bitis",
+                    "guncelleme"
                   ],
                   "additionalProperties": false
                 }
@@ -29915,6 +29943,12 @@
                                 "type": "null"
                               }
                             ]
+                          },
+                          "ajan_surumu": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
                           }
                         },
                         "required": [
@@ -29933,14 +29967,22 @@
                           "silinme_zamani",
                           "silinme_gerekce",
                           "komut_iletildi",
-                          "son_baglanti"
+                          "son_baglanti",
+                          "ajan_surumu"
                         ],
                         "additionalProperties": false
                       }
+                    },
+                    "son_windows_surumu": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     }
                   },
                   "required": [
-                    "cihazlar"
+                    "cihazlar",
+                    "son_windows_surumu"
                   ],
                   "additionalProperties": false
                 }

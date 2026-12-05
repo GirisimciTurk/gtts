@@ -362,6 +362,7 @@ export const EN = {
   "Kayıt tarihi": "Registered on",
   "Durum": "Status",
   "Cihaz kimliği": "Device ID",
+  "GTTS sürümü": "GTTS version",
   "Şirket cihazı": "Company device",
   "Kişisel cihaz": "Personal device",
   "Etkin": "Active",

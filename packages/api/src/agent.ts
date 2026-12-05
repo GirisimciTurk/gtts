@@ -129,6 +129,12 @@ export const AgentConfigResponse = z.object({
   toplama_pencereleri: z.array(ClassifyInterval).nullable(),
   /** Bu ana kadar yeniden çekilmezse kişisel cihaz toplamayı durdurur. */
   gecerlilik_bitis: Timestamp,
+  /**
+   * Windows ajanı için en son sürüm: ajan kendi sürümünden yeniyse MSI'ı `yol`dan (sunucunun kök adresine
+   * göre) indirir, SHA-256 özetini doğrular ve sessizce kurar. Linux'ta güncelleme paket deposundan gelir;
+   * orada ve sürüm bilgisi yokken null.
+   */
+  guncelleme: z.object({ surum: z.string(), yol: z.string(), sha256: z.string() }).nullable(),
 });
 export type AgentConfigResponse = z.infer<typeof AgentConfigResponse>;
 

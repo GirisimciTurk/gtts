@@ -58,6 +58,7 @@ services:
       S3_SECRET_KEY_FILE: /run/gtts/s3-secret-key
       CLAMAV_HOST: clamav
       CLAMAV_PORT: "3310"
+      AGENT_UPDATE_DIR: /srv/depo
       SPECIAL_KEY_FILE: /run/gtts/ozel-ek-anahtari
       # Bildirim özet e-postası (SMTP_HOST boşsa gönderilmez).
       SMTP_HOST: ${SMTP_HOST:-}
@@ -75,6 +76,8 @@ services:
       EKYP_HOOK_SECRET_FILE: ${EKYP_HOOK:+/run/gtts/ekyp-hook-secret}
     volumes:
       - ./secrets:/run/gtts:ro
+      # Ajan paket deposu (Caddy /depo/ olarak sunar): windows/surum.json varsa Windows ajanı kendini günceller.
+      - ./depo:/srv/depo:ro
     # Port dışarıya açılmaz: X-Client-Cert başlığına yalnızca Caddy üzerinden gelen isteklerde güvenilir.
     expose: ["8080"]
     depends_on:

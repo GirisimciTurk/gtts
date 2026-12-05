@@ -33,8 +33,14 @@ export const AdminDevice = z.object({
   komut_iletildi: Timestamp.nullable(),
   /** Cihazın kimliği doğrulanmış son bağlantısı (dakika duyarlığında). */
   son_baglanti: Timestamp.nullable(),
+  /** Cihazdaki ajanın bildirdiği sürüm (ör. "0.1.523"); henüz bildirmediyse null. */
+  ajan_surumu: z.string().nullable(),
 });
-export const AdminDevicesResponse = z.object({ cihazlar: z.array(AdminDevice) });
+export const AdminDevicesResponse = z.object({
+  cihazlar: z.array(AdminDevice),
+  /** Paket deposundaki en son Windows ajanı sürümü (otomatik güncelleme bunu kurar); depo yoksa null. */
+  son_windows_surumu: z.string().nullable(),
+});
 export const AdminDeviceParams = z.object({ id: z.uuid() });
 export const DisableDeviceRequest = z.object({ gerekce: z.string().trim().min(3).max(300) });
 /** POST /admin/devices/{id}/delete — cihazı kalıcı olarak siler (geri alınamaz). */

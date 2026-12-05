@@ -29,6 +29,7 @@ import type { RequestStats } from "../metrics.js";
 import { lastClosedDay } from "../jobs/daily-compute.js";
 import { backupStatus, storageUsage, type AlarmType } from "../jobs/system-health.js";
 import { readiness, type ReadinessConfig } from "../jobs/readiness.js";
+import type { UpdateManifest } from "../agent/update-manifest.js";
 import { RETENTION_YEARS } from "../destruction/person.js";
 import { currentNetwork } from "../agent/current-network.js";
 
@@ -44,6 +45,8 @@ export interface AdminHealthDeps {
   quotaBytes: number;
   /** Kurulum hazırlık listesinin sunucu ayarlarından gelen kısmı. */
   readiness: ReadinessConfig;
+  /** Paket deposundaki ajan sürümü (Cihazlar sayfası, güncel olmayanlar). */
+  updates?: UpdateManifest | null;
 }
 
 interface AlarmRow {
@@ -165,11 +168,12 @@ export const adminRoutes = (db: Db, auth: UserAuthOptions | null, health: AdminH
           sahiplik: "SIRKET" | "KISISEL"; cihaz_adi: string | null; ofis_kodu: string | null; kayit_zamani: Date;
           sertifika_bitis: Date | null; aktif: boolean; devre_disi_zamani: Date | null; devre_disi_gerekce: string | null;
           silinme_zamani: Date | null; silinme_gerekce: string | null; komut_iletildi: Date | null; son_baglanti: Date | null;
+          ajan_surumu: string | null;
         }>(
           db,
           sql`SELECT d.id, e.crm_personel_id, e.ad_soyad, d.platform, d.sahiplik, d.cihaz_adi, o.kod AS ofis_kodu,
                      d.kayit_zamani, d.sertifika_bitis, d.aktif, d.devre_disi_zamani, d.devre_disi_gerekce,
-                     d.silinme_zamani, d.silinme_gerekce, d.komut_iletildi, d.son_baglanti
+                     d.silinme_zamani, d.silinme_gerekce, d.komut_iletildi, d.son_baglanti, d.ajan_surumu
               FROM devices d JOIN employees e ON e.id = d.employee_id LEFT JOIN offices o ON o.id = d.office_id
               ORDER BY d.silinme_zamani IS NOT NULL, d.aktif DESC, e.ad_soyad NULLS LAST, d.kayit_zamani DESC`,
         );
@@ -191,7 +195,9 @@ export const adminRoutes = (db: Db, auth: UserAuthOptions | null, health: AdminH
             silinme_gerekce: r.silinme_gerekce,
             komut_iletildi: iso(r.komut_iletildi),
             son_baglanti: iso(r.son_baglanti),
+            ajan_surumu: r.ajan_surumu,
           })),
+          son_windows_surumu: (await health.updates?.windows())?.surum ?? null,
         };
       },
     );

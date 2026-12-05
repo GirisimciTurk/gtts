@@ -14,6 +14,7 @@ mod oauth;
 mod platform;
 mod register;
 mod sender;
+mod update;
 #[cfg(windows)]
 mod service;
 
@@ -47,6 +48,7 @@ pub enum RunEnd {
 const USAGE: &str = "Kullanım:
   gtts-agent                          ajanı çalıştırır (önce kayıt gerekir)
   gtts-agent register --sahiplik S    CRM'e giriş yapar ve cihazı kaydeder (S: SIRKET | KISISEL)
+  gtts-agent install-update DOSYA.msi (Windows) MSI'ın imzasını denetler ve sessiz kurulumu başlatır
 
 Ortam değişkenleri: GTTS_SERVER_URL, GTTS_CRM_ISSUER, GTTS_STATE_DIR, GTTS_SERVER_CA_FILE (geliştirme),
 GTTS_SOCKET (tepsi kanalı; varsayılan /run/gtts-agent/agent.sock), GTTS_FLUSH_SECS, RUST_LOG";
@@ -88,6 +90,17 @@ async fn cli(args: Vec<String>) -> anyhow::Result<()> {
     match args.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
         [] => run(config).await.map(|_| ()),
         ["register", "--sahiplik", s] => register::run(&config, s.parse::<Ownership>().map_err(anyhow::Error::msg)?).await,
+        // Otomatik güncellemenin kurulum adımı, elle (ve CI'daki MSI denemesinde): imza denetimi ve
+        // ajandan bağımsız msiexec. Kurulum arka planda sürer; günlüğü durum klasöründedir.
+        #[cfg(windows)]
+        ["install-update", msi] => {
+            let dir = config.state_dir.join("guncelleme");
+            std::fs::create_dir_all(&dir).with_context(|| format!("{} oluşturulamadı", dir.display()))?;
+            let log = dir.join("msiexec-elle.log");
+            update::install(std::path::Path::new(msi), &log)?;
+            println!("kurulum başladı; günlük: {}", log.display());
+            Ok(())
+        }
         ["-h" | "--help"] => {
             println!("{USAGE}");
             Ok(())
@@ -137,6 +150,8 @@ pub async fn run(config: config::Config) -> anyhow::Result<RunEnd> {
     // Ayarlar (boşta eşiği, kişisel cihaz toplama pencereleri): açılışta ve saatte bir. Cihaz uzaktan devre
     // dışı bırakıldıysa 5 dakikada bir: yeniden etkinleştirilince yanıt başarılı olur ve kayıt sürer.
     let settings_sender = sender.clone();
+    #[cfg(windows)]
+    let (update_server, update_root) = (config.server_url.clone(), state.root().to_path_buf());
     tokio::spawn(async move {
         let mut tick = tokio::time::interval(DISABLED_PROBE);
         let mut last: Option<tokio::time::Instant> = None;
@@ -148,7 +163,14 @@ pub async fn run(config: config::Config) -> anyhow::Result<RunEnd> {
             }
             last = Some(tokio::time::Instant::now());
             match settings_sender.refresh_settings().await {
-                Ok(()) => {}
+                // Windows'ta yeni ajan sürümü duyurulduysa indirilip kurulur (Linux'ta paket deposundan).
+                #[cfg(windows)]
+                Ok(Some(offer)) => {
+                    if let Err(e) = update::apply(&settings_sender.http_client(), &update_server, &update_root, &offer).await {
+                        tracing::warn!(error = format!("{e:#}"), surum = %offer.surum, "ajan güncellenemedi; sonra yeniden denenecek");
+                    }
+                }
+                Ok(_) => {}
                 Err(sender::SendError::Disabled(_) | sender::SendError::Deleted(_)) => {}
                 Err(e) => tracing::warn!(error = %e, "ajan ayarları alınamadı; son bilinen ayarlar geçerli"),
             }

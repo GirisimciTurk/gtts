@@ -103,6 +103,7 @@
       ["Platform", bu ? PLATFORM[bu.platform] : null],
       ["Kayıt tarihi", bu ? kisaTarihMetni(bu.kayit_zamani) : null],
       ["Durum", kayit],
+      ["GTTS sürümü", yerel.surum, true],
       ["Cihaz kimliği", durum?.device_id ?? h?.bu_cihaz, true],
     ]);
 

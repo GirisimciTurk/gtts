@@ -17,6 +17,7 @@ import { DEVICE_DELETED_CODE, DEVICE_DISABLED_CODE } from "@gtts/api";
 import { queryRows, type Db } from "../db/client.js";
 import { verifyDeviceCertificate, type DeviceCa } from "./device-ca.js";
 import { bearer, verifyCrmToken, type UserAuthOptions } from "./user-token.js";
+import { agentVersionFromUserAgent } from "../agent/update-manifest.js";
 
 export const AGENT_CLIENT_ID = "gtts-ajan";
 export const AGENT_TOKEN_MAX_AGE = "1h";
@@ -33,6 +34,7 @@ export interface AuthDevice {
   employeeId: string;
   officeId: number | null;
   sahiplik: "SIRKET" | "KISISEL";
+  platform?: "windows" | "macos" | "linux";
   /** Bağlantıdaki sertifikanın parmak izi. */
   fingerprint?: string;
 }
@@ -95,7 +97,7 @@ export function requireDevice(db: Db, opts: AgentAuthOptions | null) {
       AuthDevice & { aktif: boolean; silindi: boolean; parmakizi: string; onceki: string | null; crm: string; calisanAktif: boolean }
     >(
       db,
-      sql`SELECT d.id, d.employee_id AS "employeeId", d.office_id AS "officeId", d.sahiplik, d.aktif,
+      sql`SELECT d.id, d.employee_id AS "employeeId", d.office_id AS "officeId", d.sahiplik, d.platform, d.aktif,
                  d.silinme_zamani IS NOT NULL AS silindi,
                  d.sertifika_parmakizi AS parmakizi, d.onceki_parmakizi AS onceki,
                  e.crm_personel_id AS crm, e.aktif AS "calisanAktif"
@@ -123,10 +125,16 @@ export function requireDevice(db: Db, opts: AgentAuthOptions | null) {
     if (!sub) return reply.code(401).send({ hata: "Geçerli bir ajan token'ı gerekli" });
     if (sub !== device.crm) return reply.code(403).send({ hata: "Token cihazın sahibine ait değil" });
 
+    // Son bağlantı dakikada bir; ajan sürümü değiştiyse (güncellemeden sonra) hemen yazılır.
+    const surum = agentVersionFromUserAgent(req.headers["user-agent"]);
     await db.execute(sql`
-      UPDATE devices SET son_baglanti = now()
-      WHERE id = ${device.id} AND (son_baglanti IS NULL OR son_baglanti < now() - interval '1 minute')`);
-    req.authDevice = { id: device.id, employeeId: device.employeeId, officeId: device.officeId, sahiplik: device.sahiplik, fingerprint: cert.fingerprint };
+      UPDATE devices SET son_baglanti = now(), ajan_surumu = coalesce(${surum}, ajan_surumu)
+      WHERE id = ${device.id}
+        AND (son_baglanti IS NULL OR son_baglanti < now() - interval '1 minute' OR ajan_surumu IS DISTINCT FROM coalesce(${surum}, ajan_surumu))`);
+    req.authDevice = {
+      id: device.id, employeeId: device.employeeId, officeId: device.officeId, sahiplik: device.sahiplik, platform: device.platform,
+      fingerprint: cert.fingerprint,
+    };
   };
 }
 

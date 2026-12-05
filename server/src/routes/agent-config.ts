@@ -4,6 +4,7 @@ import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
 import { AgentConfigResponse, ErrorResponse } from "@gtts/api";
 import { queryRows, type Db } from "../db/client.js";
 import { requireDevice, type AgentAuthOptions } from "../auth/agent-auth.js";
+import type { UpdateManifest } from "../agent/update-manifest.js";
 import { loadEmployee, personalWindows } from "../compute/recompute.js";
 import { addDays, businessDayOf } from "../compute/tz.js";
 
@@ -38,7 +39,7 @@ async function idleThreshold(db: Db, employeeId: string, tarih: string): Promise
  * penceresi, kişisel cihaz toplama penceresi". Kişisel cihazın pencereleri sunucuda hesaplanır;
  * ajan saat dilimi ve tatil kuralı bilmez, yalnızca anları karşılaştırır.
  */
-export const agentConfigRoutes = (db: Db, auth: AgentAuthOptions | null): FastifyPluginAsyncZod =>
+export const agentConfigRoutes = (db: Db, auth: AgentAuthOptions | null, updates: UpdateManifest | null = null): FastifyPluginAsyncZod =>
   async (app) => {
     app.get(
       "/agent/config",
@@ -71,6 +72,7 @@ export const agentConfigRoutes = (db: Db, auth: AgentAuthOptions | null): Fastif
           toplama_pencereleri:
             pencereler?.map((w) => ({ baslangic: w.baslangic.toISOString(), bitis: w.bitis.toISOString() })) ?? null,
           gecerlilik_bitis: new Date(now.getTime() + WINDOW_DAYS_AHEAD * 86_400_000).toISOString(),
+          guncelleme: device.platform === "windows" && updates ? await updates.windows() : null,
         };
       },
     );

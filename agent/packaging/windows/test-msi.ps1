@@ -111,8 +111,20 @@ Check ((Msiexec @("/i", "`"$UpgradeMsi`"", "SAHIPLIK=KISISEL") "sahiplik-degisim
 Check ((Msiexec @("/i", "`"$Msi`"") "sahiplik-korunur") -eq 0) "ayarsız yükseltme başarılı"
 Check ((RegValue "HKLM:\SOFTWARE\GTTS" "Sahiplik") -eq "KISISEL") "sahiplik korundu"
 
+Write-Host "3b. Otomatik güncellemenin kurulum adımı: ajan imzayı denetler, msiexec'i kendinden bağımsız başlatır"
+$guncellemeLog = Join-Path $state "guncelleme\msiexec-elle.log"
+& (Join-Path $bin "gtts-agent.exe") install-update $UpgradeMsi
+Check ($LASTEXITCODE -eq 0) "ajan kurulumu başlattı"
+$bitti = WaitFor { (Test-Path $guncellemeLog) -and (Select-String -Path $guncellemeLog -Pattern "Installation success or error status: \d+" -Quiet) } 300
+if (Test-Path $guncellemeLog) { Copy-Item $guncellemeLog (Join-Path $logDir "ajan-guncelleme.log") }
+Check $bitti "ajanın başlattığı kurulum bitti"
+Check (Select-String -Path $guncellemeLog -Pattern "Installation success or error status: 0" -Quiet) "ajanın başlattığı yükseltme başarılı"
+Check (WaitFor { (Get-Service $svc).Status -eq "Running" }) "servis güncellemeden sonra çalışıyor"
+Check ((RegValue "HKLM:\SOFTWARE\GTTS" "ServerUrl") -eq $server2) "güncellemede sunucu adresi korundu"
+Check ((RegValue "HKLM:\SOFTWARE\GTTS" "Sahiplik") -eq "KISISEL") "güncellemede sahiplik korundu"
+
 Write-Host "4. Kaldırma"
-Check ((Msiexec @("/x", "`"$Msi`"") "kaldirma") -eq 0) "kaldırma başarılı"
+Check ((Msiexec @("/x", "`"$UpgradeMsi`"") "kaldirma") -eq 0) "kaldırma başarılı"
 Check (-not (Get-Service $svc -ErrorAction SilentlyContinue)) "servis silindi"
 Check (-not (Test-Path (Join-Path $bin "gtts-agent.exe"))) "ikililer silindi"
 Check (-not (Test-Path "HKLM:\SOFTWARE\GTTS")) "ayarlar silindi"

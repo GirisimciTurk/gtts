@@ -459,6 +459,30 @@ Kurulum: paketi kurun, `/etc/gtts-agent/agent.env` içine `GTTS_SERVER_URL` ve `
 oturumunda (`systemctl --global enable gtts-tray`) açılır. Ajan ayarları ortamda yoksa
 `/etc/gtts-agent/agent.env`'den okur (`GTTS_CONFIG_FILE` ile değiştirilir).
 
+### Ajan güncellemesi
+
+Paketlerin sürümü CI'da derleme numarasıdır (`0.1.<çalışma no>`, `agent/packaging/surum-ayarla.sh`);
+her derleme bir öncekinden büyük olduğu için apt ve pacman yeni paketi olağan güncellemeyle kurar. Ajan
+sürümünü her istekte bildirir (`User-Agent: gtts-agent/0.1.123`); Sistem → Cihazlar'da "Ajan sürümü"
+sütununda görünür, depodakinden eski Windows cihazları "güncellenecek" diye işaretlenir.
+
+Windows ajanı kendini günceller: sunucu `deploy/depo/windows/surum.json`'daki sürümü `/agent/config`
+yanıtında duyurur (`AGENT_UPDATE_DIR`, compose'da `/srv/depo`); ajan saatte bir ayar yenilerken daha
+yeni bir sürüm görürse MSI'ı aynı sunucunun `/depo/` yolundan indirir, SHA-256 özetini doğrular, kendisi
+güvenilir bir sertifikayla imzalıysa MSI'ın aynı imzacıdan geldiğini denetler ve `msiexec /qn` ile
+kurar. Kurulum servisi durdurup yeniden başlatır, ayarlar (sunucu adresi, sahiplik) korunur. Başarısız
+kurulum aynı sürüm için 6 saat sonra yeniden denenir; günlük `C:\ProgramData\GTTS\guncelleme\`.
+Elle: `gtts-agent install-update <dosya.msi>` (yönetici).
+
+Yeni sürümü yayınlamak (CI çıktısını indirir, özeti doğrular, sunucuya koyar; `surum.json` en son
+yazılır):
+
+```sh
+deploy/depo-yayinla.sh root@<sunucu>:/opt/gtts/deploy/depo             # şirket imzalı paket
+deploy/depo-yayinla.sh --deneme root@<sunucu>:/opt/gtts/deploy/depo    # deneme ortamının paketi
+# belirli bir CI çalışması: -r <çalışma no>; ssh anahtarı: GTTS_SSH="ssh -i ~/.ssh/anahtar"
+```
+
 ## Hazır paketler (GitHub sürümü)
 
 main'e her push'ta, CI'daki bütün derleme ve kurulum denemeleri geçince `son-surum` sürümü (GitHub

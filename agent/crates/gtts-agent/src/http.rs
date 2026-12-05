@@ -10,7 +10,7 @@ use crate::config::Config;
 fn base() -> ClientBuilder {
     Client::builder()
         .timeout(Duration::from_secs(20))
-        .user_agent(concat!("gtts-agent/", env!("CARGO_PKG_VERSION")))
+        .user_agent(format!("gtts-agent/{}", crate::update::VERSION))
         .https_only(false) // adresler Config'de https (localhost hariç) olarak doğrulanır
 }
 

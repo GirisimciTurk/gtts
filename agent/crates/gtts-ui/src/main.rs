@@ -100,6 +100,8 @@ struct Arayuz {
 #[derive(serde::Serialize)]
 struct YerelBilgiler {
     bilgisayar_adi: String,
+    /// GTTS'in bu bilgisayardaki sürümü (ajan, tepsi ve pencereler aynı paketten).
+    surum: &'static str,
     arayuzler: Vec<Arayuz>,
 }
 
@@ -153,7 +155,11 @@ fn yerel_bilgiler() -> Result<YerelBilgiler, String> {
         .filter(|a| a.kullanilan || !SANAL_ONEKLER.iter().any(|p| a.ad.to_lowercase().starts_with(p)))
         .collect();
     arayuzler.sort_by_key(|a| (!a.kullanilan, a.adresler.iter().all(|ip| ip.contains(':')), a.ad.clone()));
-    Ok(YerelBilgiler { bilgisayar_adi: gethostname::gethostname().to_string_lossy().into_owned(), arayuzler })
+    Ok(YerelBilgiler {
+        bilgisayar_adi: gethostname::gethostname().to_string_lossy().into_owned(),
+        surum: env!("CARGO_PKG_VERSION"),
+        arayuzler,
+    })
 }
 
 /// Pencere başlığı (Ayarlar'daki dile çevrilmiş başlık; sayfa yüklenince ortak.js verir).

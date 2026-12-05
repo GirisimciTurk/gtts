@@ -36,6 +36,32 @@ function CommandState({ c }: { c: Device }) {
   );
 }
 
+/** "0.1.40" < "0.1.42": sayısal, parça parça. */
+function surumKucuk(a: string, b: string): boolean {
+  const pa = a.split(".").map(Number);
+  const pb = b.split(".").map(Number);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    if ((pa[i] ?? 0) !== (pb[i] ?? 0)) return (pa[i] ?? 0) < (pb[i] ?? 0);
+  }
+  return false;
+}
+
+/** Ajan sürümü; Windows'ta depodaki sürümden eskiyse "güncellenecek" (ajan saat içinde kendini günceller). */
+function AjanSurumu({ c, son }: { c: Device; son: string | null }) {
+  if (!c.ajan_surumu) return <span className="text-ink-2">—</span>;
+  const eski = son !== null && surumKucuk(c.ajan_surumu, son);
+  return (
+    <div className="space-y-0.5">
+      <div className="font-mono text-[13px]">{c.ajan_surumu}</div>
+      {eski && c.durum === "ETKIN" && (
+        <div className="text-xs text-warning-ink" title={`Depodaki sürüm ${son}; ajan bir sonraki ayar yenilemesinde (en geç 1 saat) kendini günceller.`}>
+          {son} sürümüne güncellenecek
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function DevicesPage() {
   const state = useApi<Devices>("admin/devices");
   const [filtre, setFiltre] = useState<DeviceFilter>("ETKIN");
@@ -72,7 +98,7 @@ export function DevicesPage() {
                 {gorunen.length === 0 ? (
                   <Empty title="Bu durumda cihaz yok" />
                 ) : (
-                  <Table head={["Cihaz", "Sahibi", "Ofis", "Son bağlantı", "Durum", ""]}>
+                  <Table head={["Cihaz", "Sahibi", "Ofis", "Son bağlantı", "Ajan sürümü", "Durum", ""]}>
                     {gorunen.map((c) => {
                       const ad = c.sahip.ad_soyad ?? c.sahip.crm_personel_id;
                       const durum = DURUM[c.durum];
@@ -99,6 +125,9 @@ export function DevicesPage() {
                           </Td>
                           <Td>{c.ofis_kodu ?? "—"}</Td>
                           <Td className="whitespace-nowrap text-ink-2">{c.son_baglanti ? goreli(c.son_baglanti) : "—"}</Td>
+                          <Td className="whitespace-nowrap">
+                            <AjanSurumu c={c} son={c.platform === "windows" ? d.son_windows_surumu : null} />
+                          </Td>
                           <Td>
                             <div className="space-y-0.5">
                               <Badge tone={durum.tone} icon={durum.icon}>
