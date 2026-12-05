@@ -79,6 +79,37 @@ impl IpcState {
     }
 }
 
+/// "Sorun bildir" gövdesi: `tanilama_ekle` true ise ajanın tanılama bilgisi `tanilama`ya eklenir
+/// (pencerenin verdiği alanların üstüne yazılır); alan sunucuya gönderilmez.
+fn feedback_body(mut govde: serde_json::Value, status: &Status, uyarilar: &[String], isletim_sistemi: &str) -> serde_json::Value {
+    let Some(obj) = govde.as_object_mut() else { return govde };
+    let ekle = obj.remove("tanilama_ekle").and_then(|v| v.as_bool()).unwrap_or(false);
+    if !ekle {
+        obj.remove("tanilama");
+        return govde;
+    }
+    let mut tanilama = match obj.remove("tanilama") {
+        Some(serde_json::Value::Object(m)) => m,
+        _ => serde_json::Map::new(),
+    };
+    let ajan = serde_json::json!({
+        "surum": crate::update::VERSION,
+        "isletim_sistemi": isletim_sistemi,
+        "mimari": std::env::consts::ARCH,
+        "cihaz": status.device_id,
+        "sahiplik": status.sahiplik,
+        "kayit_yapiliyor": status.toplaniyor,
+        "sunucuya_bagli": status.sunucuya_bagli,
+        "bosta_esigi_sn": status.bosta_esigi_sn,
+        "son_uyarilar": uyarilar,
+    });
+    if let serde_json::Value::Object(m) = ajan {
+        tanilama.extend(m);
+    }
+    obj.insert("tanilama".into(), serde_json::Value::Object(tanilama));
+    govde
+}
+
 /// Kanalın varsayılan adresi: Unix soket yolu ya da Windows pipe adı.
 pub fn default_endpoint() -> String {
     if cfg!(windows) { r"\\.\pipe\gtts-agent".to_owned() } else { "/run/gtts-agent/agent.sock".to_owned() }
@@ -287,6 +318,12 @@ async fn handle(req: Request, state: &Arc<IpcState>, reply: &mpsc::Sender<Messag
                 let _ = reply.send(Message::ApiYanit { id, durum: 403, govde: serde_json::json!({ "hata": "Bu yol tepsiden çağrılamaz" }) }).await;
                 return;
             }
+            // "Sorun bildir": tanılama bilgisini ajan ekler (tepsi günlüğü okuyamaz).
+            let govde = if path == "/agent/feedback" {
+                govde.map(|g| feedback_body(g, &state.status(), &crate::recent::snapshot(), &crate::recent::os_description()))
+            } else {
+                govde
+            };
             // Sunucu çağrısı bağlantıyı bekletmesin: yanıt hazır olunca kanala yazılır.
             let (state, reply) = (state.clone(), reply.clone());
             tokio::spawn(async move {
@@ -308,5 +345,42 @@ async fn handle(req: Request, state: &Arc<IpcState>, reply: &mpsc::Sender<Messag
                 let _ = reply.send(msg).await;
             });
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn durum() -> Status {
+        Status {
+            surum: PROTOCOL_VERSION,
+            device_id: uuid::Uuid::nil(),
+            sahiplik: "SIRKET".into(),
+            toplaniyor: true,
+            bosta_esigi_sn: 300,
+            sunucuya_bagli: false,
+        }
+    }
+
+    #[test]
+    fn sorun_bildirimine_tanilama_eklenir() {
+        let g = serde_json::json!({ "aciklama": "simge gri", "tanilama_ekle": true, "tanilama": { "ekran": "1920x1080", "surum": "sahte" } });
+        let g = feedback_body(g, &durum(), &["WARN gönderim başarısız".into()], "Windows 11 Pro 24H2 (26100)");
+        assert!(g.get("tanilama_ekle").is_none());
+        let t = &g["tanilama"];
+        assert_eq!(t["ekran"], "1920x1080");
+        assert_eq!(t["surum"], crate::update::VERSION, "pencere ajanın alanlarını değiştiremez");
+        assert_eq!(t["isletim_sistemi"], "Windows 11 Pro 24H2 (26100)");
+        assert_eq!(t["sahiplik"], "SIRKET");
+        assert_eq!(t["sunucuya_bagli"], false);
+        assert_eq!(t["son_uyarilar"][0], "WARN gönderim başarısız");
+    }
+
+    #[test]
+    fn tanilama_istenmezse_hic_gonderilmez() {
+        let g = serde_json::json!({ "aciklama": "simge gri", "tanilama_ekle": false, "tanilama": { "ekran": "1920x1080" } });
+        let g = feedback_body(g, &durum(), &["WARN x".into()], "Linux");
+        assert_eq!(g, serde_json::json!({ "aciklama": "simge gri" }));
     }
 }

@@ -110,6 +110,7 @@ export const PERSON_PLAN: Step[] = [
     kolonlar: ["tasks.atanan_id"],
   },
   mine("agent_events"),
+  mine("issue_reports"),
   {
     tablo: "agent_event_ids",
     sil: (p) => sql`DELETE FROM agent_event_ids WHERE device_id IN (SELECT id FROM devices WHERE employee_id = ${p})`,
@@ -144,6 +145,7 @@ export const KEPT: Record<string, string> = {
   "offices.mudur_id": "organizasyon yapısı",
   "org_units.yonetici_id": "organizasyon yapısı",
   "person_destructions.employee_id": "imha tutanağı",
+  "issue_reports.kapatan": "başkasının sorun bildirimini kapatması: o kişinin kaydı",
 };
 
 export interface DuePerson {

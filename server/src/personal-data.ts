@@ -74,6 +74,7 @@ export const SECTIONS: Section[] = [
     sira: "baslangic",
   },
   by("notifications", "alici_id", "bildirimler", "Size gönderilen bildirimler", "olusturma"),
+  by("issue_reports", "employee_id", "sorun_bildirimleri", "Bildirdiğiniz sorunlar ve eklenen tanılama bilgisi", "olusturma"),
   by("access_log", "hedef_employee", "verinizi_goruntuleyenler", "Verinizi kimin, ne zaman ve neden görüntülediği", "zaman"),
 ];
 
@@ -94,6 +95,7 @@ export const NOT_EXPORTED: Record<string, string> = {
   "person_destructions.employee_id": "imha kaydı (kişi imha edilince verisi yoktur)",
   "recompute_queue.employee_id": "iç hesaplama kuyruğu",
   "shift_assignments.atayan": "başkasına atanan vardiya: o kişinin verisi",
+  "issue_reports.kapatan": "başkasının sorun bildirimini kapatması: o kişinin verisi",
   "tasks.olusturan_id": "başkasına atanan görev: o kişinin verisi; kendine atadıkları 'gorevler' bölümünde",
 };
 

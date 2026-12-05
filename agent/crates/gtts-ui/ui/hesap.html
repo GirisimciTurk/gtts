@@ -47,10 +47,11 @@
   <div class="hata" id="hata"></div>
   <div class="dugmeler">
     <button id="kopyala">Bilgileri kopyala</button>
+    <button id="sorun">Sorun bildir</button>
     <button class="ana" id="kapat">Kapat</button>
   </div>
   <script type="module">
-    import { api, kapat, el, t, gunMetni, saatMetni, kisaTarihMetni } from "./ortak.js";
+    import { api, kapat, sonuc, el, t, gunMetni, saatMetni, kisaTarihMetni } from "./ortak.js";
     const { invoke } = window.__TAURI__.core;
     const $ = (id) => document.getElementById(id);
     $("kapat").addEventListener("click", kapat);
@@ -143,6 +144,8 @@
         `${PLATFORM[c.platform]}, ${t(SAHIPLIK[c.sahiplik])}, ${t(DURUM[c.durum])}${c.son_baglanti ? `, ${zaman(c.son_baglanti)}` : ""}`])]);
     }
 
+    // Tepsi bu pencereyi kapatıp "Sorun bildir"i açar.
+    $("sorun").addEventListener("click", () => sonuc({ ac: "sorun" }));
     $("kopyala").addEventListener("click", async () => {
       const metin = kopya.map(([b, s]) => [`# ${t(b)}`, ...s.map(([e, d]) => `${e}: ${d}`)].join("\n")).join("\n\n");
       try {

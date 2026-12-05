@@ -109,6 +109,7 @@ pub const ALLOWED_API_PREFIXES: &[&str] = &[
     "/agent/corrections",
     "/agent/preferences",
     "/agent/account",
+    "/agent/feedback",
 ];
 
 /// Yol izinli mi: izinli bir önekle başlar, `..` ve sorgu dışı garip karakter içermez.

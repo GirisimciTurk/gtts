@@ -18,6 +18,7 @@ import {
   Building2,
   LogOut,
   Menu,
+  MessageSquareWarning,
   MonitorSmartphone,
   Palmtree,
   Sun,
@@ -33,6 +34,7 @@ import { can, canAny, type Yetkim } from "./manage";
 import { PermissionsPage, PersonnelPage, TasksPage, UnitsPage } from "./pages/manage";
 import { Avatar, Button, cx, Skeleton } from "./components/ui";
 import { DevicesPage, HealthPage, OfficesPage } from "./pages/admin";
+import { FeedbackDrawer, IssueReportsPage } from "./pages/feedback";
 import { AccessLogPage, MyDayPage, MyWeekPage } from "./pages/me";
 import { AccountPage } from "./pages/account";
 import { ApprovalsPage, LeavePage, PayrollPage, showApprovals } from "./pages/hr";
@@ -90,6 +92,7 @@ const ROUTES: Route[] = [
   { id: "cihazlar", ad: "Cihazlar", icon: <MonitorSmartphone size={16} />, grup: "Sistem", goster: sistem, render: () => <DevicesPage /> },
   { id: "ofisler", ad: "Ofisler", icon: <Building2 size={16} />, grup: "Sistem", goster: sistem, render: () => <OfficesPage /> },
   { id: "saglik", ad: "Sistem sağlığı", icon: <HeartPulse size={16} />, grup: "Sistem", goster: sistem, render: () => <HealthPage /> },
+  { id: "sorunlar", ad: "Sorun bildirimleri", icon: <MessageSquareWarning size={16} />, grup: "Sistem", goster: sistem, render: () => <IssueReportsPage /> },
 ];
 
 function unvan(y: Yetkim | null): string {
@@ -195,6 +198,7 @@ function Shell({ me }: { me: Me }) {
   const [hash, go] = useHash();
   const route = routes.find((r) => r.id === hash) ?? routes[0]!;
   const [menu, setMenu] = useState(false);
+  const [sorun, setSorun] = useState(false);
   const gruplar = ["Ben", "Ekip", "Yönetim", "Sistem"] as const;
 
   const nav = (
@@ -247,6 +251,17 @@ function Shell({ me }: { me: Me }) {
         </div>
       </button>
       <button
+        aria-label="Sorun bildir"
+        title="Sorun bildir"
+        className="grid h-8 w-8 place-items-center rounded-lg text-ink-2 hover:bg-ink/5 hover:text-ink"
+        onClick={() => {
+          setSorun(true);
+          setMenu(false);
+        }}
+      >
+        <MessageSquareWarning size={16} />
+      </button>
+      <button
         aria-label="Çıkış"
         title="Çıkış"
         className="grid h-8 w-8 place-items-center rounded-lg text-ink-2 hover:bg-ink/5 hover:text-ink"
@@ -281,6 +296,7 @@ function Shell({ me }: { me: Me }) {
       )}
 
       <main className="mx-auto w-full max-w-6xl px-4 py-8 sm:px-8">{yetkiState.loading && !yetkiState.data ? <Skeleton className="h-40 w-full" /> : route.render(me, yetki)}</main>
+      <FeedbackDrawer open={sorun} onClose={() => setSorun(false)} sayfa={route.ad} />
     </div>
   );
 }

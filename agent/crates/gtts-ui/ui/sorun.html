@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<title>Sorun bildir</title>
+<link rel="stylesheet" href="ortak.css">
+</head>
+<body>
+  <h1>Sorun bildir</h1>
+  <p class="alt">Ne oldu, ne bekliyordun? Bildirimin sistem yöneticisine gider.</p>
+  <textarea id="aciklama" rows="8" maxlength="4000" placeholder="Örneğin: Sabah oturum açtım ama simge gri kaldı, kayıt yapılmıyor diyor."></textarea>
+  <label class="satir" style="margin-top:8px">
+    <input type="checkbox" id="tanilama" checked>
+    <span>Tanılama bilgisini ekle: GTTS sürümü, işletim sistemi, sunucu bağlantısı ve GTTS'in son uyarıları. Dosya ya da ekran görüntüsü eklenmez.</span>
+  </label>
+  <div class="hata" id="hata"></div>
+  <p class="alt" id="tamam" hidden>Bildirimin iletildi, teşekkürler. Sistem yöneticisi inceleyecek.</p>
+  <div class="dugmeler">
+    <button id="vazgec">Vazgeç</button>
+    <button class="ana" id="gonder">Gönder</button>
+  </div>
+  <script type="module">
+    import { api, kapat, t } from "./ortak.js";
+
+    const $ = (id) => document.getElementById(id);
+    $("vazgec").addEventListener("click", kapat);
+    $("aciklama").focus();
+    $("gonder").addEventListener("click", async () => {
+      const aciklama = $("aciklama").value.trim();
+      if (aciklama.length < 3) {
+        $("hata").textContent = t("Sorunu birkaç kelimeyle yaz.");
+        return;
+      }
+      $("hata").textContent = "";
+      $("gonder").disabled = true;
+      // Tanılama bilgisini ajan ekler (sürüm, işletim sistemi, bağlantı, son uyarılar); pencere yalnızca
+      // ekran boyutunu ve dili verir.
+      const r = await api("POST", "/agent/feedback", {
+        aciklama,
+        tanilama_ekle: $("tanilama").checked,
+        tanilama: { ekran: `${screen.width}x${screen.height}`, dil: navigator.language },
+      });
+      if (r.durum === 201) {
+        $("tamam").hidden = false;
+        $("aciklama").disabled = true;
+        $("tanilama").disabled = true;
+        $("gonder").hidden = true;
+        $("vazgec").textContent = t("Kapat");
+        setTimeout(kapat, 4000);
+      } else {
+        $("hata").textContent = r.govde?.hata ?? t("Gönderilemedi; bağlantını kontrol edip yeniden dene.");
+        $("gonder").disabled = false;
+      }
+    });
+  </script>
+</body>
+</html>

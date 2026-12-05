@@ -226,6 +226,7 @@ fn panel_command(ac: &str) -> Option<TrayCommand> {
         "saha" => TrayCommand::FieldDay,
         "izin" => TrayCommand::OpenWindow("izin"),
         "hesap" => TrayCommand::OpenWindow("hesap"),
+        "sorun" => TrayCommand::OpenWindow("sorun"),
         _ => return None,
     })
 }
@@ -459,7 +460,16 @@ async fn main() {
                     }
                 });
             }
-            TrayCommand::OpenWindow(name) => open_window(name, None),
+            // Pencere başka bir pencereyi isteyebilir (Hesabım → Sorun bildir).
+            TrayCommand::OpenWindow(name) => {
+                let tx = cmd_tx.clone();
+                tokio::spawn(async move {
+                    let Some((_, Some(sonuc))) = run_window(name, None).await else { return };
+                    if let Some(c) = sonuc["ac"].as_str().and_then(panel_command) {
+                        let _ = tx.send(c);
+                    }
+                });
+            }
             TrayCommand::Plan => open_plan("bugun".into()),
             TrayCommand::Report => open_window("rapor", Some(serde_json::json!({ "tarih": "bugun" }))),
             TrayCommand::FieldDay => open_window("saha", None),
@@ -510,5 +520,6 @@ mod tests {
         assert!(panel_command("hakkinda").is_none());
         assert!(matches!(panel_command("izin"), Some(TrayCommand::OpenWindow("izin"))));
         assert!(matches!(panel_command("hesap"), Some(TrayCommand::OpenWindow("hesap"))));
+        assert!(matches!(panel_command("sorun"), Some(TrayCommand::OpenWindow("sorun"))));
     }
 }

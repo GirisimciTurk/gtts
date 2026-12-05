@@ -33,6 +33,13 @@ export const EN: Record<string, string> = {
   "Yalnızca ECDSA P-256 anahtarları kabul edilir": "Only ECDSA P-256 keys are accepted",
   "Bu işlem için sistem yöneticisi rolü gerekli": "This action requires the system administrator role",
 
+  // Sorun bildirimleri
+  "Tanılama bilgisi çok büyük": "The diagnostic information is too large",
+  "Bugün çok sayıda sorun bildirdiniz; yarın yeniden deneyin ya da yöneticinize yazın":
+    "You have reported many problems today; try again tomorrow or contact your manager",
+  "Bildirim bulunamadı": "Report not found",
+  "Bildirim zaten kapalı": "The report is already closed",
+
   // Genel
   "Geçersiz istek": "Invalid request",
   "Sunucu hatası": "Server error",

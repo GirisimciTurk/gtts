@@ -178,6 +178,15 @@ impl ksni::Tray for GttsTray {
             }
             .into(),
             StandardItem {
+                label: tr("Sorun bildir…").into(),
+                enabled: connected,
+                activate: Box::new(|t: &mut Self| {
+                    let _ = t.cmd.send(TrayCommand::OpenWindow("sorun"));
+                }),
+                ..Default::default()
+            }
+            .into(),
+            StandardItem {
                 label: tr("GTTS hakkında").into(),
                 activate: Box::new(|t: &mut Self| {
                     let _ = t.cmd.send(TrayCommand::OpenWindow("hakkinda"));

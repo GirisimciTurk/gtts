@@ -345,6 +345,7 @@ export const EN = {
   // Hesabım
   "Hesabım": "My account",
   "GTTS — Hesabım": "GTTS — My account",
+  "GTTS — Sorun bildir": "GTTS — Report a problem",
   "Bu bilgisayar kimin adına kayıt yapıyor, hangi ağdasınız. Destek isterken \"Bilgileri kopyala\" ile hepsini iletebilirsiniz.":
     "Whose account this computer records for and which network you are on. When asking for support, use \"Copy details\" to send all of it.",
   "Hesap": "Account",
@@ -384,6 +385,14 @@ export const EN = {
   "son bağlantı {z}": "last connected {z}",
   "hiç bağlanmadı": "never connected",
   "Bilgileri kopyala": "Copy details",
+  "Sorun bildir": "Report a problem",
+  "Ne oldu, ne bekliyordun? Bildirimin sistem yöneticisine gider.": "What happened, and what did you expect? Your report goes to the system administrator.",
+  "Örneğin: Sabah oturum açtım ama simge gri kaldı, kayıt yapılmıyor diyor.": "For example: I signed in this morning but the icon stayed grey and says nothing is being recorded.",
+  "Tanılama bilgisini ekle: GTTS sürümü, işletim sistemi, sunucu bağlantısı ve GTTS'in son uyarıları. Dosya ya da ekran görüntüsü eklenmez.": "Include diagnostics: GTTS version, operating system, server connection and GTTS's recent warnings. No files or screenshots are attached.",
+  "Bildirimin iletildi, teşekkürler. Sistem yöneticisi inceleyecek.": "Your report was sent, thank you. The system administrator will look into it.",
+  "Sorunu birkaç kelimeyle yaz.": "Describe the problem in a few words.",
+  "Gönderilemedi; bağlantını kontrol edip yeniden dene.": "Could not send; check your connection and try again.",
+  "Gönder": "Send",
   "Kopyalandı": "Copied",
 
   // Ekler (ortak)

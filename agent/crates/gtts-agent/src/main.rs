@@ -12,6 +12,7 @@ mod ipc_server;
 mod keystore;
 mod oauth;
 mod platform;
+mod recent;
 mod register;
 mod sender;
 mod update;
@@ -69,10 +70,13 @@ fn main() -> anyhow::Result<()> {
 }
 
 fn init_logging(file: Option<&std::path::Path>) {
+    use tracing_subscriber::prelude::*;
     let filter = tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into());
+    // Son uyarılar "Sorun bildir"in tanılama bilgisi için bellekte de tutulur.
+    let registry = tracing_subscriber::registry().with(filter).with(recent::RecentWarnings);
     match file.and_then(|p| std::fs::OpenOptions::new().create(true).append(true).open(p).ok()) {
-        Some(f) => tracing_subscriber::fmt().with_env_filter(filter).with_ansi(false).with_writer(Mutex::new(f)).init(),
-        None => tracing_subscriber::fmt().with_env_filter(filter).init(),
+        Some(f) => registry.with(tracing_subscriber::fmt::layer().with_ansi(false).with_writer(Mutex::new(f))).init(),
+        None => registry.with(tracing_subscriber::fmt::layer()).init(),
     }
 }
 
