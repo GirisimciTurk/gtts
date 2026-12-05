@@ -121,6 +121,13 @@ sabitlidir; Dependabot haftada bir güncelleme PR'ı açar (`.github/dependabot.
 bilinen açıklar "Güvenlik taraması" iş akışında (`cargo audit`, `pnpm audit`) her push'ta ve haftada
 bir denetlenir.
 
+Gece uçtan uca testi (`.github/workflows/gece.yml`, İstanbul saatiyle 02:00; elle de başlatılır): main'in
+kaynağıyla bütün yığını kurar (alan adı `localhost`, Caddy'nin yerel CA'sı, deneme CRM'i), gerçek ajanı
+cihaz girişiyle kaydeder (kod betikle onaylanır), tepsi kanalından hesap bilgisi, tanılamalı sorun
+bildirimi ve bir ek gönderir; panelden cihaz sürümünü, bildirimleri, sistem sağlığını ve "Verilerimi
+indir"i denetler, yedeği bir kez alıp ofis anahtarıyla açar. Başarısız olursa GitHub e-posta gönderir.
+Yerelde (80 ve 443 boşken): `cargo build --release -p gtts-agent` ve `deploy/e2e/uctan-uca.sh`.
+
 CI'dan kurulum (`.github/workflows/kurulum.yml`): main'de CI başarıyla bitince deneme ortamına kurar ve o
 derlemenin Windows ajanını depoya koyar. Kurulum için ayrı bir ssh anahtarı üretilip sunucuya eklenir,
 gizli yarısı GitHub'a konur:

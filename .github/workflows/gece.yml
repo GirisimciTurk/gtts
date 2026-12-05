@@ -1,0 +1,36 @@
+# Gece uçtan uca testi (deploy/e2e/uctan-uca.sh): kurulumun bütün parçaları birlikte. Gerçek compose
+# yığını (Postgres, Zaman Servisi, Caddy mTLS, RustFS, ClamAV, deneme CRM'i), gerçek ajan (cihaz girişi,
+# sertifika, tepsi kanalı), panel uçları ve şifreli yedek. Her gece İstanbul saatiyle 02:00'de main'de
+# koşar; başarısız olursa GitHub depo sahibine e-posta gönderir.
+name: Gece uçtan uca testi
+
+on:
+  schedule:
+    - cron: "0 23 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gece
+  cancel-in-progress: false
+
+jobs:
+  uctan-uca:
+    name: Kurulum uçtan uca
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - name: age (yedeğin açılması)
+        run: sudo apt-get update && sudo apt-get install -y age
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: agent
+      - run: cargo build --release -p gtts-agent
+        working-directory: agent
+      - run: deploy/e2e/uctan-uca.sh
+        env:
+          GTTS_AGENT_BIN: agent/target/release/gtts-agent
