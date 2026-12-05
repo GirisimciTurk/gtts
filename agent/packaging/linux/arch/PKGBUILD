@@ -21,5 +21,7 @@ package() {
     install -Dm644 "$linux/gtts-agent.service" "$pkgdir/usr/lib/systemd/system/gtts-agent.service"
     install -Dm644 "$linux/gtts-tray.service" "$pkgdir/usr/lib/systemd/user/gtts-tray.service"
     install -Dm644 "$linux/gtts-tray-autostart.desktop" "$pkgdir/etc/xdg/autostart/gtts-tray.desktop"
+    install -Dm644 "$linux/gtts.desktop" "$pkgdir/usr/share/applications/gtts.desktop"
+    install -Dm644 "$linux/gtts.svg" "$pkgdir/usr/share/icons/hicolor/scalable/apps/gtts.svg"
     install -Dm644 "$linux/agent.env.example" "$pkgdir/etc/gtts-agent/agent.env"
 }

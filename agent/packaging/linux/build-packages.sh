@@ -34,6 +34,8 @@ install -Dm755 "$bin/gtts-ui" "$root/usr/bin/gtts-ui"
 install -Dm644 "$here/gtts-agent.service" "$root/usr/lib/systemd/system/gtts-agent.service"
 install -Dm644 "$here/gtts-tray.service" "$root/usr/lib/systemd/user/gtts-tray.service"
 install -Dm644 "$here/gtts-tray-autostart.desktop" "$root/etc/xdg/autostart/gtts-tray.desktop"
+install -Dm644 "$here/gtts.desktop" "$root/usr/share/applications/gtts.desktop"
+install -Dm644 "$here/gtts.svg" "$root/usr/share/icons/hicolor/scalable/apps/gtts.svg"
 install -Dm644 "$here/agent.env.example" "$root/etc/gtts-agent/agent.env"
 
 ctrl="$stage/control"
@@ -75,7 +77,8 @@ if command -v makepkg >/dev/null; then
     build="$(mktemp -d)"
     cp "$here/arch/PKGBUILD" "$here/arch/gtts-agent.install" "$build/"
     mkdir -p "$build/linux-dosyalari"
-    cp "$here/gtts-agent.service" "$here/gtts-tray.service" "$here/gtts-tray-autostart.desktop" "$here/agent.env.example" "$build/linux-dosyalari/"
+    cp "$here/gtts-agent.service" "$here/gtts-tray.service" "$here/gtts-tray-autostart.desktop" "$here/gtts.desktop" "$here/gtts.svg" \
+        "$here/agent.env.example" "$build/linux-dosyalari/"
     sed -i "s/^pkgver=.*/pkgver=$version/; s|local linux=\"\$startdir/..\"|local linux=\"\$startdir/linux-dosyalari\"|" "$build/PKGBUILD"
     (cd "$build" && GTTS_BIN="$bin" PKGDEST="$out" makepkg -f --nodeps >/dev/null)
     rm -rf "$build"

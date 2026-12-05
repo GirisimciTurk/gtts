@@ -3,7 +3,7 @@
 #   assets/simgeler.sh
 # Kaynaklar: assets/logo.jpeg (tam logo), assets/isaret.svg (işaret, saydam),
 # assets/simge.svg (koyu zeminli uygulama simgesi), assets/isaret-tepsi*.svg (tepsi için kalın çizgili işaret).
-# Çıktılar: ajan pencereleri ve tepsisi, deneme paneli (tools/deneme-panel/src/assets).
+# Çıktılar: ajan pencereleri ve tepsisi, Linux paketi, deneme paneli (tools/deneme-panel/src/assets).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 ui=agent/crates/gtts-ui
@@ -18,6 +18,9 @@ svg assets/simge.svg 512 600 "$ui/icons/icon.png"
 magick -background none -density 600 assets/simge.svg -define icon:auto-resize=256,64,48,32,24,16 "$ui/icons/icon.ico"
 svg assets/isaret-tepsi.svg 64 300 "$ui/icons/tray.png"
 svg assets/isaret-tepsi-gri.svg 64 300 "$ui/icons/tray-gri.png"
+
+# Linux paketinde uygulama menüsü simgesi (/usr/share/icons/hicolor/scalable/apps/gtts.svg).
+cp assets/simge.svg agent/packaging/linux/gtts.svg
 
 # Pencerelerde: başlıktaki işaret ve "Hakkında"daki tam logo.
 cp assets/isaret.svg "$ui/ui/isaret.svg"
