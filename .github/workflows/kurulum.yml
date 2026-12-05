@@ -1,6 +1,7 @@
 # Deneme ortamına kurulum: main'de CI başarıyla bitince Zaman Servisi deploy/kur.sh ile kurulur (sağlıksız
-# açılırsa önceki sürüme döner), sonra o çalışmanın Windows ajanı paket deposuna konur (ajanlar kendini
-# günceller). Elle de çalıştırılabilir.
+# açılırsa önceki sürüme döner; commit zaten kuruluysa dokunulmaz), sonra çalışmada Windows paketi
+# derlendiyse (gece ya da elle; push'ta derlenmez) paket deposuna konur (ajanlar kendini günceller).
+# Elle de çalıştırılabilir: main'in son commit'i ve Windows paketi olan son başarılı çalışma.
 #
 # Gerekenler (Settings → Secrets and variables → Actions; README → Kurulum):
 #   gizli     GTTS_DEPLOY_SSH_KEY       sunucuya kurulum için ssh gizli anahtarı (yalnızca bu iş için)
@@ -28,7 +29,7 @@ concurrency:
 jobs:
   kur:
     name: Zaman Servisi ve Windows ajanı
-    if: github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
+    if: github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event != 'pull_request')
     runs-on: ubuntu-latest
     env:
       GTTS_SUNUCU: ${{ vars.GTTS_DEPLOY_HOST }}
@@ -62,4 +63,10 @@ jobs:
         run: deploy/kur.sh --ci-beklemeden "$COMMIT"
       - name: Windows ajanı (paket deposu)
         if: steps.anahtar.outputs.var == '1'
-        run: deploy/depo-yayinla.sh --deneme ${CALISMA:+-r "$CALISMA"} "$GTTS_SUNUCU:/opt/gtts/deploy/depo"
+        run: |
+          if [ -n "$CALISMA" ] && ! gh api "repos/$GITHUB_REPOSITORY/actions/runs/$CALISMA/artifacts" --jq '.artifacts[].name' \
+              | grep -qx gtts-agent-msi-deneme-ortami; then
+            echo "Bu çalışmada Windows paketi derlenmedi (yalnızca gece ve elle): depo değişmedi"
+            exit 0
+          fi
+          deploy/depo-yayinla.sh --deneme ${CALISMA:+-r "$CALISMA"} "$GTTS_SUNUCU:/opt/gtts/deploy/depo"

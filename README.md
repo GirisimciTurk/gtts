@@ -128,8 +128,8 @@ bildirimi ve bir ek gönderir; panelden cihaz sürümünü, bildirimleri, sistem
 indir"i denetler, yedeği bir kez alıp ofis anahtarıyla açar. Başarısız olursa GitHub e-posta gönderir.
 Yerelde (80 ve 443 boşken): `cargo build --release -p gtts-agent` ve `deploy/e2e/uctan-uca.sh`.
 
-CI'dan kurulum (`.github/workflows/kurulum.yml`): main'de CI başarıyla bitince deneme ortamına kurar ve o
-derlemenin Windows ajanını depoya koyar. Kurulum için ayrı bir ssh anahtarı üretilip sunucuya eklenir,
+CI'dan kurulum (`.github/workflows/kurulum.yml`): main'de CI başarıyla bitince deneme ortamına kurar; o
+çalışmada Windows paketi derlendiyse (aşağıda, "Windows derlemesi") onu da depoya koyar. Kurulum için ayrı bir ssh anahtarı üretilip sunucuya eklenir,
 gizli yarısı GitHub'a konur:
 
 ```sh
@@ -515,8 +515,16 @@ kurar. Kurulum servisi durdurup yeniden başlatır, ayarlar (sunucu adresi, sahi
 kurulum aynı sürüm için 6 saat sonra yeniden denenir; günlük `C:\ProgramData\GTTS\guncelleme\`.
 Elle: `gtts-agent install-update <dosya.msi>` (yönetici).
 
-Yeni sürümü yayınlamak (CI çıktısını indirir, özeti doğrular, sunucuya koyar; `surum.json` en son
-yazılır):
+Windows derlemesi (ajan testleri ve MSI) push'ta yapılmaz: özel depoda Windows dakikaları iki kat
+sayılır ve MSI işi ~20 dakika sürer. CI her gece İstanbul saatiyle 01:00'de, son 25 saatte `agent/` ya da
+CI değiştiyse Windows paketini derler; hemen gerekirse elle başlatılır (Windows ve macOS dahil):
+
+```sh
+gh workflow run ci.yml --ref main
+```
+
+Yeni sürümü yayınlamak (Windows paketi olan son başarılı çalışmanın çıktısını indirir, özeti doğrular,
+sunucuya koyar; `surum.json` en son yazılır):
 
 ```sh
 deploy/depo-yayinla.sh root@<sunucu>:/opt/gtts/deploy/depo             # şirket imzalı paket
@@ -526,7 +534,7 @@ deploy/depo-yayinla.sh --deneme root@<sunucu>:/opt/gtts/deploy/depo    # deneme 
 
 ## Hazır paketler (GitHub sürümü)
 
-main'e her push'ta, CI'daki bütün derleme ve kurulum denemeleri geçince `son-surum` sürümü (GitHub
+Windows paketi derlenen her CI çalışmasında (gece ya da elle), bütün derleme ve kurulum denemeleri geçince `son-surum` sürümü (GitHub
 Release) o commit'e taşınır ve dosyaları sabit adlarla yenilenir; bağlantılar hep son derlemeyi verir
 (depo özel olduğu için GitHub'da oturum açık olmalı):
 

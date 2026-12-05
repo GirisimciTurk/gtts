@@ -6,7 +6,8 @@
 #
 #   deploy/depo-yayinla.sh [-r ÇALIŞMA_NO] [--deneme] HEDEF
 #     HEDEF       depo klasörü: yerel yol ya da kullanici@sunucu:/opt/gtts/deploy/depo
-#     -r          CI çalışması (varsayılan: main'deki son başarılı çalışma)
+#     -r          CI çalışması (varsayılan: main'de Windows paketi derlenmiş son başarılı çalışma; paket
+#                 yalnızca gece ve elle çalışmada derlenir)
 #     --deneme    deneme ortamının adresleri gömülü MSI'ı (gtts-agent-msi-deneme-ortami); yoksa şirket
 #                 sertifikasıyla imzalı paket (gtts-agent-msi; GTTS_WINDOWS_SIGN_PFX gizi gerekir)
 #   GTTS_SSH="ssh -i ~/.ssh/anahtar" ile ssh komutu değiştirilir.
@@ -25,8 +26,13 @@ hedef="${1:?HEDEF verilmeli (README → Ajan güncellemesi)}"
 ssh_cmd="${GTTS_SSH:-ssh}"
 
 if [ -z "$run" ]; then
-    run="$(gh run list --branch main --workflow CI --status success --limit 1 --json databaseId --jq '.[0].databaseId')"
-    [ -n "$run" ] || { echo "main'de başarılı CI çalışması yok" >&2; exit 1; }
+    for r in $(gh run list --branch main --workflow CI --status success --limit 40 --json databaseId --jq '.[].databaseId'); do
+        if gh api "repos/{owner}/{repo}/actions/runs/$r/artifacts" --jq '.artifacts[] | select(.expired | not) | .name' | grep -qx "$artifact"; then
+            run="$r"
+            break
+        fi
+    done
+    [ -n "$run" ] || { echo "main'de $artifact çıktısı olan başarılı CI çalışması yok" >&2; exit 1; }
 fi
 
 tmp="$(mktemp -d)"
