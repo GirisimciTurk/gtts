@@ -98,6 +98,27 @@ pub struct Status {
     /// Mesai dışındayken bir sonraki mesai penceresinin başlangıcı: tepsi o an yeniden açılır.
     #[serde(default)]
     pub sonraki_mesai: Option<DateTime<Utc>>,
+    /// CRM oturumu sona erdi ve ajan yeniden giriş bekliyor: tepsi "Yeniden giriş yap" gösterir ve
+    /// adresi tarayıcıda açar. Kayıtlar bu sırada bilgisayarda birikir, giriş yapılınca gönderilir.
+    #[serde(default)]
+    pub giris: Option<Login>,
+    /// Sunucuya ulaşılıyor ama istekler kabul edilmiyor (ör. token başka bir çalışana ait): kısa açıklama.
+    #[serde(default)]
+    pub sorun: Option<String>,
+    /// Bilgisayar saati sunucudan 2 dakikadan fazla sapmışsa sapma (sn; artı: bilgisayar ileride).
+    #[serde(default)]
+    pub saat_farki_sn: Option<i64>,
+    /// Bilgisayarda gönderilmeyi bekleyen kayıt sayısı.
+    #[serde(default)]
+    pub bekleyen: u64,
+}
+
+/// Bekleyen yeniden giriş: doğrulama adresi (kod ekli), kod ve kodun geçerlilik bitişi.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Login {
+    pub adres: String,
+    pub kod: String,
+    pub bitis: DateTime<Utc>,
 }
 
 /// Tepsinin sistem süreci üzerinden çağırabileceği sunucu yolları (önek eşleşmesi).
@@ -124,7 +145,7 @@ pub const ALLOWED_API_PREFIXES: &[&str] = &[
 
 /// Yol izinli mi: izinli bir önekle başlar, `..` ve sorgu dışı garip karakter içermez.
 pub fn api_path_allowed(method: &str, path: &str) -> bool {
-    matches!(method, "GET" | "POST" | "PUT")
+    matches!(method, "GET" | "POST" | "PUT" | "PATCH")
         && !path.contains("..")
         && path.chars().all(|c| c.is_ascii_alphanumeric() || "/-_?=&.%".contains(c))
         && ALLOWED_API_PREFIXES.iter().any(|p| path.starts_with(p))
@@ -156,6 +177,18 @@ mod tests {
     }
 
     #[test]
+    fn eski_ajanin_durumu_okunur() {
+        // Yeni alanlar eklenmeden önceki ajanın durum mesajı: varsayılanlarla okunur.
+        let m: Message = serde_json::from_str(
+            r#"{"tur":"DURUM","surum":2,"device_id":"00000000-0000-0000-0000-000000000000","sahiplik":"SIRKET",
+                "toplaniyor":true,"bosta_esigi_sn":300,"sunucuya_bagli":true}"#,
+        )
+        .unwrap();
+        let Message::Durum(s) = m else { panic!("durum bekleniyordu") };
+        assert_eq!((s.giris, s.sorun, s.saat_farki_sn, s.bekleyen), (None, None, None, 0));
+    }
+
+    #[test]
     fn yalnizca_izinli_yollar() {
         assert!(api_path_allowed("POST", "/agent/classify"));
         assert!(api_path_allowed("GET", "/agent/day/2026-12-01/report"));
@@ -172,6 +205,7 @@ mod tests {
         assert!(!api_path_allowed("POST", "/agent/events"));
         assert!(!api_path_allowed("GET", "/me/day/2026-12-01"));
         assert!(!api_path_allowed("GET", "/agent/day/../../me/week"));
+        assert!(api_path_allowed("PATCH", "/agent/tasks/0b8e7c1e-3f5a-4a7e-9a0e-0d6f2a1b2c3d"));
         assert!(!api_path_allowed("DELETE", "/agent/tasks"));
     }
 }

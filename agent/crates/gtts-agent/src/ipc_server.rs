@@ -68,6 +68,10 @@ impl IpcState {
             sunucuya_bagli: self.sender.is_connected(),
             mesaide,
             sonraki_mesai,
+            giris: None,
+            sorun: None,
+            saat_farki_sn: None,
+            bekleyen: 0,
         }
     }
 
@@ -398,6 +402,10 @@ mod tests {
             sunucuya_bagli: false,
             mesaide: false,
             sonraki_mesai: None,
+            giris: None,
+            sorun: None,
+            saat_farki_sn: None,
+            bekleyen: 0,
         }
     }
 

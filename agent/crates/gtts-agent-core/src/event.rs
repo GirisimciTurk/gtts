@@ -94,6 +94,16 @@ pub struct EventsResponse {
     /// Eski sunucularda yok.
     #[serde(default)]
     pub pencereler: Vec<WindowPrompt>,
+    /// Sunucunun geçersiz bulup almadığı olaylar (geri kalanlar kaydedildi). Eski sunucularda yok.
+    #[serde(default)]
+    pub atlanan: Vec<SkippedEvent>,
+}
+
+/// `POST /agent/events` yanıtında alınmayan bir olay ve nedeni.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct SkippedEvent {
+    pub event_uuid: Option<Uuid>,
+    pub neden: String,
 }
 
 #[cfg(test)]
