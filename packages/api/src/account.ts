@@ -45,3 +45,22 @@ export const AccountResponse = z.object({
   bu_cihaz: z.uuid().nullable(),
 });
 export type AccountResponse = z.infer<typeof AccountResponse>;
+
+/**
+ * GET /me/export — "Verilerimi indir" (KVKK m.11). Kişinin özne olduğu bütün kayıtlar; satırlar veritabanındaki
+ * hâliyle (sütun adları Türkçe). Başkaları hakkındaki işlemler ve teknik sütunlar (anahtar, parmak izi) yoktur.
+ */
+export const PersonalDataExport = z.object({
+  bicim: z.literal("gtts-kisisel-veri/1"),
+  olusturma: Timestamp,
+  aciklama: z.string(),
+  kisi: z.record(z.string(), z.unknown()),
+  bolumler: z.array(
+    z.object({
+      ad: z.string(),
+      aciklama: z.string(),
+      satirlar: z.array(z.record(z.string(), z.unknown())),
+    }),
+  ),
+});
+export type PersonalDataExport = z.infer<typeof PersonalDataExport>;

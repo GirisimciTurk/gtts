@@ -14,6 +14,7 @@ import {
   MyDayResponse,
   MyWeekQuery,
   MyWeekResponse,
+  PersonalDataExport,
   type CorrectionChange,
   type DaySummary,
   type TimelineEntry,
@@ -21,6 +22,8 @@ import {
 import { queryRows, withViewer, type Db } from "../db/client.js";
 import { requireUser, type UserAuthOptions } from "../auth/user-token.js";
 import { accountOf, requestIp } from "../account.js";
+import { personalData } from "../personal-data.js";
+import { audit } from "../audit.js";
 import type { DayTotals, TimeEntry } from "../compute/day.js";
 import { computeEmployeeDay, loadEmployee, type EmployeeRow } from "../compute/recompute.js";
 import { addDays, businessDayOf, businessDayWindow, isoWeekday } from "../compute/tz.js";
@@ -307,6 +310,31 @@ export const meRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPluginAsy
         },
       },
       async (req) => accountOf(db, req.authUser!.employeeId, { buCihaz: null, ip: requestIp(req) }),
+    );
+
+    app.get(
+      "/me/export",
+      {
+        schema: {
+          tags: ["benim günüm"],
+          summary: "Verilerimi indir (KVKK m.11)",
+          description:
+            "GTTS'in isteyen kişi hakkında tuttuğu bütün kayıtlar tek JSON dosyasında (indirme olarak). Başkaları " +
+            "hakkında yaptığı işlemler ve teknik sütunlar yoktur. Her indirme denetim kaydına yazılır.",
+          security: [{ crmKullanici: [] }],
+          response: { 200: PersonalDataExport, 401: ErrorResponse, 403: ErrorResponse, 503: ErrorResponse },
+        },
+      },
+      async (req, reply) => {
+        const user = req.authUser!;
+        const now = new Date();
+        const veri = await personalData(db, user.employeeId, now);
+        const satir = veri.bolumler.reduce((n, b) => n + b.satirlar.length, 0);
+        await audit(db, user.employeeId, "KISISEL_VERI_INDIRME", `employee:${user.employeeId}`, { satir });
+        const kim = String(veri.kisi.crm_personel_id ?? "kisi").replace(/[^A-Za-z0-9_-]/g, "_");
+        reply.header("content-disposition", `attachment; filename="gtts-verilerim-${kim}-${now.toISOString().slice(0, 10)}.json"`);
+        return veri;
+      },
     );
 
     app.get(

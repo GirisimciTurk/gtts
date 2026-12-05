@@ -1,8 +1,8 @@
 import type { AccountResponse as AccountSchema } from "@gtts/api";
 import type { z } from "zod";
-import { Copy, Laptop, Monitor } from "lucide-react";
+import { Copy, Download, Laptop, Monitor } from "lucide-react";
 import { useState, type ReactNode } from "react";
-import { useApi } from "../api";
+import { download, useApi } from "../api";
 import { Async, Badge, Button, Card, Empty, PageHeader, RefreshButton, Skeleton } from "../components/ui";
 import { zamanDamgasi } from "../format";
 
@@ -146,9 +146,41 @@ export function AccountPage() {
                 </ul>
               )}
             </Card>
+            <Verilerim />
           </div>
         )}
       </Async>
     </>
+  );
+}
+
+/** KVKK m.11: GTTS'in kişi hakkında tuttuğu bütün kayıtlar tek dosyada. */
+function Verilerim() {
+  const [durum, setDurum] = useState<"bos" | "iniyor" | "hata">("bos");
+  const [hata, setHata] = useState("");
+  const indir = async () => {
+    setDurum("iniyor");
+    try {
+      await download("me/export", "gtts-verilerim.json");
+      setDurum("bos");
+    } catch (e) {
+      setHata(e instanceof Error ? e.message : String(e));
+      setDurum("hata");
+    }
+  };
+  return (
+    <Card title="Verilerim" className="lg:col-span-2">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="max-w-2xl text-sm text-ink-2">
+          GTTS'in hakkında tuttuğu bütün kayıtlar tek dosyada: olayların, günlük özetlerin, izinlerin, görevlerin,
+          cihazların, bildirimlerin ve verini kimin görüntülediği (KVKK madde 11). Başkaları hakkında yaptığın
+          işlemler o kişilerin verisi olduğu için dosyada yok. Her indirme kayda geçer.
+        </p>
+        <Button onClick={indir} disabled={durum === "iniyor"}>
+          <Download size={15} /> {durum === "iniyor" ? "Hazırlanıyor…" : "Verilerimi indir"}
+        </Button>
+      </div>
+      {durum === "hata" && <p className="mt-2 text-sm text-critical-ink">İndirilemedi: {hata}</p>}
+    </Card>
   );
 }
