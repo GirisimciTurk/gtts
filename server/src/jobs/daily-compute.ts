@@ -196,7 +196,7 @@ export function retryDelayMs(deneme: number): number {
 
 /**
  * İleri tarihli işten çıkarma: ayrılış günü (çalışanın saat dilimiyle iş günü) bitince kişi pasifleşir;
- * ekip üyeliği ayrılış tarihinde kapanır, ofis müdürlüğü ve vekaletleri biter. Denetim kaydına çıkışı
+ * ekip üyeliği ayrılış tarihinde kapanır, birim yöneticiliği, ofis müdürlüğü ve vekaletleri biter. Denetim kaydına çıkışı
  * planlayan kişi adına PERSONEL_CIKAR yazılır. Pasifleşen kişi sayısını döndürür.
  */
 export async function applyPlannedExits(db: Db, now: Date): Promise<number> {
@@ -212,6 +212,10 @@ export async function applyPlannedExits(db: Db, now: Date): Promise<number> {
       FROM biten b WHERE m.employee_id = b.id AND m.bitis IS NULL
     ), ofis AS (
       UPDATE offices o SET mudur_id = NULL FROM biten b WHERE o.mudur_id = b.id
+    ), birim AS (
+      -- Panel, çıkışı planlanmış kişiyi yönetici yaptırmaz; CRM eşitlemesi yaptırabilir. Ayrılan kişi onay
+      -- zincirini tıkamasın: yöneticisiz birimin onayları ve bildirimleri üst birimin yöneticisine gider.
+      UPDATE org_units u SET yonetici_id = NULL FROM biten b WHERE u.yonetici_id = b.id
     ), vekalet AS (
       UPDATE delegations d SET iptal_zamani = ${n}::timestamptz FROM biten b
       WHERE (d.veren_id = b.id OR d.vekil_id = b.id) AND d.iptal_zamani IS NULL AND d.bitis > ${n}::timestamptz

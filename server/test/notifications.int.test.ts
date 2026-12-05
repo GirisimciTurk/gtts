@@ -169,7 +169,10 @@ describe.skipIf(!url)("anlık bildirimler", () => {
     await call("lider", "POST", "/notifications/read", { idler: [yeni[0].id] });
 
     const sonraki = (await get(`?sonra=${imlec}`)).json();
-    expect(sonraki.bildirimler).toEqual([{ id: yeni[1].id, tur: "ISTISNA", baslik: "Geç gelme: Ayse", govde: "Beklenen 09:00; henüz gelmedi" }]);
+    // Bağlantı da gelir: tepsi bildirime tıklanınca ana pencereyi ilgili sekmede açar.
+    const baglanti = (await pool.query(`SELECT baglanti FROM notifications WHERE id = $1`, [yeni[1].id])).rows[0].baglanti;
+    expect(Object.keys(baglanti).length).toBeGreaterThan(0);
+    expect(sonraki.bildirimler).toEqual([{ id: yeni[1].id, tur: "ISTISNA", baslik: "Geç gelme: Ayse", govde: "Beklenen 09:00; henüz gelmedi", baglanti }]);
     expect(sonraki.imlec).toBeGreaterThan(imlec);
     expect((await get(`?sonra=${sonraki.imlec}`)).json().bildirimler).toEqual([]);
   });

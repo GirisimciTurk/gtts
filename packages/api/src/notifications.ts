@@ -69,6 +69,11 @@ export const AgentNotification = z.object({
   tur: NotificationType,
   baslik: z.string(),
   govde: z.string(),
+  /**
+   * Bildirimin açtığı ekran ve parametreleri (bkz. Notification.baglanti); bağlantısız bildirimde null.
+   * Tepsi, bildirime tıklanınca ana pencereyi buna göre ilgili sekmede açar.
+   */
+  baglanti: z.record(z.string(), z.unknown()).nullable(),
 });
 
 export const AgentNotificationsResponse = z.object({

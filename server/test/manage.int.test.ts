@@ -374,8 +374,15 @@ describe.skipIf(!url)("Yönetim: personel, birimler, yetkiler", () => {
     // Günlük iş: ayrılış günü (05:00 sınırıyla) bitmeden dokunmaz, bitince pasifleştirir; yapan planlayandır.
     expect((await call("gm", "POST", `/manage/employees/${id.satisci}/terminate`, { ayrilis: ileri, gerekce: "İstifa" })).statusCode).toBe(200);
     const db = createDb(pool);
+    // CRM eşitlemesi çıkışı planlanmış kişiyi birim yöneticisi yapmış olabilir: ayrılınca birim yöneticisiz kalır.
+    const birimYoneticisi = async () => (await pool.query(`SELECT yonetici_id FROM org_units WHERE id = $1`, [birim.satis])).rows[0].yonetici_id;
+    const eskiYonetici = await birimYoneticisi();
+    await pool.query(`UPDATE org_units SET yonetici_id = $1 WHERE id = $2`, [id.satisci, birim.satis]);
     expect(await applyPlannedExits(db, zonedToUtc(addDays(ileri, 1), "04:59", tz))).toBe(0);
+    expect(await birimYoneticisi()).toBe(id.satisci);
     expect(await applyPlannedExits(db, zonedToUtc(addDays(ileri, 1), "05:01", tz))).toBe(1);
+    expect(await birimYoneticisi()).toBeNull();
+    await pool.query(`UPDATE org_units SET yonetici_id = $1 WHERE id = $2`, [eskiYonetici, birim.satis]);
     expect(await applyPlannedExits(db, zonedToUtc(addDays(ileri, 1), "06:00", tz))).toBe(0);
     const ayrilan = (await call("gm", "GET", "/manage/employees?durum=ayrilan")).json().personel.find((p: { id: string }) => p.id === id.satisci);
     expect(ayrilan).toMatchObject({ aktif: false, ayrilis: ileri, birim: null });

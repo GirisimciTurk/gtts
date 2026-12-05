@@ -140,9 +140,11 @@ export const agentNotificationRoutes = (db: Db, auth: AgentAuthOptions | null): 
         );
         const enSon = Number(son?.sira ?? 0);
         if (sonra === undefined) return { bildirimler: [], imlec: enSon };
-        const rows = await queryRows<{ id: string; tur: "ISTISNA" | "TATIL_TAKVIMI"; baslik: string; govde: string; sira: string }>(
+        const rows = await queryRows<{
+          id: string; tur: "ISTISNA" | "TATIL_TAKVIMI"; baslik: string; govde: string; baglanti: Record<string, unknown> | null; sira: string;
+        }>(
           db,
-          sql`SELECT id, tur, baslik, govde, sira::text FROM notifications
+          sql`SELECT id, tur, baslik, govde, baglanti, sira::text FROM notifications
               WHERE alici_id = ${me} AND sira > ${sonra} AND okundu IS NULL
                 AND olusturma > now() - make_interval(hours => ${AGENT_WINDOW_HOURS})
               ORDER BY sira LIMIT ${AGENT_LIMIT}`,
@@ -151,7 +153,11 @@ export const agentNotificationRoutes = (db: Db, auth: AgentAuthOptions | null): 
         // listeden önce okunur: arada eklenen bildirim listeye girer ya da imlecin ötesinde kalır, kaybolmaz.
         const sonGosterilen = rows.length > 0 ? Number(rows[rows.length - 1]!.sira) : 0;
         const imlec = rows.length === AGENT_LIMIT ? sonGosterilen : Math.max(enSon, sonra, sonGosterilen);
-        return { bildirimler: rows.map(({ sira: _s, ...r }) => r), imlec };
+        const bildirimler = rows.map(({ sira: _s, baglanti, ...r }) => ({
+          ...r,
+          baglanti: baglanti && Object.keys(baglanti).length > 0 ? baglanti : null,
+        }));
+        return { bildirimler, imlec };
       },
     );
 
