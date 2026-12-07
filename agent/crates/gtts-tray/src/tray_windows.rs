@@ -41,7 +41,7 @@ use windows_sys::Win32::{
         },
         WindowsAndMessaging::{
             AllowSetForegroundWindow, CreateWindowExW, DefWindowProcW, DispatchMessageW, GetMessageW, IDI_INFORMATION, KillTimer, LoadIconW, MSG,
-            PM_NOREMOVE, PeekMessageW, PostThreadMessageW, RegisterClassExW, SW_SHOWNORMAL, SetTimer, TranslateMessage, WM_APP, WM_TIMER,
+            PM_NOREMOVE, PeekMessageW, PostThreadMessageW, RegisterClassExW, SW_SHOWNORMAL, SetTimer, TranslateMessage, WM_APP, WM_HOTKEY, WM_TIMER,
             WNDCLASSEXW,
         },
     },
@@ -71,6 +71,8 @@ const BALLOON_MS: u32 = 4 * 60 * 60 * 1000;
 const BALLOON_ID: u32 = 0x6754;
 /// Balon simgesinin olayları bu iletiyle gizli pencereye gelir.
 const WM_BALLOON: u32 = WM_APP + 1;
+/// Ctrl+Alt+G genel kısayolunun kimliği (RegisterHotKey).
+const KISAYOL_ID: i32 = 1;
 /// Balona tıklandı (pencere işlevinden iş parçacığının döngüsüne).
 const WM_BALLOON_CLICK: u32 = WM_APP + 2;
 /// İpucu alanı 128 UTF-16 birimi (sondaki NUL dahil).
@@ -616,6 +618,15 @@ pub async fn spawn(cmd: mpsc::UnboundedSender<TrayCommand>) -> Option<Tray> {
             let mut state = State { view: View::default(), kayit: None, kayit_beklendi: false, sayfa_acildi: false, hatalar: HashSet::new() };
             // SAFETY: iş parçacığı zamanlayıcısı; WM_TIMER bu iş parçacığının döngüsüne gelir.
             let kayit_timer = unsafe { SetTimer(std::ptr::null_mut(), 0, KAYIT_YOKLAMA_MS, None) };
+            // Ctrl+Alt+G: "Bugünüm" penceresi her yerden açılır. WM_HOTKEY bu iş parçacığının kuyruğuna gelir.
+            // Başka bir uygulama aynı tuşu aldıysa kısayol olmadan devam edilir.
+            {
+                use windows_sys::Win32::UI::Input::KeyboardAndMouse::{MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, RegisterHotKey};
+                // SAFETY: pencere tutamacı yok (iş parçacığı kuyruğu); kimlik bu süreçte tekil.
+                if unsafe { RegisterHotKey(std::ptr::null_mut(), KISAYOL_ID, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, u32::from(b'G')) } == 0 {
+                    tracing::info!("Ctrl+Alt+G kısayolu alınamadı (başka bir uygulama kullanıyor olabilir)");
+                }
+            }
             let _ = ready_tx.send(Some(unsafe { GetCurrentThreadId() }));
             // SAFETY: standart Win32 mesaj döngüsü; tepsi penceresinin iletileri buradan dağıtılır.
             while unsafe { GetMessageW(&mut msg, std::ptr::null_mut(), 0, 0) } > 0 {
@@ -638,6 +649,10 @@ pub async fn spawn(cmd: mpsc::UnboundedSender<TrayCommand>) -> Option<Tray> {
                             continue;
                         }
                         WM_TIMER if msg.wParam == kayit_timer => degisti = state.poll_kayit(&mut balloon),
+                        WM_HOTKEY if msg.wParam == KISAYOL_ID as usize => {
+                            let _ = cmd.send(TrayCommand::Panel(None));
+                            continue;
+                        }
                         _ => {}
                     }
                     if matches!(msg.message, WM_TIMER | WM_APP) {

@@ -620,5 +620,6 @@ export const EN = {
   "Geçmiş sekmesi": "The History tab",
   ": günlerin ve aylık puantajın; ay sonunda puantajını onaylarsın ya da itiraz edersin.": ": your days and monthly timesheet; at the end of the month you approve or dispute your timesheet.",
   "Bugünümü aç": "Open my day",
+  ": \"Bugünüm\" penceresini her yerden açar.": ": opens the \"My day\" window from anywhere.",
   "Tamam": "OK",
 };
