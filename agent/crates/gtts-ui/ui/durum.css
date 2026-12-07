@@ -11,7 +11,8 @@ h2:first-child { margin-top: 0; }
 .marka { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 16px; letter-spacing: .04em; }
 .marka img { width: 26px; height: 26px; }
 .tarih { margin-left: auto; color: GrayText; font-size: 13px; }
-.kayit { display: flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; background: var(--zemin2); font-size: 12px; }
+.kayit { display: flex; align-items: center; gap: 6px; padding: 3px 10px; border: 0; border-radius: 999px; background: var(--zemin2); font: inherit; font-size: 12px; color: inherit; cursor: pointer; }
+.kayit:hover, .kayit[aria-expanded=true] { background: color-mix(in srgb, var(--zemin2) 80%, CanvasText 8%); }
 .nokta { width: 8px; height: 8px; border-radius: 50%; background: #94a3b8; flex: none; }
 .kayit.acik .nokta { background: var(--yesil); }
 .kayit.cevrimdisi .nokta { background: var(--sari); }
@@ -201,6 +202,26 @@ form.kart input, form.kart select { font: inherit; padding: 5px 7px; border-radi
 .can-oge time { color: GrayText; font-size: 11px; white-space: nowrap; }
 .can-oge p { grid-column: 2 / -1; margin: 0; color: GrayText; }
 .can-paneli .bos, .can-paneli .hata { padding: 16px 12px; margin: 0; text-align: center; }
+
+/* Durum kontrolü: kayıt durumuna tıklayınca açılır; her satır bir denetim ve ne yapılacağı. */
+.kontrol-paneli { position: absolute; top: 48px; left: 100px; z-index: 10; width: min(400px, calc(100vw - 24px)); max-height: calc(100vh - 60px);
+                  box-sizing: border-box; display: flex; flex-direction: column;
+                  border: 1px solid var(--cizgi); border-radius: 10px; background: Canvas; box-shadow: 0 8px 24px rgb(0 0 0 / .18); }
+.kontrol-liste { list-style: none; margin: 0; padding: 4px 8px; overflow: auto; }
+.kontrol-liste li { display: grid; grid-template-columns: 10px 1fr; column-gap: 10px; row-gap: 3px; padding: 9px 4px; font-size: 12px; }
+.kontrol-liste li + li { border-top: 1px solid var(--cizgi); }
+.kontrol-liste li > :not(.isaret) { grid-column: 2; }
+.kontrol-liste .isaret { grid-column: 1; grid-row: 1; width: 10px; height: 10px; border-radius: 50%; margin-top: 3px; background: #94a3b8; }
+.kontrol-liste .k-iyi .isaret { background: var(--yesil); }
+.kontrol-liste .k-uyari .isaret { background: var(--sari); }
+.kontrol-liste .k-hata .isaret { background: var(--kirmizi); }
+.kontrol-liste .k-baslik { grid-row: 1; display: flex; justify-content: space-between; gap: 12px; }
+.kontrol-liste .k-baslik span { text-align: right; }
+.kontrol-liste .k-hata .k-baslik span { color: var(--kirmizi); }
+.kontrol-liste strong { font-weight: 500; }
+.kontrol-liste .k-oneri { color: GrayText; }
+.kontrol-liste button { justify-self: start; margin-top: 3px; }
+.kontrol-alt { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 8px 12px; border-top: 1px solid var(--cizgi); font-size: 12px; color: GrayText; }
 
 /* Dar pencere (ölçekli ekran ya da küçültülmüş pencere): iki sütun alt alta, kartlar sığsın. */
 @media (max-width: 620px) {

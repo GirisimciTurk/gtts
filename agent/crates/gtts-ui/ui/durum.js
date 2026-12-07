@@ -23,8 +23,8 @@ for (const b of document.querySelectorAll("[data-ac]")) b.addEventListener("clic
 api("GET", "/agent/account").then((r) => {
   if (r.durum === 200 && typeof r.govde?.web_panel === "string") $("web-hesap").hidden = false;
 });
-// Esc: açıksa önce bildirim paneli kapanır, sonra pencere.
-escIslemi(() => (canPaneli.hidden ? kapat() : canAc(false)));
+// Esc: açıksa önce bildirim ya da durum paneli kapanır, sonra pencere.
+escIslemi(() => (!canPaneli.hidden ? canAc(false) : !$("kontrol-paneli").hidden ? kontrolAc(false) : kapat()));
 
 const GUN = {
   RAPORLU: "Raporlu", TATIL: "Resmi tatil", IZIN: "İzinli", YARIM_GUN_TATIL: "Yarım gün tatil",
@@ -90,9 +90,89 @@ function kayitDurumu(s) {
   yaz(t("Kayıt yapılıyor"), "acik");
 }
 
+// ───────────── Durum kontrolü ─────────────
+
+/**
+ * Kayıt durumuna tıklayınca açılan denetimler: her satır { ad, durum (iyi|uyari|hata|bilgi), metin, oneri?, ac? }.
+ * `ac` tepsiye dönen kısayoldur (ör. yeniden giriş). Ajan durumu yoksa yalnızca servis satırı anlamlıdır.
+ */
+function kontroller(s, kayitBekliyor, surum) {
+  const k = [];
+  const ekle = (ad, durum, metin, oneri = "", ac = null) => k.push({ ad, durum, metin, oneri, ac });
+  if (!s) {
+    if (kayitBekliyor) {
+      ekle("GTTS servisi", "uyari", "Bu bilgisayar henüz kaydedilmedi",
+        "Tarayıcıda açılan GTTS sayfasından şirket e-postan ve şifrenle giriş yap; sayfa açılmadıysa tepsideki GTTS simgesine sağ tıklayıp \"Bu bilgisayarı kaydet\"i seç.");
+    } else {
+      ekle("GTTS servisi", "hata", "GTTS servisine ulaşılamadı", "Bilgisayarı yeniden başlat; sürerse Sorun bildir.");
+    }
+  } else {
+    ekle("GTTS servisi", "iyi", "Çalışıyor");
+    if (s.hesap_kapali) {
+      ekle("Giriş", "uyari", "Bu işletim sistemi hesabında GTTS kapalı", "Bu hesapta da çalışıyorsan GTTS'i aç.", { ac: "hesap-ac", etiket: "Bu hesapta GTTS'i aç" });
+    } else if (s.giris) {
+      ekle("Giriş", "hata", "Oturum sona erdi", "Kayıtların bilgisayarında birikiyor; yeniden giriş yapınca gönderilir.", { ac: "giris", etiket: "Yeniden giriş yap" });
+    } else {
+      ekle("Giriş", "iyi", "Giriş yapılmış");
+    }
+    if (s.sorun) ekle("Sunucu bağlantısı", "hata", "Sunucu kayıtları kabul etmiyor", `${t(s.sorun)} ${t("Sorun bildir ile sistem yöneticisine haber ver.")}`);
+    else if (!s.sunucuya_bagli) ekle("Sunucu bağlantısı", "uyari", "Sunucuya ulaşılamıyor", "İnternet bağlantını kontrol et; kayıtların bilgisayarında bekler, bağlantı gelince kendiliğinden gönderilir.");
+    else ekle("Sunucu bağlantısı", "iyi", "Bağlı");
+    if (s.toplaniyor) ekle("Kayıt", "iyi", "Kayıt yapılıyor");
+    else if (s.sahiplik === "KISISEL") ekle("Kayıt", "bilgi", "Kayıt yapılmıyor (kişisel cihaz)", "Kişisel cihazda kayıt mesai saatlerinde ya da \"Güne başla\" dedikten sonra yapılır.", { ac: "basla", etiket: "Güne başla" });
+    else ekle("Kayıt", "uyari", "Kayıt yapılmıyor", "Bu bilgisayar yönetici tarafından durdurulmuş olabilir; Sorun bildir ile sor.");
+    const n = Number(s.bekleyen) || 0;
+    if (!n) ekle("Bekleyen kayıtlar", "iyi", "Hepsi gönderildi");
+    else if (s.sunucuya_bagli && !s.sorun && !s.giris) ekle("Bekleyen kayıtlar", "bilgi", t("{n} kayıt gönderiliyor", { n }));
+    else ekle("Bekleyen kayıtlar", "uyari", t("{n} kayıt bilgisayarında bekliyor", { n }), "Kayıtlar kaybolmaz; bilgisayarı kapatsan da saklanır, bağlantı gelince gönderilir.");
+    if (s.saat_farki_sn) {
+      const dk = Math.max(1, Math.round(Math.abs(s.saat_farki_sn) / 60));
+      ekle("Bilgisayar saati", "hata", s.saat_farki_sn > 0 ? t("Sunucudan {n} dk ileride", { n: dk }) : t("Sunucudan {n} dk geride", { n: dk }),
+        "Tarih ve saat ayarlarında \"Saati otomatik ayarla\"yı aç.");
+    } else {
+      ekle("Bilgisayar saati", "iyi", "Doğru");
+    }
+  }
+  if (surum) ekle("GTTS sürümü", "bilgi", surum);
+  return k;
+}
+
+const kontrolPaneli = $("kontrol-paneli");
+let sonAjanDurumu = null;
+let surum = null;
+
+function kontrolCiz() {
+  $("kontrol-liste").replaceChildren(...kontroller(sonAjanDurumu, veri.kayit_bekliyor, surum).map((k) =>
+    el("li", { class: `k-${k.durum}` },
+      el("span", { class: "isaret", "aria-hidden": "true" }),
+      el("span", { class: "k-baslik" }, el("strong", {}, t(k.ad)), el("span", {}, t(k.metin))),
+      k.oneri ? el("span", { class: "k-oneri" }, t(k.oneri)) : null,
+      k.ac ? el("button", { type: "button", class: "kucuk", onclick: () => sonuc({ ac: k.ac.ac }) }, t(k.ac.etiket)) : null,
+    )));
+}
+async function kontrolAc(ac) {
+  kontrolPaneli.hidden = !ac;
+  $("kayit").setAttribute("aria-expanded", String(ac));
+  if (!ac) return;
+  if (!canPaneli.hidden) canAc(false);
+  kontrolCiz();
+  surum ??= (await invoke("yerel_bilgiler").catch(() => null))?.surum ?? null;
+  sonAjanDurumu = await invoke("ajan_durumu").catch(() => null);
+  kayitDurumu(sonAjanDurumu);
+  if (!kontrolPaneli.hidden) kontrolCiz();
+}
+$("kayit").addEventListener("click", (e) => {
+  e.stopPropagation();
+  kontrolAc(kontrolPaneli.hidden);
+});
+kontrolPaneli.addEventListener("click", (e) => e.stopPropagation());
+document.addEventListener("click", () => !kontrolPaneli.hidden && kontrolAc(false));
+
 async function yenileBugun() {
   const s = await invoke("ajan_durumu").catch(() => null);
+  sonAjanDurumu = s;
   kayitDurumu(s);
+  if (!kontrolPaneli.hidden) kontrolCiz();
   $("basla").hidden = !(s && s.sahiplik === "KISISEL" && !s.toplaniyor);
 
   const toplantiDurumu = toplantiDugmesiniYenile();
@@ -425,6 +505,7 @@ async function okunduSay(govde) {
 }
 
 function canAc(ac) {
+  if (ac && !kontrolPaneli.hidden) kontrolAc(false);
   canPaneli.hidden = !ac;
   can.setAttribute("aria-expanded", String(ac));
   if (ac) {

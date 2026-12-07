@@ -263,6 +263,9 @@ fn panel_command(ac: &str) -> Option<TrayCommand> {
         "hesap" => TrayCommand::OpenWindow("hesap"),
         "sorun" => TrayCommand::OpenWindow("sorun"),
         "web" => TrayCommand::OpenWebPanel,
+        // Durum kontrolündeki düğmeler.
+        "giris" => TrayCommand::Relogin,
+        "hesap-ac" => TrayCommand::OpenAccount,
         _ => return None,
     })
 }
@@ -845,6 +848,8 @@ mod tests {
         assert!(matches!(panel_command("izin"), Some(TrayCommand::OpenWindow("izin"))));
         assert!(matches!(panel_command("hesap"), Some(TrayCommand::OpenWindow("hesap"))));
         assert!(matches!(panel_command("sorun"), Some(TrayCommand::OpenWindow("sorun"))));
+        assert!(matches!(panel_command("giris"), Some(TrayCommand::Relogin)));
+        assert!(matches!(panel_command("hesap-ac"), Some(TrayCommand::OpenAccount)));
     }
 
     #[test]
