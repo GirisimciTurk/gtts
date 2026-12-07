@@ -28,7 +28,7 @@ zbus = { version = "5", default-features = false, features = ["tokio"] }
 
 [target.'cfg(windows)'.dependencies]
 # Tepsi simgesi; olay döngüsü kütüphanesi (tao) yerine kendi Win32 mesaj döngümüz.
-tray-icon = { version = "0.27", default-features = false }
+tray-icon = { version = "0.28", default-features = false }
 windows-sys = { version = "0.61", features = [
     "Win32_Foundation",
     # Bildirim balonunun penceresi (pencere sınıfı kaydı): tıklanınca haber alınır.
