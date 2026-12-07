@@ -52,8 +52,23 @@ footer .hata.cevrimdisi::before { content: "● "; }
 .isler .bos button { margin-top: 6px; font-style: normal; }
 h2 .etiket { margin-left: 6px; text-transform: none; letter-spacing: 0; font-weight: 500; vertical-align: 1px; }
 #is-ipucu { margin-top: 6px; }
-.kisayollar { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
-.kisayollar button { text-align: left; padding: 7px 10px; }
+/* Kısayollar: sağ kenarda alt alta simgeler; üstüne gelince sola doğru açılıp adını gösterir. */
+main { padding-right: 58px; }
+.kisayollar { position: fixed; right: 0; top: 104px; z-index: 5; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+.kisayollar button {
+  display: flex; flex-direction: row-reverse; align-items: center; gap: 0; height: 36px; padding: 0 10px;
+  border-right: 0; border-radius: 10px 0 0 10px; white-space: nowrap; overflow: hidden;
+  background: Canvas; box-shadow: -1px 1px 3px color-mix(in srgb, CanvasText 10%, transparent);
+  transition: gap .18s ease, background-color .18s ease;
+}
+.kisayollar svg { flex: none; color: var(--mavi); }
+.kisayollar span { max-width: 0; opacity: 0; overflow: hidden; font-size: 13px; transition: max-width .18s ease, opacity .12s ease; }
+.kisayollar button:hover, .kisayollar button:focus-visible { gap: 8px; background: color-mix(in srgb, var(--mavi) 8%, Canvas); }
+.kisayollar button:hover span, .kisayollar button:focus-visible span { max-width: 220px; opacity: 1; }
+/* Açık toplantı: simge yeşil, "Toplantıdan çıktım". */
+.kisayollar button.etkin { border-color: var(--yesil); }
+.kisayollar button.etkin svg { color: var(--yesil); }
+@media (prefers-reduced-motion: reduce) { .kisayollar button, .kisayollar span { transition: none; } }
 .bildirim { font-size: 12px; padding: 5px 8px; border-left: 3px solid var(--mavi); background: color-mix(in srgb, var(--mavi) 6%, Canvas); border-radius: 0 6px 6px 0; }
 .bildirim p { margin: 0; color: GrayText; font-size: 11px; }
 .bos { color: GrayText; font-size: 12px; font-style: italic; }
@@ -191,6 +206,5 @@ form.kart input, form.kart select { font: inherit; padding: 5px 7px; border-radi
   .kpiler { grid-template-columns: repeat(3, 1fr); }
   .gun-detay .kart { grid-template-columns: repeat(2, 1fr); }
   .dz-form { grid-template-columns: 1fr 1fr; }
-  .kisayollar { grid-template-columns: 1fr; }
   .sekmeler button { padding: 8px; }
 }
