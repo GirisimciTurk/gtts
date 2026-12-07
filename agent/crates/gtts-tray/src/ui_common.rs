@@ -49,7 +49,7 @@ fn translate(english: bool, metin: &'static str) -> &'static str {
         return metin;
     }
     match metin {
-        "GTTS: ajan servisi çalışmıyor" => "GTTS: agent service is not running",
+        "GTTS: servis çalışmıyor" => "GTTS: service is not running",
         "GTTS: bağlanılıyor…" => "GTTS: connecting…",
         "GTTS: şu an kayıt yapılmıyor" => "GTTS: not recording",
         "GTTS: çevrimdışı" => "GTTS: offline",
@@ -86,21 +86,21 @@ fn translate(english: bool, metin: &'static str) -> &'static str {
         "Çıkış" => "Quit",
         "Yeniden giriş yap… (kod {kod})" => "Sign in again… (code {kod})",
         "GTTS bu bilgisayarda durduruldu" => "GTTS has been stopped on this computer",
-        "Yönetici bu cihazı devre dışı bıraktı; kayıt yapılmıyor. Yeniden etkinleştirilirse GTTS kendiliğinden devam eder." => {
-            "An administrator disabled this device; nothing is being recorded. GTTS resumes by itself if it is re-enabled."
+        "Sistem yöneticisi bu bilgisayarda GTTS'i durdurdu; kayıt yapılmıyor. Yeniden açılırsa GTTS kendiliğinden devam eder; yanlışlık varsa sistem yöneticisine başvur." => {
+            "Your system administrator stopped GTTS on this computer; nothing is being recorded. GTTS resumes by itself if it is turned back on; if this is a mistake, contact your system administrator."
         }
         "GTTS bu bilgisayardan kaldırıldı" => "GTTS has been removed from this computer",
-        "Yönetici bu cihazın kaydını sildi; bu bilgisayardaki GTTS kimliği silindi ve kayıt durdu." => {
-            "An administrator deleted this device; the GTTS identity on this computer was erased and recording stopped."
+        "Sistem yöneticisi bu bilgisayarın GTTS kaydını sildi; kayıt durdu. Yanlışlık varsa sistem yöneticisine başvur." => {
+            "Your system administrator deleted this computer's GTTS registration; recording stopped. If this is a mistake, contact your system administrator."
         }
-        "GTTS: bu bilgisayar kayıtlı değil" => "GTTS: this computer is not registered",
+        "GTTS: bu bilgisayar henüz kaydedilmedi" => "GTTS: this computer is not registered yet",
         "Bu bilgisayarı kaydet…" => "Register this computer…",
         "Bu bilgisayarı kaydet… (kod {kod})" => "Register this computer… (code {kod})",
-        "GTTS: bu bilgisayarı kaydedin" => "GTTS: register this computer",
-        "Açılan sayfada şirket e-postanız ve şifrenizle giriş yapın. Sayfa açılmadıysa GTTS simgesine sağ tıklayıp \"Bu bilgisayarı kaydet\"i seçin." => {
+        "GTTS: bu bilgisayarı kaydet" => "GTTS: register this computer",
+        "Açılan sayfada şirket e-postan ve şifrenle giriş yap. Sayfa açılmadıysa saatin yanındaki GTTS simgesine sağ tıklayıp \"Bu bilgisayarı kaydet\"i seç." => {
             "Sign in with your company e-mail and password on the page that opened. If no page opened, right-click the GTTS icon and choose \"Register this computer\"."
         }
-        "Kayıt tamamlanamadı" => "Registration could not be completed",
+        "Bilgisayar kaydı tamamlanamadı" => "Computer registration could not be completed",
         "Bu bilgisayar kaydedildi" => "This computer has been registered",
         "GTTS saatin yanındaki simgede çalışıyor." => "GTTS runs in the icon next to the clock.",
         "Şimdi güncelle (sürüm {surum})" => "Update now (version {surum})",
@@ -111,8 +111,10 @@ fn translate(english: bool, metin: &'static str) -> &'static str {
         "beklenen {s}" => "expected {s}",
         "toplantı {s}" => "meetings {s}",
         "Açıklanmamış {s}; akşam raporunda açıklayabilirsin." => "Unexplained {s}; you can explain it in the evening report.",
+        "Sunucuda geçici bir sorun var; biraz sonra yeniden dene." => "The server has a temporary problem; try again shortly.",
+        "Toplantı kaydedilemedi; biraz sonra yeniden dene." => "The meeting could not be saved; try again shortly.",
         "GTTS servisi çalışmıyor" => "The GTTS service is not running",
-        "Bilgisayarı yeniden başlat; sürerse BT'ye haber ver." => "Restart the computer; if it persists, tell IT.",
+        "Bilgisayarı yeniden başlat; sürerse sistem yöneticisine haber ver." => "Restart the computer; if it persists, tell your system administrator.",
         "Oturumun sona erdi. Açılan sayfada şirket e-postan ve şifrenle giriş yap (kod {kod}); kayıtların bu bilgisayarda bekliyor." => {
             "Your session has ended. Sign in with your company e-mail and password on the page that opened (code {kod}); your records are waiting on this computer."
         }
@@ -132,8 +134,6 @@ fn translate(english: bool, metin: &'static str) -> &'static str {
         "Toplantı bitirilemedi" => "The meeting could not be ended",
         "Sunucuya ulaşılamadı; bağlantını kontrol edip yeniden dene." => "The server could not be reached; check your connection and try again.",
         "GTTS servisine ulaşılamadı; biraz sonra yeniden dene." => "The GTTS service could not be reached; try again shortly.",
-        "Sunucu isteği kabul etmedi ({durum})." => "The server did not accept the request ({durum}).",
-        "Sunucu isteği kabul etmedi: {hata}" => "The server did not accept the request: {hata}",
         "GTTS kapatıldı" => "GTTS has been closed",
         "Mesai başlayınca ({zaman}) kendiliğinden yeniden açılır." => "It reopens by itself when working hours start ({zaman}).",
         "GTTS çalışıyor ama simgesi görünmüyor" => "GTTS is running but its icon is not visible",
@@ -199,11 +199,11 @@ pub fn close_notice(neden: CloseReason) -> (&'static str, &'static str) {
     match neden {
         CloseReason::DevreDisi => (
             tr("GTTS bu bilgisayarda durduruldu"),
-            tr("Yönetici bu cihazı devre dışı bıraktı; kayıt yapılmıyor. Yeniden etkinleştirilirse GTTS kendiliğinden devam eder."),
+            tr("Sistem yöneticisi bu bilgisayarda GTTS'i durdurdu; kayıt yapılmıyor. Yeniden açılırsa GTTS kendiliğinden devam eder; yanlışlık varsa sistem yöneticisine başvur."),
         ),
         CloseReason::Silindi => (
             tr("GTTS bu bilgisayardan kaldırıldı"),
-            tr("Yönetici bu cihazın kaydını sildi; bu bilgisayardaki GTTS kimliği silindi ve kayıt durdu."),
+            tr("Sistem yöneticisi bu bilgisayarın GTTS kaydını sildi; kayıt durdu. Yanlışlık varsa sistem yöneticisine başvur."),
         ),
     }
 }
@@ -217,9 +217,9 @@ pub fn status_lines(v: &View) -> (String, Option<String>) {
     }
     let Some(s) = &v.status else {
         if let Some(k) = &v.kayit {
-            return (tr("GTTS: bu bilgisayar kayıtlı değil").to_owned(), k.hata.clone());
+            return (tr("GTTS: bu bilgisayar henüz kaydedilmedi").to_owned(), k.hata.clone());
         }
-        return (tr(if v.servis_yok { "GTTS: ajan servisi çalışmıyor" } else { "GTTS: bağlanılıyor…" }).to_owned(), None);
+        return (tr(if v.servis_yok { "GTTS: servis çalışmıyor" } else { "GTTS: bağlanılıyor…" }).to_owned(), None);
     };
     if s.hesap_kapali {
         let ayrinti = match (&s.giris, s.sorun.as_deref().map(str::trim).filter(|t| !t.is_empty())) {
@@ -495,6 +495,7 @@ mod tests {
             bekleyen: 0,
             hesap_kapali: false,
             guncelleme: None,
+            sorun_turu: None,
         }
     }
 
@@ -548,7 +549,7 @@ mod tests {
     fn tepsi_cevirisi() {
         assert_eq!(translate(false, "Sabah planı…"), "Sabah planı…");
         assert_eq!(translate(true, "Sabah planı…"), "Morning plan…");
-        assert_eq!(translate(true, "GTTS: ajan servisi çalışmıyor"), "GTTS: agent service is not running");
+        assert_eq!(translate(true, "GTTS: servis çalışmıyor"), "GTTS: service is not running");
         assert_eq!(translate(true, "sözlükte yok"), "sözlükte yok");
     }
 
@@ -556,9 +557,9 @@ mod tests {
     fn baglanti_yokken_durum() {
         let v = View::default();
         assert_eq!(status_lines(&v).0, "GTTS: bağlanılıyor…");
-        assert_eq!(status_lines(&View { servis_yok: true, ..View::default() }).0, "GTTS: ajan servisi çalışmıyor");
+        assert_eq!(status_lines(&View { servis_yok: true, ..View::default() }).0, "GTTS: servis çalışmıyor");
         let kayitsiz = View { kayit: Some(Registration { kod: None, hata: Some("Kayıt tamamlanamadı: x".into()) }), ..View::default() };
-        assert_eq!(status_lines(&kayitsiz), ("GTTS: bu bilgisayar kayıtlı değil".into(), Some("Kayıt tamamlanamadı: x".into())));
+        assert_eq!(status_lines(&kayitsiz), ("GTTS: bu bilgisayar henüz kaydedilmedi".into(), Some("Kayıt tamamlanamadı: x".into())));
         // Kayıtsızken kod yoksa "kaydet" satırı yok; hata satırı var.
         let menu = render(&kayitsiz).menu;
         assert!(!menu.iter().any(|e| matches!(e, MenuEntry::Item { id: "kayit", .. })));

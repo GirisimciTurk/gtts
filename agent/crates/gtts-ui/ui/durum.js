@@ -2,7 +2,7 @@
 // Metinler Türkçe yazılır ve t() ile seçili dile çevrilir (ceviri.js).
 import {
   api, pencereVerisi, saatMetni, sure, tarihMetni, gunMetni, sonuc, el, ham, yerelAn, bugunYerel, kapat, escIslemi, isDuzenle,
-  hataMetni, ulasilamadi,
+  hataMetni, ulasilamadi, kayitBekleniyor,
   t, tercih, tercihHazir, tercihKaydet, tercihleriYenile, saatBicimi, paraMetni, sayiMetni, haftaGunleri, ayMetni, kisaTarihMetni,
 } from "./ortak.js";
 const { invoke } = window.__TAURI__.core;
@@ -10,6 +10,7 @@ const $ = (id) => document.getElementById(id);
 
 // Pencere verisi (tepsi verir): { toplanti: true } toplantı açıksa; { sekme } açılacak sekme.
 const veri = (await pencereVerisi()) ?? {};
+if (veri.kayit_bekliyor) kayitBekleniyor();
 // Sunucudaki tercihler ve sabit metinlerin çevirisi ortak.js açılışında yapılır.
 const tercihYaniti = tercihHazir;
 if (veri.toplanti) {
@@ -63,6 +64,9 @@ for (const b of document.querySelectorAll("[data-sekme]")) b.addEventListener("c
  * Üstteki kayıt durumu (ajanın tepsiye verdiği durum). Yeni ajan oturum bitişini (`giris`), sunucunun
  * reddini (`sorun`), bekleyen kayıt sayısını ve saat sapmasını da verir; eski ajanda bu alanlar yoktur.
  */
+/** Ajanın `sorun` metninin başlığı (`sorun_turu`; eski ajanda yok → sunucu reddi). */
+const sorunBasligi = (s) => ({ OTURUM: "Yeniden giriş gerekiyor", HESAP: "Yanlış hesapla giriş yapıldı" })[s.sorun_turu] ?? "Sunucu kayıtları kabul etmiyor";
+
 function kayitDurumu(s) {
   const k = $("kayit");
   const yaz = (metin, sinif = null, aciklama = "") => {
@@ -72,15 +76,21 @@ function kayitDurumu(s) {
   };
   // Bilgisayar henüz kaydedilmedi: servis kayıt bitene kadar pencereye bağlanmaz; bu bir arıza değil.
   if (!s && veri.kayit_bekliyor) {
-    return yaz(t("Giriş bekleniyor"), "cevrimdisi", t("Bu bilgisayar henüz kaydedilmedi. Tarayıcıda açılan GTTS sayfasından şirket e-postan ve şifrenle giriş yap; sayfa açılmadıysa tepsideki GTTS simgesine sağ tıklayıp \"Bu bilgisayarı kaydet\"i seç."));
+    return yaz(t("Giriş bekleniyor"), "cevrimdisi", t("Bu bilgisayar henüz kaydedilmedi. Tarayıcıda açılan GTTS sayfasından şirket e-postan ve şifrenle giriş yap; sayfa açılmadıysa saatin yanındaki GTTS simgesine sağ tıklayıp \"Bu bilgisayarı kaydet\"i seç."));
   }
-  if (!s) return yaz(t("GTTS servisi çalışmıyor"), null, t("GTTS servisine ulaşılamadı; bilgisayarı yeniden başlatmayı dene, sürerse Sorun bildir."));
-  if (!s.toplaniyor) return yaz(t("Kayıt yapılmıyor"));
+  if (!s) return yaz(t("GTTS servisi çalışmıyor"), null, t("GTTS servisine ulaşılamadı; bilgisayarı yeniden başlatmayı dene, sürerse sistem yöneticisine haber ver."));
+  if (s.hesap_kapali) return yaz(t("Bu hesapta GTTS kapalı"), "cevrimdisi", t("Saatin yanındaki GTTS simgesine sağ tıklayıp \"Bu hesapta GTTS'i aç\"ı seç."));
   const bekleyen = Number(s.bekleyen) || 0;
   const birikiyor = bekleyen ? t("{n} kayıt bilgisayarında bekliyor.", { n: bekleyen }) : t("Kayıtların bilgisayarında bekliyor.");
-  if (s.giris) return yaz(t("Yeniden giriş gerekiyor"), "cevrimdisi", `${t("GTTS oturumun sona erdi; tepsideki GTTS simgesinden yeniden giriş yap.")} ${birikiyor}`);
-  if (s.sorun) return yaz(t("Sunucu kayıtları kabul etmiyor"), "cevrimdisi", `${t(s.sorun)} ${birikiyor}`);
-  if (!s.sunucuya_bagli) return yaz(t("Çevrimdışı — kayıtlar cihazda bekliyor"), "cevrimdisi", birikiyor);
+  if (s.giris) return yaz(t("Yeniden giriş gerekiyor"), "cevrimdisi", `${t("GTTS oturumun sona erdi; saatin yanındaki GTTS simgesinden yeniden giriş yap.")} ${birikiyor}`);
+  if (s.sorun) return yaz(t(sorunBasligi(s)), "cevrimdisi", `${t(s.sorun)} ${birikiyor}`);
+  // Giriş ve sorun önce: kayıt o yüzden durmuş olabilir. Kişisel bilgisayarda mesai dışı olağandır.
+  if (!s.toplaniyor) {
+    return yaz(t("Kayıt yapılmıyor"), null, s.sahiplik === "KISISEL"
+      ? t("Kişisel bilgisayarda kayıt yalnızca mesai saatlerinde yapılır; şimdi başlatmak için Güne başla'ya bas.")
+      : t("Ayrıntı için kayıt durumuna tıkla."));
+  }
+  if (!s.sunucuya_bagli) return yaz(t("Çevrimdışı — kayıtlar bilgisayarında bekliyor"), "cevrimdisi", birikiyor);
   if (s.saat_farki_sn) {
     const n = Math.max(1, Math.round(Math.abs(s.saat_farki_sn) / 60));
     return yaz(t("Bilgisayar saati yanlış"), "cevrimdisi", s.saat_farki_sn > 0
@@ -102,9 +112,9 @@ function kontroller(s, kayitBekliyor, surum) {
   if (!s) {
     if (kayitBekliyor) {
       ekle("GTTS servisi", "uyari", "Bu bilgisayar henüz kaydedilmedi",
-        "Tarayıcıda açılan GTTS sayfasından şirket e-postan ve şifrenle giriş yap; sayfa açılmadıysa tepsideki GTTS simgesine sağ tıklayıp \"Bu bilgisayarı kaydet\"i seç.");
+        "Tarayıcıda açılan GTTS sayfasından şirket e-postan ve şifrenle giriş yap; sayfa açılmadıysa saatin yanındaki GTTS simgesine sağ tıklayıp \"Bu bilgisayarı kaydet\"i seç.");
     } else {
-      ekle("GTTS servisi", "hata", "GTTS servisine ulaşılamadı", "Bilgisayarı yeniden başlat; sürerse Sorun bildir.");
+      ekle("GTTS servisi", "hata", "GTTS servisine ulaşılamadı", "Bilgisayarı yeniden başlat; sürerse sistem yöneticisine haber ver.");
     }
   } else {
     ekle("GTTS servisi", "iyi", "Çalışıyor");
@@ -115,8 +125,8 @@ function kontroller(s, kayitBekliyor, surum) {
     } else {
       ekle("Giriş", "iyi", "Giriş yapılmış");
     }
-    if (s.sorun) ekle("Sunucu bağlantısı", "hata", "Sunucu kayıtları kabul etmiyor", `${t(s.sorun)} ${t("Sorun bildir ile sistem yöneticisine haber ver.")}`);
-    else if (!s.sunucuya_bagli) ekle("Sunucu bağlantısı", "uyari", "Sunucuya ulaşılamıyor", "İnternet bağlantını kontrol et; kayıtların bilgisayarında bekler, bağlantı gelince kendiliğinden gönderilir.");
+    if (s.sorun) ekle(s.sorun_turu === "SUNUCU" || !s.sorun_turu ? "Sunucu bağlantısı" : "Giriş", "hata", sorunBasligi(s), s.sorun);
+    else if (!s.sunucuya_bagli) ekle("Sunucu bağlantısı", "uyari", "Sunucuya ulaşılamıyor", "İnternet bağlantını kontrol et; sorun sunucudaysa kendiliğinden düzelir. Kayıtların bilgisayarında bekler, bağlantı gelince gönderilir.");
     else ekle("Sunucu bağlantısı", "iyi", "Bağlı");
     if (s.toplaniyor) ekle("Kayıt", "iyi", "Kayıt yapılıyor");
     else if (s.sahiplik === "KISISEL") ekle("Kayıt", "bilgi", "Kayıt yapılmıyor (kişisel cihaz)", "Kişisel cihazda kayıt mesai saatlerinde ya da \"Güne başla\" dedikten sonra yapılır.", { ac: "basla", etiket: "Güne başla" });

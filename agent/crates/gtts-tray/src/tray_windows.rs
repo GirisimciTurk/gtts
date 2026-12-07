@@ -470,9 +470,9 @@ fn apply(tray: &TrayIcon, last: &mut Rendered, r: Rendered) {
     *last = r;
 }
 
-/// Kayıt hatası balonunun gövdesi (başlık zaten "Kayıt tamamlanamadı").
+/// Kayıt hatası balonunun gövdesi (başlık zaten "Bilgisayar kaydı tamamlanamadı"; eski ajan "Kayıt tamamlanamadı:" yazar).
 fn registration_error_body(hata: &str) -> &str {
-    hata.strip_prefix("Kayıt tamamlanamadı:").map_or(hata, str::trim_start)
+    hata.strip_prefix("Bilgisayar kaydı tamamlanamadı:").or_else(|| hata.strip_prefix("Kayıt tamamlanamadı:")).map_or(hata, str::trim_start)
 }
 
 /// Oturum başına tek tepsi: oturum açılışında Run kaydı ile ajan servisi (tray_launch) aynı anda
@@ -518,7 +518,7 @@ impl State {
             let yeni_hata = k.hata.as_ref().filter(|h| self.hatalar.insert((*h).clone()));
             let tikla = || k.adres.as_ref().map(|_| Click::Registration);
             if let Some(h) = yeni_hata {
-                balloon.show(tr("Kayıt tamamlanamadı"), registration_error_body(h), tikla());
+                balloon.show(tr("Bilgisayar kaydı tamamlanamadı"), registration_error_body(h), tikla());
             }
             // Kurulumdan sonra (ya da kayıtsız bilgisayarda oturum açılınca) bir kez: tarayıcı ve bildirim.
             if k.adres.is_some() && !self.sayfa_acildi {
@@ -526,8 +526,8 @@ impl State {
                 open_registration();
                 if yeni_hata.is_none() {
                     balloon.show(
-                        tr("GTTS: bu bilgisayarı kaydedin"),
-                        tr("Açılan sayfada şirket e-postanız ve şifrenizle giriş yapın. Sayfa açılmadıysa GTTS simgesine sağ tıklayıp \"Bu bilgisayarı kaydet\"i seçin."),
+                        tr("GTTS: bu bilgisayarı kaydet"),
+                        tr("Açılan sayfada şirket e-postan ve şifrenle giriş yap. Sayfa açılmadıysa saatin yanındaki GTTS simgesine sağ tıklayıp \"Bu bilgisayarı kaydet\"i seç."),
                         tikla(),
                     );
                 }
@@ -708,6 +708,7 @@ mod tests {
     fn menu_metni() {
         assert_eq!(menu_label("Ar&Ge\tx"), "Ar&&Ge x");
         assert_eq!(registration_error_body("Kayıt tamamlanamadı: Kullanıcı aktif değil (403)"), "Kullanıcı aktif değil (403)");
+        assert_eq!(registration_error_body("Bilgisayar kaydı tamamlanamadı: Kullanıcı aktif değil"), "Kullanıcı aktif değil");
         assert_eq!(registration_error_body("başka"), "başka");
     }
 }

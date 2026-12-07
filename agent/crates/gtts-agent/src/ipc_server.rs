@@ -127,13 +127,16 @@ impl IpcState {
         let (mesaide, sonraki_mesai) = self.gate.work_window();
         let ended = *self.session_ended.borrow();
         let giris = if ended { self.relogin.current() } else { None };
-        let sorun = self.relogin.rejected().or_else(|| {
-            if ended && giris.is_none() {
-                Some("GTTS oturumun sona erdi; bilgisayarın başındayken yeni bir giriş kodu gelecek.".to_owned())
-            } else {
-                self.sender.problem()
+        let (sorun_turu, sorun) = match self.relogin.rejected() {
+            Some(r) => (Some("HESAP"), Some(r)),
+            None if ended && giris.is_none() => {
+                (Some("OTURUM"), Some("GTTS oturumun sona erdi; birazdan tarayıcıda giriş sayfası açılacak, oradan giriş yap.".to_owned()))
             }
-        });
+            None => match self.sender.problem() {
+                Some(p) => (Some("SUNUCU"), Some(p)),
+                None => (None, None),
+            },
+        };
         Status {
             surum: PROTOCOL_VERSION,
             device_id: self.device_id,
@@ -149,6 +152,7 @@ impl IpcState {
             bekleyen: self.queue.lock().expect("kuyruk kilidi").len().map_or(0, |n| n as u64),
             hesap_kapali: false,
             guncelleme: self.update.version(),
+            sorun_turu: sorun_turu.map(str::to_owned),
         }
     }
 
@@ -170,6 +174,7 @@ impl IpcState {
             bekleyen: 0,
             hesap_kapali: true,
             guncelleme: None,
+            sorun_turu: None,
         }
     }
 
@@ -192,12 +197,12 @@ fn error_body(e: &SendError) -> serde_json::Value {
         SendError::Token(TokenError::SessionEnded) => {
             ("OTURUM_BITTI", "GTTS oturumun sona erdi; saatin yanındaki GTTS simgesinden yeniden giriş yap.")
         }
-        SendError::Disabled(_) => ("CIHAZ_DEVRE_DISI", "Bu bilgisayar yönetici tarafından devre dışı bırakıldı."),
-        SendError::Deleted(_) => ("CIHAZ_SILINDI", "Bu bilgisayarın GTTS kaydı yönetici tarafından silindi."),
+        SendError::Disabled(_) => ("CIHAZ_DEVRE_DISI", "Sistem yöneticisi bu bilgisayarda GTTS'i durdurdu; kayıt yapılmıyor."),
+        SendError::Deleted(_) => ("CIHAZ_SILINDI", "Sistem yöneticisi bu bilgisayarın GTTS kaydını sildi."),
         SendError::Departed(_) => ("CALISAN_KAYDI_KAPALI", "Bu bilgisayarın kayıtlı olduğu çalışanın kaydı kapalı."),
         SendError::Rejected(..) => ("REDDEDILDI", "Sunucu bu bilgisayarın isteğini kabul etmedi."),
         SendError::Token(TokenError::Other(_)) | SendError::Other(_) => {
-            ("CEVRIMDISI", "Sunucuya ulaşılamadı; bağlantı gelince yeniden dene. Kayıtların bilgisayarında bekliyor.")
+            ("CEVRIMDISI", "Sunucuya ulaşılamadı; bağlantı gelince yeniden dene.")
         }
     };
     serde_json::json!({ "hata": hata, "kod": kod, "ayrinti": e.to_string() })
@@ -698,6 +703,7 @@ mod tests {
             bekleyen: 0,
             hesap_kapali: false,
             guncelleme: None,
+            sorun_turu: None,
         }
     }
 

@@ -15,13 +15,13 @@ export function api(method, path, govde = null) {
     .catch((e) => ({ durum: 0, govde: { hata: String(e) } }))
     .then((y) => {
       // Ajan servisine ulaşılamadı (0), sunucuya ulaşılamadı (502) ya da sunucu hatası: hata kaydına.
-      if (y.durum === 0 || y.durum >= 500) {
+      if (y.durum === 0 || y.durum >= 500 || (y.durum === 400 && y.govde?.ayrinti)) {
         const yol = path.split("?")[0].replace(/[0-9a-f]{8}-[0-9a-f-]{27}/gi, ":id").replace(/\d{4}-\d{2}-\d{2}/g, ":tarih");
         hataBildir("UYARI", `sunucu çağrısı başarısız: ${method} ${yol}`, {
           durum: y.durum, kod: y.govde?.kod ?? null, hata: y.govde?.hata ?? null, ayrinti: y.govde?.ayrinti ?? null,
         });
       }
-      return anlasilir(y);
+      return anlasilir(y, method);
     });
   acilisCagrisi(p);
   return p;
@@ -29,33 +29,53 @@ export function api(method, path, govde = null) {
 
 /** Ajanın bildirdiği bağlantı ve kimlik sorunları; metinler t() ile çevrilir. */
 const KOD_METNI = {
-  CEVRIMDISI: "Sunucuya ulaşılamadı; bağlantı gelince yeniden dene. Kayıtların bilgisayarında bekliyor.",
-  OTURUM_BITTI: "GTTS oturumun sona erdi; tepsideki GTTS simgesinden yeniden giriş yap.",
+  CEVRIMDISI: "Sunucuya ulaşılamadı; bağlantı gelince yeniden dene.",
+  OTURUM_BITTI: "GTTS oturumun sona erdi; saatin yanındaki GTTS simgesinden yeniden giriş yap. Giriş seçeneği yoksa birazdan tarayıcıda giriş sayfası açılır.",
   CIHAZ_DEVRE_DISI: "Bu bilgisayar sistem yöneticisi tarafından devre dışı bırakıldı; GTTS kayıt yapmıyor. Yanlışlık varsa sistem yöneticisine başvur.",
   CIHAZ_SILINDI: "Bu bilgisayarın GTTS kaydı sistem yöneticisi tarafından silindi. Yanlışlık varsa sistem yöneticisine başvur.",
   CALISAN_KAYDI_KAPALI: "Çalışan kaydın kapatıldığı için GTTS bu bilgisayarda kayıt yapmıyor. Yanlışlık varsa İK'ya başvur.",
   REDDEDILDI: "Sunucu bu bilgisayarın isteğini kabul etmedi; sürerse Sorun bildir.",
+  HESAP_KAPALI: "GTTS bu Windows hesabında kapalı; saatin yanındaki GTTS simgesine sağ tıklayıp \"Bu hesapta GTTS'i aç\"ı seç.",
 };
-const SERVIS_YOK = "GTTS servisine ulaşılamadı; bilgisayarı yeniden başlatmayı dene, sürerse Sorun bildir.";
+/** Gönderim (GET dışı) sunucuya ulaşamadıysa: gönderilen kaydedilmedi; ajan bu çağrıları kuyruğa almaz. */
+const GONDERILEMEDI = "Sunucuya ulaşılamadı; gönderdiğin kaydedilmedi. Bağlantı gelince yeniden dene.";
+let SERVIS_YOK = "GTTS servisine ulaşılamadı; bilgisayarı yeniden başlatmayı dene, sürerse sistem yöneticisine haber ver.";
+/** Bilgisayar henüz kaydedilmedi (tepsi pencere verisinde bildirir): servis kayıt bitene kadar pencereye bağlanmaz. */
+export function kayitBekleniyor() {
+  SERVIS_YOK = "Bu bilgisayar henüz kaydedilmedi; önce tarayıcıda açılan GTTS sayfasından giriş yap.";
+}
 const kodMetni = (k) => (typeof k === "string" && Object.prototype.hasOwnProperty.call(KOD_METNI, k) ? KOD_METNI[k] : null);
 
 /** Yanıtın hata metnini kişinin anlayacağı hâle getirir (bkz. api). */
-function anlasilir(y) {
+function anlasilir(y, method = "POST") {
   const g = y.govde && typeof y.govde === "object" && !Array.isArray(y.govde) ? y.govde : {};
   if (y.durum === 0) return { durum: 0, govde: { hata: t(SERVIS_YOK) } };
   if (y.durum === 502 || (y.durum >= 400 && kodMetni(g.kod))) {
-    return { durum: y.durum, govde: { kod: g.kod ?? null, hata: t(kodMetni(g.kod) ?? KOD_METNI.CEVRIMDISI) } };
+    // Bağlantı yoksa: okuma "yeniden dene", gönderim "kaydedilmedi" der (ajan gönderimleri kuyruğa almaz).
+    const ozel = g.kod !== "CEVRIMDISI" ? kodMetni(g.kod) : null;
+    const metin = ozel ?? (method === "GET" ? KOD_METNI.CEVRIMDISI : GONDERILEMEDI);
+    return { durum: y.durum, govde: { kod: g.kod ?? null, hata: t(metin) } };
   }
-  // Doğrulama hatası: "Geçersiz istek" yanında ilk ayrıntı ("/durumlar/0/bloke_nedeni Too small …" → yolsuz).
-  if (y.durum === 400 && Array.isArray(g.ayrinti) && typeof g.ayrinti[0] === "string") {
-    const ilk = g.ayrinti[0].replace(/^(\/\S*|body|params|querystring|headers)\s+/, "").trim();
-    if (ilk) return { durum: 400, govde: { ...g, hata: `${g.hata ?? t("Geçersiz istek")}: ${ilk}` } };
+  // Doğrulama hatası: ham ayrıntı (İngilizce, alan yolu) yalnızca hata kaydına gider (bkz. api); sunucu
+  // genel "Geçersiz istek" dediyse kişiye ne yapacağı söylenir.
+  if (y.durum === 400 && Array.isArray(g.ayrinti)) {
+    const hata = !g.hata || g.hata === "Geçersiz istek" || g.hata === "Invalid request"
+      ? t("Girdiğin bilgilerden biri geçersiz; alanları kontrol edip yeniden dene.")
+      : g.hata;
+    return { durum: 400, govde: { ...g, ayrinti: undefined, hata } };
   }
   return y;
 }
 
-/** Hata yanıtının gösterilecek metni; sunucu metin vermediyse `varsayilan` (Türkçe kaynak, çevrilir). */
-export const hataMetni = (r, varsayilan) => r?.govde?.hata ?? r?.govde?.message ?? t(varsayilan);
+/**
+ * Hata yanıtının gösterilecek metni; sunucu metin vermediyse `varsayilan` (Türkçe kaynak, çevrilir).
+ * Sunucu hatasında (5xx) neyin başarısız olduğu kaybolmasın: `varsayilan` + geçici sorun açıklaması.
+ * Sunucunun İngilizce çerçeve iletisi (`message`) gösterilmez.
+ */
+export const hataMetni = (r, varsayilan) =>
+  r?.durum >= 500 && r?.durum !== 502 && !r?.govde?.kod
+    ? `${t(varsayilan)} ${t("Sunucuda geçici bir sorun var; biraz sonra yeniden dene.")}`
+    : r?.govde?.hata ?? t(varsayilan);
 /** Sunucuya ya da GTTS servisine ulaşılamadı (veri yenilenemedi; eldeki gösterilmeye devam eder). */
 export const ulasilamadi = (r) => r?.durum === 0 || r?.durum === 502;
 
@@ -414,6 +434,9 @@ async function yenidenKodla(dosya) {
 
 /** Dosyayı ajan üzerinden yükler; { durum, govde } döner. `sorgu`: "kayit_turu=…&kayit_id=…" ya da "…&tarih=…". */
 export async function ekYukle(dosya, sorgu) {
+  // Ajan boş ve 25 MB'tan büyük dosyayı reddeder; reddi "servise ulaşılamadı" sanılmasın diye önce burada.
+  if (!dosya.size) return { durum: 400, govde: { hata: t("Dosya boş; başka bir dosya seç.") } };
+  if (dosya.size > 25 * 1024 * 1024) return { durum: 413, govde: { hata: t("Dosya 25 MB'tan büyük olamaz; daha küçük bir dosya seç.") } };
   try {
     let bytes = new Uint8Array(await dosya.arrayBuffer());
     let ad = dosya.name;
@@ -421,7 +444,12 @@ export async function ekYukle(dosya, sorgu) {
     if (bytes[0] === 0xff && bytes[1] === 0xd8) {
       const cekim = exifCekim(bytes);
       if (cekim) q += `&cekim_zamani=${cekim}`;
-      bytes = await yenidenKodla(dosya);
+      try {
+        bytes = await yenidenKodla(dosya);
+      } catch (e) {
+        hataBildir("UYARI", "fotoğraf yeniden kodlanamadı", { hata: String(e) });
+        return { durum: 400, govde: { hata: t("Fotoğraf okunamadı; başka bir dosya dene.") } };
+      }
       if (!/\.jpe?g$/i.test(ad)) ad += ".jpg";
     }
     return anlasilir(await invoke("ek_yukle", bytes, { headers: { "x-sorgu": q, "x-dosya-adi": encodeURIComponent(ad) } }));

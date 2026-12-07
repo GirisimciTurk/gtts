@@ -67,7 +67,7 @@
     </div>
   </div>
   <script type="module">
-    import { api, kapat, sonuc, el, ham, t, gunMetni, saatMetni, yilliTarihMetni, hataMetni } from "./ortak.js";
+    import { api, kapat, sonuc, el, ham, t, gunMetni, saatMetni, yilliTarihMetni, hataMetni, pencereVerisi, kayitBekleniyor, hataBildir } from "./ortak.js";
     const { invoke } = window.__TAURI__.core;
     const $ = (id) => document.getElementById(id);
     $("kapat").addEventListener("click", kapat);
@@ -88,6 +88,9 @@
     const zaman = (iso) => (iso ? `${gunMetni(iso)} ${saatMetni(iso)}` : null);
     const etiket = (metin, tur = "") => el("span", { class: `etiket ${tur}` }, metin);
 
+    // Bilgisayar henüz kaydedilmediyse servis pencereye bağlanmaz: bu bir arıza değil.
+    const kayitBekliyor = !!(await pencereVerisi())?.kayit_bekliyor;
+    if (kayitBekliyor) kayitBekleniyor();
     const [durum, hesap, yerel] = await Promise.all([
       invoke("ajan_durumu").catch(() => null),
       api("GET", "/agent/account"),
@@ -106,14 +109,15 @@
         ["Birim", h.birimler.map((b) => b.ad).join(", ") || t("Atanmamış")],
       ]);
     } else {
-      $("hesap").replaceChildren(el("dd", { class: "bos" }, "Sunucuya bağlanılamadı."));
+      $("hesap").replaceChildren(el("dd", { class: "bos" }, "Hesap bilgisi alınamadı."));
     }
 
     // Bu bilgisayar
     const bu = h?.cihazlar.find((c) => c.id === h.bu_cihaz);
     // Yeni ajan oturum bitişini (giris), sunucunun reddini (sorun), bekleyen kayıt sayısını ve saat sapmasını
     // da verir; eski ajanda bu alanlar yoktur.
-    const kayit = !durum ? t("GTTS servisi çalışmıyor")
+    const kayit = !durum ? t(kayitBekliyor ? "Giriş bekleniyor (bilgisayar henüz kaydedilmedi)" : "GTTS servisi çalışmıyor")
+      : durum.hesap_kapali ? t("Bu hesapta GTTS kapalı")
       : !durum.toplaniyor ? t("Kayıt yapılmıyor")
       : durum.giris ? t("Yeniden giriş gerekiyor")
       : durum.sorun ? `${t("Sunucu kayıtları kabul etmiyor")} (${t(durum.sorun)})`
@@ -125,7 +129,10 @@
       ["Kayıt tarihi", bu ? yilliTarihMetni(bu.kayit_zamani) : null],
       ["Durum", kayit],
       ["Bekleyen kayıt", durum?.bekleyen ? String(durum.bekleyen) : null],
-      ["Saat farkı", durum?.saat_farki_sn ? t("{n} sn", { n: durum.saat_farki_sn }) : null],
+      ["Saat farkı", durum?.saat_farki_sn
+        ? t(durum.saat_farki_sn > 0 ? "Sunucudan {n} dk ileride; saat ayarını kontrol et." : "Sunucudan {n} dk geride; saat ayarını kontrol et.",
+          { n: Math.max(1, Math.round(Math.abs(durum.saat_farki_sn) / 60)) })
+        : null],
       ["GTTS sürümü", yerel.surum, true],
       ["Cihaz kimliği", durum?.device_id ?? h?.bu_cihaz, true],
     ]);
@@ -182,7 +189,8 @@
       }
       if (!kartlar.length) kartlar.push(el("p", { class: "bos" }, "Bağlı ağ bağdaştırıcısı yok."));
     } else {
-      kartlar.push(el("p", { class: "hata" }, t("Ağ bağdaştırıcıları okunamadı: {e}", { e: yerel.hata })));
+      hataBildir("UYARI", "ağ bağdaştırıcıları okunamadı", { hata: yerel.hata });
+      kartlar.push(el("p", { class: "hata" }, t("Ağ bağdaştırıcıları okunamadı.")));
     }
     $("arayuzler").replaceChildren(...kartlar);
 

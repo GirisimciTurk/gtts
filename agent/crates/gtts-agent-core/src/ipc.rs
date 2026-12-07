@@ -127,6 +127,10 @@ pub struct Status {
     /// içinde kurulur); tepsi ve pencere "Şimdi güncelle" gösterir.
     #[serde(default)]
     pub guncelleme: Option<String>,
+    /// `sorun`un türü: OTURUM (oturum bitti, giriş kodu bekleniyor), HESAP (yeniden girişte başka çalışanın
+    /// hesabı), SUNUCU (sunucu istekleri kabul etmiyor). Pencere başlığı buna göre seçilir.
+    #[serde(default)]
+    pub sorun_turu: Option<String>,
 }
 
 /// Bekleyen yeniden giriş: doğrulama adresi (kod ekli), kod ve kodun geçerlilik bitişi.

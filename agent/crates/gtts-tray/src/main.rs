@@ -496,7 +496,7 @@ async fn watch_status(
                 view.send_modify(|v| v.servis_yok = true);
                 if !warned && !tray::registration_pending() {
                     warned = true;
-                    tray::notify(tray.as_ref(), tr("GTTS servisi çalışmıyor"), tr("Bilgisayarı yeniden başlat; sürerse BT'ye haber ver."), None).await;
+                    tray::notify(tray.as_ref(), tr("GTTS servisi çalışmıyor"), tr("Bilgisayarı yeniden başlat; sürerse sistem yöneticisine haber ver."), None).await;
                 }
             }
         }
@@ -773,8 +773,11 @@ async fn main() {
             // Pencere başka bir pencereyi isteyebilir (Hesabım → Sorun bildir).
             TrayCommand::OpenWindow(name) => {
                 let tx = cmd_tx.clone();
+                // Kayıt beklenirken pencere servise ulaşamamayı arıza sanmasın (izin, hesap, sorun, hakkında
+                // pencereleri başka veri almaz).
+                let data = tray::registration_pending().then(|| serde_json::json!({ "kayit_bekliyor": true }));
                 tokio::spawn(async move {
-                    let Some((_, Some(sonuc))) = window::run(name, None, Opener::User).await else { return };
+                    let Some((_, Some(sonuc))) = window::run(name, data, Opener::User).await else { return };
                     if let Some(c) = sonuc["ac"].as_str().and_then(panel_command) {
                         let _ = tx.send(c);
                     }

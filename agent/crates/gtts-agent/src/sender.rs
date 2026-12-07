@@ -55,7 +55,11 @@ pub enum SendError {
 /// Bu kadar saniyeden fazla saat sapması tepside gösterilir (sunucunun `saat_sapmasi` eşiğiyle aynı).
 const CLOCK_TOLERANCE_SECS: i64 = 120;
 
-/// Sunucunun hata gövdesinden kısa açıklama (`hata`; yoksa durum kodu).
+/// Sunucu bu bilgisayarın isteklerini kabul etmiyorsa (401/403) tepside ve pencerede görünen metin. Sunucunun
+/// teknik gerekçesi (token, sertifika, durum kodu) günlüğe yazılır.
+const PROBLEM_TEXT: &str = "Sunucu bu bilgisayarın kayıtlarını kabul etmiyor; Sorun bildir ile sistem yöneticisine haber ver.";
+
+/// Sunucunun hata gövdesinden kısa açıklama (`hata`; yoksa durum kodu); günlük için.
 fn server_message(status: StatusCode, body: &str) -> String {
     serde_json::from_str::<serde_json::Value>(body)
         .ok()
@@ -197,7 +201,7 @@ impl Sender {
 
     /// Sunucuya ulaşılıyor ama istekler reddediliyorsa sunucunun açıklaması.
     pub fn problem(&self) -> Option<String> {
-        self.problem.lock().expect("sorun kilidi").clone()
+        self.problem.lock().expect("sorun kilidi").as_ref().map(|_| PROBLEM_TEXT.to_owned())
     }
 
     /// Bilgisayar saati sunucudan 2 dakikadan fazla sapmışsa sapma (sn).
@@ -219,7 +223,12 @@ impl Sender {
         };
         self.connected.store(connected, Ordering::Relaxed);
         if status.is_some() {
-            *self.problem.lock().expect("sorun kilidi") = problem;
+            let mut p = self.problem.lock().expect("sorun kilidi");
+            // Gerekçe değişince bir kez günlüğe; kişiye sabit, yol gösteren metin.
+            if problem.is_some() && *p != problem {
+                tracing::warn!(gerekce = problem.as_deref().unwrap_or_default(), "sunucu bu bilgisayarın isteklerini kabul etmiyor");
+            }
+            *p = problem;
         }
     }
 

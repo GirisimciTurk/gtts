@@ -17,6 +17,17 @@ use crate::{
 #[error("kayıt reddedildi: {0}")]
 pub struct Rejected(pub String);
 
+/// Kayıt reddinin tepside görünen metni. Sunucunun Türkçe gerekçesi (ör. aktif çalışan değil) kişiye
+/// anlamlıdır; doğrulama ve sunucu hataları (token, CSR, 5xx, JSON olmayan gövde) değildir.
+fn rejection_text(durum: u16, hata: Option<&str>) -> String {
+    match (durum, hata) {
+        (401, _) => "Giriş doğrulanamadı; yeniden giriş yap.".to_owned(),
+        (403 | 409 | 422, Some(h)) => h.to_owned(),
+        (400..=499, _) => "Bilgisayar kaydedilemedi; sürerse sistem yöneticisine haber ver.".to_owned(),
+        _ => "GTTS sunucusuna ulaşılamadı; birazdan yeniden dene.".to_owned(),
+    }
+}
+
 /// Cihazın anahtar çiftini üretir ve CSR'yi hazırlar. Konu (CN) sunucuda cihaz kimliğiyle değiştirilir.
 pub fn key_and_csr() -> anyhow::Result<(KeyPair, String)> {
     let key = KeyPair::generate_for(&PKCS_ECDSA_P256_SHA256).context("anahtar üretilemedi")?;
@@ -82,11 +93,10 @@ pub async fn complete(config: &Config, state: &StateDir, sahiplik: Ownership, to
     if res.status() != reqwest::StatusCode::CREATED {
         let status = res.status();
         let body = res.text().await.unwrap_or_default();
-        let hata = serde_json::from_str::<serde_json::Value>(&body)
-            .ok()
-            .and_then(|v| v["hata"].as_str().map(str::to_owned))
-            .unwrap_or(body);
-        return Err(Rejected(format!("{hata} ({})", status.as_u16())).into());
+        let hata = serde_json::from_str::<serde_json::Value>(&body).ok().and_then(|v| v["hata"].as_str().map(str::to_owned));
+        // Ham yanıt (kod, teknik metin) günlüğe; tepside kişinin anlayacağı metin.
+        tracing::warn!(durum = status.as_u16(), govde = %body.chars().take(500).collect::<String>(), "sunucu cihaz kaydını kabul etmedi");
+        return Err(Rejected(rejection_text(status.as_u16(), hata.as_deref())).into());
     }
     let reg: RegisterResponse = res.json().await.context("kayıt yanıtı okunamadı")?;
 
@@ -106,6 +116,14 @@ pub async fn complete(config: &Config, state: &StateDir, sahiplik: Ownership, to
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn red_metni_teknik_ayrinti_gostermez() {
+        assert_eq!(rejection_text(403, Some("Kullanıcı aktif bir çalışan değil")), "Kullanıcı aktif bir çalışan değil");
+        assert_eq!(rejection_text(401, Some("Geçersiz ya da süresi dolmuş token")), "Giriş doğrulanamadı; yeniden giriş yap.");
+        assert_eq!(rejection_text(400, Some("CSR okunamadı")), "Bilgisayar kaydedilemedi; sürerse sistem yöneticisine haber ver.");
+        assert_eq!(rejection_text(502, None), "GTTS sunucusuna ulaşılamadı; birazdan yeniden dene.");
+    }
 
     #[test]
     fn p256_anahtar_ve_csr_uretir() {

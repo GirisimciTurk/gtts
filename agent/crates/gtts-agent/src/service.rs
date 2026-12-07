@@ -264,8 +264,8 @@ async fn register_until_done(
                 // Kod kullanıldı: silinir; neden tepside görünür ve yeni kod gelene kadar kalır.
                 registry::delete_hklm_key(KAYIT_ANAHTARI);
                 let neden = match e.downcast_ref::<crate::register::Rejected>() {
-                    Some(r) => format!("Kayıt tamamlanamadı: {}", r.0),
-                    None => "Kayıt tamamlanamadı: GTTS sunucusuna ulaşılamadı; birazdan yeniden dene.".to_owned(),
+                    Some(r) => format!("Bilgisayar kaydı tamamlanamadı: {}", r.0),
+                    None => "Bilgisayar kaydı tamamlanamadı: GTTS sunucusuna ulaşılamadı; birazdan yeniden dene.".to_owned(),
                 };
                 if let Err(e) = registry::write_hklm_string(KAYIT_ANAHTARI, "Hata", &neden) {
                     tracing::warn!(error = %e, "kayıt hatası tepsiye bildirilemedi");
