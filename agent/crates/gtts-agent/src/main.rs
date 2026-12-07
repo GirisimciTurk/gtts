@@ -4,6 +4,7 @@
 //! toplu olarak gönderir. Tepsi simgesi ve pencereler ayrı bir kullanıcı sürecinde
 //! (Tauri) çalışacaktır; bu süreç onlarla yerel bir kanaldan konuşacaktır.
 
+mod accounts;
 mod config;
 mod gate;
 mod http;
@@ -270,7 +271,9 @@ pub async fn run(config: config::Config) -> anyhow::Result<RunEnd> {
 
     // Toplayıcılar ve tepsi kanalı ağdan önce: çevrimdışı açılışta da olaylar kuyruğa yazılır, tepsi bağlanır.
     let (tx, mut rx) = mpsc::channel::<AgentEvent>(256);
-    let present = platform::spawn_collectors(tx.clone());
+    // GTTS'in açık olduğu işletim sistemi hesapları: yalnızca onların oturum olayları toplanır.
+    let accounts = Arc::new(accounts::Accounts::load(&state));
+    let present = platform::spawn_collectors(tx.clone(), accounts.clone());
     // Tepsilerin bildirdiği boşta durumu: boştayken HEARTBEAT gönderilmez.
     let idle = Arc::new(ipc_server::Idle::default());
     let relogin = Arc::new(relogin::Relogin::default());
@@ -286,6 +289,8 @@ pub async fn run(config: config::Config) -> anyhow::Result<RunEnd> {
             queue: queue.clone(),
             relogin: relogin.clone(),
             session_ended: token_manager.session_ended(),
+            accounts: accounts.clone(),
+            tokens: token_manager.clone(),
         });
         let endpoint = config.socket_path.as_ref().map_or_else(ipc_server::default_endpoint, |p| p.to_string_lossy().into_owned());
         if let Err(e) = ipc_server::spawn(&endpoint, ipc.clone()) {
@@ -296,6 +301,8 @@ pub async fn run(config: config::Config) -> anyhow::Result<RunEnd> {
         // oturumlarda yeniden başlatılır; Linux'ta bunu systemd kullanıcı birimi ve tepsinin kurduğu
         // dönüş zamanlayıcısı yapar.
         let watcher = ipc.clone();
+        #[cfg(windows)]
+        let launch_accounts = accounts.clone();
         tokio::spawn(async move {
             let mut last = None;
             let mut tick = tokio::time::interval(std::time::Duration::from_secs(30));
@@ -304,7 +311,8 @@ pub async fn run(config: config::Config) -> anyhow::Result<RunEnd> {
                 let status = watcher.status();
                 #[cfg(windows)]
                 if status.mesaide && platform::tray_launch::SERVICE.load(std::sync::atomic::Ordering::Relaxed) {
-                    let _ = tokio::task::spawn_blocking(platform::tray_launch::ensure_tray_in_sessions).await;
+                    let acc = launch_accounts.clone();
+                    let _ = tokio::task::spawn_blocking(move || platform::tray_launch::ensure_tray_in_sessions(Some(&acc))).await;
                 }
                 if last.as_ref() != Some(&status) {
                     let _ = watcher.notify.send(Message::Durum(status.clone()));
@@ -493,7 +501,7 @@ pub async fn run(config: config::Config) -> anyhow::Result<RunEnd> {
                         let _ = notify.send(Message::Durum(ipc.status()));
                         // Kapatılan tepsi açık oturumlarda yeniden başlatılır (Linux'ta bir sonraki oturum açılışında).
                         #[cfg(windows)]
-                        platform::tray_launch::ensure_tray_in_sessions();
+                        platform::tray_launch::ensure_tray_in_sessions(Some(&accounts));
                     }
                     sender::Remote::Deleted(mesaj) => {
                         tracing::warn!(mesaj, "cihaz yönetici tarafından silindi; masaüstü uygulamaları kapatılıyor ve GTTS kimliği siliniyor");

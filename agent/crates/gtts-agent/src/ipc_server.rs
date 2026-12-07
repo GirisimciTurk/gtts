@@ -8,6 +8,11 @@
 //! kabul edilir. Windows: pipe'a yalnızca SYSTEM, yöneticiler ve etkileşimli kullanıcılar erişebilir
 //! (güvenlik tanımlayıcısı) ve bağlanan sürecin etkileşimli bir oturumda (session 0 değil) olduğu denetlenir.
 //! Tepsi yalnızca izinli `/agent/...` yollarını çağırabilir; kayıt ve olay gönderimi yapamaz.
+//!
+//! Bağlananın işletim sistemi hesabı (Linux uid, Windows SID) GTTS'in açık olduğu hesaplardan değilse
+//! (`crate::accounts`) bağlantı kilitlidir: durumda `hesap_kapali`, sunucu çağrıları ve ekler reddedilir,
+//! boşta bildirimleri yok sayılır, mola ve plan pencereleri gönderilmez. Tepsi `HesabiAc` isteyince CRM
+//! girişi başlar; giriş yapan bilgisayarın sahibiyse hesap eklenir ve bağlantı açılır.
 
 use std::{
     collections::HashMap,
@@ -21,13 +26,13 @@ use anyhow::Context;
 use gtts_agent_core::{
     event::{AgentEvent, EventType},
     ipc::{
-        ATTACHMENT_CHUNK, ATTACHMENT_MAX, CloseReason, Message, PROTOCOL_VERSION, Request, Status, api_path_allowed,
+        ATTACHMENT_CHUNK, ATTACHMENT_MAX, CloseReason, Login, Message, PROTOCOL_VERSION, Request, Status, api_path_allowed,
         attachment_query_allowed,
     },
 };
 use tokio::{
     io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt, BufReader},
-    sync::{broadcast, mpsc},
+    sync::{broadcast, mpsc, watch},
 };
 
 use crate::{
@@ -109,6 +114,10 @@ pub struct IpcState {
     /// CRM oturumu bittiyse yeniden giriş.
     pub relogin: Arc<Relogin>,
     pub session_ended: tokio::sync::watch::Receiver<bool>,
+    /// GTTS'in açık olduğu işletim sistemi hesapları.
+    pub accounts: Arc<crate::accounts::Accounts>,
+    /// Hesap açma girişi için (CRM cihaz akışı; başarılıysa token'lar da yenilenir).
+    pub tokens: Arc<crate::oauth::TokenManager>,
 }
 
 impl IpcState {
@@ -136,6 +145,27 @@ impl IpcState {
             sorun,
             saat_farki_sn: self.sender.clock_offset(),
             bekleyen: self.queue.lock().expect("kuyruk kilidi").len().map_or(0, |n| n as u64),
+            hesap_kapali: false,
+        }
+    }
+
+    /// Kilitli hesabın tepsisine giden durum: çalışanın kayıt bilgisi yok; `giris` hesap açma girişinin
+    /// kodu, `sorun` son denemenin sonucu.
+    fn locked_status(&self, giris: Option<Login>, sorun: Option<String>) -> Status {
+        Status {
+            surum: PROTOCOL_VERSION,
+            device_id: self.device_id,
+            sahiplik: self.gate.ownership().as_str().to_owned(),
+            toplaniyor: false,
+            bosta_esigi_sn: self.gate.idle_threshold_sn(),
+            sunucuya_bagli: self.sender.is_connected(),
+            mesaide: false,
+            sonraki_mesai: None,
+            giris,
+            sorun,
+            saat_farki_sn: None,
+            bekleyen: 0,
+            hesap_kapali: true,
         }
     }
 
@@ -260,7 +290,14 @@ pub fn spawn(endpoint: &str, state: Arc<IpcState>) -> anyhow::Result<()> {
                             return;
                         };
                         tracing::info!(uid, "tepsi bağlandı");
-                        if let Err(e) = serve(stream, state).await {
+                        // SAFETY: getuid her zaman başarılıdır.
+                        let own = unsafe { libc::getuid() };
+                        // Ajanla aynı kullanıcı (geliştirme) hesap denetimine girmez.
+                        let account = (uid != own).then(|| crate::accounts::unix_account(uid));
+                        if let Some(a) = &account {
+                            state.accounts.bind_if_unbound(a);
+                        }
+                        if let Err(e) = serve(stream, state, account).await {
                             tracing::debug!(error = %e, "tepsi bağlantısı kapandı");
                         }
                     });
@@ -299,11 +336,18 @@ pub fn spawn(endpoint: &str, state: Arc<IpcState>) -> anyhow::Result<()> {
             };
             let state = state.clone();
             tokio::spawn(async move {
-                let Some(session) = crate::platform::pipe::client_session(&connected) else {
+                let Some((session, pid)) = crate::platform::pipe::client_session(&connected) else {
                     return tracing::warn!("servis oturumundan tepsi kanalına bağlanma girişimi reddedildi");
                 };
+                let Some(account) = crate::platform::account_windows::process_account(pid) else {
+                    return tracing::warn!(oturum = session, "tepsi kanalına bağlanan sürecin hesabı okunamadı; reddedildi");
+                };
                 tracing::info!(oturum = session, "tepsi bağlandı");
-                if let Err(e) = serve(connected, state).await {
+                // Eski kayıt: ilk hesap ekranın başındaki (fiziksel konsol) oturumdan bağlanan tepsininki.
+                if crate::platform::account_windows::console_session() == Some(session) {
+                    state.accounts.bind_if_unbound(&account);
+                }
+                if let Err(e) = serve(connected, state, Some(account)).await {
                     tracing::debug!(error = %e, "tepsi bağlantısı kapandı");
                 }
             });
@@ -318,15 +362,117 @@ async fn send(w: &mut (impl AsyncWriteExt + Unpin), msg: &Message) -> std::io::R
     w.write_all(&line).await
 }
 
-async fn serve<S: AsyncRead + AsyncWrite + Send + 'static>(stream: S, state: Arc<IpcState>) -> anyhow::Result<()> {
+/// Kilitli bağlantının hesap açma girişi: kod ve son denemenin sonucu.
+type AccountLogin = (Option<Login>, Option<String>);
+
+/// GTTS'in kapalı olduğu hesaptan gelen bağlantı. Düşürülünce yarım kalan giriş durdurulur.
+struct Locked {
+    account: String,
+    login: watch::Sender<AccountLogin>,
+    task: Option<tokio::task::JoinHandle<()>>,
+}
+
+impl Drop for Locked {
+    fn drop(&mut self) {
+        if let Some(t) = self.task.take() {
+            t.abort();
+        }
+    }
+}
+
+impl Locked {
+    fn status(&self, state: &IpcState) -> Status {
+        let (giris, sorun) = self.login.borrow().clone();
+        state.locked_status(giris, sorun)
+    }
+
+    /// Hesap açma girişini başlatır (sürmekte olan varsa bir şey yapmaz).
+    fn start(&mut self, state: &Arc<IpcState>) {
+        if self.task.as_ref().is_some_and(|t| !t.is_finished()) {
+            return;
+        }
+        let (state, account, out) = (state.clone(), self.account.clone(), self.login.clone());
+        self.task = Some(tokio::spawn(async move { open_account(&state, &account, &out).await }));
+    }
+}
+
+/// Bu hesapta GTTS'i açmak için CRM girişi. Giriş yapan bilgisayarın sahibiyse (sunucu denetler) hesap
+/// eklenir ve yeni token'lar alınır; bağlantının açılması hesap listesinin değişmesiyle olur.
+async fn open_account(state: &IpcState, account: &str, out: &watch::Sender<AccountLogin>) {
+    let oidc = state.tokens.oidc();
+    let auth = match oidc.start_device_flow().await {
+        Ok(a) => a,
+        Err(e) => {
+            tracing::warn!(error = format!("{e:#}"), "hesap açma girişi başlatılamadı");
+            out.send_replace((None, Some("Giriş başlatılamadı (CRM'e ulaşılamadı); biraz sonra yeniden dene.".into())));
+            return;
+        }
+    };
+    let adres = auth.verification_uri_complete.clone().unwrap_or_else(|| auth.verification_uri.clone());
+    let bitis = chrono::Utc::now() + chrono::TimeDelta::seconds(i64::try_from(auth.expires_in).unwrap_or(600));
+    out.send_replace((Some(Login { adres, kod: auth.user_code.clone(), bitis }), None));
+    tracing::info!(hesap = account, "hesap açma giriş kodu tepsiye bildirildi");
+    let tokens = match oidc.poll(&auth).await.and_then(|r| crate::oauth::to_tokens(r, None)) {
+        Ok(t) => t,
+        Err(e) => {
+            tracing::info!(error = format!("{e:#}"), "hesap açma girişi yapılmadı");
+            out.send_replace((None, Some("Giriş yapılmadı; yeniden denemek için menüden seç.".into())));
+            return;
+        }
+    };
+    let access = tokens.access_token.clone().unwrap_or_default();
+    match state.sender.check_owner(&access).await {
+        Ok(None) => {}
+        Ok(Some(why)) => {
+            tracing::warn!(hesap = account, neden = %why, "hesap açma girişini sunucu kabul etmedi");
+            out.send_replace((None, Some(why)));
+            return;
+        }
+        Err(e) => {
+            tracing::warn!(error = format!("{e:#}"), "hesap açma girişi sunucuda denetlenemedi");
+            out.send_replace((None, Some("Sunucuya ulaşılamadı, giriş denetlenemedi; bağlantı gelince yeniden dene.".into())));
+            return;
+        }
+    }
+    if let Err(e) = state.accounts.add(account) {
+        tracing::error!(error = format!("{e:#}"), "hesap kaydedilemedi");
+        out.send_replace((None, Some("Hesap kaydedilemedi; BT'ye haber ver.".into())));
+        return;
+    }
+    // Giriş bilgisayarın sahibine ait: oturum da yenilenir (sona ermişse ayrıca yeniden giriş gerekmez).
+    if let Err(e) = state.tokens.replace(tokens).await {
+        tracing::warn!(error = format!("{e:#}"), "yeni token'lar kaydedilemedi");
+    }
+}
+
+/// `Some` ise değişmesini, `None` ise sonsuza kadar bekler (select dalı için).
+async fn changed<T>(rx: Option<&mut watch::Receiver<T>>) {
+    if let Some(r) = rx
+        && r.changed().await.is_ok()
+    {
+        return;
+    }
+    std::future::pending().await
+
+}
+
+async fn serve<S: AsyncRead + AsyncWrite + Send + 'static>(stream: S, state: Arc<IpcState>, account: Option<String>) -> anyhow::Result<()> {
     let (read, mut write) = tokio::io::split(stream);
     let mut lines = BufReader::new(read).lines();
     let mut notify = state.notify.subscribe();
     let (reply_tx, mut reply_rx) = mpsc::channel::<Message>(32);
     let mut uploads = HashMap::<u64, Upload>::new();
-    let conn = Connection { idle: &state.idle, id: state.idle.connect() };
+    let mut accounts = state.accounts.subscribe();
+    let mut locked = account.filter(|a| !state.accounts.allows(a)).map(|account| {
+        tracing::info!(hesap = %account, "GTTS bu hesapta kapalı; tepsi kilitli");
+        Locked { account, login: watch::Sender::new((None, None)), task: None }
+    });
+    let mut login_rx = locked.as_ref().map(|l| l.login.subscribe());
+    // Kilitli bağlantı boşta hesabına girmez: o hesabın tepsisi çalışanı "etkin" göstermesin.
+    let mut conn = locked.is_none().then(|| Connection { idle: &state.idle, id: state.idle.connect() });
 
-    send(&mut write, &Message::Durum(state.status())).await?;
+    let durum = |locked: &Option<Locked>| locked.as_ref().map_or_else(|| state.status(), |l| l.status(&state));
+    send(&mut write, &Message::Durum(durum(&locked))).await?;
     // Devre dışı cihazda tepsi her bağlandığında (oturum açılışı, yeniden başlatma) kapanır.
     if let Some(kapat) = state.close_request() {
         send(&mut write, &kapat).await?;
@@ -338,24 +484,77 @@ async fn serve<S: AsyncRead + AsyncWrite + Send + 'static>(stream: S, state: Arc
                 if line.len() > MAX_LINE {
                     anyhow::bail!("mesaj çok uzun");
                 }
-                match serde_json::from_str::<Request>(&line) {
-                    Ok(Request::Ek { id, sorgu, dosya_adi, parca, son, veri }) => {
+                let req = match serde_json::from_str::<Request>(&line) {
+                    Ok(req) => req,
+                    Err(e) => {
+                        send(&mut write, &Message::Hata { mesaj: format!("mesaj okunamadı: {e}") }).await?;
+                        continue;
+                    }
+                };
+                if let Some(l) = locked.as_mut() {
+                    if let Some(msg) = locked_reply(req, l, &state) {
+                        send(&mut write, &msg).await?;
+                    }
+                    continue;
+                }
+                let conn_id = conn.as_ref().map_or(u64::MAX, |c| c.id);
+                match req {
+                    Request::Ek { id, sorgu, dosya_adi, parca, son, veri } => {
                         if let Err(hata) = attachment_part(&mut uploads, &state, &reply_tx, id, sorgu, dosya_adi, parca, son, &veri) {
                             uploads.remove(&id);
                             let _ = reply_tx.send(Message::ApiYanit { id, durum: 400, govde: serde_json::json!({ "hata": hata }) }).await;
                         }
                     }
-                    Ok(req) => handle(req, &state, conn.id, &reply_tx).await,
-                    Err(e) => send(&mut write, &Message::Hata { mesaj: format!("mesaj okunamadı: {e}") }).await?,
+                    // Hesap zaten açık: güncel durum yeter.
+                    Request::HesabiAc => send(&mut write, &Message::Durum(state.status())).await?,
+                    req => handle(req, &state, conn_id, &reply_tx).await,
                 }
             }
             Some(msg) = reply_rx.recv() => send(&mut write, &msg).await?,
             msg = notify.recv() => match msg {
+                // Kilitli bağlantıya çalışanın durumu ve pencereleri gitmez; kapat talebi gider.
+                Ok(Message::Durum(_)) if locked.is_some() => send(&mut write, &Message::Durum(durum(&locked))).await?,
+                Ok(msg @ Message::Kapat { .. }) => send(&mut write, &msg).await?,
+                Ok(_) if locked.is_some() => {}
                 Ok(msg) => send(&mut write, &msg).await?,
-                Err(broadcast::error::RecvError::Lagged(_)) => send(&mut write, &Message::Durum(state.status())).await?,
+                Err(broadcast::error::RecvError::Lagged(_)) => send(&mut write, &Message::Durum(durum(&locked))).await?,
                 Err(broadcast::error::RecvError::Closed) => return Ok(()),
             },
+            () = changed(login_rx.as_mut()) => send(&mut write, &Message::Durum(durum(&locked))).await?,
+            () = changed(Some(&mut accounts)) => {
+                if locked.as_ref().is_some_and(|l| state.accounts.allows(&l.account)) {
+                    tracing::info!("hesap açıldı; tepsinin kilidi kalktı");
+                    locked = None;
+                    login_rx = None;
+                    conn = Some(Connection { idle: &state.idle, id: state.idle.connect() });
+                    send(&mut write, &Message::Durum(state.status())).await?;
+                }
+            }
         }
+    }
+}
+
+/// Kilitli bağlantıya gelen istek: yalnızca merhaba ve hesap açma işlenir; sunucu çağrıları ve ekler
+/// reddedilir, boşta bildirimleri yok sayılır.
+fn locked_reply(req: Request, l: &mut Locked, state: &Arc<IpcState>) -> Option<Message> {
+    let kapali = |id| Message::ApiYanit {
+        id,
+        durum: 403,
+        govde: serde_json::json!({ "hata": "GTTS bu hesapta kapalı; tepsi menüsünden aç.", "kod": "HESAP_KAPALI" }),
+    };
+    match req {
+        Request::Merhaba { surum } if surum != PROTOCOL_VERSION => {
+            Some(Message::Hata { mesaj: format!("tepsi sürümü {surum}, ajan sürümü {PROTOCOL_VERSION}; tepsi güncellenmeli") })
+        }
+        Request::Merhaba { .. } => Some(Message::Durum(l.status(state))),
+        Request::HesabiAc => {
+            l.start(state);
+            None
+        }
+        Request::Api { id, .. } => Some(kapali(id)),
+        // Ekin yalnızca son parçasına yanıt verilir (istemci her ek için tek yanıt bekler).
+        Request::Ek { id, son, .. } => son.then(|| kapali(id)),
+        Request::Bosta { .. } | Request::Dondu { .. } => None,
     }
 }
 
@@ -430,7 +629,7 @@ async fn handle(req: Request, state: &Arc<IpcState>, conn: u64, reply: &mpsc::Se
             state.idle.set(conn, false);
             let _ = state.events.send(AgentEvent::at(EventType::IdleEnd, zaman)).await;
         }
-        Request::Ek { .. } => unreachable!("ek parçaları bağlantı döngüsünde işlenir"),
+        Request::Ek { .. } | Request::HesabiAc => unreachable!("ek parçaları ve hesap açma bağlantı döngüsünde işlenir"),
         Request::Api { id, method, path, govde } => {
             if !api_path_allowed(&method, &path) {
                 let _ = reply.send(Message::ApiYanit { id, durum: 403, govde: serde_json::json!({ "hata": "Bu yol tepsiden çağrılamaz" }) }).await;
@@ -489,6 +688,7 @@ mod tests {
             sorun: None,
             saat_farki_sn: None,
             bekleyen: 0,
+            hesap_kapali: false,
         }
     }
 

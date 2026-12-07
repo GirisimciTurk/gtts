@@ -7,7 +7,8 @@
 //! | SLEEP / WAKE   | SERVICE_CONTROL_POWEREVENT: PBT_APMSUSPEND / PBT_APMRESUME*            |
 //!
 //! Servis (session 0) bu iletileri servis denetim işleyicisinden alır (bkz. `service.rs`);
-//! başlangıçta açık oturumlar WTS ile listelenir. Uzak masaüstü (RDP) oturumları sayılmaz.
+//! başlangıçta açık oturumlar WTS ile listelenir. Uzak masaüstü (RDP) oturumları ve GTTS'in kapalı olduğu
+//! hesapların oturumları (`crate::accounts`) sayılmaz; hesap sonradan açılırsa açık oturumu eklenir.
 //! Olay eşlemesi Linux'la aynı izleyicidedir (`gtts_agent_core::presence`).
 
 use std::sync::{
@@ -19,6 +20,8 @@ use gtts_agent_core::{
     event::AgentEvent,
     presence::{Signal, Tracker},
 };
+
+use crate::accounts::Accounts;
 use tokio::sync::mpsc;
 use windows_service::service::{DisplayState, PowerBroadcastSetting, PowerEventParam, SessionChangeReason};
 use windows_sys::Win32::System::RemoteDesktop::{
@@ -70,8 +73,15 @@ fn is_locked(session_id: u32) -> bool {
     }
 }
 
-/// Başlangıçta açık olan yerel grafik oturumlar.
-fn initial_sessions() -> Vec<Signal> {
+/// Yerel konsol oturumu ve GTTS bu oturumun hesabında açık mı. Hesap listesi henüz boşken (eski kayıt)
+/// bütün yerel oturumlar sayılır; hesabı okunamayan oturum sayılmaz.
+fn counted(session_id: u32, accounts: &Accounts) -> bool {
+    is_console(session_id)
+        && (accounts.is_unbound() || super::account_windows::session_account(session_id).is_some_and(|a| accounts.allows(&a)))
+}
+
+/// Açık olan yerel grafik oturumlar (başlangıçta ve bir hesap açılınca; izlenenler yeniden eklenmez).
+fn initial_sessions(accounts: &Accounts) -> Vec<Signal> {
     let mut list: *mut WTS_SESSION_INFOW = std::ptr::null_mut();
     let mut count = 0u32;
     let mut out = Vec::new();
@@ -86,7 +96,7 @@ fn initial_sessions() -> Vec<Signal> {
             }
             out.push(Signal::SessionAppeared {
                 id: s.SessionId.to_string(),
-                graphical: is_console(s.SessionId),
+                graphical: counted(s.SessionId, accounts),
                 active: s.State == WTSActive,
                 locked: is_locked(s.SessionId),
                 initial: true,
@@ -97,12 +107,14 @@ fn initial_sessions() -> Vec<Signal> {
     out
 }
 
-fn translate(sig: ServiceSignal) -> Option<Signal> {
+fn translate(sig: ServiceSignal, accounts: &Accounts) -> Option<Signal> {
     Some(match sig {
         ServiceSignal::Session(reason, id) => {
             let id_s = id.to_string();
             match reason {
-                SessionChangeReason::SessionLogon => Signal::SessionAppeared { id: id_s, graphical: is_console(id), active: true, locked: false, initial: false },
+                SessionChangeReason::SessionLogon => {
+                    Signal::SessionAppeared { id: id_s, graphical: counted(id, accounts), active: true, locked: false, initial: false }
+                }
                 SessionChangeReason::SessionLogoff => Signal::SessionGone { id: id_s },
                 SessionChangeReason::SessionLock => Signal::LockedChanged { id: id_s, locked: true },
                 SessionChangeReason::SessionUnlock => Signal::LockedChanged { id: id_s, locked: false },
@@ -121,7 +133,7 @@ fn translate(sig: ServiceSignal) -> Option<Signal> {
     })
 }
 
-pub fn spawn(tx: mpsc::Sender<AgentEvent>, present: Arc<AtomicBool>) {
+pub fn spawn(tx: mpsc::Sender<AgentEvent>, present: Arc<AtomicBool>, accounts: Arc<Accounts>) {
     let source = SIGNALS.get().and_then(|m| m.lock().ok()?.take());
     let Some(source) = source else {
         // Servis olarak çalışmıyor (geliştirme): oturum olayları alınamaz, kullanıcı başında sayılır.
@@ -132,11 +144,12 @@ pub fn spawn(tx: mpsc::Sender<AgentEvent>, present: Arc<AtomicBool>) {
 
     // İşleyici eşzamanlı (servis iş parçacığı); bildirimler tokio kanalına aktarılır.
     let (sig_tx, mut sig_rx) = mpsc::unbounded_channel::<Signal>();
+    let thread_accounts = accounts.clone();
     std::thread::Builder::new()
         .name("gtts-wts".into())
         .spawn(move || {
             for sig in source {
-                if let Some(s) = translate(sig)
+                if let Some(s) = translate(sig, &thread_accounts)
                     && sig_tx.send(s).is_err()
                 {
                     return;
@@ -147,13 +160,28 @@ pub fn spawn(tx: mpsc::Sender<AgentEvent>, present: Arc<AtomicBool>) {
 
     tokio::spawn(async move {
         let mut tracker = Tracker::new();
-        for s in initial_sessions() {
+        for s in initial_sessions(&accounts) {
             tracker.apply(s);
         }
         present.store(tracker.present(), Ordering::Relaxed);
         tracing::info!("Windows oturum toplayıcısı başladı");
-        while let Some(signal) = sig_rx.recv().await {
-            for tip in tracker.apply(signal) {
+        let mut changed = accounts.subscribe();
+        loop {
+            let signals = tokio::select! {
+                s = sig_rx.recv() => match s {
+                    Some(s) => vec![s],
+                    None => return,
+                },
+                // Bir hesap açıldı: o hesabın açık oturumu açılış (LOGON) yazılmadan izlenmeye başlar.
+                r = changed.changed() => {
+                    if r.is_err() {
+                        return;
+                    }
+                    let acc = accounts.clone();
+                    tokio::task::spawn_blocking(move || initial_sessions(&acc)).await.unwrap_or_default()
+                }
+            };
+            for tip in signals.into_iter().flat_map(|s| tracker.apply(s)) {
                 tracing::debug!(olay = tip.as_str(), "oturum olayı");
                 if tx.send(AgentEvent::now(tip)).await.is_err() {
                     return;

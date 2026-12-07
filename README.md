@@ -504,6 +504,19 @@ süreci penceresiz bile ~51 MB tuttuğu için (WebKitGTK ve GTK yüklenir) tepsi
 grafik oturumu olmalıdır. Sunucu çağrıları yalnızca izinli `/agent/...` yollarıyla, sistem servisi
 üzerinden yapılır; cihaz anahtarı ve token'lar kullanıcı süreçlerine hiç verilmez.
 
+**Birden çok işletim sistemi hesabı:** bilgisayar bir çalışana kayıtlıdır; GTTS yalnızca açık olduğu
+hesaplarda çalışır (`hesaplar.json`, durum klasöründe; Linux `uid:<sayı>`, Windows SID;
+`gtts-agent/src/accounts.rs`). Kayıtta kaydı yapan hesap eklenir (Linux: `sudo`/`pkexec` ile çalıştıranın
+kullanıcısı; Windows: kayıt tamamlandığında fiziksel konsoldaki oturumun kullanıcısı). Liste boşsa (bu
+özellikten önce kaydedilmiş bilgisayar) yerel konsoldan bağlanan ilk tepsinin hesabı eklenir. Başka bir
+hesapta (BT yöneticisi, uzak masaüstü, ortak ofis bilgisayarı) tepsi "GTTS: bu hesapta kapalı" der ve
+yalnızca "Bu hesapta GTTS'i aç…", "GTTS hakkında" ve "Çıkış"ı gösterir: çalışanın görevleri, bildirimleri
+ve pencereleri gelmez, sunucu çağrıları `HESAP_KAPALI` (403) ile reddedilir, o hesabın oturum, kilit ve
+boşta olayları çalışana yazılmaz. "Bu hesapta GTTS'i aç…" CRM girişi başlatır; giriş yapan bilgisayarın
+sahibiyse (sunucu denetler) hesap eklenir, tepsi kendiliğinden açılır ve o hesabın açık oturumu o andan
+izlenir; başkası giriş yaparsa nedeni tepside görünür. Windows servisi kapalı hesabın oturumunda tepsiyi
+yeniden başlatmaz (orada tepsi yalnızca oturum açılışında gelir).
+
 **Pencereler (`gtts-ui`):** mola penceresi (ajan servisinin `siniflandir` bildirimiyle), sabah planı ve
 akşam raporu. Plan ve raporun ne zaman açılacağına sunucu karar verir: `/agent/events` yanıtındaki
 `pencereler` (PLAN: günün ilk LOGON/UNLOCK/WAKE'i ve plan yok; RAPOR: mesai sonrası 15 dk'dan uzun

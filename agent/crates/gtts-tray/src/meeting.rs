@@ -99,7 +99,7 @@ impl Meetings {
     /// Açık toplantıyı sunucudan okur. Okunamazsa (ajan bağlı değil, sunucuya ulaşılamadı, sunucu bu yolu
     /// bilmiyor) bilinen hâl değişmez.
     pub async fn refresh(&self) {
-        if self.client.status.borrow().is_none() {
+        if !self.client.usable() {
             return;
         }
         match tokio::time::timeout(REFRESH_TIMEOUT, self.client.api("GET", "/agent/meeting", None)).await {

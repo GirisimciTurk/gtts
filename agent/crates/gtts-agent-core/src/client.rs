@@ -77,6 +77,16 @@ impl AgentClient {
         let _ = self.outgoing.send(req);
     }
 
+    /// Ajana bağlı ve GTTS bu hesapta açık: sunucu çağrıları yapılabilir.
+    pub fn usable(&self) -> bool {
+        self.status.borrow().as_ref().is_some_and(|s| !s.hesap_kapali)
+    }
+
+    /// Bu hesapta GTTS'i açmak için giriş iste (`Request::HesabiAc`); kod `status.giris` ile gelir.
+    pub fn open_account(&self) {
+        let _ = self.outgoing.send(Request::HesabiAc);
+    }
+
     /// Sunucu çağrısı (sistem süreci üzerinden). Dönüş: HTTP durumu ve JSON gövde.
     pub async fn api(&self, method: &str, path: &str, body: Option<serde_json::Value>) -> anyhow::Result<(u16, serde_json::Value)> {
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);

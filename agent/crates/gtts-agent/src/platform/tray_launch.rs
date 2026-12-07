@@ -128,13 +128,18 @@ fn launch(session: u32, exe: &Path) -> std::io::Result<()> {
 }
 
 /// Tepsisi çalışmayan her etkin oturumda tepsiyi başlatır. Tepsi servisin yanında kurulu değilse
-/// (geliştirme) bir şey yapmaz.
-pub fn ensure_tray_in_sessions() {
+/// (geliştirme) bir şey yapmaz. `accounts` verilirse GTTS'in kapalı olduğu hesapların oturumları atlanır:
+/// o hesapta tepsi yalnızca oturum açılışında (HKLM Run) gelir, "Bu hesapta GTTS'i aç"ı gösterir;
+/// kapatılırsa yeniden açılmaz.
+pub fn ensure_tray_in_sessions(accounts: Option<&crate::accounts::Accounts>) {
     let Some(exe) = std::env::current_exe().ok().map(|p| p.with_file_name(TRAY_EXE)).filter(|p| p.exists()) else {
         return;
     };
     let running = sessions_with_tray();
-    for session in active_sessions().into_iter().filter(|s| !running.contains(s)) {
+    let open = |session: u32| {
+        accounts.is_none_or(|a| a.is_unbound() || super::account_windows::session_account(session).is_some_and(|acc| a.allows(&acc)))
+    };
+    for session in active_sessions().into_iter().filter(|s| !running.contains(s) && open(*s)) {
         match launch(session, &exe) {
             Ok(()) => tracing::info!(oturum = session, "tepsi başlatıldı"),
             Err(e) => tracing::warn!(oturum = session, error = %e, "tepsi başlatılamadı"),

@@ -148,6 +148,9 @@ pub enum TrayCommand {
     FieldDay,
     /// "Yeniden giriş yap…": oturum sona erdi; giriş sayfası tarayıcıda açılır.
     Relogin,
+    /// "Bu hesapta GTTS'i aç…": bu işletim sistemi hesabında GTTS kapalı; ajandan giriş kodu istenir,
+    /// kod gelince sayfa tarayıcıda açılır. Kod zaten varsa sayfa yeniden açılır.
+    OpenAccount,
     /// Bildirime tıklandı: bildirim okundu sayılır, ana pencere ilgili sekmede açılır.
     OpenNotification { id: Option<String>, sekme: &'static str },
     /// Menü açılıyor: yoklamalar hemen yapılsın.
@@ -396,6 +399,9 @@ async fn watch_status(
     let mut down_since = Some(Instant::now());
     let mut warned = false;
     let mut relogin = Relogin { kod: None, last_notice: None };
+    // GTTS bu hesapta kapalıyken: son açılan giriş kodu ve kilidin kalkışını görmek için.
+    let mut account_code: Option<String> = None;
+    let mut was_locked = false;
     loop {
         let current = status.borrow_and_update().clone();
         match &current {
@@ -405,7 +411,21 @@ async fn watch_status(
                     pace.poke();
                 }
                 warned = false;
-                relogin.on_status(s.giris.as_ref(), tray.as_ref()).await;
+                if s.hesap_kapali {
+                    // Hesap açma girişi yalnızca menüden istenir: yeni kod gelince sayfa açılır.
+                    if let Some(g) = s.giris.as_ref().filter(|g| account_code.as_deref() != Some(g.kod.as_str())) {
+                        account_code = Some(g.kod.clone());
+                        tray::open_url(&g.adres);
+                    }
+                    was_locked = true;
+                } else {
+                    if std::mem::take(&mut was_locked) {
+                        tracing::info!("GTTS bu hesapta açıldı");
+                        pace.poke();
+                        tray::notify(tray.as_ref(), tr("GTTS bu hesapta açıldı"), tr("Kayıtların artık bu hesapta da tutuluyor."), None).await;
+                    }
+                    relogin.on_status(s.giris.as_ref(), tray.as_ref()).await;
+                }
             }
             None => {
                 down_since.get_or_insert_with(Instant::now);
@@ -439,7 +459,7 @@ async fn poll_notifications(client: Arc<AgentClient>, view: watch::Sender<View>,
     let mut imlec: Option<u64> = None;
     loop {
         let last = Instant::now();
-        let connected = client.status.borrow().is_some();
+        let connected = client.usable();
         if connected {
             // Ayarlar'daki dil ve saat sistemi: değiştiyse tepsi yeniden çizilir.
             if let Ok((200, p)) = client.api("GET", "/agent/preferences", None).await {
@@ -449,7 +469,7 @@ async fn poll_notifications(client: Arc<AgentClient>, view: watch::Sender<View>,
                     view.send_modify(|_| {});
                 }
             }
-            let goster = client.status.borrow().as_ref().is_some_and(|s| s.sahiplik != "KISISEL" || s.toplaniyor);
+            let goster = client.status.borrow().as_ref().is_some_and(|s| !s.hesap_kapali && (s.sahiplik != "KISISEL" || s.toplaniyor));
             let path = imlec.map_or_else(|| "/agent/notifications".to_owned(), |i| format!("/agent/notifications?sonra={i}"));
             if goster && let Ok((200, body)) = client.api("GET", &path, None).await {
                 for b in body["bildirimler"].as_array().into_iter().flatten() {
@@ -470,7 +490,7 @@ async fn poll_notifications(client: Arc<AgentClient>, view: watch::Sender<View>,
 
 /// Planlı toplantı hatırlatmasının toplantıları çekilsin mi: kişisel cihazda toplama penceresi dışında hayır.
 fn reminders_wanted(client: &AgentClient) -> bool {
-    client.status.borrow().as_ref().is_some_and(|s| s.sahiplik != "KISISEL" || s.toplaniyor)
+    client.status.borrow().as_ref().is_some_and(|s| !s.hesap_kapali && (s.sahiplik != "KISISEL" || s.toplaniyor))
 }
 
 /// Açık toplantı ve günün toplantıları (hatırlatmalar için) çekilir; hatırlatmalar yerelde, yarım
@@ -481,7 +501,7 @@ fn spawn_meetings(client: Arc<AgentClient>, meetings: Arc<Meetings>, tray: Optio
     tokio::spawn(async move {
         loop {
             let last = Instant::now();
-            let connected = fetch_client.status.borrow().is_some();
+            let connected = fetch_client.usable();
             if connected {
                 fetch_meetings.refresh().await;
             }
@@ -519,7 +539,7 @@ async fn poll_suggestions(client: Arc<AgentClient>, pace: poll::Pace) {
     loop {
         let last = Instant::now();
         // Durumun kilidi beklerken tutulmaz: önce değer alınır.
-        let connected = client.status.borrow().is_some();
+        let connected = client.usable();
         if connected && let Ok((200, body)) = client.api("GET", "/agent/meeting/suggestions", None).await {
             let ids: Vec<String> = body["oneriler"]
                 .as_array()
@@ -718,6 +738,13 @@ async fn main() {
                 match giris {
                     Some(g) => tray::open_url(&g.adres),
                     None => tracing::info!("yeniden giriş istendi ama bekleyen giriş kodu yok"),
+                }
+            }
+            TrayCommand::OpenAccount => {
+                let giris = client.status.borrow().as_ref().filter(|s| s.hesap_kapali).and_then(|s| s.giris.clone());
+                match giris {
+                    Some(g) => tray::open_url(&g.adres),
+                    None => client.open_account(),
                 }
             }
             TrayCommand::OpenNotification { id, sekme } => {

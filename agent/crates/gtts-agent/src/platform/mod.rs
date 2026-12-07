@@ -11,9 +11,13 @@
 
 use std::sync::{Arc, atomic::AtomicBool};
 
+use crate::accounts::Accounts;
+
 use gtts_agent_core::event::AgentEvent;
 use tokio::sync::mpsc::Sender;
 
+#[cfg(windows)]
+pub mod account_windows;
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "linux")]
@@ -52,24 +56,26 @@ pub fn gateway_mac() -> Option<String> {
 /// Toplayıcıları başlatır. Dönen bayrak, kullanıcının bilgisayar başında olabileceğini
 /// (ön planda, kilidi açık bir oturum var ve uykuda değil) gösterir; HEARTBEAT yalnızca
 /// bu bayrak açıkken gönderilir.
-pub fn spawn_collectors(tx: Sender<AgentEvent>) -> Arc<AtomicBool> {
+/// Yalnızca GTTS'in açık olduğu hesapların (`accounts`) oturumları izlenir; başka hesabın oturumu, kilidi
+/// ve açılışı çalışana yazılmaz. Bir hesap sonradan açılırsa açık oturumu o andan izlenir.
+pub fn spawn_collectors(tx: Sender<AgentEvent>, accounts: Arc<Accounts>) -> Arc<AtomicBool> {
     #[cfg(target_os = "linux")]
     {
         let present = Arc::new(AtomicBool::new(false));
-        linux::spawn(tx, present.clone());
+        linux::spawn(tx, present.clone(), accounts);
         present
     }
 
     #[cfg(windows)]
     {
         let present = Arc::new(AtomicBool::new(false));
-        windows::spawn(tx, present.clone());
+        windows::spawn(tx, present.clone(), accounts);
         present
     }
 
     #[cfg(not(any(target_os = "linux", windows)))]
     {
-        let _ = tx;
+        let _ = (tx, accounts);
         tracing::warn!("bu platform için olay toplayıcı henüz yazılmadı; yalnızca HEARTBEAT gönderilecek");
         Arc::new(AtomicBool::new(true))
     }

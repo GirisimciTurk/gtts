@@ -40,8 +40,8 @@ pub fn create(name: &str, first: bool) -> std::io::Result<NamedPipeServer> {
     server
 }
 
-/// Bağlanan sürecin oturumu; servis oturumu (0) ise None.
-pub fn client_session(server: &NamedPipeServer) -> Option<u32> {
+/// Bağlanan sürecin oturumu ve süreç kimliği; servis oturumu (0) ise None.
+pub fn client_session(server: &NamedPipeServer) -> Option<(u32, u32)> {
     let handle = server.as_raw_handle() as HANDLE;
     let mut pid = 0u32;
     let mut session = 0u32;
@@ -51,5 +51,5 @@ pub fn client_session(server: &NamedPipeServer) -> Option<u32> {
             return None;
         }
     }
-    (session != 0).then_some(session)
+    (session != 0).then_some((session, pid))
 }

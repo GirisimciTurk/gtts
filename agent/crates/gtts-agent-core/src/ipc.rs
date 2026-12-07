@@ -37,6 +37,10 @@ pub enum Request {
     /// sonucu aynı `id` ile `ApiYanit` olarak döner. Sistem süreci dosya yolu okumaz: içerik yalnızca
     /// kullanıcının seçip pencerenin okuduğu baytlardır.
     Ek { id: u64, sorgu: String, dosya_adi: String, parca: u32, son: bool, veri: String },
+    /// Bu işletim sistemi hesabında GTTS kapalı (`Status.hesap_kapali`) ve kişi açmak istiyor: sistem süreci
+    /// CRM girişi başlatır, kodu bu bağlantının `Status.giris`ine koyar. Giriş yapan bilgisayarın sahibiyse
+    /// hesap eklenir ve bağlantı normal durumuna geçer; değilse nedeni `Status.sorun`dadır.
+    HesabiAc,
 }
 
 /// Ek yükleme sorgu dizgisi güvenli mi: yalnızca `anahtar=değer&…` ve tarih/kimlik karakterleri.
@@ -111,6 +115,11 @@ pub struct Status {
     /// Bilgisayarda gönderilmeyi bekleyen kayıt sayısı.
     #[serde(default)]
     pub bekleyen: u64,
+    /// Bağlanan işletim sistemi hesabında GTTS kapalı: bilgisayar başka bir hesapla kaydedildi ve bu hesap
+    /// henüz açılmadı. Tepsi yalnızca "Bu hesapta GTTS'i aç"ı gösterir; sunucu çağrıları reddedilir, bu
+    /// hesabın oturum ve boşta olayları çalışana yazılmaz. `giris` hesap açma girişinin kodudur.
+    #[serde(default)]
+    pub hesap_kapali: bool,
 }
 
 /// Bekleyen yeniden giriş: doğrulama adresi (kod ekli), kod ve kodun geçerlilik bitişi.

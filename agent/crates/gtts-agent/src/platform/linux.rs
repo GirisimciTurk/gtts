@@ -26,6 +26,8 @@ use gtts_agent_core::{
     presence::{Signal, Tracker},
 };
 use tokio::{sync::mpsc, task::JoinHandle};
+
+use crate::accounts::{Accounts, unix_account};
 use zbus::{Connection, OwnedFd, OwnedObjectPath};
 
 #[zbus::proxy(
@@ -65,6 +67,9 @@ trait Session {
 
     #[zbus(property)]
     fn locked_hint(&self) -> zbus::Result<bool>;
+
+    #[zbus(property)]
+    fn user(&self) -> zbus::Result<(u32, OwnedObjectPath)>;
 }
 
 /// Uykudan önce SLEEP olayının kuyruğa yazılması için tanınan süre (logind en fazla
@@ -72,10 +77,10 @@ trait Session {
 const SLEEP_FLUSH: Duration = Duration::from_millis(500);
 const RECONNECT: Duration = Duration::from_secs(10);
 
-pub fn spawn(tx: mpsc::Sender<AgentEvent>, present: Arc<AtomicBool>) {
+pub fn spawn(tx: mpsc::Sender<AgentEvent>, present: Arc<AtomicBool>, accounts: Arc<Accounts>) {
     tokio::spawn(async move {
         loop {
-            match run(&tx, &present).await {
+            match run(&tx, &present, &accounts).await {
                 Ok(()) => return, // olay kanalı kapandı: ajan duruyor
                 Err(e) => {
                     present.store(false, Ordering::Relaxed);
@@ -102,12 +107,34 @@ async fn sleep_inhibitor(manager: &ManagerProxy<'_>) -> Option<OwnedFd> {
     }
 }
 
-/// Bir oturumun özelliklerini okur ve kilit/ön plan değişikliklerini izler.
-fn watch_session(conn: Connection, id: String, path: OwnedObjectPath, initial: bool, signals: mpsc::UnboundedSender<Signal>) -> JoinHandle<()> {
+/// Bir oturumun özelliklerini okur ve kilit/ön plan değişikliklerini izler. GTTS'in kapalı olduğu hesabın
+/// oturumu, hesap açılana kadar izlenmez; açılınca açık oturum olarak eklenir (LOGON yazılmaz).
+fn watch_session(
+    conn: Connection,
+    id: String,
+    path: OwnedObjectPath,
+    initial: bool,
+    signals: mpsc::UnboundedSender<Signal>,
+    accounts: Arc<Accounts>,
+) -> JoinHandle<()> {
     tokio::spawn(async move {
         let result: zbus::Result<()> = async {
             let session = SessionProxy::builder(&conn).path(path).build().await?;
             let graphical = is_graphical(&session.class().await?, &session.kind().await?, session.remote().await?);
+            let mut initial = initial;
+            if graphical {
+                let account = unix_account(session.user().await?.0);
+                let mut changed = accounts.subscribe();
+                if !accounts.allows(&account) {
+                    tracing::info!(oturum = %id, hesap = %account, "GTTS bu hesapta kapalı; oturum izlenmiyor");
+                    while !accounts.allows(&account) {
+                        if changed.changed().await.is_err() {
+                            return Ok(());
+                        }
+                    }
+                    initial = true;
+                }
+            }
             let _ = signals.send(Signal::SessionAppeared {
                 id: id.clone(),
                 graphical,
@@ -143,7 +170,7 @@ fn watch_session(conn: Connection, id: String, path: OwnedObjectPath, initial: b
     })
 }
 
-async fn run(tx: &mpsc::Sender<AgentEvent>, present: &AtomicBool) -> zbus::Result<()> {
+async fn run(tx: &mpsc::Sender<AgentEvent>, present: &AtomicBool, accounts: &Arc<Accounts>) -> zbus::Result<()> {
     let conn = Connection::system().await?;
     let manager = ManagerProxy::new(&conn).await?;
 
@@ -156,7 +183,7 @@ async fn run(tx: &mpsc::Sender<AgentEvent>, present: &AtomicBool) -> zbus::Resul
     let (sig_tx, mut sig_rx) = mpsc::unbounded_channel::<Signal>();
     let mut watchers: HashMap<String, JoinHandle<()>> = HashMap::new();
     for (id, _uid, _user, _seat, path) in manager.list_sessions().await? {
-        watchers.insert(id.clone(), watch_session(conn.clone(), id, path, true, sig_tx.clone()));
+        watchers.insert(id.clone(), watch_session(conn.clone(), id, path, true, sig_tx.clone(), accounts.clone()));
     }
     tracing::info!(oturum = watchers.len(), "logind toplayıcısı başladı");
 
@@ -167,7 +194,7 @@ async fn run(tx: &mpsc::Sender<AgentEvent>, present: &AtomicBool) -> zbus::Resul
             Some(s) = new_sessions.next() => {
                 let args = s.args()?;
                 let id = args.session_id.clone();
-                watchers.insert(id.clone(), watch_session(conn.clone(), id, args.object_path.clone(), false, sig_tx.clone()));
+                watchers.insert(id.clone(), watch_session(conn.clone(), id, args.object_path.clone(), false, sig_tx.clone(), accounts.clone()));
                 continue;
             }
             Some(s) = removed_sessions.next() => {

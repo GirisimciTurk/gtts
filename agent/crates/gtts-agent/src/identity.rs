@@ -47,7 +47,7 @@ pub struct StateDir {
 const PENDING_CERT: &str = "device-cert.pem.yeni";
 
 /// Dosyayı önce geçici bir ada yazar, sonra yerine taşır; yarım yazılmış dosya kalmaz.
-fn write_atomic(path: &Path, data: &[u8], secret: bool) -> anyhow::Result<()> {
+pub(crate) fn write_atomic(path: &Path, data: &[u8], secret: bool) -> anyhow::Result<()> {
     let tmp = path.with_extension("tmp");
     {
         let mut opts = std::fs::OpenOptions::new();
@@ -184,6 +184,7 @@ impl StateDir {
             "device-cert.pem",
             PENDING_CERT,
             "config.json",
+            crate::accounts::FILE,
             "device-key.pem",
             "device-key.pem.dpapi",
             "queue.key",

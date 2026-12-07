@@ -117,7 +117,8 @@ fn run_service() -> anyhow::Result<()> {
             return Ok(());
         }
         if !registered(&state) {
-            crate::platform::tray_launch::ensure_tray_in_sessions();
+            // Kayıtsız: giriş kodu her oturumdaki tepside gösterilir.
+            crate::platform::tray_launch::ensure_tray_in_sessions(None);
             if !register_until_done(&config, &state, &stop_wait).await {
                 return Ok(());
             }
@@ -127,7 +128,7 @@ fn run_service() -> anyhow::Result<()> {
         crate::config::registry::delete_hklm_key(KAYIT_ANAHTARI);
         // Kurulum/yükseltme tepsiyi kapatır; açık oturumlarda yeniden başlatılır (platform/tray_launch.rs).
         crate::platform::tray_launch::SERVICE.store(true, std::sync::atomic::Ordering::Relaxed);
-        crate::platform::tray_launch::ensure_tray_in_sessions();
+        crate::platform::tray_launch::ensure_tray_in_sessions(Some(&crate::accounts::Accounts::load(&state)));
         // Ajan açılamazsa (yerel bir sorun) servis durmaz, artan aralıklarla yeniden dener: hata koduyla duran
         // servisi servis yöneticisi yeniden başlatmaz ve bilgisayar bir sonraki açılışa kadar kayıt yapmazdı.
         match crate::run_until_stopped(&config).await? {

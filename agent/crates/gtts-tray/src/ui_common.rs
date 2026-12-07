@@ -72,6 +72,15 @@ fn translate(english: bool, metin: &'static str) -> &'static str {
         "Saha bildirimi…" => "Field report…",
         "İzin talebi…" => "Leave request…",
         "Hesabım…" => "My account…",
+        "GTTS: bu hesapta kapalı" => "GTTS: off for this account",
+        "Bu bilgisayar başka bir hesapla kaydedildi. Bilgisayarın sahibiysen giriş yaparak bu hesapta da aç." => {
+            "This computer was registered from another account. If it is yours, sign in to turn GTTS on here too."
+        }
+        "Açılan sayfada bilgisayarın sahibi giriş yapmalı (kod {kod})." => "The computer's owner should sign in on the page that opened (code {kod}).",
+        "Bu hesapta GTTS'i aç…" => "Turn on GTTS for this account…",
+        "Giriş sayfasını aç… (kod {kod})" => "Open the sign-in page… (code {kod})",
+        "GTTS bu hesapta açıldı" => "GTTS is on for this account",
+        "Kayıtların artık bu hesapta da tutuluyor." => "Your time is now recorded in this account too.",
         "Sorun bildir…" => "Report a problem…",
         "GTTS hakkında" => "About GTTS",
         "Çıkış" => "Quit",
@@ -204,6 +213,14 @@ pub fn status_lines(v: &View) -> (String, Option<String>) {
         }
         return (tr(if v.servis_yok { "GTTS: ajan servisi çalışmıyor" } else { "GTTS: bağlanılıyor…" }).to_owned(), None);
     };
+    if s.hesap_kapali {
+        let ayrinti = match (&s.giris, s.sorun.as_deref().map(str::trim).filter(|t| !t.is_empty())) {
+            (Some(g), _) => tr("Açılan sayfada bilgisayarın sahibi giriş yapmalı (kod {kod}).").replace("{kod}", &g.kod),
+            (None, Some(sorun)) => sorun.to_owned(),
+            (None, None) => tr("Bu bilgisayar başka bir hesapla kaydedildi. Bilgisayarın sahibiysen giriş yaparak bu hesapta da aç.").to_owned(),
+        };
+        return (tr("GTTS: bu hesapta kapalı").to_owned(), Some(ayrinti));
+    }
     if s.giris.is_some() {
         return (tr("GTTS: yeniden giriş gerekli").to_owned(), None);
     }
@@ -301,6 +318,21 @@ pub fn menu_entries(v: &View, baslik: &str, ayrinti: Option<&str>) -> Vec<MenuEn
     if let Some(a) = ayrinti {
         m.push(item("ayrinti", clip(a, 90), false));
     }
+    // GTTS bu hesapta kapalı: çalışanın hiçbir verisi ve penceresi yok; yalnızca açma ve çıkış.
+    if let Some(s) = v.status.as_ref().filter(|s| s.hesap_kapali && v.kapaniyor.is_none()) {
+        let ac = match &s.giris {
+            Some(g) => tr("Giriş sayfasını aç… (kod {kod})").replace("{kod}", &g.kod),
+            None => tr("Bu hesapta GTTS'i aç…").to_owned(),
+        };
+        m.extend([
+            MenuEntry::Separator,
+            item("hesap_ac", ac, true),
+            MenuEntry::Separator,
+            item("hakkinda", tr("GTTS hakkında").to_owned(), true),
+            item("cikis", tr("Çıkış").to_owned(), true),
+        ]);
+        return m;
+    }
     if v.status.is_none()
         && let Some(kod) = v.kayit.as_ref().and_then(|k| k.kod.as_deref())
     {
@@ -349,6 +381,7 @@ pub fn command(id: &str) -> Option<TrayCommand> {
         "sorun" => TrayCommand::OpenWindow("sorun"),
         "hakkinda" => TrayCommand::OpenWindow("hakkinda"),
         "giris" => TrayCommand::Relogin,
+        "hesap_ac" => TrayCommand::OpenAccount,
         "cikis" => TrayCommand::Quit,
         _ => return None,
     })
@@ -426,11 +459,34 @@ mod tests {
             sorun: None,
             saat_farki_sn: None,
             bekleyen: 0,
+            hesap_kapali: false,
         }
     }
 
     fn view(s: Status) -> View {
         View { status: Some(s), ..View::default() }
+    }
+
+    #[test]
+    fn kapali_hesapta_yalnizca_acma_ve_cikis() {
+        let kapali = Status { hesap_kapali: true, toplaniyor: false, mesaide: false, ..status() };
+        let r = render(&view(kapali.clone()));
+        assert_eq!(r.baslik, "GTTS: bu hesapta kapalı");
+        assert!(r.ayrinti.as_deref().is_some_and(|a| a.starts_with("Bu bilgisayar başka bir hesapla kaydedildi")));
+        assert!(!r.renkli);
+        let ids: Vec<_> = r.menu.iter().filter_map(|m| if let MenuEntry::Item { id, .. } = m { Some(*id) } else { None }).collect();
+        assert_eq!(ids, ["durum", "ayrinti", "hesap_ac", "hakkinda", "cikis"]);
+        assert!(matches!(command("hesap_ac"), Some(TrayCommand::OpenAccount)));
+
+        // Giriş kodu geldi: menü ve ayrıntı kodu gösterir.
+        let g = Login { adres: "https://crm/cihaz?kod=AB-CD".into(), kod: "AB-CD".into(), bitis: chrono::Utc::now() };
+        let r = render(&view(Status { giris: Some(g), ..kapali.clone() }));
+        assert_eq!(r.ayrinti.as_deref(), Some("Açılan sayfada bilgisayarın sahibi giriş yapmalı (kod AB-CD)."));
+        assert!(r.menu.contains(&MenuEntry::Item { id: "hesap_ac", label: "Giriş sayfasını aç… (kod AB-CD)".into(), enabled: true }));
+
+        // Başka çalışan giriş yaptı: sunucunun nedeni gösterilir.
+        let r = render(&view(Status { sorun: Some("Giriş yaptığın hesap bu bilgisayarın sahibine ait değil.".into()), ..kapali }));
+        assert_eq!(r.ayrinti.as_deref(), Some("Giriş yaptığın hesap bu bilgisayarın sahibine ait değil."));
     }
 
     // Genel dil bayrağı değiştirilmez: testler paralel koşar (hatırlatma testi Türkçe bekler).

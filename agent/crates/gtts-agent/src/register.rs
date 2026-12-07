@@ -97,6 +97,8 @@ pub async fn complete(config: &Config, state: &StateDir, sahiplik: Ownership, to
         sertifika_bitis: reg.gecerlilik_bitis.to_utc(),
         kayit_zamani: Utc::now(),
     };
+    // Önce GTTS'in açık olacağı hesaplar (önceki kayıttan kalan liste atılır); kayıt işareti en son yazılır.
+    crate::accounts::reset_for_registration(state);
     state.save_registration(&info, &key.serialize_pem(), &reg.sertifika, &tokens)?;
     Ok(info)
 }
