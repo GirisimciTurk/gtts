@@ -19,7 +19,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::event::{AgentEvent, EventType};
+use crate::event::{AgentEvent, Counter, EventType};
 
 pub const KEY_LEN: usize = 32;
 
@@ -63,6 +63,8 @@ impl QueueKey {
 struct Sealed {
     tip: EventType,
     cihaz_zamani: DateTime<FixedOffset>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    sayac: Option<Counter>,
 }
 
 pub struct Queue {
@@ -132,7 +134,7 @@ impl Queue {
                 self.discarded += 1;
                 continue;
             };
-            self.push(&AgentEvent { event_uuid, tip, cihaz_zamani })?;
+            self.push(&AgentEvent { event_uuid, tip, cihaz_zamani, sayac: None })?;
         }
         // Düz sayfalar dosyada kalmasın.
         self.conn.execute_batch("DROP TABLE events; VACUUM;")?;
@@ -141,7 +143,7 @@ impl Queue {
 
     pub fn push(&self, event: &AgentEvent) -> Result<(), QueueError> {
         let nonce = XNonce::generate();
-        let plaintext = serde_json::to_vec(&Sealed { tip: event.tip, cihaz_zamani: event.cihaz_zamani }).map_err(|_| QueueError::Encrypt)?;
+        let plaintext = serde_json::to_vec(&Sealed { tip: event.tip, cihaz_zamani: event.cihaz_zamani, sayac: event.sayac }).map_err(|_| QueueError::Encrypt)?;
         let uuid = event.event_uuid.to_string();
         let sealed = self
             .cipher
@@ -181,7 +183,7 @@ impl Queue {
         let nonce = XNonce::try_from(nonce).ok()?;
         let plain = self.cipher.decrypt(&nonce, Payload { msg: sealed, aad: uuid.as_bytes() }).ok()?;
         let s: Sealed = serde_json::from_slice(&plain).ok()?;
-        Some(AgentEvent { event_uuid: Uuid::parse_str(uuid).ok()?, tip: s.tip, cihaz_zamani: s.cihaz_zamani })
+        Some(AgentEvent { event_uuid: Uuid::parse_str(uuid).ok()?, tip: s.tip, cihaz_zamani: s.cihaz_zamani, sayac: s.sayac })
     }
 
     /// Son çağrıdan bu yana atılan çözülemeyen satır sayısı.
@@ -307,7 +309,8 @@ mod tests {
     #[test]
     fn eski_duz_kuyruk_sifrelenerek_tasinir() {
         let (path, dir) = temp_path();
-        let ev = AgentEvent::now(EventType::Wake);
+        // Eski düz kuyrukta açılış sayacı yoktu.
+        let ev = AgentEvent { sayac: None, ..AgentEvent::now(EventType::Wake) };
         {
             let c = Connection::open(&path).unwrap();
             c.execute_batch(

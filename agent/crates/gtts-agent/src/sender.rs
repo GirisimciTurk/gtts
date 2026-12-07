@@ -415,6 +415,7 @@ impl Sender {
             let body = EventsRequest {
                 device_id: self.device_id,
                 gonderim_zamani: Local::now().fixed_offset(),
+                sayac: gtts_agent_core::event::Counter::now(),
                 // Kişisel cihazda yalnızca toplama penceresinde okunur.
                 ag_gecidi_mac: if self.gate.is_open() { platform::gateway_mac() } else { None },
                 events: &events,

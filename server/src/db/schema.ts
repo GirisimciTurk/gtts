@@ -57,6 +57,8 @@ export const agentEvents = pgTable(
     agEslesti: boolean("ag_eslesti"),
     saatSapmasi: boolean("saat_sapmasi").notNull().default(false),
     gecikmeli: boolean("gecikmeli").notNull().default(false),
+    zamanDogrulandi: boolean("zaman_dogrulandi").notNull().default(false),
+    bildirilenZaman: tz("bildirilen_zaman"),
   },
   (t) => [primaryKey({ columns: [t.id, t.sunucuZamani] })],
 );

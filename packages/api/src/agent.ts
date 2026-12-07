@@ -22,11 +22,24 @@ export type AgentEventType = z.infer<typeof AgentEventType>;
 /** ISO 8601, saat dilimi ofsetli zaman damgası (ör. 2026-12-01T08:47:12+03:00). */
 const Timestamp = z.iso.datetime({ offset: true });
 
+/**
+ * Bilgisayarın açılış sayacı: açılıştan beri geçen süre (ms, uyku dahil; kullanıcı değiştiremez) ve ajanın
+ * o çalışmasının kimliği (yeniden başlatmada sayaç sıfırlanır). Olayda ve gönderimde aynı çalışmanın sayacı
+ * varsa sunucu olayın gerçek zamanını bilgisayar saatinden bağımsız hesaplar.
+ */
+export const AgentCounter = z.object({
+  calisma: z.uuid(),
+  ms: z.number().int().nonnegative(),
+});
+export type AgentCounter = z.infer<typeof AgentCounter>;
+
 export const AgentEvent = z.object({
   /** İstemcinin ürettiği kimlik; tekrar gönderimde çift kaydı önler. */
   event_uuid: z.uuid(),
   tip: AgentEventType,
   cihaz_zamani: Timestamp,
+  /** Olay anındaki açılış sayacı (eski ajanlar göndermez). */
+  sayac: AgentCounter.optional(),
 });
 export type AgentEvent = z.infer<typeof AgentEvent>;
 
@@ -45,6 +58,8 @@ export const AgentEventsRequest = z.object({
   device_id: z.uuid(),
   /** Gönderim anında cihazın saati; saat sapması bununla ölçülür. */
   gonderim_zamani: Timestamp,
+  /** Gönderim anındaki açılış sayacı; olayların gerçek zamanı bununla hesaplanır. */
+  sayac: AgentCounter.optional(),
   /** Kişisel cihazda mesai dışında gönderilmez. */
   ag_gecidi_mac: MacAddress.optional(),
   /**

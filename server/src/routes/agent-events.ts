@@ -4,6 +4,7 @@ import {
   AGENT_EVENT_MAX_AGE_MS,
   AGENT_EVENT_MAX_AHEAD_MS,
   AgentEvent,
+  type AgentCounter,
   AgentEventsRequest,
   AgentEventsResponse,
   ErrorResponse,
@@ -21,12 +22,14 @@ import { rememberNetwork } from "../agent/current-network.js";
 import { addDays, businessDayOf } from "../compute/tz.js";
 import {
   classifiableIntervals,
+  eventTime,
   hasClockSkew,
   isDelayed,
   matchesOfficeNetwork,
   overlapsAny,
   type Interval,
   type TimedEvent,
+  trustedTime,
 } from "../agent/ingest-logic.js";
 
 export interface AgentEventsOptions {
@@ -37,11 +40,23 @@ export interface AgentEventsOptions {
 type Atlanan = { event_uuid: string | null; neden: string };
 
 /**
- * Olayları tek tek doğrular: biçimi geçersiz ya da zamanı [now − maxAge, now + 10 dk] dışında olanlar
- * atlanır (neden ile), öbürleri döner.
+ * Kabul edilen olay. `cihaz_zamani` kaydedilecek zamandır: gerçek zaman (açılış sayacından) bildirilenden
+ * 2 dakikadan fazla saparsa gerçek zaman, bildirilen zaman `bildirilen`de.
  */
-export function screenEvents(raw: readonly unknown[], now: Date, maxAgeMs: number): { gecerli: AgentEvent[]; atlanan: Atlanan[] } {
-  const gecerli: AgentEvent[] = [];
+export type ScreenedEvent = AgentEvent & { dogrulandi: boolean; guvenilir: Date | null; bildirilen: Date | null };
+
+/**
+ * Olayları tek tek doğrular: biçimi geçersiz ya da zamanı [now − maxAge, now + 10 dk] dışında olanlar
+ * atlanır (neden ile), öbürleri döner. `gonderimSayac` verilirse olayların gerçek zamanı hesaplanır ve
+ * aralık denetimi o zamanla yapılır.
+ */
+export function screenEvents(
+  raw: readonly unknown[],
+  now: Date,
+  maxAgeMs: number,
+  gonderimSayac?: AgentCounter,
+): { gecerli: ScreenedEvent[]; atlanan: Atlanan[] } {
+  const gecerli: ScreenedEvent[] = [];
   const atlanan: Atlanan[] = [];
   for (const r of raw) {
     const p = AgentEvent.safeParse(r);
@@ -51,10 +66,20 @@ export function screenEvents(raw: readonly unknown[], now: Date, maxAgeMs: numbe
       atlanan.push({ event_uuid: typeof u === "string" ? u.slice(0, 100) : null, neden: `Geçersiz olay (${alanlar})` });
       continue;
     }
-    const t = Date.parse(p.data.cihaz_zamani);
+    const guvenilir = trustedTime(p.data.sayac, gonderimSayac, now);
+    const { zaman, bildirilen } = eventTime(new Date(p.data.cihaz_zamani), guvenilir);
+    const t = zaman.getTime();
     if (t < now.getTime() - maxAgeMs) atlanan.push({ event_uuid: p.data.event_uuid, neden: "Olay kabul süresinden (14 gün) eski" });
     else if (t > now.getTime() + AGENT_EVENT_MAX_AHEAD_MS) atlanan.push({ event_uuid: p.data.event_uuid, neden: "Olay zamanı 10 dakikadan fazla ileride" });
-    else gecerli.push(p.data);
+    else {
+      gecerli.push({
+        ...p.data,
+        cihaz_zamani: bildirilen ? zaman.toISOString() : p.data.cihaz_zamani,
+        dogrulandi: guvenilir !== null,
+        guvenilir,
+        bildirilen,
+      });
+    }
   }
   return { gecerli, atlanan };
 }
@@ -112,7 +137,11 @@ export const agentEventsRoutes = (db: Db, auth: AgentAuthOptions | null, opts: A
           }
         }
 
-        const { gecerli, atlanan } = screenEvents(body.events, sunucuZamani, maxAgeMs);
+        const { gecerli, atlanan } = screenEvents(body.events, sunucuZamani, maxAgeMs, body.sayac);
+        const duzeltilen = gecerli.filter((e) => e.bildirilen).length;
+        if (duzeltilen > 0) {
+          req.log.warn({ device_id: authDevice.id, duzeltilen }, "olay zamanı bilgisayar saatinden sapmış; gerçek zamanla kaydedildi");
+        }
         if (atlanan.length > 0) {
           req.log.warn({ device_id: authDevice.id, atlanan: atlanan.length, ornek: atlanan.slice(0, 5) }, "ajan olayları atlandı");
         }
@@ -155,8 +184,11 @@ export const agentEventsRoutes = (db: Db, auth: AgentAuthOptions | null, opts: A
                   sunucuZamani,
                   officeId: device.officeId,
                   agEslesti,
-                  saatSapmasi,
-                  gecikmeli: isDelayed(cihazZamani, gonderim),
+                  saatSapmasi: saatSapmasi || e.bildirilen !== null,
+                  // Gerçek zaman biliniyorsa gecikme sunucu saatiyle ölçülür (bilgisayar saati yanlış olabilir).
+                  gecikmeli: e.guvenilir ? isDelayed(e.guvenilir, sunucuZamani) : isDelayed(cihazZamani, gonderim),
+                  zamanDogrulandi: e.dogrulandi,
+                  bildirilenZaman: e.bildirilen,
                 };
               }),
             );

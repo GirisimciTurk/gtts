@@ -311,6 +311,41 @@ describe.skipIf(!url)("ajan uç noktaları", () => {
       expect(res.json()).toMatchObject({ kabul: 1, saat_sapmasi: true });
     });
 
+    it("ağ yokken saati geri alınan bilgisayarın olayını açılış sayacından gerçek zamanıyla kaydeder", async () => {
+      // 09:30'da kilit açıldı ama bilgisayar saati 35 dk geri alınmıştı (08:55 gösteriyordu); sonra saat
+      // düzeltilip 40 dk sonra gönderildi. Gönderim anında saat doğru olduğu için eski ölçü sapma görmezdi.
+      const calisma = randomUUID();
+      const gercek = Date.now() - 40 * 60_000;
+      const sahte = new Date(gercek - 35 * 60_000).toISOString();
+      const dogru = randomUUID();
+      const kurcalanan = randomUUID();
+      const eski = randomUUID();
+      const res = await post({
+        device_id: device.deviceId,
+        gonderim_zamani: now(),
+        sayac: { calisma, ms: 10_000_000 },
+        events: [
+          // Saati doğru olan olay: gerçek zaman bildirilenle uyuşur.
+          { event_uuid: dogru, tip: "LOCK", cihaz_zamani: new Date(Date.now() - 5 * 60_000).toISOString(), sayac: { calisma, ms: 10_000_000 - 5 * 60_000 } },
+          { event_uuid: kurcalanan, tip: "UNLOCK", cihaz_zamani: sahte, sayac: { calisma, ms: 10_000_000 - 40 * 60_000 } },
+          // Önceki çalışmadan kalan olay: gerçek zamanı hesaplanamaz.
+          { event_uuid: eski, tip: "LOGON", cihaz_zamani: minutesAgo(50), sayac: { calisma: randomUUID(), ms: 5 } },
+        ],
+      });
+      expect(res.json()).toMatchObject({ kabul: 3, saat_sapmasi: false });
+      const { rows } = await pool.query(
+        `SELECT event_uuid::text AS id, cihaz_zamani, bildirilen_zaman, zaman_dogrulandi, saat_sapmasi, gecikmeli
+           FROM agent_events WHERE event_uuid = ANY($1::uuid[])`,
+        [[dogru, kurcalanan, eski]],
+      );
+      const by = Object.fromEntries(rows.map((r) => [r.id, r]));
+      expect(by[dogru]).toMatchObject({ zaman_dogrulandi: true, bildirilen_zaman: null, saat_sapmasi: false, gecikmeli: false });
+      expect(by[kurcalanan]).toMatchObject({ zaman_dogrulandi: true, saat_sapmasi: true, gecikmeli: true });
+      expect(Math.abs(by[kurcalanan].cihaz_zamani.getTime() - gercek)).toBeLessThan(5_000);
+      expect(by[kurcalanan].bildirilen_zaman.toISOString()).toBe(sahte);
+      expect(by[eski]).toMatchObject({ zaman_dogrulandi: false, bildirilen_zaman: null, gecikmeli: true });
+    });
+
     it("geçersiz gövdeyi 400 ile döner", async () => {
       const invalid = await post({ device_id: device.deviceId, gonderim_zamani: now(), events: [] });
       expect(invalid.statusCode).toBe(400);

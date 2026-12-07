@@ -14,6 +14,30 @@ export function hasClockSkew(gonderimZamani: Date, sunucuZamani: Date): boolean 
   return Math.abs(sunucuZamani.getTime() - gonderimZamani.getTime()) > CLOCK_SKEW_THRESHOLD_MS;
 }
 
+/**
+ * Olayın gerçek zamanı, bilgisayar saatinden bağımsız: olay ile gönderim aynı ajan çalışmasının açılış
+ * sayacını taşıyorsa `sunucu zamanı − (gönderim sayacı − olay sayacı)`. Hesaplanamazsa null.
+ */
+export function trustedTime(
+  olay: { calisma: string; ms: number } | undefined,
+  gonderim: { calisma: string; ms: number } | undefined,
+  sunucuZamani: Date,
+): Date | null {
+  if (!olay || !gonderim || olay.calisma !== gonderim.calisma || olay.ms > gonderim.ms) return null;
+  return new Date(sunucuZamani.getTime() - (gonderim.ms - olay.ms));
+}
+
+/**
+ * Kaydedilecek zaman: gerçek zaman biliniyor ve bildirilen zamandan saat sapması eşiğinden fazla uzaksa
+ * (saat geri ya da ileri alınmış) gerçek zaman; bildirilen zaman ayrıca saklanır.
+ */
+export function eventTime(bildirilen: Date, guvenilir: Date | null): { zaman: Date; bildirilen: Date | null } {
+  if (guvenilir && Math.abs(guvenilir.getTime() - bildirilen.getTime()) > CLOCK_SKEW_THRESHOLD_MS) {
+    return { zaman: guvenilir, bildirilen };
+  }
+  return { zaman: bildirilen, bildirilen: null };
+}
+
 /** Olay, gönderimden belirgin biçimde önce üretilmiş mi (çevrimdışı kuyruk). */
 export function isDelayed(cihazZamani: Date, gonderimZamani: Date): boolean {
   return gonderimZamani.getTime() - cihazZamani.getTime() > DELAYED_THRESHOLD_MS;

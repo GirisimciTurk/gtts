@@ -466,6 +466,15 @@ başlatır (`FailureActionsWhen`). Linux'ta kayıtsız ajan kaydı bekler (`sudo
 Sertifika yenilemesinde yeni sertifika önce `device-cert.pem.yeni` adıyla yazılır, sonra anahtar; yenileme
 yarıda kalırsa açılışta anahtarla eşleşen sertifika seçilir.
 
+**Olay zamanının doğrulanması:** her olay ve her gönderim bilgisayarın açılış sayacını taşır
+(`sayac`: ajan çalışmasının kimliği ve açılıştan beri geçen ms, uyku dahil; Linux `CLOCK_BOOTTIME`,
+Windows `GetTickCount64`; kullanıcı değiştiremez). Olay ile gönderim aynı çalışmadaysa sunucu olayın
+gerçek zamanını kendi saatinden hesaplar: `sunucu zamanı − (gönderim sayacı − olay sayacı)`
+(`agent_events.zaman_dogrulandi`). Bilgisayarın bildirdiği zaman bundan 2 dakikadan fazla saparsa (ağ
+yokken saat geri ya da ileri alınmış) olay gerçek zamanıyla kaydedilir, bildirilen zaman
+`bildirilen_zaman`da saklanır ve olay `saat_sapmasi` işaretlenir. Önceki çalışmadan kalan olayın
+(çevrimdışıyken yeniden başlatılmış bilgisayar) ve eski ajanların gerçek zamanı hesaplanamaz.
+
 Sunucu bir olay grubunu tek bir olay yüzünden reddederse (400, ayrıntıda `/events/N`) önceki olaylar
 gönderilir ve sorunlu olay atılır (bir gönderimde en fazla 20); isteğin bütünüyle ilgili 400 hiçbir olayı
 silmez. Tepsi durumu bağlantıyı, sunucunun reddini (`sorun`), 2 dakikadan büyük saat sapmasını (yanıtın
