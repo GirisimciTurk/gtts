@@ -41,6 +41,9 @@ pub enum Request {
     /// CRM girişi başlatır, kodu bu bağlantının `Status.giris`ine koyar. Giriş yapan bilgisayarın sahibiyse
     /// hesap eklenir ve bağlantı normal durumuna geçer; değilse nedeni `Status.sorun`dadır.
     HesabiAc,
+    /// Kişi "Şimdi güncelle" dedi: bekleyen yeni sürüm (`Status.guncelleme`) bilgisayar başındayken de
+    /// hemen kurulur. Bekleyen sürüm yoksa yok sayılır.
+    Guncelle,
 }
 
 /// Ek yükleme sorgu dizgisi güvenli mi: yalnızca `anahtar=değer&…` ve tarih/kimlik karakterleri.
@@ -120,6 +123,10 @@ pub struct Status {
     /// hesabın oturum ve boşta olayları çalışana yazılmaz. `giris` hesap açma girişinin kodudur.
     #[serde(default)]
     pub hesap_kapali: bool,
+    /// Windows'ta indirilip kurulmayı bekleyen yeni GTTS sürümü (kişi başından kalkınca, en geç iki gün
+    /// içinde kurulur); tepsi ve pencere "Şimdi güncelle" gösterir.
+    #[serde(default)]
+    pub guncelleme: Option<String>,
 }
 
 /// Bekleyen yeniden giriş: doğrulama adresi (kod ekli), kod ve kodun geçerlilik bitişi.

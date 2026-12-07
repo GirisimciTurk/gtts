@@ -281,6 +281,7 @@ pub async fn run(config: config::Config) -> anyhow::Result<RunEnd> {
     // Tepsilerin bildirdiği boşta durumu: boştayken HEARTBEAT gönderilmez.
     let idle = Arc::new(ipc_server::Idle::default());
     let relogin = Arc::new(relogin::Relogin::default());
+    let pending_update = Arc::new(update::Pending::default());
 
     let ipc = {
         let ipc = Arc::new(ipc_server::IpcState {
@@ -295,6 +296,7 @@ pub async fn run(config: config::Config) -> anyhow::Result<RunEnd> {
             session_ended: token_manager.session_ended(),
             accounts: accounts.clone(),
             tokens: token_manager.clone(),
+            update: pending_update.clone(),
         });
         let endpoint = config.socket_path.as_ref().map_or_else(ipc_server::default_endpoint, |p| p.to_string_lossy().into_owned());
         if let Err(e) = ipc_server::spawn(&endpoint, ipc.clone()) {
@@ -421,10 +423,12 @@ pub async fn run(config: config::Config) -> anyhow::Result<RunEnd> {
     // uzaktan devre dışı bırakıldıysa 5 dakikada bir (bağlantı gelince ya da yeniden etkinleştirilince hemen).
     // Yeni sürüm duyurusuna açılışta ve sonra 8 saatte bir bakılır (UPDATE_CHECK).
     // Windows'ta duyurulan yeni ajan sürümü çalışan bilgisayarın başında değilken kurulur (kurulum açık
-    // pencereleri kapatır): ekran kilitli ya da boşta; en geç iki gün sonra. Mesai dışı tek başına yetmez:
+    // pencereleri kapatır): ekran kilitli ya da boşta; en geç iki gün sonra; kişi "Şimdi güncelle" derse hemen. Mesai dışı tek başına yetmez:
     // akşam raporu mesai bitince yazılır, hafta sonu çalışan da olur.
     {
         let settings_sender = sender.clone();
+        #[cfg(windows)]
+        let update_state = pending_update.clone();
         #[cfg(windows)]
         let (update_server, update_root, at_desk) = (config.server_url.clone(), state.root().to_path_buf(), at_desk.clone());
         tokio::spawn(async move {
@@ -435,6 +439,13 @@ pub async fn run(config: config::Config) -> anyhow::Result<RunEnd> {
             #[cfg(windows)]
             let mut last_update_check: Option<tokio::time::Instant> = None;
             loop {
+                // "Şimdi güncelle" bekleyen sürümü hemen kurdurur (yalnızca Windows'ta sürüm bekler).
+                #[cfg(windows)]
+                let now_requested = tokio::select! {
+                    _ = tick.tick() => false,
+                    () = update_state.requested() => true,
+                };
+                #[cfg(not(windows))]
                 tick.tick().await;
                 let disabled = matches!(settings_sender.remote_now(), sender::Remote::Disabled(_));
                 let due = disabled || !settings_sender.is_connected() || last.is_none_or(|t| t.elapsed() >= SETTINGS_REFRESH);
@@ -447,6 +458,7 @@ pub async fn run(config: config::Config) -> anyhow::Result<RunEnd> {
                             if let Some(offer) = offer
                                 && pending.as_ref().is_none_or(|(o, _)| *o != offer)
                             {
+                                update_state.set(Some(offer.surum.clone()));
                                 pending = Some((offer, tokio::time::Instant::now()));
                             }
                         }
@@ -457,12 +469,13 @@ pub async fn run(config: config::Config) -> anyhow::Result<RunEnd> {
                 }
                 #[cfg(windows)]
                 if let Some((offer, since)) = &pending
-                    && (!at_desk() || since.elapsed() >= UPDATE_MAX_DEFER)
+                    && (now_requested || !at_desk() || since.elapsed() >= UPDATE_MAX_DEFER)
                 {
                     if let Err(e) = update::apply(&settings_sender.http_client(), &update_server, &update_root, offer).await {
                         tracing::warn!(error = format!("{e:#}"), surum = %offer.surum, "ajan güncellenemedi; sonra yeniden denenecek");
                     }
                     pending = None;
+                    update_state.set(None);
                 }
             }
         });

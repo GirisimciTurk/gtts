@@ -118,6 +118,8 @@ pub struct IpcState {
     pub accounts: Arc<crate::accounts::Accounts>,
     /// Hesap açma girişi için (CRM cihaz akışı; başarılıysa token'lar da yenilenir).
     pub tokens: Arc<crate::oauth::TokenManager>,
+    /// Kurulmayı bekleyen yeni sürüm ve "Şimdi güncelle" isteği.
+    pub update: Arc<crate::update::Pending>,
 }
 
 impl IpcState {
@@ -146,6 +148,7 @@ impl IpcState {
             saat_farki_sn: self.sender.clock_offset(),
             bekleyen: self.queue.lock().expect("kuyruk kilidi").len().map_or(0, |n| n as u64),
             hesap_kapali: false,
+            guncelleme: self.update.version(),
         }
     }
 
@@ -166,6 +169,7 @@ impl IpcState {
             saat_farki_sn: None,
             bekleyen: 0,
             hesap_kapali: true,
+            guncelleme: None,
         }
     }
 
@@ -554,7 +558,7 @@ fn locked_reply(req: Request, l: &mut Locked, state: &Arc<IpcState>) -> Option<M
         Request::Api { id, .. } => Some(kapali(id)),
         // Ekin yalnızca son parçasına yanıt verilir (istemci her ek için tek yanıt bekler).
         Request::Ek { id, son, .. } => son.then(|| kapali(id)),
-        Request::Bosta { .. } | Request::Dondu { .. } => None,
+        Request::Bosta { .. } | Request::Dondu { .. } | Request::Guncelle => None,
     }
 }
 
@@ -629,6 +633,10 @@ async fn handle(req: Request, state: &Arc<IpcState>, conn: u64, reply: &mpsc::Se
             state.idle.set(conn, false);
             let _ = state.events.send(AgentEvent::at(EventType::IdleEnd, zaman)).await;
         }
+        Request::Guncelle => {
+            tracing::info!("kişi şimdi güncellemek istedi");
+            state.update.request_now();
+        }
         Request::Ek { .. } | Request::HesabiAc => unreachable!("ek parçaları ve hesap açma bağlantı döngüsünde işlenir"),
         Request::Api { id, method, path, govde } => {
             if !api_path_allowed(&method, &path) {
@@ -689,6 +697,7 @@ mod tests {
             saat_farki_sn: None,
             bekleyen: 0,
             hesap_kapali: false,
+            guncelleme: None,
         }
     }
 

@@ -87,6 +87,11 @@ impl AgentClient {
         let _ = self.outgoing.send(Request::HesabiAc);
     }
 
+    /// Bekleyen yeni sürümü hemen kur (`Request::Guncelle`).
+    pub fn update_now(&self) {
+        let _ = self.outgoing.send(Request::Guncelle);
+    }
+
     /// Sunucu çağrısı (sistem süreci üzerinden). Dönüş: HTTP durumu ve JSON gövde.
     pub async fn api(&self, method: &str, path: &str, body: Option<serde_json::Value>) -> anyhow::Result<(u16, serde_json::Value)> {
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);

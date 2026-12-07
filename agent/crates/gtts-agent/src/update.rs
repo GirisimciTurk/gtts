@@ -26,6 +26,34 @@ const RETRY_AFTER: chrono::TimeDelta = chrono::TimeDelta::hours(6);
 /// İndirme için süre sınırı (yavaş bağlantıda MSI birkaç dakika sürebilir).
 const DOWNLOAD_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10 * 60);
 
+/// Kurulmayı bekleyen yeni sürüm (tepsiye `Status.guncelleme` olarak gider) ve kişinin "şimdi kur" isteği.
+#[derive(Default)]
+pub struct Pending {
+    surum: std::sync::Mutex<Option<String>>,
+    now: tokio::sync::Notify,
+}
+
+impl Pending {
+    pub fn set(&self, surum: Option<String>) {
+        *self.surum.lock().expect("güncelleme kilidi") = surum;
+    }
+
+    pub fn version(&self) -> Option<String> {
+        self.surum.lock().expect("güncelleme kilidi").clone()
+    }
+
+    /// "Şimdi güncelle": bekleyen sürüm varsa kurulum döngüsü uyandırılır.
+    pub fn request_now(&self) {
+        if self.version().is_some() {
+            self.now.notify_one();
+        }
+    }
+
+    pub async fn requested(&self) {
+        self.now.notified().await;
+    }
+}
+
 /// `packages/api/src/agent.ts` → AgentConfigResponse.guncelleme.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 pub struct UpdateOffer {

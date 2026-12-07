@@ -154,6 +154,8 @@ pub enum TrayCommand {
     /// "Web hesabım": kişinin web hesabının adresi sunucudan (/agent/account → web_panel) alınır ve
     /// tarayıcıda açılır. Adres pencereden değil sunucudan gelir; yalnızca https adresi açılır.
     OpenWebPanel,
+    /// "Şimdi güncelle": ajan bekleyen yeni sürümü hemen kurar (kurulum açık pencereleri kapatır).
+    UpdateNow,
     /// Bildirime tıklandı: bildirim okundu sayılır, ana pencere ilgili sekmede açılır.
     OpenNotification { id: Option<String>, sekme: &'static str },
     /// Menü açılıyor: yoklamalar hemen yapılsın.
@@ -266,6 +268,7 @@ fn panel_command(ac: &str) -> Option<TrayCommand> {
         // Durum kontrolündeki düğmeler.
         "giris" => TrayCommand::Relogin,
         "hesap-ac" => TrayCommand::OpenAccount,
+        "guncelle" => TrayCommand::UpdateNow,
         _ => return None,
     })
 }
@@ -779,6 +782,10 @@ async fn main() {
                     None => client.open_account(),
                 }
             }
+            TrayCommand::UpdateNow => {
+                client.update_now();
+                tray::notify(tray.as_ref(), tr("GTTS güncelleniyor"), tr("Birkaç dakika sürer; GTTS pencereleri kapanıp yeniden açılır."), None).await;
+            }
             TrayCommand::OpenWebPanel => {
                 let c = client.clone();
                 tokio::spawn(async move {
@@ -871,6 +878,7 @@ mod tests {
         assert!(matches!(panel_command("sorun"), Some(TrayCommand::OpenWindow("sorun"))));
         assert!(matches!(panel_command("giris"), Some(TrayCommand::Relogin)));
         assert!(matches!(panel_command("hesap-ac"), Some(TrayCommand::OpenAccount)));
+        assert!(matches!(panel_command("guncelle"), Some(TrayCommand::UpdateNow)));
     }
 
     #[test]

@@ -712,7 +712,8 @@ bir (günde 3 kez) bakar, daha yeni bir sürüm görürse MSI'ı aynı sunucunun
 güvenilir bir sertifikayla imzalıysa MSI'ın aynı imzacıdan geldiğini denetler ve `msiexec /qn` ile
 kurar. Kurulum açık pencereleri kapattığı için yeni sürüm çalışan bilgisayarın başında değilken kurulur:
 ekran kilitliyken ya da kişi boştayken (mesai dışı tek başına yetmez: akşam raporu mesaiden sonra yazılır);
-en geç iki gün sonra. Kurulum servisi durdurup
+en geç iki gün sonra. Bekleyen sürüm tepsi menüsünde ve pencerenin durum kontrolünde "Şimdi güncelle"
+olarak görünür; kişi isterse beklemeden kurdurur. Kurulum servisi durdurup
 yeniden başlatır, ayarlar (sunucu adresi, sahiplik) korunur. Başarısız
 kurulum aynı sürüm için 6 saat sonra yeniden denenir; günlük `C:\ProgramData\GTTS\guncelleme\`.
 Elle: `gtts-agent install-update <dosya.msi>` (yönetici).

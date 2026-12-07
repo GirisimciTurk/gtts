@@ -103,6 +103,9 @@ fn translate(english: bool, metin: &'static str) -> &'static str {
         "Kayıt tamamlanamadı" => "Registration could not be completed",
         "Bu bilgisayar kaydedildi" => "This computer has been registered",
         "GTTS saatin yanındaki simgede çalışıyor." => "GTTS runs in the icon next to the clock.",
+        "Şimdi güncelle (sürüm {surum})" => "Update now (version {surum})",
+        "GTTS güncelleniyor" => "GTTS is updating",
+        "Birkaç dakika sürer; GTTS pencereleri kapanıp yeniden açılır." => "This takes a few minutes; GTTS windows will close and reopen.",
         "GTTS servisi çalışmıyor" => "The GTTS service is not running",
         "Bilgisayarı yeniden başlat; sürerse BT'ye haber ver." => "Restart the computer; if it persists, tell IT.",
         "Oturumun sona erdi. Açılan sayfada şirket e-postan ve şifrenle giriş yap (kod {kod}); kayıtların bu bilgisayarda bekliyor." => {
@@ -342,6 +345,9 @@ pub fn menu_entries(v: &View, baslik: &str, ayrinti: Option<&str>) -> Vec<MenuEn
     if let Some(g) = v.status.as_ref().and_then(|s| s.giris.as_ref()) {
         m.push(item("giris", tr("Yeniden giriş yap… (kod {kod})").replace("{kod}", &g.kod), true));
     }
+    if let Some(surum) = v.status.as_ref().and_then(|s| s.guncelleme.as_deref()) {
+        m.push(item("guncelle", tr("Şimdi güncelle (sürüm {surum})").replace("{surum}", surum), true));
+    }
     m.push(MenuEntry::Separator);
     m.push(item("panel", tr("Bugünüm…").to_owned(), true));
     if can_start_day(v.status.as_ref()) {
@@ -382,6 +388,7 @@ pub fn command(id: &str) -> Option<TrayCommand> {
         "hakkinda" => TrayCommand::OpenWindow("hakkinda"),
         "giris" => TrayCommand::Relogin,
         "hesap_ac" => TrayCommand::OpenAccount,
+        "guncelle" => TrayCommand::UpdateNow,
         "cikis" => TrayCommand::Quit,
         _ => return None,
     })
@@ -460,11 +467,20 @@ mod tests {
             saat_farki_sn: None,
             bekleyen: 0,
             hesap_kapali: false,
+            guncelleme: None,
         }
     }
 
     fn view(s: Status) -> View {
         View { status: Some(s), ..View::default() }
+    }
+
+    #[test]
+    fn guncelleme_menude() {
+        assert!(!render(&view(status())).menu.iter().any(|e| matches!(e, MenuEntry::Item { id: "guncelle", .. })));
+        let r = render(&view(Status { guncelleme: Some("0.1.160".into()), ..status() }));
+        assert!(r.menu.contains(&MenuEntry::Item { id: "guncelle", label: "Şimdi güncelle (sürüm 0.1.160)".into(), enabled: true }));
+        assert!(matches!(command("guncelle"), Some(TrayCommand::UpdateNow)));
     }
 
     #[test]

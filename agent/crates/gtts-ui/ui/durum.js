@@ -133,7 +133,13 @@ function kontroller(s, kayitBekliyor, surum) {
       ekle("Bilgisayar saati", "iyi", "Doğru");
     }
   }
-  if (surum) ekle("GTTS sürümü", "bilgi", surum);
+  if (s?.guncelleme) {
+    ekle("GTTS sürümü", "uyari", t("Yeni sürüm hazır: {v}", { v: s.guncelleme }),
+      "Bilgisayarın başında değilken kendiliğinden kurulur. Şimdi kurarsan GTTS pencereleri birkaç dakikalığına kapanır.",
+      { ac: "guncelle", etiket: "Şimdi güncelle" });
+  } else if (surum) {
+    ekle("GTTS sürümü", "bilgi", surum);
+  }
   return k;
 }
 
