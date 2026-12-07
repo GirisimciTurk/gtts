@@ -36,7 +36,7 @@ async function createReport(
     db,
     sql`SELECT count(*)::int AS n FROM issue_reports WHERE employee_id = ${r.employeeId} AND olusturma > now() - interval '1 day'`,
   );
-  if ((sayi?.n ?? 0) >= DAILY_LIMIT) throw new HttpError(429, "Bugün çok sayıda sorun bildirdiniz; yarın yeniden deneyin ya da yöneticinize yazın");
+  if ((sayi?.n ?? 0) >= DAILY_LIMIT) throw new HttpError(429, "Bugünkü sorun bildirme sınırı doldu (günde 10); acil bir durum yöneticiye doğrudan iletilebilir");
   const [row] = await queryRows<{ id: string }>(
     db,
     sql`INSERT INTO issue_reports (employee_id, device_id, kaynak, aciklama, tanilama)

@@ -366,7 +366,7 @@ export const agentAppRoutes = (db: Db, auth: AgentAuthOptions | null, webPanel: 
           db,
           sql`SELECT id FROM corrections WHERE employee_id = ${me} AND is_gunu = ${tarih}::date AND tur = 'MESAI' AND durum = 'BEKLIYOR'`,
         );
-        if (bekleyen) throw new HttpError(409, "Bu gün için onay bekleyen bir düzeltme talebiniz var");
+        if (bekleyen) throw new HttpError(409, "Bu gün için onay bekleyen bir düzeltme talebin var");
         const id = await createCorrection(db, me, { tarih, degisiklik: { tur: "MESAI", gelis, cikis }, gerekce });
         const [row] = await queryRows<CorrectionRow>(db, sql`${correctionSelect} WHERE c.id = ${id}`);
         return reply.code(201).send(toCorrection(row!, false));
@@ -420,7 +420,7 @@ export const agentAppRoutes = (db: Db, auth: AgentAuthOptions | null, webPanel: 
           throw new HttpError(400, `Toplantı en fazla ${MEETING_MAX_AHEAD_DAYS} gün sonrasına planlanır`);
         }
         const katilimcilar = [...new Set(req.body.katilimcilar)].filter((k) => k !== me);
-        if (katilimcilar.length === 0) throw new HttpError(400, "En az bir katılımcı seçin");
+        if (katilimcilar.length === 0) throw new HttpError(400, "En az bir katılımcı seç");
         const aktif = await queryRows<{ id: string }>(
           db,
           sql`SELECT id FROM employees WHERE aktif AND id = ANY(${sql.param(katilimcilar)}::uuid[])`,

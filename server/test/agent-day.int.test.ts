@@ -442,7 +442,7 @@ describe.skipIf(!url)("plan, rapor ve saha", () => {
     it("gün yalnızca bugün ve önceki 7 gün için kapatılabilir", async () => {
       const eski = await call(ayse, "POST", `/agent/day/${addDays(bugun, -8)}/close`, { durumlar: [] });
       expect(eski.statusCode).toBe(400);
-      expect(eski.json().hata).toBe("Gün yalnızca bugün ve önceki 7 gün için kapatılabilir; daha eskisi için düzeltme talebi açın");
+      expect(eski.json().hata).toBe("Gün yalnızca bugün ve önceki 7 gün için kapatılabilir; daha eskisi için düzeltme talebi gerekir");
       expect((await call(ayse, "POST", `/agent/day/${addDays(bugun, -7)}/close`, { durumlar: [] })).statusCode).toBe(200);
     });
   });

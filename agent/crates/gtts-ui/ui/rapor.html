@@ -32,7 +32,7 @@
     const bitir = () => (planaDon ? (location.href = `plan.html?tarih=${q.get("plan") ?? "bugun"}`) : kapat());
     escIslemi(bitir);
 
-    const DUZELTME = "Sonradan bir yanlışlık fark edersen düzeltme isteyebilirsin: geliş ve çıkış saatleri için ana penceredeki Geçmiş sekmesinde o güne tıkla; işler ve süre dağılımı için GTTS panelindeki Bugünüm sayfasını kullan. Düzeltme yöneticinin onayına gider.";
+    const DUZELTME = "Sonradan bir yanlışlık fark edersen düzeltme isteyebilirsin: geliş ve çıkış saatleri için ana penceredeki Geçmiş sekmesinde o güne tıkla; işler ve süre dağılımı için web panelindeki Bugünüm sayfasını kullan (pencerenin sağ kenarındaki “Web hesabım”). Düzeltme yöneticinin onayına gider.";
     const KATEGORILER = [["MOLA", "Mola"], ["TOPLANTI", "Toplantı"], ["TELEFON", "Telefon görüşmesi"], ["BILGISAYAR_DISI", "Bilgisayar dışı iş"], ["DIGER", "Diğer"]];
     const aralik = (a) => `${saatMetni(a.baslangic)} – ${saatMetni(a.bitis)}`;
     const saniye = (a) => (new Date(a.bitis) - new Date(a.baslangic)) / 1000;

@@ -87,7 +87,7 @@ describe.skipIf(!url)("ajan girdileri", () => {
       const gonder = (payload: object) => call(ali, "POST", "/agent/classify", payload);
       const eski = await gonder({ event_uuid: randomUUID(), baslangic: minutesAgo(50 * 60), bitis: minutesAgo(49 * 60), secim: "MOLA" });
       expect(eski.statusCode).toBe(400);
-      expect(eski.json().hata).toBe("Yalnızca son 48 saatteki aralıklar sınıflandırılabilir; daha eskisi için düzeltme talebi açın");
+      expect(eski.json().hata).toBe("Yalnızca son 48 saatteki aralıklar sınıflandırılabilir; daha eskisi için düzeltme talebi gerekir");
       expect((await gonder({ event_uuid: randomUUID(), baslangic: minutesAgo(47 * 60), bitis: minutesAgo(46 * 60), secim: "MOLA" })).json()).toEqual({
         kaydedildi: true,
       });
@@ -99,7 +99,7 @@ describe.skipIf(!url)("ajan girdileri", () => {
       try {
         const kapali = await gonder({ event_uuid: randomUUID(), baslangic: minutesAgo(9), bitis: minutesAgo(8), secim: "MOLA" });
         expect(kapali.statusCode).toBe(409);
-        expect(kapali.json().hata).toBe("Gün kapatıldı; değişiklik için düzeltme talebi açın");
+        expect(kapali.json().hata).toBe("Gün kapatıldı; değişiklik için düzeltme talebi gerekir");
         // Gün kapanmadan kaydedilmiş seçimin (ağ kesintisi sonrası) tekrarı hata vermez.
         expect((await gonder(kayitli)).json()).toEqual({ kaydedildi: false });
       } finally {

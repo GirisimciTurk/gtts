@@ -86,7 +86,7 @@ export const agentInputRoutes = (db: Db, auth: AgentAuthOptions | null): Fastify
         const [prev] = await queryRows<{ id: string }>(db, sql`SELECT id FROM classifications WHERE event_uuid = ${req.body.event_uuid}`);
         if (prev) return { kaydedildi: false };
         if (bitis.getTime() < Date.now() - CLASSIFY_MAX_AGE_MS) {
-          return reply.code(400).send({ hata: "Yalnızca son 48 saatteki aralıklar sınıflandırılabilir; daha eskisi için düzeltme talebi açın" });
+          return reply.code(400).send({ hata: "Yalnızca son 48 saatteki aralıklar sınıflandırılabilir; daha eskisi için düzeltme talebi gerekir" });
         }
         const [emp] = await queryRows<{ saat_dilimi: string }>(db, sql`SELECT saat_dilimi FROM employees WHERE id = ${device.employeeId}`);
         const gunler = [...new Set([baslangic, new Date(bitis.getTime() - 1)].map((t) => businessDayOf(t, emp!.saat_dilimi)))];
@@ -94,7 +94,7 @@ export const agentInputRoutes = (db: Db, auth: AgentAuthOptions | null): Fastify
           db,
           sql`SELECT id FROM daily_plans WHERE employee_id = ${device.employeeId} AND is_gunu = ANY(${sql.param(gunler)}::date[]) AND onaylandi`,
         );
-        if (kapali) return reply.code(409).send({ hata: "Gün kapatıldı; değişiklik için düzeltme talebi açın" });
+        if (kapali) return reply.code(409).send({ hata: "Gün kapatıldı; değişiklik için düzeltme talebi gerekir" });
 
         const { kategori, altTur } = CLASSIFY_MAP[req.body.secim];
         const inserted = await db.transaction(async (tx) => {

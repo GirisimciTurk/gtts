@@ -92,7 +92,7 @@ export async function submitFieldDay(db: Db, me: string, body: FieldDayInput): P
       return !!res.rowCount;
     });
     const [row] = await queryRows<FieldRow>(db, sql`${fieldSelect} WHERE id = ${body.id} AND employee_id = ${me}`);
-    if (!row) throw new HttpError(409, "Bu kimlik başka bir kayıtta kullanılmış");
+    if (!row) throw new HttpError(409, "Kayıt gönderilemedi; pencere kapatılıp yeniden açıldıktan sonra tekrar gönderilebilir");
     return { created, field: toField(row) };
   }
 

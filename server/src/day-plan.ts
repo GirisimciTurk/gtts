@@ -256,12 +256,12 @@ export async function closeDay(
 ): Promise<Date> {
   const bugun = businessDayOf(now, emp.saatDilimi);
   if (tarih < addDays(bugun, -CLOSE_DAYS)) {
-    throw new HttpError(400, "Gün yalnızca bugün ve önceki 7 gün için kapatılabilir; daha eskisi için düzeltme talebi açın");
+    throw new HttpError(400, "Gün yalnızca bugün ve önceki 7 gün için kapatılabilir; daha eskisi için düzeltme talebi gerekir");
   }
   const window = businessDayWindow(tarih, emp.saatDilimi);
 
   const plan = await planRow(db, emp.id, tarih);
-  if (plan?.onaylandi) throw new HttpError(409, "Gün zaten kapatıldı; değişiklik için düzeltme talebi açın");
+  if (plan?.onaylandi) throw new HttpError(409, "Gün zaten kapatıldı; değişiklik için düzeltme talebi gerekir");
   const planned = (await planItems(db, plan?.id)).filter((i) => i.planli).map((i) => i.task_id);
   const stated = body.durumlar.map((d) => d.task_id);
   if (new Set(stated).size !== stated.length || stated.length !== planned.length || !planned.every((p) => stated.includes(p))) {
@@ -289,7 +289,7 @@ export async function closeDay(
     const row = (
       await tx.execute(sql`SELECT id, onaylandi FROM daily_plans WHERE employee_id = ${emp.id} AND is_gunu = ${tarih}::date FOR UPDATE`)
     ).rows[0] as { id: string; onaylandi: boolean };
-    if (row.onaylandi) throw new HttpError(409, "Gün zaten kapatıldı; değişiklik için düzeltme talebi açın");
+    if (row.onaylandi) throw new HttpError(409, "Gün zaten kapatıldı; değişiklik için düzeltme talebi gerekir");
 
     for (const d of body.durumlar) {
       await tx.execute(sql`

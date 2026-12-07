@@ -151,13 +151,13 @@ export async function storeAttachment(
   const kind = sniff(o.data, o.fileName);
   if (!kind) throw new HttpError(415, "Desteklenmeyen dosya türü (JPG, PNG, HEIC, PDF, DOCX, XLSX)");
   const ozel = o.tur === "RAPOR";
-  if (ozel && !deps.specialKey) throw new HttpError(503, "Özel nitelikli ek anahtarı tanımlı değil");
+  if (ozel && !deps.specialKey) throw new HttpError(503, "Bu tür ek şu an yüklenemiyor (sunucu ayarı eksik); sistem yöneticisine bildirilmeli");
 
   let scan;
   try {
     scan = await deps.scanner.scan(o.data);
   } catch {
-    throw new HttpError(503, "Virüs taraması şu an yapılamıyor; daha sonra yeniden deneyin");
+    throw new HttpError(503, "Virüs taraması şu an yapılamıyor; dosya biraz sonra yeniden yüklenebilir");
   }
   const id = randomUUID();
   const now = new Date();

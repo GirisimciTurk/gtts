@@ -384,7 +384,7 @@ export const leaveRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPlugin
         const now = new Date();
         const created = await submitLeave(db, u.employeeId, b);
         const [row] = await withViewer(db, viewerOf(u), (v) => queryRows<ViewRow>(v, sql`${viewSelect} WHERE v.id = ${b.id} AND v.employee_id = gtts_izleyen()`));
-        if (!row) throw new HttpError(409, "Bu kimlik başka bir kayıtta kullanılmış");
+        if (!row) throw new HttpError(409, "Kayıt gönderilemedi; pencere kapatılıp yeniden açıldıktan sonra tekrar gönderilebilir");
         const meta = await loadMeta(db, [b.id]);
         const item = await toItem(u, row, meta.get(b.id), now);
         return reply.code(created ? 201 : 200).send({ ...item, bakiye_sonrasi_gun: await balanceAfterPending(db, u.employeeId) });

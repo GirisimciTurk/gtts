@@ -42,8 +42,8 @@ export const EN: Record<string, string> = {
 
   // Sorun bildirimleri
   "Tanılama bilgisi çok büyük": "The diagnostic information is too large",
-  "Bugün çok sayıda sorun bildirdiniz; yarın yeniden deneyin ya da yöneticinize yazın":
-    "You have reported many problems today; try again tomorrow or contact your manager",
+  "Bugünkü sorun bildirme sınırı doldu (günde 10); acil bir durum yöneticiye doğrudan iletilebilir":
+    "Today's problem report limit is reached (10 a day); urgent issues can be sent to your manager directly",
   "Bildirim bulunamadı": "Report not found",
   "Hata kaydı bulunamadı": "Error record not found",
   "Bildirim zaten kapalı": "The report is already closed",
@@ -57,7 +57,8 @@ export const EN: Record<string, string> = {
   "Proje bulunamadı": "Project not found",
   "Bu tarihte bir ekibe bağlı değilsin": "You are not in a team on this date",
   "Bu ekibin kartlarını görme yetkin yok": "You are not allowed to see this team's cards",
-  "Bu kimlik başka bir kayıtta kullanılmış": "This ID is already used by another record",
+  "Kayıt gönderilemedi; pencere kapatılıp yeniden açıldıktan sonra tekrar gönderilebilir":
+    "The record could not be sent; close and reopen the window, then send it again",
   "Zaman gelecekte olamaz": "The time cannot be in the future",
   "Aralık 24 saatten uzun olamaz": "The interval cannot be longer than 24 hours",
   "Bitiş başlangıçtan sonra olmalı": "The end must be after the start",
@@ -80,12 +81,14 @@ export const EN: Record<string, string> = {
   "Gün kapatıldı; işaretler değiştirilemez": "The day is closed; ticks can no longer be changed",
   "Bu iş bugünkü planında yok": "This item is not in today's plan",
   "Gün kapatıldı; plan değiştirilemez": "The day is closed; the plan can no longer be changed",
-  "Gün zaten kapatıldı; değişiklik için düzeltme talebi açın": "The day is already closed; open a correction request to change it",
-  "Gün kapatıldı; değişiklik için düzeltme talebi açın": "The day is closed; open a correction request to change it",
-  "Gün yalnızca bugün ve önceki 7 gün için kapatılabilir; daha eskisi için düzeltme talebi açın":
-    "A day can only be closed today or within the previous 7 days; open a correction request for older days",
-  "Yalnızca son 48 saatteki aralıklar sınıflandırılabilir; daha eskisi için düzeltme talebi açın":
-    "Only intervals from the last 48 hours can be classified; open a correction request for older ones",
+  "Gün zaten kapatıldı; değişiklik için düzeltme talebi gerekir":
+    "The day is already closed; changes need a correction request",
+  "Gün kapatıldı; değişiklik için düzeltme talebi gerekir":
+    "The day is closed; changes need a correction request",
+  "Gün yalnızca bugün ve önceki 7 gün için kapatılabilir; daha eskisi için düzeltme talebi gerekir":
+    "A day can only be closed for today and the previous 7 days; older days need a correction request",
+  "Yalnızca son 48 saatteki aralıklar sınıflandırılabilir; daha eskisi için düzeltme talebi gerekir":
+    "Only intervals from the last 48 hours can be classified; older ones need a correction request",
   "İş yalnızca bugünün listesine eklenir": "Work items can only be added to today's list",
   "Gün kapatıldı; iş eklenemez": "The day is closed; work items can no longer be added",
   "Yöneticinin atadığı görev değiştirilemez": "A task assigned by a manager cannot be changed",
@@ -127,7 +130,8 @@ export const EN: Record<string, string> = {
   "Aralık o iş gününün içinde ve geçmişte olmalı": "The interval must be within that working day and in the past",
   "Geliş ve çıkış o iş gününün içinde ve geçmişte olmalı": "Arrival and departure must be within that working day and in the past",
   "Çıkış gelişten sonra olmalı": "Departure must be after arrival",
-  "Bu gün için onay bekleyen bir düzeltme talebiniz var": "You already have a correction request awaiting approval for this day",
+  "Bu gün için onay bekleyen bir düzeltme talebin var":
+    "You already have a correction request awaiting approval for this day",
   "Düzeltme talebi bulunamadı": "Correction request not found",
   "Bu talebe karar verme yetkin yok": "You are not allowed to decide on this request",
   "Bu talebe zaten karar verilmiş": "This request has already been decided",
@@ -211,7 +215,8 @@ export const EN: Record<string, string> = {
   "Toplantı başladı; yanıt değiştirilemez": "The meeting has started; the answer cannot be changed",
   "Geçmiş bir saate toplantı planlanamaz": "A meeting cannot be planned in the past",
   "Toplantı en fazla {gun} gün sonrasına planlanır": "A meeting can be planned at most {gun} days ahead",
-  "En az bir katılımcı seçin": "Select at least one participant",
+  "En az bir katılımcı seç":
+    "Select at least one participant",
   "Seçilenlerden biri artık aktif çalışan değil; listeyi yenileyip yeniden seç":
     "One of the selected people is no longer an active employee; refresh the list and select again",
   "Bu toplantı kimliği başka bir kayıtta kullanılmış": "This meeting ID is already used by another record",
@@ -229,7 +234,8 @@ export const EN: Record<string, string> = {
   "Dosya bulunamadı (`dosya` alanı)": "File not found (`dosya` field)",
   "Dosya çok parçalı (multipart/form-data) gönderilmeli": "The file must be sent as multipart/form-data",
   "Dosyada zararlı içerik bulundu; dosya karantinaya alındı": "Malicious content was found; the file was quarantined",
-  "Virüs taraması şu an yapılamıyor; daha sonra yeniden deneyin": "Virus scanning is unavailable right now; try again later",
+  "Virüs taraması şu an yapılamıyor; dosya biraz sonra yeniden yüklenebilir":
+    "Virus scanning is unavailable right now; the file can be uploaded again shortly",
   "Ek karantinada; indirilemez": "The attachment is quarantined; it cannot be downloaded",
   "Ek yükleyen tarafından geri çekildi": "The attachment was withdrawn by the uploader",
   "Ek zaten geri çekilmiş ya da karantinada": "The attachment is already withdrawn or quarantined",
@@ -238,7 +244,8 @@ export const EN: Record<string, string> = {
   "Geri çekme süresi (24 saat) doldu": "The withdrawal period (24 hours) has passed",
   "Bu ek için zaten bir imha emri var": "A destruction order already exists for this attachment",
   "Kalıcı silme yalnızca İK onayıyla yapılır": "Permanent deletion requires HR approval",
-  "Özel nitelikli ek anahtarı tanımlı değil": "The key for special-category attachments is not configured",
+  "Bu tür ek şu an yüklenemiyor (sunucu ayarı eksik); sistem yöneticisine bildirilmeli":
+    "This kind of attachment cannot be uploaded right now (a server setting is missing); tell your system administrator",
   "Bu izin talebi bir rapor değil": "This leave request is not a sick note",
   "Sağlık raporu eki RAPOR türüyle yüklenir": "A sick note is uploaded with the RAPOR type",
 

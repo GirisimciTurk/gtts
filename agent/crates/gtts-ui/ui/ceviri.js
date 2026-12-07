@@ -320,8 +320,8 @@ export const EN = {
   "Diğer": "Other",
   "Rapor yüklenemedi.": "Could not load the report.",
   "Bu günün raporu onaylandı; gün kapandı.": "This day's report is approved; the day is closed.",
-  "Sonradan bir yanlışlık fark edersen düzeltme isteyebilirsin: geliş ve çıkış saatleri için ana penceredeki Geçmiş sekmesinde o güne tıkla; işler ve süre dağılımı için GTTS panelindeki Bugünüm sayfasını kullan. Düzeltme yöneticinin onayına gider.":
-    "If you notice a mistake later, you can request a correction: for arrival and departure times, click the day in the History tab of the main window; for work items and time allocation, use the Bugünüm (My day) page in the GTTS panel. Corrections go to your manager for approval.",
+  "Sonradan bir yanlışlık fark edersen düzeltme isteyebilirsin: geliş ve çıkış saatleri için ana penceredeki Geçmiş sekmesinde o güne tıkla; işler ve süre dağılımı için web panelindeki Bugünüm sayfasını kullan (pencerenin sağ kenarındaki “Web hesabım”). Düzeltme yöneticinin onayına gider.":
+    "If you notice a mistake later, you can request a correction: for arrival and departure times, click the day in the History tab of the main window; for work items and time allocation, use the Bugünüm (My day) page in the web panel (“My web account” on the right edge of the window). Corrections go to your manager for approval.",
   "Rapor kaydedildi, gün kapandı.": "Report saved; the day is closed.",
   "Sabah planına geç": "Go to the morning plan",
   "Tamamlandı": "Completed",
