@@ -187,6 +187,11 @@ docker compose run --rm --no-deps -e IMHA_DATABASE_URL=… -e ATTACHMENT_STORE=s
   -v /guvenli/yer/imha:/imha:ro migrate node server/dist/tools/person-destroy.js --deneme
 ```
 
+Deneme ortamında kurulumla denendi (2026-12-07, sunucu konteynerinde uygulamanın kendi depo ve tarayıcı
+sınıflarıyla): ClamAV EICAR'ı yakalar, zararsız dosyaya temiz der; uygulama hesabı yönetişim kilidiyle yazar
+ve okur, aynı anahtarın üzerine yazamaz, kilidi aşarak silemez; imha hesabı yazamaz, kilitli nesneyi bütün
+sürümleriyle siler; `person-destroy.js --deneme` imha veritabanı hesabıyla çalışır.
+
 `secrets/device-ca-key.pem` kaybolursa ya da değişirse bütün cihazlar yeniden kaydolmak zorundadır.
 `secrets/ozel-ek-anahtari` kaybolursa sağlık raporu ekleri okunamaz. Ek kovası nesne kilidi açık
 oluşturulmalıdır (sonradan açılamaz); `bucket-init` kova varsa kilidin açık olduğunu denetler.
@@ -840,7 +845,6 @@ Yapılan:
 Sıradaki:
 - Gerçek Windows makinesinde uçtan uca deneme (oturum, kilit, uyku olayları, tepsi, bildirim balonu, pencereler)
 - Kod imzalama sertifikasının (şirket CA'sı ya da kamu) alınıp `GTTS_WINDOWS_SIGN_PFX` gizine konması (işletim)
-- Ek deposu ve ClamAV'ın pilot sunucuda kurulumla denenmesi (kova, hesaplar, imha aracı)
 - Depo imza anahtarının üretilip `GTTS_DEPO_GPG_KEY` gizine konması (işletim)
 
 Sonraya bırakılan (macOS; Mac olmadan denenemiyor):
