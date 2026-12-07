@@ -465,6 +465,7 @@ export const EN = {
   "Durum": "Status",
   "Cihaz kimliği": "Device ID",
   "GTTS sürümü": "GTTS version",
+  "Sürüm {v}": "Version {v}",
   "Şirket cihazı": "Company device",
   "Kişisel cihaz": "Personal device",
   "Bu bilgisayar kimin?": "Whose computer is this?",

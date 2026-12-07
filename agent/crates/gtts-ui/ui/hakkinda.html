@@ -8,15 +8,26 @@
   body { display: flex; gap: 18px; align-items: center; }
   img { width: 128px; height: 128px; border-radius: 22px; flex: none; }
   p { margin: 0 0 8px; }
+  .surum { font-weight: 600; user-select: text; }
 </style>
 </head>
 <body>
   <img src="logo.jpg" alt="GTTS logosu">
   <div>
     <h1>GTTS çalışma süresi ajanı</h1>
+    <p class="surum" id="surum" hidden></p>
     <p>Ajan yalnızca olay türünü ve zamanını kaydeder: oturum açma/kapama, kilit, uyku ve girdi var/yok.</p>
     <p>Ekran görüntüsü, tuş, uygulama ya da pencere bilgisi toplanmaz.</p>
   </div>
-  <script type="module">import "./ortak.js";</script>
+  <script type="module">
+    import { t } from "./ortak.js";
+    // Sürüm paketin sürümüdür (0.1.<CI derleme no>); sistem yöneticisi hangi sürümün kurulu olduğunu buradan görür.
+    const bilgi = await window.__TAURI__.core.invoke("yerel_bilgiler").catch(() => null);
+    if (bilgi?.surum) {
+      const el = document.getElementById("surum");
+      el.textContent = t("Sürüm {v}", { v: bilgi.surum });
+      el.hidden = false;
+    }
+  </script>
 </body>
 </html>
