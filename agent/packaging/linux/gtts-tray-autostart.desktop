@@ -1,4 +1,6 @@
-# GTTS tepsisi — XDG otomatik başlatma. Kurulum: /etc/xdg/autostart/gtts-tray.desktop.
+# GTTS tepsisi — XDG otomatik başlatma. Kurulum: /etc/xdg/autostart/gtts-tray.desktop. Tepsi aynısını
+# kullanıcının ~/.config/autostart klasörüne de koyar (yoksa): masaüstünün "Başlangıç uygulamaları"
+# ekranları (COSMIC, KDE, GNOME Tweaks) yalnızca o klasörü gösterir. Bu yüzden NoDisplay/Hidden yoktur.
 #
 # Tepsi normalde systemd kullanıcı birimiyle (gtts-tray.service, graphical-session.target) başlar. Bu hedefi
 # kurmayan masaüstlerinde (ör. XFCE, MATE, LXQt, yalın pencere yöneticileri) tepsi hiç açılmıyordu: oturum
@@ -14,7 +16,6 @@ Name=GTTS
 Comment=GTTS çalışma süresi ajanı (tepsi)
 TryExec=/usr/bin/gtts-tray
 Exec=sh -c "systemctl --user import-environment DISPLAY WAYLAND_DISPLAY XAUTHORITY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE 2>/dev/null; systemctl --user start gtts-tray.service 2>/dev/null || exec /usr/bin/gtts-tray"
-Icon=dialog-information
-NoDisplay=true
+Icon=gtts
 Terminal=false
 X-systemd-skip=true

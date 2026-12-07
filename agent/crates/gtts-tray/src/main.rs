@@ -10,6 +10,8 @@
 // Windows'ta konsol penceresi açılmasın (oturum açılışında başlatılır).
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
+#[cfg(target_os = "linux")]
+mod autostart;
 mod idle;
 #[cfg(target_os = "linux")]
 mod instance;
@@ -564,6 +566,10 @@ async fn main() {
         // systemd altında yeniden başlatılmasın (RestartPreventExitStatus=75).
         std::process::exit(if under_systemd() { EXIT_CLOSED } else { 0 });
     };
+
+    // Masaüstünün "Başlangıç uygulamaları" ekranında görünsün.
+    #[cfg(target_os = "linux")]
+    autostart::ensure();
 
     // Cihaz uzaktan silindiyse (ajan servisi işaret bıraktı) tepsi açılmaz.
     #[cfg(windows)]
