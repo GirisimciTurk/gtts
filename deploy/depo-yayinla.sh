@@ -109,4 +109,4 @@ case "$hedef" in
         (cd "$hedef/windows" && ls gtts-agent-[0-9]*.msi | sort -V | head -n -2 | xargs -r rm -f && ls -l)
         ;;
 esac
-echo "==> yayınlandı: Windows ajanları saatte bir denetler ve $surum sürümünü kişi bilgisayarın başında değilken (ekran kilitli ya da boşta), en geç iki gün içinde kurar"
+echo "==> yayınlandı: Windows ajanları günde 3 kez (8 saatte bir) denetler ve $surum sürümünü kişi bilgisayarın başında değilken (ekran kilitli ya da boşta), en geç iki gün içinde kurar"

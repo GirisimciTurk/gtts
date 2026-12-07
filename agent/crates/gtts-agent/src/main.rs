@@ -40,6 +40,10 @@ const DISABLED_PROBE: std::time::Duration = std::time::Duration::from_secs(5 * 6
 const CLOSE_DELIVERY: std::time::Duration = std::time::Duration::from_secs(2);
 /// Durdurulurken son gönderime ayrılan süre (servis yöneticisi ve kurulum durmayı bekler).
 const FINAL_FLUSH: std::time::Duration = std::time::Duration::from_secs(5);
+/// Yeni sürüm duyurusuna bu aralıkla bakılır (günde 3 kez; ilk bakış açılışta). Ayarlar saatte bir
+/// yenilenmeye devam eder: duyuru aynı yanıtta gelir, aradaki duyurular yok sayılır.
+#[cfg(windows)]
+const UPDATE_CHECK: std::time::Duration = std::time::Duration::from_secs(8 * 60 * 60);
 /// Yeni sürüm çalışan bilgisayar başındayken en fazla bu kadar ertelenir.
 #[cfg(windows)]
 const UPDATE_MAX_DEFER: std::time::Duration = std::time::Duration::from_secs(2 * 24 * 60 * 60);
@@ -415,6 +419,7 @@ pub async fn run(config: config::Config) -> anyhow::Result<RunEnd> {
 
     // Ayarlar (boşta eşiği, kişisel cihaz toplama pencereleri): açılışta ve saatte bir; çevrimdışıyken ve cihaz
     // uzaktan devre dışı bırakıldıysa 5 dakikada bir (bağlantı gelince ya da yeniden etkinleştirilince hemen).
+    // Yeni sürüm duyurusuna açılışta ve sonra 8 saatte bir bakılır (UPDATE_CHECK).
     // Windows'ta duyurulan yeni ajan sürümü çalışan bilgisayarın başında değilken kurulur (kurulum açık
     // pencereleri kapatır): ekran kilitli ya da boşta; en geç iki gün sonra. Mesai dışı tek başına yetmez:
     // akşam raporu mesai bitince yazılır, hafta sonu çalışan da olur.
@@ -427,6 +432,8 @@ pub async fn run(config: config::Config) -> anyhow::Result<RunEnd> {
             let mut last: Option<tokio::time::Instant> = None;
             #[cfg(windows)]
             let mut pending: Option<(update::UpdateOffer, tokio::time::Instant)> = None;
+            #[cfg(windows)]
+            let mut last_update_check: Option<tokio::time::Instant> = None;
             loop {
                 tick.tick().await;
                 let disabled = matches!(settings_sender.remote_now(), sender::Remote::Disabled(_));
@@ -435,8 +442,11 @@ pub async fn run(config: config::Config) -> anyhow::Result<RunEnd> {
                     last = Some(tokio::time::Instant::now());
                     match settings_sender.refresh_settings().await {
                         #[cfg(windows)]
-                        Ok(Some(offer)) => {
-                            if pending.as_ref().is_none_or(|(o, _)| *o != offer) {
+                        Ok(offer) if last_update_check.is_none_or(|t| t.elapsed() >= UPDATE_CHECK) => {
+                            last_update_check = Some(tokio::time::Instant::now());
+                            if let Some(offer) = offer
+                                && pending.as_ref().is_none_or(|(o, _)| *o != offer)
+                            {
                                 pending = Some((offer, tokio::time::Instant::now()));
                             }
                         }

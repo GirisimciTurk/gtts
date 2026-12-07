@@ -707,8 +707,8 @@ sürümünü her istekte bildirir (`User-Agent: gtts-agent/0.1.123`); Sistem →
 sütununda görünür, depodakinden eski Windows cihazları "güncellenecek" diye işaretlenir.
 
 Windows ajanı kendini günceller: sunucu `deploy/depo/windows/surum.json`'daki sürümü `/agent/config`
-yanıtında duyurur (`AGENT_UPDATE_DIR`, compose'da `/srv/depo`); ajan saatte bir ayar yenilerken daha
-yeni bir sürüm görürse MSI'ı aynı sunucunun `/depo/` yolundan indirir, SHA-256 özetini doğrular, kendisi
+yanıtında duyurur (`AGENT_UPDATE_DIR`, compose'da `/srv/depo`); ajan duyuruya açılışta ve sonra 8 saatte
+bir (günde 3 kez) bakar, daha yeni bir sürüm görürse MSI'ı aynı sunucunun `/depo/` yolundan indirir, SHA-256 özetini doğrular, kendisi
 güvenilir bir sertifikayla imzalıysa MSI'ın aynı imzacıdan geldiğini denetler ve `msiexec /qn` ile
 kurar. Kurulum açık pencereleri kapattığı için yeni sürüm çalışan bilgisayarın başında değilken kurulur:
 ekran kilitliyken ya da kişi boştayken (mesai dışı tek başına yetmez: akşam raporu mesaiden sonra yazılır);
