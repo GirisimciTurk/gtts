@@ -70,6 +70,10 @@ function kayitDurumu(s) {
     k.title = aciklama;
     $("kayit-metni").textContent = metin;
   };
+  // Bilgisayar henüz kaydedilmedi: servis kayıt bitene kadar pencereye bağlanmaz; bu bir arıza değil.
+  if (!s && veri.kayit_bekliyor) {
+    return yaz(t("Giriş bekleniyor"), "cevrimdisi", t("Bu bilgisayar henüz kaydedilmedi. Tarayıcıda açılan GTTS sayfasından şirket e-postan ve şifrenle giriş yap; sayfa açılmadıysa tepsideki GTTS simgesine sağ tıklayıp \"Bu bilgisayarı kaydet\"i seç."));
+  }
   if (!s) return yaz(t("GTTS servisi çalışmıyor"), null, t("GTTS servisine ulaşılamadı; bilgisayarı yeniden başlatmayı dene, sürerse Sorun bildir."));
   if (!s.toplaniyor) return yaz(t("Kayıt yapılmıyor"));
   const bekleyen = Number(s.bekleyen) || 0;

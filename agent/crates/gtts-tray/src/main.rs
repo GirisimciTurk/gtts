@@ -185,6 +185,10 @@ fn open_plan(tarih: String, opener: Opener) {
 /// "Bugünüm" paneli; paneldeki kısayol (ör. "Toplantıya giriyorum") kapanınca komut olarak verilir.
 fn open_panel(sekme: Option<&'static str>, toplanti: bool, tx: &mpsc::UnboundedSender<TrayCommand>) {
     let mut data = serde_json::json!({ "toplanti": toplanti });
+    // Kayıt beklenirken ajan servisi tepsiye bağlanmaz: pencere "servis çalışmıyor" yerine girişi istesin.
+    if tray::registration_pending() {
+        data["kayit_bekliyor"] = true.into();
+    }
     if let Some(s) = sekme {
         data["sekme"] = s.into();
     }

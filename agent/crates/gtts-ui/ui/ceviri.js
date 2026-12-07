@@ -60,6 +60,9 @@ export const EN = {
   "İş işaretlenemedi.": "Could not tick the item.",
   "Kısayollar": "Shortcuts",
   "Web hesabım": "My web account",
+  "Giriş bekleniyor": "Waiting for sign-in",
+  "Bu bilgisayar henüz kaydedilmedi. Tarayıcıda açılan GTTS sayfasından şirket e-postan ve şifrenle giriş yap; sayfa açılmadıysa tepsideki GTTS simgesine sağ tıklayıp \"Bu bilgisayarı kaydet\"i seç.":
+    "This computer is not registered yet. Sign in with your company email and password on the GTTS page opened in your browser; if it did not open, right-click the GTTS icon in the tray and choose \"Register this computer\".",
   "Güne başla": "Start the day",
   "Toplantıya giriyorum": "Entering a meeting",
   "Toplantıdan çıktım": "I left the meeting",
