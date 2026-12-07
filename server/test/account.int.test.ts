@@ -44,7 +44,7 @@ describe.skipIf(!url)("hesabım", () => {
       [ayse, ekip, eskiEkip],
     );
     auth = await createTestAuth();
-    app = await buildApp(createDb(pool), { logger: false }, { userAuth: auth.userAuth, agentAuth: auth.agentAuth });
+    app = await buildApp(createDb(pool), { logger: false }, { userAuth: auth.userAuth, agentAuth: auth.agentAuth, webPanelUrl: "https://crm.ornek.com/hesabim" });
     eski = await registerDevice(app, auth, "P-0001", { cihaz_adi: "eski-masa", platform: "windows" });
     laptop = await registerDevice(app, auth, "P-0001", { cihaz_adi: "dizustu" });
     baskasi = await registerDevice(app, auth, "P-0002", { cihaz_adi: "mehmet-pc" });
@@ -82,6 +82,8 @@ describe.skipIf(!url)("hesabım", () => {
       birimler: [{ ad: "Destek" }],
       bu_cihaz: laptop.deviceId,
       baglanti_ip: "127.0.0.1",
+      // Masaüstü penceresi kişinin web hesabına bağlantı koyar (WEB_PANEL_URL).
+      web_panel: "https://crm.ornek.com/hesabim",
       ag: null,
     });
     // Silinen cihaz da listelenir (sonda); başkasının cihazı yok.

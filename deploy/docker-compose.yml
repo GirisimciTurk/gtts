@@ -83,6 +83,8 @@ services:
       # Günlük mühürün RFC 3161 zaman damgası (TSA_URL boşsa mühürler damgasız kalır). TSA_KOK=evet ise
       # secrets/tsa-kok.pem'deki kök sertifikalarla damganın zinciri de doğrulanır.
       TSA_URL: ${TSA_URL:-}
+      # Masaüstü penceresindeki "Web hesabım" bağlantısı (boşsa gösterilmez).
+      WEB_PANEL_URL: ${WEB_PANEL_URL:-}
       TSA_CA_FILE: ${TSA_KOK:+/run/gtts/tsa-kok.pem}
       # EKYP webhook'u (EKYP_HOOK boşsa /hooks/ekyp 503 döner).
       EKYP_HOOK_SECRET_FILE: ${EKYP_HOOK:+/run/gtts/ekyp-hook-secret}

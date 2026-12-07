@@ -65,6 +65,8 @@ main { padding-right: 58px; }
 .kisayollar span { max-width: 0; opacity: 0; overflow: hidden; font-size: 13px; transition: max-width .18s ease, opacity .12s ease; }
 .kisayollar button:hover, .kisayollar button:focus-visible { gap: 8px; background: color-mix(in srgb, var(--mavi) 8%, Canvas); }
 .kisayollar button:hover span, .kisayollar button:focus-visible span { max-width: 220px; opacity: 1; }
+/* Web hesabı (tarayıcıda açılır): şeritte diğerlerinden biraz ayrı. */
+.kisayollar button.web { margin-top: 8px; }
 /* Açık toplantı: simge yeşil, "Toplantıdan çıktım". */
 .kisayollar button.etkin { border-color: var(--yesil); }
 .kisayollar button.etkin svg { color: var(--yesil); }

@@ -151,6 +151,9 @@ pub enum TrayCommand {
     /// "Bu hesapta GTTS'i aç…": bu işletim sistemi hesabında GTTS kapalı; ajandan giriş kodu istenir,
     /// kod gelince sayfa tarayıcıda açılır. Kod zaten varsa sayfa yeniden açılır.
     OpenAccount,
+    /// "Web hesabım": kişinin web hesabının adresi sunucudan (/agent/account → web_panel) alınır ve
+    /// tarayıcıda açılır. Adres pencereden değil sunucudan gelir; yalnızca https adresi açılır.
+    OpenWebPanel,
     /// Bildirime tıklandı: bildirim okundu sayılır, ana pencere ilgili sekmede açılır.
     OpenNotification { id: Option<String>, sekme: &'static str },
     /// Menü açılıyor: yoklamalar hemen yapılsın.
@@ -255,6 +258,7 @@ fn panel_command(ac: &str) -> Option<TrayCommand> {
         "izin" => TrayCommand::OpenWindow("izin"),
         "hesap" => TrayCommand::OpenWindow("hesap"),
         "sorun" => TrayCommand::OpenWindow("sorun"),
+        "web" => TrayCommand::OpenWebPanel,
         _ => return None,
     })
 }
@@ -746,6 +750,19 @@ async fn main() {
                     Some(g) => tray::open_url(&g.adres),
                     None => client.open_account(),
                 }
+            }
+            TrayCommand::OpenWebPanel => {
+                let c = client.clone();
+                tokio::spawn(async move {
+                    match c.api("GET", "/agent/account", None).await {
+                        Ok((200, hesap)) => match hesap["web_panel"].as_str().filter(|a| a.starts_with("https://")) {
+                            Some(adres) => tray::open_url(adres),
+                            None => tracing::info!("web hesabı adresi tanımlı değil (sunucuda WEB_PANEL_URL)"),
+                        },
+                        Ok((durum, _)) => tracing::warn!(durum, "web hesabı adresi alınamadı"),
+                        Err(e) => tracing::warn!(error = %e, "web hesabı adresi alınamadı"),
+                    }
+                });
             }
             TrayCommand::OpenNotification { id, sekme } => {
                 if let Some(id) = id {

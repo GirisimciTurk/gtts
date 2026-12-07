@@ -63,6 +63,7 @@ const app = await buildApp(
   { logger: { level: config.LOG_LEVEL } },
   {
     userAuth, agentAuth, attachments, reportDeliveryAllowPrivate: config.REPORT_DELIVERY_ALLOW_PRIVATE, ekypHookSecret,
+    webPanelUrl: config.WEB_PANEL_URL ?? null,
     attachmentQuotaBytes: config.ATTACHMENT_QUOTA_GB * 1024 ** 3,
     agentUpdates: config.AGENT_UPDATE_DIR ? new UpdateManifest(config.AGENT_UPDATE_DIR) : null,
     readiness: { alarmEmail: !!config.SMTP_HOST && config.ALARM_EMAIL.length > 0, backupExpected: config.BACKUP_EXPECTED },

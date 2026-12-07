@@ -59,6 +59,7 @@ export const EN = {
   "İşler alınamadı.": "Could not load your work items.",
   "İş işaretlenemedi.": "Could not tick the item.",
   "Kısayollar": "Shortcuts",
+  "Web hesabım": "My web account",
   "Güne başla": "Start the day",
   "Toplantıya giriyorum": "Entering a meeting",
   "Toplantıdan çıktım": "I left the meeting",

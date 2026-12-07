@@ -27,7 +27,7 @@ export function requestIp(req: FastifyRequest): string | null {
 export async function accountOf(
   db: Db,
   employeeId: string,
-  istek: { buCihaz: string | null; ip: string | null },
+  istek: { buCihaz: string | null; ip: string | null; webPanel?: string | null },
   now = new Date(),
 ): Promise<AccountResponse> {
   const [kisi] = await queryRows<{
@@ -92,5 +92,6 @@ export async function accountOf(
     ag: ag ? { ag_gecidi_mac: ag.mac, ofis_agi: matchesOfficeNetwork(ag.mac, kisi.ofis_maclari), zaman: ag.zaman.toISOString() } : null,
     baglanti_ip: istek.ip,
     bu_cihaz: istek.buCihaz,
+    web_panel: istek.webPanel ?? null,
   };
 }

@@ -33,6 +33,11 @@ const Env = z.object({
    * Verilmezse mühürler damgasız kalır; adres sonradan verilince geçmiş mühürler de damgalanır.
    */
   TSA_URL: z.string().url().optional(),
+  /**
+   * Çalışanın web hesabının adresi (şirketin CRM'i; deneme ortamında https://<alan>/deneme-crm/panel/).
+   * Masaüstü penceresinin kısayollarında "Web hesabım" bağlantısı olur; verilmezse bağlantı gösterilmez.
+   */
+  WEB_PANEL_URL: z.string().url().refine((u) => u.startsWith("https://"), "https:// ile başlamalı").optional(),
   /** TSA'nın kök sertifikaları (PEM): mühür doğrulamasında damganın zinciri de denetlenir. */
   TSA_CA_FILE: z.string().min(1).optional(),
   /** Cihaz CA'sı (PEM). Üçü de verilmezse ajan uç noktaları 503 döner. */

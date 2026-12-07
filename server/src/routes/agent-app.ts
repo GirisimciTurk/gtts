@@ -185,7 +185,7 @@ async function removeFromCalendar(w: Writer, meetingId: string, employeeId?: str
 const adOf = async (db: Db, id: string) =>
   (await queryRows<{ ad: string }>(db, sql`SELECT coalesce(ad_soyad, crm_personel_id) AS ad FROM employees WHERE id = ${id}`))[0]?.ad ?? "";
 
-export const agentAppRoutes = (db: Db, auth: AgentAuthOptions | null): FastifyPluginAsyncZod =>
+export const agentAppRoutes = (db: Db, auth: AgentAuthOptions | null, webPanel: string | null = null): FastifyPluginAsyncZod =>
   async (app) => {
     async function preferencesOf(me: string) {
       const [e] = await queryRows<{
@@ -276,7 +276,7 @@ export const agentAppRoutes = (db: Db, auth: AgentAuthOptions | null): FastifyPl
           response: { 200: AccountResponse, ...errors },
         },
       },
-      async (req) => accountOf(db, req.authDevice!.employeeId, { buCihaz: req.authDevice!.id, ip: requestIp(req) }),
+      async (req) => accountOf(db, req.authDevice!.employeeId, { buCihaz: req.authDevice!.id, ip: requestIp(req), webPanel }),
     );
 
     app.put(

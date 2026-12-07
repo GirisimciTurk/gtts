@@ -54,6 +54,8 @@ import type { UserAuthOptions } from "./auth/user-token.js";
 import type { AgentAuthOptions } from "./auth/agent-auth.js";
 
 export interface AppDeps {
+  /** Çalışanın web hesabının adresi (WEB_PANEL_URL); masaüstü penceresi bağlantı koyar. */
+  webPanelUrl?: string | null;
   /** Günlük mühürler: zaman damgası sunucusu tanımlı mı ve doğrulamada güvenilen TSA kökleri. */
   evidence?: { tsa: boolean; trusted: readonly pkijs.Certificate[] } | null;
   /** CRM kullanıcı token'ı doğrulaması; yoksa CRM uç noktaları 503 döner. */
@@ -216,14 +218,14 @@ export async function buildApp(db: Db, opts: FastifyServerOptions = {}, deps: Ap
       await v1.register(agentConfigRoutes(db, deps.agentAuth ?? null, deps.agentUpdates ?? null));
       await v1.register(agentInputRoutes(db, deps.agentAuth ?? null));
       await v1.register(agentDayRoutes(db, deps.agentAuth ?? null));
-      await v1.register(agentAppRoutes(db, deps.agentAuth ?? null));
+      await v1.register(agentAppRoutes(db, deps.agentAuth ?? null, deps.webPanelUrl ?? null));
       await v1.register(agentFeedbackRoutes(db, deps.agentAuth ?? null));
       await v1.register(agentErrorRoutes(db, deps.agentAuth ?? null));
       await v1.register(agentLeaveRoutes(db, deps.agentAuth ?? null));
       await v1.register(agentNotificationRoutes(db, deps.agentAuth ?? null));
       await v1.register(agentAttachmentRoutes(db, deps.agentAuth ?? null, deps.attachments ?? null));
       await v1.register(agentEkypRoutes(db, deps.agentAuth ?? null));
-      await v1.register(meRoutes(db, deps.userAuth ?? null));
+      await v1.register(meRoutes(db, deps.userAuth ?? null, deps.webPanelUrl ?? null));
       await v1.register(feedbackRoutes(db, deps.userAuth ?? null));
       await v1.register(errorRoutes(db, deps.userAuth ?? null));
       await v1.register(presenceRoutes(db, deps.userAuth ?? null));

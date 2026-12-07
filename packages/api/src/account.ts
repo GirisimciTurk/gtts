@@ -43,6 +43,11 @@ export const AccountResponse = z.object({
   baglanti_ip: z.string().nullable(),
   /** Yalnızca /agent/account: isteği yapan cihazın kimliği. */
   bu_cihaz: z.uuid().nullable(),
+  /**
+   * Kişinin web hesabının adresi (sunucu ayarı WEB_PANEL_URL: şirketin CRM'i ya da deneme paneli);
+   * masaüstü penceresi buraya bir bağlantı koyar. Tanımlı değilse null.
+   */
+  web_panel: z.url().nullable(),
 });
 export type AccountResponse = z.infer<typeof AccountResponse>;
 

@@ -19,6 +19,10 @@ if (veri.toplanti) {
 
 // Kısayollar tepsiye "ne açılsın" diye döner; pencereyi tepsi açar, bu pencere kapanır.
 for (const b of document.querySelectorAll("[data-ac]")) b.addEventListener("click", () => sonuc({ ac: b.dataset.ac }));
+// "Web hesabım": sunucuda adres tanımlıysa görünür; tepsi adresi yine sunucudan alıp tarayıcıda açar.
+api("GET", "/agent/account").then((r) => {
+  if (r.durum === 200 && typeof r.govde?.web_panel === "string") $("web-hesap").hidden = false;
+});
 // Esc: açıksa önce bildirim paneli kapanır, sonra pencere.
 escIslemi(() => (canPaneli.hidden ? kapat() : canAc(false)));
 

@@ -8516,6 +8516,17 @@
                           "type": "null"
                         }
                       ]
+                    },
+                    "web_panel": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "format": "uri"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     }
                   },
                   "required": [
@@ -8528,7 +8539,8 @@
                     "cihazlar",
                     "ag",
                     "baglanti_ip",
-                    "bu_cihaz"
+                    "bu_cihaz",
+                    "web_panel"
                   ],
                   "additionalProperties": false
                 }
@@ -19291,6 +19303,17 @@
                           "type": "null"
                         }
                       ]
+                    },
+                    "web_panel": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "format": "uri"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     }
                   },
                   "required": [
@@ -19303,7 +19326,8 @@
                     "cihazlar",
                     "ag",
                     "baglanti_ip",
-                    "bu_cihaz"
+                    "bu_cihaz",
+                    "web_panel"
                   ],
                   "additionalProperties": false
                 }

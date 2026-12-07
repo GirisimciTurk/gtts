@@ -192,7 +192,7 @@ async function daySummary(
   };
 }
 
-export const meRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPluginAsyncZod =>
+export const meRoutes = (db: Db, auth: UserAuthOptions | null, webPanel: string | null = null): FastifyPluginAsyncZod =>
   async (app) => {
     app.addHook("preHandler", requireUser(db, auth));
 
@@ -493,7 +493,7 @@ export const meRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPluginAsy
           response: { 200: AccountResponse, 401: ErrorResponse, 403: ErrorResponse, 503: ErrorResponse },
         },
       },
-      async (req) => accountOf(db, req.authUser!.employeeId, { buCihaz: null, ip: requestIp(req) }),
+      async (req) => accountOf(db, req.authUser!.employeeId, { buCihaz: null, ip: requestIp(req), webPanel }),
     );
 
     app.get(
