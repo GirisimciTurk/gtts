@@ -27,6 +27,14 @@ const Env = z.object({
     .enum(["true", "false"])
     .default("false")
     .transform((v) => v === "true"),
+  /**
+   * RFC 3161 zaman damgası sunucusu: günlük mühürün kökü her gün damgalanır (src/evidence). Hukuki
+   * geçerlilik için yetkili elektronik sertifika hizmet sağlayıcısının (ör. Kamu SM) adresi verilmelidir.
+   * Verilmezse mühürler damgasız kalır; adres sonradan verilince geçmiş mühürler de damgalanır.
+   */
+  TSA_URL: z.string().url().optional(),
+  /** TSA'nın kök sertifikaları (PEM): mühür doğrulamasında damganın zinciri de denetlenir. */
+  TSA_CA_FILE: z.string().min(1).optional(),
   /** Cihaz CA'sı (PEM). Üçü de verilmezse ajan uç noktaları 503 döner. */
   DEVICE_CA_CERT_FILE: z.string().min(1).optional(),
   DEVICE_CA_KEY_FILE: z.string().min(1).optional(),

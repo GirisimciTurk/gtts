@@ -1,4 +1,12 @@
-import type { AdminHealthResponse, AdminOfficesResponse, AdminDevicesResponse, ManagedEmployeesResponse, MyNetworkResponse, OfficeNetworkSuggestions } from "@gtts/api";
+import type {
+  AdminHealthResponse,
+  AdminOfficesResponse,
+  AdminDevicesResponse,
+  EvidenceSealsResponse,
+  ManagedEmployeesResponse,
+  MyNetworkResponse,
+  OfficeNetworkSuggestions,
+} from "@gtts/api";
 import type { z } from "zod";
 import { Building2, CircleCheck, Clock, Laptop, Monitor, OctagonAlert, PauseCircle, Pencil, PlayCircle, Plus, Save, Settings2, Trash2, TriangleAlert } from "lucide-react";
 import { useState, type FormEvent, type ReactNode } from "react";
@@ -10,6 +18,7 @@ import { goreli, sure, zamanDamgasi } from "../format";
 type Devices = z.infer<typeof AdminDevicesResponse>;
 type Offices = z.infer<typeof AdminOfficesResponse>;
 type Health = z.infer<typeof AdminHealthResponse>;
+type Seals = z.infer<typeof EvidenceSealsResponse>;
 
 const PLATFORM = { windows: "Windows", linux: "Linux", macos: "macOS" } as const;
 
@@ -606,6 +615,74 @@ function ayrintiDegeri(v: string | number | null): string {
 
 const GIB = 2 ** 30;
 
+const FARK = { DEGISMIS: "değişmiş", EKSIK: "silinmiş", FAZLA: "sonradan eklenmiş", IMHA: "imha edilmiş" } as const;
+const TUR = { olay: "ajan olayı", denetim: "denetim kaydı", ek: "ek" } as const;
+
+/**
+ * Son 30 günün mühürleri yeniden doğrulanır: kayıtlar mühürlendiği gibi mi, zincir ve zaman damgası geçerli mi.
+ * Kişi verisi yoktur; ayrıntı sunucudaki evidence-verify aracıyla görülür.
+ */
+function KayitMuhurleri() {
+  const bugun = new Date().toISOString().slice(0, 10);
+  const once = new Date(Date.now() - 30 * 86_400_000).toISOString().slice(0, 10);
+  const state = useApi<Seals>(`admin/evidence-seals?from=${once}&to=${bugun}&dogrula=true`);
+  return (
+    <Async state={state}>
+      {(s) => {
+        const sorunlu = s.muhurler.filter((m) => m.dogrulama && !m.dogrulama.tamam);
+        const damgasiz = s.muhurler.filter((m) => !m.damga_zamani).length;
+        const son = s.muhurler.at(-1);
+        return (
+          <Card title={`Kayıt mühürleri (son 30 gün) · ${sorunlu.length ? `${sorunlu.length} günde sorun` : s.muhurler.length ? "tamam" : "henüz yok"}`}>
+            <p className="text-sm text-ink-2">
+              Her gün o günün ajan olayları, denetim kaydı ve ekleri özetlenip bir önceki güne zincirlenir. Bir kayıt sonradan
+              değiştirilir ya da silinirse o günün mühürü tutmaz.
+            </p>
+            {!s.tsa && (
+              <div className="mt-3">
+                <Notice tone="info">
+                  Zaman damgası sunucusu tanımlı değil (TSA_URL): mühürler bağımsız bir tarafça tarihlenmiyor. Kamu SM gibi yetkili bir
+                  sağlayıcının adresi verilince geçmiş mühürler de damgalanır.
+                </Notice>
+              </div>
+            )}
+            <dl className="mt-3 grid grid-cols-[1fr_auto] gap-y-1.5 text-sm">
+              <dt className="text-ink-2">Mühürlenen gün</dt>
+              <dd className="text-right tabular">{s.muhurler.length}</dd>
+              <dt className="text-ink-2">Son mühür</dt>
+              <dd className="text-right">{son ? `${son.gun} · ${son.olay_sayisi.toLocaleString("tr-TR")} olay` : "yok"}</dd>
+              <dt className="text-ink-2">Zaman damgasız</dt>
+              <dd className="text-right tabular">{damgasiz}</dd>
+            </dl>
+            {sorunlu.length > 0 && (
+              <ul className="mt-3 space-y-2">
+                {sorunlu.map((m) => (
+                  <li key={m.gun} className="flex items-start gap-3 rounded-lg bg-critical/8 p-3 text-sm">
+                    <TriangleAlert size={16} className="mt-0.5 text-critical-ink" />
+                    <div>
+                      <div className="font-medium">{m.gun}</div>
+                      <div className="mt-0.5 text-xs text-ink-2">
+                        {[
+                          !m.dogrulama!.zincir && "zincir kopuk",
+                          !m.dogrulama!.kok_tutarli && "mühür içeriği tutmuyor",
+                          m.dogrulama!.damga === "GECERSIZ" && `zaman damgası geçersiz${m.dogrulama!.damga_hatasi ? ` (${m.dogrulama!.damga_hatasi})` : ""}`,
+                          ...m.dogrulama!.farklar.filter((f) => f.durum !== "IMHA").map((f) => `${f.sayi} ${TUR[f.tur]} ${FARK[f.durum]}`),
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </div>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Card>
+        );
+      }}
+    </Async>
+  );
+}
+
 export function HealthPage() {
   const state = useApi<Health>("admin/health");
   return (
@@ -701,6 +778,7 @@ export function HealthPage() {
                   </dl>
                 </Card>
               </div>
+              <KayitMuhurleri />
               {h.alarmlar.kapanan.length > 0 && (
                 <Card title="Son 30 günde kapanan alarmlar">
                   <Table head={["Alarm", "Hedef", "Başlangıç", "Bitiş"]}>

@@ -32,6 +32,7 @@ export const EN: Record<string, string> = {
   "CSR imzası geçersiz": "The CSR signature is invalid",
   "Yalnızca ECDSA P-256 anahtarları kabul edilir": "Only ECDSA P-256 keys are accepted",
   "Bu işlem için sistem yöneticisi rolü gerekli": "This action requires the system administrator role",
+  "Bu günün zaman damgalı mühürü yok": "There is no timestamped seal for this day",
 
   // Sorun bildirimleri
   "Tanılama bilgisi çok büyük": "The diagnostic information is too large",

@@ -14,6 +14,7 @@
  * 3. Bugünün istisnaları ve tatil takvimi hatırlatması için bildirimleri üretir (jobs/notifications);
  *    SMTP tanımlıysa günlük özet e-postalarını gönderir (jobs/email-digest).
  * 4. Dönemi kapanmış zamanlanmış rapor gönderimlerini yapar (jobs/report-delivery).
+ * 5. Kapanmış UTC günlerini mühürler, TSA tanımlıysa zaman damgası alır (evidence/seal).
  */
 import { sql } from "drizzle-orm";
 import type { FastifyBaseLogger } from "fastify";
@@ -26,6 +27,7 @@ import { extendAttachmentLocks } from "./attachment-retention.js";
 import { generateNotifications } from "./notifications.js";
 import { sendDigests, type Mailer } from "./email-digest.js";
 import { deliverReports, type Sender } from "./report-delivery.js";
+import { sealDays, type TsaOptions } from "../evidence/seal.js";
 
 /** Advisory lock anahtarı ("GTTS" + iş no). */
 const LOCK_KEY = 0x47545453_01;
@@ -48,6 +50,9 @@ export interface RunResult {
   /** Başarılı ve başarısız rapor gönderimi. */
   rapor_gonderimi: number;
   rapor_hatasi: number;
+  /** Yeni mühürlenen gün ve zaman damgası alınan mühür sayısı. */
+  muhur: number;
+  damga: number;
 }
 
 export async function runDailyCompute(
@@ -57,14 +62,17 @@ export async function runDailyCompute(
   store?: ObjectStore | null,
   mailer?: Mailer | null,
   sender?: Sender | null,
+  tsa?: TsaOptions | null,
 ): Promise<RunResult> {
   const pool = db.$client;
   const lockClient = await pool.connect();
   try {
     const { rows } = await lockClient.query<{ ok: boolean }>("SELECT pg_try_advisory_lock($1) AS ok", [LOCK_KEY]);
-    if (!rows[0]?.ok) return { calisti: false, kuyruga_eklenen: 0, hesaplanan: 0, hatali: 0, bildirim: 0, eposta: 0, rapor_gonderimi: 0, rapor_hatasi: 0 };
+    if (!rows[0]?.ok) {
+      return { calisti: false, kuyruga_eklenen: 0, hesaplanan: 0, hatali: 0, bildirim: 0, eposta: 0, rapor_gonderimi: 0, rapor_hatasi: 0, muhur: 0, damga: 0 };
+    }
     try {
-      return await runLocked(db, now, log, store ?? null, mailer ?? null, sender ?? null);
+      return await runLocked(db, now, log, store ?? null, mailer ?? null, sender ?? null, tsa ?? null);
     } finally {
       await lockClient.query("SELECT pg_advisory_unlock($1)", [LOCK_KEY]);
     }
@@ -83,6 +91,7 @@ async function runLocked(
   store: ObjectStore | null,
   mailer: Mailer | null,
   sender: Sender | null,
+  tsa: TsaOptions | null,
 ): Promise<RunResult> {
   const n = now.toISOString();
   const closed = lastClosedDay(n, sql`e.saat_dilimi`);
@@ -174,9 +183,11 @@ async function runLocked(
         deliverReports(db, now, sender, (err, subscription_id) => log?.warn({ err, subscription_id }, "rapor gönderilemedi")),
       )
     : undefined;
+  const muhur = await adim("muhur", () => sealDays(db, now, tsa, log));
   return {
     calisti: true, kuyruga_eklenen: enqueued?.rowCount ?? 0, hesaplanan, hatali, bildirim: bildirim?.olusan ?? 0,
     eposta: eposta?.gonderilen ?? 0, rapor_gonderimi: rapor?.basarili ?? 0, rapor_hatasi: rapor?.hatali ?? 0,
+    muhur: muhur?.muhurlenen ?? 0, damga: muhur?.damgalanan ?? 0,
   };
 }
 
@@ -277,13 +288,16 @@ export function scheduleDailyCompute(
   store?: ObjectStore | null,
   mailer?: Mailer | null,
   sender?: Sender | null,
+  tsa?: TsaOptions | null,
 ): () => Promise<void> {
   let running: Promise<unknown> | null = null;
   const tick = () => {
     if (running) return;
-    running = runDailyCompute(db, new Date(), log, store, mailer, sender)
+    running = runDailyCompute(db, new Date(), log, store, mailer, sender, tsa)
       .then((r) => {
-        if (r.kuyruga_eklenen || r.hesaplanan || r.hatali || r.bildirim || r.eposta || r.rapor_gonderimi || r.rapor_hatasi) log.info(r, "günlük hesaplama");
+        if (r.kuyruga_eklenen || r.hesaplanan || r.hatali || r.bildirim || r.eposta || r.rapor_gonderimi || r.rapor_hatasi || r.muhur || r.damga) {
+          log.info(r, "günlük hesaplama");
+        }
       })
       .catch((err: unknown) => log.error({ err }, "günlük hesaplama işi başarısız"))
       .finally(() => {

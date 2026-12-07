@@ -18,6 +18,11 @@ import {
   DeleteDeviceRequest,
   DisableDeviceRequest,
   ErrorResponse,
+  EVIDENCE_DIFF_STATES,
+  EVIDENCE_LINE_TYPES,
+  EvidenceSealParams,
+  EvidenceSealsQuery,
+  EvidenceSealsResponse,
   MyNetworkResponse,
   OfficeNetworkSuggestions,
 } from "@gtts/api";
@@ -33,6 +38,8 @@ import type { UpdateManifest } from "../agent/update-manifest.js";
 import { RETENTION_YEARS } from "../destruction/person.js";
 import { currentNetwork } from "../agent/current-network.js";
 import { errorCounts } from "./errors.js";
+import type * as pkijs from "pkijs";
+import { hasProblems, verifySeals } from "../evidence/seal.js";
 
 /** Ofis ağı önerisi için en az farklı çalışan (ev ağı öneriye düşmesin) ve bakılan gün sayısı. */
 export const NETWORK_SUGGESTION_MIN_PEOPLE = 3;
@@ -48,6 +55,8 @@ export interface AdminHealthDeps {
   readiness: ReadinessConfig;
   /** Paket deposundaki ajan sürümü (Cihazlar sayfası, güncel olmayanlar). */
   updates?: UpdateManifest | null;
+  /** Günlük mühürler: TSA tanımlı mı, doğrulamada güvenilen TSA kökleri. */
+  evidence?: { tsa: boolean; trusted: readonly pkijs.Certificate[] };
 }
 
 interface AlarmRow {
@@ -283,6 +292,75 @@ export const adminRoutes = (db: Db, auth: UserAuthOptions | null, health: AdminH
           WHERE id = ${req.params.id}`);
         await audit(db, req.authUser!.employeeId, "CIHAZ_SILINDI", `device:${req.params.id}`, { gerekce: req.body.gerekce });
         return reply.code(204).send(null);
+      },
+    );
+
+    app.get(
+      "/admin/evidence-seals",
+      {
+        schema: {
+          tags: ["yönetim"],
+          summary: "Günlük mühürler (kurcalanmazlık kanıtı); dogrula=true ile her gün yeniden doğrulanır",
+          description: "Kişi verisi dönmez: farklar türe ve duruma göre sayılır. En fazla 366 gün.",
+          security,
+          querystring: EvidenceSealsQuery,
+          response: { 200: EvidenceSealsResponse, ...errors },
+        },
+      },
+      async (req) => {
+        const { from, to, dogrula } = req.query;
+        const rows = await queryRows<{
+          gun: string; kok: string; olay_sayisi: number; denetim_sayisi: number; ek_sayisi: number;
+          olusturma: Date; damga_zamani: Date | null; damga_kaynagi: string | null;
+        }>(db, sql`
+          SELECT gun::text AS gun, kok, olay_sayisi, denetim_sayisi, ek_sayisi, olusturma, damga_zamani, damga_kaynagi
+          FROM evidence_seals WHERE gun BETWEEN ${from}::date AND ${to}::date ORDER BY gun`);
+        const checks = dogrula ? new Map((await verifySeals(db, { from, to, trusted: health.evidence?.trusted })).map((c) => [c.gun, c])) : null;
+        return {
+          tsa: health.evidence?.tsa ?? false,
+          muhurler: rows.map((r) => {
+            const c = checks?.get(r.gun);
+            return {
+              ...r,
+              olusturma: r.olusturma.toISOString(),
+              damga_zamani: iso(r.damga_zamani),
+              dogrulama: c && {
+                tamam: !hasProblems(c),
+                zincir: c.zincir,
+                kok_tutarli: c.kok_tutarli,
+                damga: c.damga.durum,
+                ...(c.damga.hata ? { damga_hatasi: c.damga.hata } : {}),
+                damga_zinciri: c.damga.zincir,
+                farklar: EVIDENCE_LINE_TYPES.flatMap((tur) =>
+                  EVIDENCE_DIFF_STATES.map((durum) => ({
+                    tur, durum, sayi: c.farklar.filter((f) => f.durum === durum && f.satir.startsWith(`${tur} `)).length,
+                  })),
+                ).filter((f) => f.sayi > 0),
+              },
+            };
+          }),
+        };
+      },
+    );
+
+    app.get(
+      "/admin/evidence-seals/:gun/timestamp",
+      {
+        schema: {
+          tags: ["yönetim"],
+          summary: "Mühürün RFC 3161 zaman damgası (DER, TimeStampToken); dışarıda openssl ts -verify ile doğrulanır",
+          security,
+          params: EvidenceSealParams,
+          response: { 200: z.any(), ...errors },
+        },
+      },
+      async (req, reply) => {
+        const [m] = await queryRows<{ zaman_damgasi: Buffer | null }>(db, sql`SELECT zaman_damgasi FROM evidence_seals WHERE gun = ${req.params.gun}::date`);
+        if (!m?.zaman_damgasi) throw new HttpError(404, "Bu günün zaman damgalı mühürü yok");
+        return reply
+          .header("content-type", "application/timestamp-reply")
+          .header("content-disposition", `attachment; filename="gtts-muhur-${req.params.gun}.tsr"`)
+          .send(m.zaman_damgasi);
       },
     );
 

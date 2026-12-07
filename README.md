@@ -352,6 +352,36 @@ yapılır.
   `withViewer` içinde okumalıdır.
 - Ham SQL okumaları `queryRows` ile yapılır: `db.execute` zaman damgalarını metin döndürür.
 
+### Kayıt mühürleri (kurcalanmazlık kanıtı)
+
+Günlük iş her UTC günü kapandıktan 10 dakika sonra o gün yazılan kayıtları mühürler
+(`server/src/evidence/seal.ts`, `evidence_seals`):
+- ajan olayları çalışan başına tek satır: sayı ve olay satırlarının SHA-256 özeti (kimlik, cihaz, tür,
+  cihaz ve sunucu zamanı, ofis, ağ, saat sapması, gecikme, zaman doğrulaması, bildirilen zaman),
+- denetim kaydının her satırı (işlem, yapan, hedef, ayrıntı, zaman),
+- her ek (dosyanın SHA-256'sı, kayıt, yükleyen, yükleme ve çekim zamanı).
+
+Satırlar sıralanır (`icerik`) ve önceki günün köküne zincirlenir: `kok = sha256(onceki_kok + "\n" +
+icerik)`; ilk günün önceki kökü 64 sıfırdır. `TSA_URL` verilirse kök RFC 3161 ile damgalanır
+(`zaman_damgasi`, DER TimeStampToken; damga zamanı TSA'nındır). Hukuki geçerlilik için 5070 sayılı Kanun
+kapsamında yetkili bir sağlayıcının (ör. Kamu SM) zaman damgası gerekir; adres yoksa mühürler damgasız
+kalır, adres sonradan verilince geçmiş mühürler de damgalanır. TSA ulaşılamazsa sonraki turda yeniden
+denenir. Mühür satırı değiştirilemez ve silinemez (tetikleyici; uygulama yalnızca boş damgayı bir kez
+doldurur, imha rolünün silme yetkisi yok).
+
+Doğrulama bugünkü veriden aynı satırları yeniden üretir; değişen, silinen ve sonradan eklenen satırlar gün
+ve tür bazında bildirilir, zincir ve damga da denetlenir. Kişi bazında imha edilen çalışanın eksik
+satırları "imha" sayılır, öbür satırlar ve zincir doğrulanmaya devam eder:
+
+```sh
+docker compose exec server node server/dist/tools/evidence-verify.js --from 2026-12-01 --to 2026-12-31 [--ayrinti]
+```
+
+Sistem sağlığı sayfası son 30 günü aynı yolla doğrular (`GET /admin/evidence-seals?from=&to=&dogrula=true`;
+kişi verisi yok, farklar türe ve duruma göre sayılır). Bir günün damgası
+`GET /admin/evidence-seals/{gun}/timestamp` ile indirilir ve GTTS olmadan doğrulanabilir:
+`openssl ts -verify -digest <kok> -sha256 -in damga.tsr -token_in -CAfile tsa-kok.pem`.
+
 ## Günlük hesaplama
 
 Hesaplama saf bir fonksiyondur (`server/src/compute/day.ts`); ham olaylar ve çalışan girdileri

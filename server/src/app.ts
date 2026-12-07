@@ -1,4 +1,5 @@
 import Fastify, { type FastifyError, type FastifyRequest, type FastifyServerOptions } from "fastify";
+import type * as pkijs from "pkijs";
 import { HttpError } from "./http-error.js";
 import type { Preferences } from "@gtts/api";
 import { cevirHata, dilBasligi } from "./i18n.js";
@@ -52,6 +53,8 @@ import type { UserAuthOptions } from "./auth/user-token.js";
 import type { AgentAuthOptions } from "./auth/agent-auth.js";
 
 export interface AppDeps {
+  /** Günlük mühürler: zaman damgası sunucusu tanımlı mı ve doğrulamada güvenilen TSA kökleri. */
+  evidence?: { tsa: boolean; trusted: readonly pkijs.Certificate[] } | null;
   /** CRM kullanıcı token'ı doğrulaması; yoksa CRM uç noktaları 503 döner. */
   userAuth?: UserAuthOptions | null;
   /** Ajan kimlik doğrulaması (cihaz CA'sı + token); yoksa ajan uç noktaları 503 döner. */
@@ -240,6 +243,7 @@ export async function buildApp(db: Db, opts: FastifyServerOptions = {}, deps: Ap
         stats: requestStats,
         quotaBytes: deps.attachmentQuotaBytes ?? DEFAULT_ATTACHMENT_QUOTA_BYTES,
         updates: deps.agentUpdates ?? null,
+        evidence: deps.evidence ?? { tsa: false, trusted: [] },
         readiness: {
           alarmEmail: deps.readiness?.alarmEmail ?? false,
           backupExpected: deps.readiness?.backupExpected ?? false,

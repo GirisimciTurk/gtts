@@ -173,3 +173,53 @@ export const AdminHealthResponse = z.object({
     cokme_24_saat: z.number().int(),
   }),
 });
+
+/**
+ * Günlük mühürler (kurcalanmazlık kanıtı, sunucu `src/evidence/seal.ts`). Her UTC günü o gün yazılan ajan
+ * olayları, denetim kaydı satırları ve ekler özetlenip önceki güne zincirlenir; TSA tanımlıysa RFC 3161
+ * zaman damgası alınır. Yanıtta kişi verisi yoktur: farklar yalnızca türe ve duruma göre sayılır (kişi
+ * ayrıntısı sunucudaki `evidence-verify` aracıyla görülür).
+ */
+export const EVIDENCE_LINE_TYPES = ["olay", "denetim", "ek"] as const;
+export const EVIDENCE_DIFF_STATES = ["DEGISMIS", "EKSIK", "IMHA", "FAZLA"] as const;
+export const EvidenceSeal = z.object({
+  gun: z.iso.date(),
+  kok: z.string().length(64),
+  olay_sayisi: z.number().int(),
+  denetim_sayisi: z.number().int(),
+  ek_sayisi: z.number().int(),
+  olusturma: Timestamp,
+  damga_zamani: Timestamp.nullable(),
+  damga_kaynagi: z.string().nullable(),
+  /** `dogrula=true` ile: doğrulama sonucu. */
+  dogrulama: z
+    .object({
+      /** Kurcalanma belirtisi yok (imha edilen kişilerin satırları dışında). */
+      tamam: z.boolean(),
+      zincir: z.boolean(),
+      kok_tutarli: z.boolean(),
+      damga: z.enum(["YOK", "GECERLI", "GECERSIZ"]),
+      damga_hatasi: z.string().optional(),
+      /** Kök sertifika (TSA_CA_FILE) verildiyse damganın zinciri de doğrulandı. */
+      damga_zinciri: z.boolean(),
+      farklar: z.array(z.object({ tur: z.enum(EVIDENCE_LINE_TYPES), durum: z.enum(EVIDENCE_DIFF_STATES), sayi: z.number().int() })),
+    })
+    .optional(),
+});
+export const EvidenceSealsQuery = z
+  .object({
+    from: z.iso.date(),
+    to: z.iso.date(),
+    dogrula: z
+      .enum(["true", "false"])
+      .default("false")
+      .transform((v) => v === "true"),
+  })
+  .refine((q) => q.from <= q.to, { message: "from, to'dan sonra olamaz" })
+  .refine((q) => (Date.parse(q.to) - Date.parse(q.from)) / 86_400_000 <= 366, { message: "aralık en fazla 366 gün" });
+export const EvidenceSealsResponse = z.object({
+  muhurler: z.array(EvidenceSeal),
+  /** Zaman damgası sunucusu tanımlı mı (TSA_URL). */
+  tsa: z.boolean(),
+});
+export const EvidenceSealParams = z.object({ gun: z.iso.date() });

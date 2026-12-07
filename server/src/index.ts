@@ -11,6 +11,7 @@ import { ClamdScanner, noScanner } from "./attachments/scanner.js";
 import { UpdateManifest } from "./agent/update-manifest.js";
 import { SmtpMailer } from "./jobs/email-digest.js";
 import { httpSender } from "./jobs/report-delivery.js";
+import { parseCertificates } from "./evidence/tsa.js";
 
 const config = loadConfig();
 const pool = createPool(config.DATABASE_URL);
@@ -65,6 +66,10 @@ const app = await buildApp(
     attachmentQuotaBytes: config.ATTACHMENT_QUOTA_GB * 1024 ** 3,
     agentUpdates: config.AGENT_UPDATE_DIR ? new UpdateManifest(config.AGENT_UPDATE_DIR) : null,
     readiness: { alarmEmail: !!config.SMTP_HOST && config.ALARM_EMAIL.length > 0, backupExpected: config.BACKUP_EXPECTED },
+    evidence: {
+      tsa: !!config.TSA_URL,
+      trusted: config.TSA_CA_FILE ? parseCertificates(await readFile(config.TSA_CA_FILE, "utf8")) : [],
+    },
   },
 );
 if (!userAuth) app.log.warn("CRM_JWKS_URL tanımlı değil: CRM uç noktaları 503 döner");
@@ -84,10 +89,14 @@ const mailer = config.SMTP_HOST
   : null;
 if (!ekypHookSecret) app.log.warn("EKYP_HOOK_SECRET_FILE tanımlı değil: /hooks/ekyp 503 döner");
 if (!mailer) app.log.warn("SMTP_HOST tanımlı değil: bildirim özet e-postaları gönderilmez");
+if (!config.TSA_URL) app.log.warn("TSA_URL tanımlı değil: günlük mühürler zaman damgasız kalır");
 if (config.REPORT_DELIVERY_ALLOW_PRIVATE) app.log.warn("Rapor gönderimi özel ağ adreslerine ve http'ye izin veriyor (REPORT_DELIVERY_ALLOW_PRIVATE): yalnızca geliştirme için");
 
 const stopJobs = config.JOBS_ENABLED
-  ? scheduleDailyCompute(db, config.JOB_INTERVAL_SEC * 1000, app.log, store, mailer, httpSender({ allowPrivate: config.REPORT_DELIVERY_ALLOW_PRIVATE }))
+  ? scheduleDailyCompute(
+      db, config.JOB_INTERVAL_SEC * 1000, app.log, store, mailer, httpSender({ allowPrivate: config.REPORT_DELIVERY_ALLOW_PRIVATE }),
+      config.TSA_URL ? { url: config.TSA_URL } : null,
+    )
   : async () => {};
 // Ofis alarmı 15 dakikalık sessizliği arar: dakikada bir denetlenir.
 const stopHealth = config.JOBS_ENABLED
