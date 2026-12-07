@@ -7,7 +7,7 @@ publish.workspace = true
 
 [dependencies]
 anyhow = "1.0.105"
-base64 = "0.22"
+base64 = "0.23"
 chrono = "0.4.45"
 gethostname = "1.1.0"
 gtts-agent-core = { version = "0.1.0", path = "../gtts-agent-core", features = ["errors"] }
@@ -37,7 +37,7 @@ libc = "0.2"
 
 [target.'cfg(windows)'.dependencies]
 windows-service = "0.8"
-windows-sys = { version = "0.61", features = [
+windows-sys = { version = "0.101", features = [
     "Win32_Foundation",
     "Win32_Security",
     "Win32_Security_Authorization",

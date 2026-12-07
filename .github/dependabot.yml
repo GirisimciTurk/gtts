@@ -12,6 +12,10 @@ updates:
       rust:
         patterns: ["*"]
         update-types: [minor, patch]
+    ignore:
+      # Tepsi (gtts-tray) zbus'ı ksni ile paylaşır; ksni zbus 6'ya geçene kadar ana sürüm elle yükseltilir.
+      - dependency-name: zbus
+        update-types: [version-update:semver-major]
 
   - package-ecosystem: npm
     directory: /
