@@ -308,7 +308,14 @@ Windows'ta çift tıklanarak kurulum için `deneme/gtts-kur.cmd` alan adıyla de
 
 ```sh
 sed 's/__ALAN__/<alan>/' deneme/gtts-kur.cmd > depo/windows/gtts-kur.cmd
+sed 's/__ALAN__/<alan>/' deneme/gtts-sac-kapat-kur.cmd > depo/windows/gtts-sac-kapat-kur.cmd
 ```
+
+Windows 11'de Akıllı Uygulama Denetimi açıksa GTTS'in kendi sertifikasıyla imzalı paketi çalıştırılmaz:
+kurulum `msiexec 1603` (Hata 1920, servis başlatılamadı) ile geri alınır, Sistem günlüğünde "Uygulama
+Denetimi ilkesi bu dosyayı engelledi" yazar. Deneme için `gtts-sac-kapat-kur.cmd` denetimi (onay
+istedikten sonra) kapatıp kurulumu yapar; çalışan bilgisayarları için kalıcı çözüm paketi tanınmış bir
+kod imzalama sertifikasıyla imzalamaktır.
 
 Deneme ortamının MSI'ı adresleri içinde taşır (CI'ın `gtts-agent-msi-deneme-ortami` çıktısı;
 `build-msi.ps1 -ServerUrl https://<alan>/api/v1 -CrmIssuer https://<alan>/deneme-crm`), `depo/windows/`
