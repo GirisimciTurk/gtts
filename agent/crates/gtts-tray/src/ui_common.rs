@@ -106,6 +106,11 @@ fn translate(english: bool, metin: &'static str) -> &'static str {
         "Şimdi güncelle (sürüm {surum})" => "Update now (version {surum})",
         "GTTS güncelleniyor" => "GTTS is updating",
         "Birkaç dakika sürer; GTTS pencereleri kapanıp yeniden açılır." => "This takes a few minutes; GTTS windows will close and reopen.",
+        "Bugünün özeti" => "Today's summary",
+        "Net çalışma {s}" => "Net work {s}",
+        "beklenen {s}" => "expected {s}",
+        "toplantı {s}" => "meetings {s}",
+        "Açıklanmamış {s}; akşam raporunda açıklayabilirsin." => "Unexplained {s}; you can explain it in the evening report.",
         "GTTS servisi çalışmıyor" => "The GTTS service is not running",
         "Bilgisayarı yeniden başlat; sürerse BT'ye haber ver." => "Restart the computer; if it persists, tell IT.",
         "Oturumun sona erdi. Açılan sayfada şirket e-postan ve şifrenle giriş yap (kod {kod}); kayıtların bu bilgisayarda bekliyor." => {
@@ -261,6 +266,28 @@ fn duration_text(sn: u64) -> String {
         (s, 0) => tr("{s} sa").replace("{s}", &s.to_string()),
         (s, n) => tr("{s} sa {n} dk").replace("{s}", &s.to_string()).replace("{n}", &n.to_string()),
     }
+}
+
+/// Gün sonu özeti bildiriminin metni (`/agent/day/bugun/summary`): net çalışma, beklenen, toplantı ve
+/// (10 dakikayı geçiyorsa) açıklanmamış süre. O gün çalışma yoksa `None`.
+pub fn day_summary_text(ozet: &serde_json::Value) -> Option<String> {
+    let sn = |k: &str| ozet[k].as_u64().unwrap_or(0);
+    let net = sn("net_calisma_sn");
+    if net == 0 {
+        return None;
+    }
+    let mut parcalar = vec![tr("Net çalışma {s}").replace("{s}", &duration_text(net))];
+    if sn("beklenen_sn") > 0 {
+        parcalar.push(tr("beklenen {s}").replace("{s}", &duration_text(sn("beklenen_sn"))));
+    }
+    if sn("toplanti_sn") > 0 {
+        parcalar.push(tr("toplantı {s}").replace("{s}", &duration_text(sn("toplanti_sn"))));
+    }
+    let mut metin = parcalar.join(" · ");
+    if sn("aciklanmamis_sn") >= 600 {
+        metin.push_str(&format!("\n{}", tr("Açıklanmamış {s}; akşam raporunda açıklayabilirsin.").replace("{s}", &duration_text(sn("aciklanmamis_sn")))));
+    }
+    Some(metin)
 }
 
 /// Toplantının başladığı saat (yerel, Ayarlar'daki saat biçimiyle) ve Türkçe ayrılma eki: "10:05" + "'ten".
@@ -473,6 +500,17 @@ mod tests {
 
     fn view(s: Status) -> View {
         View { status: Some(s), ..View::default() }
+    }
+
+    #[test]
+    fn gun_ozeti_metni() {
+        let ozet = serde_json::json!({ "net_calisma_sn": 27720, "beklenen_sn": 28800, "toplanti_sn": 4200, "aciklanmamis_sn": 1500 });
+        assert_eq!(
+            day_summary_text(&ozet).as_deref(),
+            Some("Net çalışma 7 sa 42 dk · beklenen 8 sa · toplantı 1 sa 10 dk\nAçıklanmamış 25 dk; akşam raporunda açıklayabilirsin.")
+        );
+        assert_eq!(day_summary_text(&serde_json::json!({ "net_calisma_sn": 3600, "aciklanmamis_sn": 300 })).as_deref(), Some("Net çalışma 1 sa"));
+        assert!(day_summary_text(&serde_json::json!({ "net_calisma_sn": 0 })).is_none());
     }
 
     #[test]

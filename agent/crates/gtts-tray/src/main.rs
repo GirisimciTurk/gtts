@@ -428,6 +428,9 @@ async fn watch_status(
 ) {
     let mut status = client.status.clone();
     let mut welcomed = false;
+    // Gün sonu özeti: mesai penceresi kapanınca (gün kapatıldı ya da mesai bitti) günde bir kez.
+    let mut was_working = false;
+    let mut summary_day: Option<chrono::NaiveDate> = None;
     let mut down_since = Some(Instant::now());
     let mut warned = false;
     let mut relogin = Relogin { kod: None, last_notice: None };
@@ -459,6 +462,18 @@ async fn watch_status(
                     relogin.on_status(s.giris.as_ref(), tray.as_ref()).await;
                     if s.giris.is_none() && !std::mem::replace(&mut welcomed, true) {
                         welcome_once(&s.sahiplik, &cmd);
+                    }
+                    let today = chrono::Local::now().date_naive();
+                    if std::mem::replace(&mut was_working, s.mesaide) && !s.mesaide && summary_day != Some(today) {
+                        summary_day = Some(today);
+                        let (c, t) = (client.clone(), tray.clone());
+                        tokio::spawn(async move {
+                            if let Ok((200, ozet)) = c.api("GET", "/agent/day/bugun/summary", None).await
+                                && let Some(metin) = ui_common::day_summary_text(&ozet)
+                            {
+                                tray::notify(t.as_ref(), tr("Bugünün özeti"), &metin, Some(TrayCommand::Panel(None))).await;
+                            }
+                        });
                     }
                 }
             }
