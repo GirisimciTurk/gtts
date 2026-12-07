@@ -511,7 +511,9 @@ async fn serve<S: AsyncRead + AsyncWrite + Send + 'static>(stream: S, state: Arc
                     Request::Ek { id, sorgu, dosya_adi, parca, son, veri } => {
                         if let Err(hata) = attachment_part(&mut uploads, &state, &reply_tx, id, sorgu, dosya_adi, parca, son, &veri) {
                             uploads.remove(&id);
-                            let _ = reply_tx.send(Message::ApiYanit { id, durum: 400, govde: serde_json::json!({ "hata": hata }) }).await;
+                            tracing::warn!(hata, "ek parçası reddedildi");
+                            let govde = serde_json::json!({ "hata": attachment_error_text(hata) });
+                            let _ = reply_tx.send(Message::ApiYanit { id, durum: 400, govde }).await;
                         }
                     }
                     // Hesap zaten açık: güncel durum yeter.
@@ -564,6 +566,17 @@ fn locked_reply(req: Request, l: &mut Locked, state: &Arc<IpcState>) -> Option<M
         // Ekin yalnızca son parçasına yanıt verilir (istemci her ek için tek yanıt bekler).
         Request::Ek { id, son, .. } => son.then(|| kapali(id)),
         Request::Bosta { .. } | Request::Dondu { .. } | Request::Guncelle => None,
+    }
+}
+
+/// Ek reddinin çalışana gösterilen metni. Parça, sıra ve sorgu hataları pencerenin kendi hatasıdır:
+/// kişiye teknik ayrıntı değil ne yapacağı söylenir (ayrıntı ajan günlüğünde).
+fn attachment_error_text(hata: &'static str) -> &'static str {
+    match hata {
+        "aynı anda en fazla iki dosya yüklenebilir" => "Aynı anda en fazla iki dosya yüklenebilir; biri bitince yeniden dene.",
+        "dosya 25 MB'tan büyük olamaz" => "Dosya 25 MB'tan büyük olamaz; daha küçük bir dosya seç.",
+        "geçersiz dosya adı" => "Dosya adı kullanılamıyor; dosyayı kısa bir adla yeniden adlandırıp dene.",
+        _ => "Dosya gönderilemedi; pencereyi kapatıp yeniden dene.",
     }
 }
 
@@ -685,6 +698,13 @@ async fn handle(req: Request, state: &Arc<IpcState>, conn: u64, reply: &mpsc::Se
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn ek_reddi_teknik_ayrinti_gostermez() {
+        assert_eq!(attachment_error_text("ek parçası sırası bozuk"), "Dosya gönderilemedi; pencereyi kapatıp yeniden dene.");
+        assert_eq!(attachment_error_text("geçersiz ek sorgusu"), "Dosya gönderilemedi; pencereyi kapatıp yeniden dene.");
+        assert_eq!(attachment_error_text("dosya 25 MB'tan büyük olamaz"), "Dosya 25 MB'tan büyük olamaz; daha küçük bir dosya seç.");
+    }
     use super::*;
 
     fn durum() -> Status {

@@ -230,7 +230,7 @@ async function yenileBugun() {
   const bugunkuler = (liste0 ?? []).filter((m) => !m.iptal && m.yanitim !== "KATILMIYOR" && yerelGun(m.baslangic) === bugun);
   $("bugun-toplantilar").replaceChildren(
     ...(liste0 === null
-      ? [el("div", { class: "bos" }, t("Toplantılar alınamadı."))]
+      ? [el("div", { class: "bos" }, hata(toplantiHatasi, "Toplantılar alınamadı."))]
       : bugunkuler.length
         ? bugunkuler.map((m) =>
             el("div", { class: "satir" },
@@ -822,10 +822,14 @@ const YANIT = { KATILIYOR: "katılıyor", KATILMIYOR: "katılmıyor", BEKLIYOR: 
 const EN_FAZLA_DAVETLI = 50;
 
 let toplantilar = null;
+let toplantiHatasi = null; // son başarısız yanıt: liste hiç alınamadıysa nedeni gösterilir
 let vurgulanacakToplanti = null; // bildirimden gelindiyse o toplantının kartı vurgulanır
 async function toplantilariAl() {
   const r = await api("GET", "/agent/meetings");
-  if (r.durum !== 200) return toplantilar;
+  if (r.durum !== 200) {
+    toplantiHatasi = r;
+    return toplantilar;
+  }
   toplantilar = r.govde.toplantilar;
   const davet = toplantilar.filter((m) => !m.iptal && m.yanitim === "BEKLIYOR" && new Date(m.baslangic) > new Date()).length;
   $("davet-sayisi").hidden = davet === 0;
@@ -836,7 +840,7 @@ async function toplantilariAl() {
 async function yukleToplantilar() {
   const liste = await toplantilariAl();
   if (liste === null) {
-    $("toplanti-listesi").replaceChildren(el("div", { class: "bos" }, t("Toplantılar alınamadı.")));
+    $("toplanti-listesi").replaceChildren(el("div", { class: "bos" }, hata(toplantiHatasi, "Toplantılar alınamadı.")));
   } else {
     const gosterilen = liste.filter((m) => new Date(m.bitis) > new Date());
     const ogeler = [];
@@ -965,6 +969,7 @@ function toplantiKarti(m) {
 
 // Yeni toplantı formu
 let kisiler = null;
+let kisiHatasi = null;
 const secili = new Set();
 const saatDegeri = (dk) => `${String(Math.floor(dk / 60)).padStart(2, "0")}:${String(dk % 60).padStart(2, "0")}`;
 async function formuHazirla() {
@@ -991,8 +996,10 @@ async function formuHazirla() {
     }
   }
   if (kisiler === null) {
+    // Alınamazsa liste boş kalır ve form bir sonraki açılışta yeniden dener.
     const r = await api("GET", "/agent/people");
     if (r.durum === 200) kisiler = r.govde.kisiler;
+    else kisiHatasi = r;
   }
   kisileriCiz();
 }
@@ -1017,7 +1024,7 @@ function kisileriCiz() {
           });
           return el("label", {}, kutu, ham(k.ad_soyad ?? k.eposta ?? "?"), k.eposta ? el("small", {}, ham(k.eposta)) : null);
         })
-      : [el("div", { class: "bos" }, t(kisiler === null ? "Kişi listesi alınamadı." : "Eşleşen kişi yok."))]),
+      : [el("div", { class: "bos" }, kisiler === null ? hata(kisiHatasi, "Kişi listesi alınamadı.") : t("Eşleşen kişi yok."))]),
   );
   seciliGuncelle();
 }
@@ -1182,7 +1189,7 @@ async function yukleAyarlar() {
   crmBilgisiYaz(crmBilgisi);
   const y = await tercihleriYenile();
   if (!y) {
-    $("a-hata").textContent = t("Sunucuya ulaşılamadı; son bilinen ayarlar gösteriliyor.");
+    $("a-hata").textContent = t("Ayarlar şu an yenilenemedi; son bilinen ayarlar gösteriliyor.");
     return;
   }
   $("a-hata").textContent = "";

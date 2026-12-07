@@ -75,7 +75,7 @@ function anlasilir(y, method = "POST") {
 export const hataMetni = (r, varsayilan) =>
   r?.durum >= 500 && r?.durum !== 502 && !r?.govde?.kod
     ? `${t(varsayilan)} ${t("Sunucuda geçici bir sorun var; biraz sonra yeniden dene.")}`
-    : r?.govde?.hata ?? t(varsayilan);
+    : t(r?.govde?.hata ?? varsayilan); // sunucu kendi metnini seçili dilde verir; ajanın Türkçe metinleri burada çevrilir
 /** Sunucuya ya da GTTS servisine ulaşılamadı (veri yenilenemedi; eldeki gösterilmeye devam eder). */
 export const ulasilamadi = (r) => r?.durum === 0 || r?.durum === 502;
 
