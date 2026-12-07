@@ -258,32 +258,37 @@ describe.skipIf(!url)("ajan girdileri", () => {
 
   describe("öğle arası kuralı", () => {
     it("öğle penceresindeki ilk uzun boşluk için mola penceresi istenmez, ikinci için istenir", async () => {
-      // Öğle penceresi: 3 saat önce – 20 dk önce (İstanbul yerel saati).
-      const hhmm = (m: number) =>
-        new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Istanbul", hour: "2-digit", minute: "2-digit", hourCycle: "h23" })
-          .format(new Date(Date.now() - m * 60_000));
+      // Öğle penceresi: 3 saat önce – 20 dk önce (İstanbul yerel saati). İş günü 05:00'te başlar ve öğle
+      // penceresi iş gününün takvim tarihine göre kurulur; pencere 05:00'ı aşıyorsa ya da gece yarısından
+      // sonra başlıyorsa (yerel 00:00–08:10 arası çalışma) senaryo önceki gün 23:00'te bitecek kadar geriye kayar.
+      const yerel = (d: Date) =>
+        new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Istanbul", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(d);
+      const [sa, dk] = yerel(new Date()).split(":").map(Number) as [number, number];
+      const kayma = sa * 60 + dk < 8 * 60 + 10 ? sa * 60 + dk + 60 : 0;
+      const ago = (m: number) => minutesAgo(m + kayma);
+      const hhmm = (m: number) => yerel(new Date(Date.now() - (m + kayma) * 60_000));
       await pool.query(`UPDATE offices SET ogle_baslangic = $1, ogle_bitis = $2 WHERE id = 1`, [hhmm(180), hhmm(20)]);
       await pool.query(`DELETE FROM classifications`);
       await pool.query(`DELETE FROM calendar_events WHERE employee_id = $1`, [id.ayse]);
 
       const hb = (from: number, to: number) =>
-        Array.from({ length: Math.floor((from - to) / 5) }, (_, i) => ({ event_uuid: randomUUID(), tip: "HEARTBEAT", cihaz_zamani: minutesAgo(from - (i + 1) * 5) }));
+        Array.from({ length: Math.floor((from - to) / 5) }, (_, i) => ({ event_uuid: randomUUID(), tip: "HEARTBEAT", cihaz_zamani: ago(from - (i + 1) * 5) }));
       const send = (events: object[]) =>
         call(ayse, "POST", "/agent/events", { device_id: ayse.deviceId, gonderim_zamani: new Date().toISOString(), events });
 
       // Ajan gibi: dönüşten (UNLOCK) hemen sonra gönderir; dönüşteki aktiflik henüz çok kısa.
       const first = await send([
-        { event_uuid: randomUUID(), tip: "UNLOCK", cihaz_zamani: minutesAgo(170) },
+        { event_uuid: randomUUID(), tip: "UNLOCK", cihaz_zamani: ago(170) },
         ...hb(170, 140),
-        { event_uuid: randomUUID(), tip: "LOCK", cihaz_zamani: minutesAgo(140) },
-        { event_uuid: randomUUID(), tip: "UNLOCK", cihaz_zamani: minutesAgo(95) },
+        { event_uuid: randomUUID(), tip: "LOCK", cihaz_zamani: ago(140) },
+        { event_uuid: randomUUID(), tip: "UNLOCK", cihaz_zamani: ago(95) },
       ]);
       expect(first.json().siniflandir).toEqual([]);
 
       const second = await send([
         ...hb(95, 80),
-        { event_uuid: randomUUID(), tip: "LOCK", cihaz_zamani: minutesAgo(80) },
-        { event_uuid: randomUUID(), tip: "UNLOCK", cihaz_zamani: minutesAgo(40) },
+        { event_uuid: randomUUID(), tip: "LOCK", cihaz_zamani: ago(80) },
+        { event_uuid: randomUUID(), tip: "UNLOCK", cihaz_zamani: ago(40) },
       ]);
       expect(second.json().siniflandir).toHaveLength(1);
     });
