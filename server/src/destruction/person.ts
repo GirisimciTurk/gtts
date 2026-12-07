@@ -85,6 +85,7 @@ export const PERSON_PLAN: Step[] = [
   mine("leave_balances"),
   mine("leave_requests"),
   mine("corrections"),
+  mine("timesheet_approvals"),
   mine("field_days"),
   mine("overtime_decisions"),
   mine("shift_assignments"),

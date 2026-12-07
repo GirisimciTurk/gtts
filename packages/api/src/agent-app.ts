@@ -65,6 +65,55 @@ export const AgentHistoryResponse = z.object({
 });
 export type AgentHistoryResponse = z.infer<typeof AgentHistoryResponse>;
 
+// ───────────── Aylık puantaj onayı ─────────────
+
+/**
+ * Puantaj durumu:
+ * - HAZIR_DEGIL: ay bitmedi.
+ * - BOS: o ay çalışılması beklenen gün yok (işe giriş sonrası).
+ * - DUZELTME_BEKLIYOR: ayda sonuçlanmamış mesai düzeltme talebi var; sonuçlanınca onaylanır.
+ * - BEKLIYOR: karar verilmedi.
+ * - ONAYLANDI / ITIRAZ: son karar şu anki puantaja ait.
+ * - DEGISTI: son karardan sonra puantaj değişti (onaylanan düzeltme, geç gelen kayıt); yeniden karar gerekir.
+ */
+export const TIMESHEET_STATES = ["HAZIR_DEGIL", "BOS", "DUZELTME_BEKLIYOR", "BEKLIYOR", "ONAYLANDI", "ITIRAZ", "DEGISTI"] as const;
+export const TimesheetState = z.enum(TIMESHEET_STATES);
+export const TIMESHEET_DECISIONS = ["ONAY", "ITIRAZ"] as const;
+
+export const TimesheetDecision = z.object({
+  karar: z.enum(TIMESHEET_DECISIONS),
+  zaman: Timestamp,
+  itiraz: z.string().nullable(),
+  /** Kararın verildiği puantajın özeti. */
+  ozet: z.string().length(64),
+});
+
+/** GET /agent/timesheet?ay=2026-11 — ayın puantaj durumu (günler ve toplam /agent/history'den). */
+export const AgentTimesheetResponse = z.object({
+  ay: z.string(),
+  durum: TimesheetState,
+  /** Puantajın şu anki özeti (SHA-256): karar bu özetle gönderilir. Karar verilemeyen durumlarda null. */
+  ozet: z.string().length(64).nullable(),
+  son_karar: TimesheetDecision.nullable(),
+});
+export type AgentTimesheetResponse = z.infer<typeof AgentTimesheetResponse>;
+
+/**
+ * POST /agent/timesheet — onay ya da itiraz. `ozet` çalışanın gördüğü puantajınki olmalıdır; puantaj bu
+ * arada değiştiyse 409 döner (yeniden bakılır).
+ */
+export const AgentTimesheetDecide = z
+  .object({
+    ay: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, "YYYY-AA"),
+    ozet: z.string().regex(/^[0-9a-f]{64}$/),
+    karar: z.enum(TIMESHEET_DECISIONS),
+    itiraz: z.string().trim().min(5).max(1000).optional(),
+  })
+  .refine((b) => (b.karar === "ITIRAZ") === (b.itiraz !== undefined), {
+    message: "İtirazda gerekçe yazılır; onayda yazılmaz",
+    path: ["itiraz"],
+  });
+
 // ───────────── Planlı toplantılar ─────────────
 
 export const MEETING_ANSWERS = ["BEKLIYOR", "KATILIYOR", "KATILMIYOR"] as const;

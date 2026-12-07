@@ -11,6 +11,7 @@ import {
   CalendarClock,
   ClipboardList,
   FileSpreadsheet,
+  FileCheck,
   ScrollText,
   Inbox,
   Eye,
@@ -44,7 +45,7 @@ import { ApprovalsPage, LeavePage, onayBekleyen, PayrollPage, showApprovals } fr
 import { AuditPage, showAudit } from "./pages/audit";
 import { CalendarPage, showCalendar } from "./pages/calendar";
 import { ShiftsPage, showShifts } from "./pages/shifts";
-import { ExceptionsPage, NotificationsPage, PlansPage, PresencePage, SummariesPage } from "./pages/team";
+import { ExceptionsPage, NotificationsPage, PlansPage, PresencePage, SummariesPage, TimesheetsPage } from "./pages/team";
 
 interface Route {
   id: string;
@@ -71,6 +72,7 @@ const ROUTES: Route[] = [
   { id: "ozetler", ad: "Günlük özetler", icon: <Table2 size={16} />, grup: "Ekip", render: (_m, y) => <SummariesPage yetki={y} /> },
   // İstisnalar yöneticiye (yönettiği kişiler) ve İK'ya üretilir; diğerlerine liste hep boştur.
   { id: "istisnalar", ad: "İstisnalar", icon: <TriangleAlert size={16} />, grup: "Ekip", goster: yonetirYaDaIk, render: (_m, y) => <ExceptionsPage yetki={y} /> },
+  { id: "puantaj-onaylari", ad: "Puantaj onayları", icon: <FileCheck size={16} />, grup: "Ekip", goster: yonetirYaDaIk, render: (_m, y) => <TimesheetsPage yetki={y} /> },
   { id: "bildirimler", ad: "Bildirimler", icon: <Bell size={16} />, grup: "Ekip", rozet: "bildirim", render: (_m, y) => <NotificationsPage yetki={y} /> },
   { id: "onaylar", ad: "Onay kuyruğu", icon: <Inbox size={16} />, grup: "Ekip", goster: showApprovals, rozet: "onay", render: () => <ApprovalsPage /> },
   { id: "gorevler", ad: "Görevler", icon: <BriefcaseBusiness size={16} />, grup: "Ekip", render: (_m, y) => <TasksPage yetki={y} /> },

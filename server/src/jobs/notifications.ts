@@ -12,6 +12,7 @@
  * - Onaylanmamış tatil takvimi İK'ya haftada bir hatırlatılır.
  * Aynı olay bir alıcıya bir kez gider; yalnızca bugün (çalışanın iş günü) değerlendirilir.
  */
+import { pendingTimesheetReminders } from "../timesheet.js";
 import { sql } from "drizzle-orm";
 import type { ExceptionType } from "@gtts/api";
 import { queryRows, type Db } from "../db/client.js";
@@ -36,7 +37,7 @@ export const HR_ROLE_TTL_DAYS = 90;
 
 interface NewNotification {
   alici: string;
-  tur: "ISTISNA" | "TATIL_TAKVIMI";
+  tur: "ISTISNA" | "TATIL_TAKVIMI" | "PUANTAJ";
   anahtar: string;
   baslik: string;
   govde: string;
@@ -191,5 +192,26 @@ export async function generateNotifications(db: Db, now: Date, onError?: (err: u
     }
     olusan += await insert(db, out);
   }
+  // Ay bitti, puantaj karara bağlanmadı: çalışanın kendisine (ayın 3'ünden itibaren, kişi ve ay başına bir kez).
+  const puantaj = await pendingTimesheetReminders(db, now);
+  olusan += await insert(
+    db,
+    puantaj.map((p) => {
+      const ayAdi = new Intl.DateTimeFormat(p.dil === "en" ? "en-GB" : "tr-TR", { month: "long", year: "numeric", timeZone: "UTC" }).format(
+        new Date(`${p.ay}-15T00:00:00Z`),
+      );
+      return {
+        alici: p.id,
+        tur: "PUANTAJ" as const,
+        anahtar: `puantaj:${p.ay}`,
+        baslik: p.dil === "en" ? `Your ${ayAdi} timesheet is ready` : `${ayAdi} puantajın onay bekliyor`,
+        govde:
+          p.dil === "en"
+            ? "Check the days in the History tab. Approve it if it is correct; if a day is wrong, request a correction or object."
+            : "Geçmiş sekmesinde ayın günlerine bak. Doğruysa onayla; yanlış bir gün varsa düzeltme iste ya da itiraz et.",
+        baglanti: { ekran: "gecmis", ay: p.ay },
+      };
+    }),
+  );
   return { olusan, silinen: silinen.rowCount ?? 0, hatali };
 }

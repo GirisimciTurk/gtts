@@ -3,7 +3,7 @@
  *
  * Geçmiş: bir ayın her günü için geliş, çıkış, net çalışma, geç gelme, erken çıkma ve devamsızlık;
  * kurallar istisna ekranıyla aynıdır (10 dk tolerans, compute/exceptions.ts). Gün kapanmamışsa o ana
- * kadar hesaplanır.
+ * kadar hesaplanır (src/timesheet.ts). Ay bitince çalışan puantajını onaylar ya da itiraz eder.
  *
  * Mesai düzeltmesi: geçmişte bir günün geliş/çıkışı yanlışsa çalışan düzeltme ister; talep yöneticiye
  * gider (src/corrections.ts, CRM'deki POST /corrections ile aynı kurallar). Onaylanan düzeltme geçmişte
@@ -25,6 +25,8 @@ import {
   AgentHistoryQuery,
   Correction,
   AgentHistoryResponse,
+  AgentTimesheetDecide,
+  AgentTimesheetResponse,
   AgentMeetingsQuery,
   AgentMeetingsResponse,
   DeviceOwnershipRequest,
@@ -36,21 +38,18 @@ import {
   PlannedMeeting,
   Preferences,
   PreferencesResponse,
-  type HistoryDay,
 } from "@gtts/api";
 import { queryRows, type Db } from "../db/client.js";
 import { requireDevice, type AgentAuthOptions } from "../auth/agent-auth.js";
 import { accountOf, requestIp } from "../account.js";
 import { audit } from "../audit.js";
-import { computeEmployeeDay, loadEmployee, type EmployeeRow } from "../compute/recompute.js";
-import { subtract } from "../compute/intervals.js";
-import { LATE_TOLERANCE_MS } from "../compute/exceptions.js";
+import { loadEmployee } from "../compute/recompute.js";
 import { addDays, businessDayOf, zonedToUtc } from "../compute/tz.js";
 import { HttpError } from "../http-error.js";
 import { loadPreferences } from "../preferences.js";
 import { breakAllowance } from "../compute/break-allowance.js";
 import { correctionSelect, createCorrection, toCorrection, type CorrectionRow } from "../corrections.js";
-import { mapLimit } from "../map-limit.js";
+import { decideTimesheet, monthHistory, timesheetStatus } from "../timesheet.js";
 
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 /** Yazma: havuz ya da işlem. */
@@ -63,40 +62,9 @@ const security = [{ cihazSertifikasi: [], ajanToken: [] }];
 const MEETING_PAST_SLACK_MS = 5 * 60 * 1000;
 const MEETING_MAX_AHEAD_DAYS = 90;
 const MEETING_LIST_DAYS = 30;
-const LEAVE_LIKE = new Set(["RAPORLU", "TATIL", "IZIN", "YARIM_GUN_TATIL", "YARIM_GUN_IZIN"]);
-/** Aylık geçmişte aynı anda hesaplanan gün sayısı. */
-const HISTORY_CONCURRENCY = 4;
 
-const minutes = (ms: number) => Math.ceil(ms / 60_000);
 
 // ───────────── Geçmiş ─────────────
-
-async function historyDay(db: Db, emp: EmployeeRow, tarih: string, now: Date, duzeltme: HistoryDay["duzeltme"]): Promise<HistoryDay> {
-  const { result, closed, calendar } = await computeEmployeeDay(db, emp, tarih, now);
-  const t = result.totals;
-  const expected = calendar.mesai ? subtract(calendar.mesai, calendar.calisilmayan) : [];
-  const first = expected[0];
-  const last = expected.at(-1);
-  const late = first && t.gelis && t.gelis.getTime() > first.baslangic.getTime() + LATE_TOLERANCE_MS;
-  const dayOver = closed || !t.devamEdiyor;
-  const early =
-    last && t.cikis && dayOver && !t.tahminiCikis && t.cikis.getTime() < last.bitis.getTime() - LATE_TOLERANCE_MS;
-  return {
-    tarih,
-    gun_durumu: t.gunDurumu,
-    beklenen_baslangic: first?.baslangic.toISOString() ?? null,
-    gelis: t.gelis?.toISOString() ?? null,
-    cikis: t.cikis?.toISOString() ?? null,
-    tahmini_cikis: t.tahminiCikis,
-    devam_ediyor: t.devamEdiyor,
-    net_calisma_sn: t.netCalismaSn,
-    beklenen_sn: t.beklenenSn,
-    gec_dk: late ? minutes(t.gelis!.getTime() - first.baslangic.getTime()) : null,
-    erken_dk: early ? minutes(last.bitis.getTime() - t.cikis!.getTime()) : null,
-    devamsiz: expected.length > 0 && closed && !t.gelis,
-    duzeltme,
-  };
-}
 
 // ───────────── Toplantılar ─────────────
 
@@ -253,60 +221,46 @@ export const agentAppRoutes = (db: Db, auth: AgentAuthOptions | null): FastifyPl
         },
       },
       async (req) => {
-        const me = req.authDevice!.employeeId;
-        const emp = (await loadEmployee(db, me))!;
-        const now = new Date();
-        const bugun = businessDayOf(now, emp.saatDilimi);
-        const ilk = `${req.query.ay}-01`;
-        if (ilk > bugun) throw new HttpError(400, "Gelecek bir ay sorgulanamaz");
-        const [kart] = await queryRows<{ ise_giris: string | null }>(db, sql`SELECT ise_giris::text FROM employees WHERE id = ${me}`);
-        const ise_giris = kart?.ise_giris ?? null;
-        const days: string[] = [];
-        for (let d = ilk; d.startsWith(req.query.ay) && d <= bugun; d = addDays(d, 1)) {
-          if (!ise_giris || d >= ise_giris) days.push(d);
-        }
-        // Her günün en son mesai düzeltme talebi.
-        const duzeltmeler = await queryRows<{
-          is_gunu: string;
-          id: string;
-          durum: "BEKLIYOR" | "ONAYLANDI" | "REDDEDILDI";
-          gelis: string | null;
-          cikis: string | null;
-          gerekce: string;
-          karar_gerekcesi: string | null;
-        }>(
-          db,
-          sql`SELECT DISTINCT ON (is_gunu) is_gunu::text, id, durum, yeni_deger->>'gelis' AS gelis, yeni_deger->>'cikis' AS cikis,
-                     gerekce, karar_gerekcesi
-              FROM corrections
-              WHERE employee_id = ${me} AND tur = 'MESAI' AND is_gunu >= ${ilk}::date AND is_gunu <= ${bugun}::date
-              ORDER BY is_gunu, talep_zamani DESC`,
-        );
-        const iso = (t: string | null) => (t ? new Date(t).toISOString() : null);
-        const duzeltme = new Map(
-          duzeltmeler.map((c) => [
-            c.is_gunu,
-            { id: c.id, durum: c.durum, gelis: iso(c.gelis), cikis: iso(c.cikis), gerekce: c.gerekce, karar_gerekcesi: c.karar_gerekcesi },
-          ]),
-        );
-        // Her gün ~10 sorgu: ayın günleri sırayla, aynı anda en fazla dördü hesaplanır (havuz 10 bağlantı).
-        const gunler = await mapLimit(days, HISTORY_CONCURRENCY, (d) => historyDay(db, emp, d, now, duzeltme.get(d) ?? null));
-        const beklenen = gunler.filter((g) => g.beklenen_baslangic !== null);
-        return {
-          ay: req.query.ay,
-          gunler,
-          toplam: {
-            is_gunu: beklenen.length,
-            gelinen_gun: gunler.filter((g) => g.gelis !== null).length,
-            gec_gun: gunler.filter((g) => g.gec_dk !== null).length,
-            toplam_gec_dk: gunler.reduce((s, g) => s + (g.gec_dk ?? 0), 0),
-            erken_gun: gunler.filter((g) => g.erken_dk !== null).length,
-            devamsiz_gun: gunler.filter((g) => g.devamsiz).length,
-            izinli_gun: gunler.filter((g) => LEAVE_LIKE.has(g.gun_durumu)).length,
-            net_calisma_sn: gunler.reduce((s, g) => s + g.net_calisma_sn, 0),
-            beklenen_sn: gunler.reduce((s, g) => s + g.beklenen_sn, 0),
-          },
-        };
+        const emp = (await loadEmployee(db, req.authDevice!.employeeId))!;
+        return monthHistory(db, emp, req.query.ay, new Date());
+      },
+    );
+
+    app.get(
+      "/agent/timesheet",
+      {
+        schema: {
+          tags: ["ajan"],
+          summary: "Aylık puantaj durumu: ay bitince çalışan geçmişteki günleri ve toplamı onaylar ya da itiraz eder",
+          description: "Günler ve toplam /agent/history'dedir; karar buradaki özetle gönderilir.",
+          security,
+          querystring: AgentHistoryQuery,
+          response: { 200: AgentTimesheetResponse, ...errors },
+        },
+      },
+      async (req) => {
+        const emp = (await loadEmployee(db, req.authDevice!.employeeId))!;
+        return timesheetStatus(db, emp, req.query.ay, new Date());
+      },
+    );
+
+    app.post(
+      "/agent/timesheet",
+      {
+        schema: {
+          tags: ["ajan"],
+          summary: "Puantajı onayla ya da itiraz et",
+          description:
+            "Karar çalışanın gördüğü puantajın özetine bağlanır; puantaj bu arada değiştiyse, ay bitmediyse ya da bekleyen " +
+            "düzeltme talebi varsa 409. Karar denetim kaydına yazılır.",
+          security,
+          body: AgentTimesheetDecide,
+          response: { 200: AgentTimesheetResponse, ...errors },
+        },
+      },
+      async (req) => {
+        const emp = (await loadEmployee(db, req.authDevice!.employeeId))!;
+        return decideTimesheet(db, emp, req.body, { deviceId: req.authDevice!.id, ip: requestIp(req) }, new Date());
       },
     );
 

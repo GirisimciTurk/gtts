@@ -143,6 +143,7 @@ pub const ALLOWED_API_PREFIXES: &[&str] = &[
     "/agent/attachments",
     "/agent/notifications",
     "/agent/history",
+    "/agent/timesheet",
     "/agent/corrections",
     "/agent/preferences",
     "/agent/account",
@@ -204,6 +205,8 @@ mod tests {
         assert!(api_path_allowed("POST", "/agent/meeting/suggestions/6f1c"));
         assert!(api_path_allowed("GET", "/agent/notifications?sonra=42"));
         assert!(api_path_allowed("GET", "/agent/history?ay=2026-11"));
+        assert!(api_path_allowed("GET", "/agent/timesheet?ay=2026-11"));
+        assert!(api_path_allowed("POST", "/agent/timesheet"));
         assert!(api_path_allowed("POST", "/agent/corrections"));
         assert!(api_path_allowed("PUT", "/agent/preferences"));
         assert!(api_path_allowed("GET", "/agent/meetings?baslangic=2026-12-02"));

@@ -335,7 +335,11 @@ function bildirimHedefi(b) {
   if (ekran.startsWith("toplanti")) return { sekme: "toplantilar", toplanti: typeof b.toplanti_id === "string" ? b.toplanti_id : null };
   if (ekran.startsWith("izin")) return { sekme: "izinler" };
   if (ekran.startsWith("gecmis") || ekran.startsWith("duzeltme")) {
-    return { sekme: "gecmis", tarih: /^\d{4}-\d{2}-\d{2}$/.test(String(b.tarih ?? "")) ? b.tarih : null };
+    return {
+      sekme: "gecmis",
+      tarih: /^\d{4}-\d{2}-\d{2}$/.test(String(b.tarih ?? "")) ? b.tarih : null,
+      ay: /^\d{4}-\d{2}$/.test(String(b.ay ?? "")) ? b.ay : null,
+    };
   }
   if (ekran.startsWith("gorev") || ekran === "bugun") return { sekme: "bugun" };
   return null;
@@ -346,6 +350,8 @@ function bildirimeGit(h) {
   if (h.tarih && h.tarih <= bugun) {
     ay = h.tarih.slice(0, 7);
     seciliGun = h.tarih;
+  } else if (h.ay && h.ay <= bugun.slice(0, 7)) {
+    ay = h.ay;
   }
   vurgulanacakToplanti = h.toplanti ?? null;
   sekmeAc(h.sekme);
@@ -442,7 +448,7 @@ async function yukleGecmis() {
   const istenen = ay;
   $("ay-adi").textContent = ayAdi(istenen);
   $("ay-ileri").disabled = istenen >= bugun.slice(0, 7);
-  const r = await api("GET", `/agent/history?ay=${istenen}`);
+  const [r] = await Promise.all([api("GET", `/agent/history?ay=${istenen}`), yuklePuantaj(istenen)]);
   if (istenen !== ay) return; // bu arada başka bir aya geçildi
   if (r.durum !== 200) {
     durumYaz(r, "Geçmiş alınamadı.");
@@ -492,6 +498,103 @@ async function yukleGecmis() {
   $("gun-detay").replaceChildren(el("div", { class: "bos" }, t("Ayrıntı için bir güne tıkla. Geliş ya da çıkış yanlışsa oradan düzeltme isteyebilirsin.")));
   const secilecek = hucreler.find((h) => h.dataset?.tarih === seciliGun && !h.disabled);
   if (secilecek) secilecek.click();
+}
+
+/**
+ * Aylık puantaj onayı: ay bitince çalışan günleri ve toplamı onaylar ya da gerekçeyle itiraz eder. Karar,
+ * sunucunun verdiği özete (gösterilen puantaj) bağlanır; puantaj sonradan değişirse yeniden sorulur.
+ * Eski sunucuda uç yoktur: şerit gizli kalır.
+ */
+async function yuklePuantaj(istenen) {
+  const kutu = $("puantaj");
+  const r = await api("GET", `/agent/timesheet?ay=${istenen}`);
+  if (istenen !== ay) return;
+  if (r.durum === 200 && r.govde.durum === "HAZIR_DEGIL") {
+    // Süren ay: geçen ayın puantajı karar bekliyorsa oraya götüren şerit (bildirim bu sekmeyi açar).
+    const once = ayKaydir(istenen, -1);
+    const o = await api("GET", `/agent/timesheet?ay=${once}`);
+    if (istenen !== ay) return;
+    if (o.durum === 200 && ["BEKLIYOR", "DEGISTI"].includes(o.govde.durum)) {
+      kutu.hidden = false;
+      kutu.className = "puantaj bekliyor";
+      return kutu.replaceChildren(
+        el("div", { class: "metin" }, el("b", {}, t("{ay} puantajın onayını bekliyor", { ay: ayAdi(once) }))),
+        el("div", { class: "dugmeler" }, el("button", { class: "ana kucuk", onclick: () => ((ay = once), yukleGecmis()) }, t("Geçen aya git"))),
+      );
+    }
+  }
+  if (r.durum !== 200 || ["HAZIR_DEGIL", "BOS"].includes(r.govde.durum)) {
+    kutu.hidden = true;
+    return kutu.replaceChildren();
+  }
+  kutu.hidden = false;
+  puantajCiz(r.govde);
+}
+
+function puantajCiz(p) {
+  const kutu = $("puantaj");
+  const k = p.son_karar;
+  const zaman = k ? `${gunMetni(k.zaman)} ${saatMetni(k.zaman)}` : "";
+  const hataAlani = el("div", { class: "hata" });
+  const gonder = async (karar, itiraz) => {
+    hataAlani.textContent = "";
+    for (const b of kutu.querySelectorAll("button")) b.disabled = true;
+    const r = await api("POST", "/agent/timesheet", { ay: p.ay, ozet: p.ozet, karar, ...(itiraz ? { itiraz } : {}) });
+    if (r.durum === 200) return puantajCiz(r.govde);
+    for (const b of kutu.querySelectorAll("button")) b.disabled = false;
+    // Puantaj bu arada değiştiyse yeniden bakılsın: ay yeniden yüklenir.
+    if (r.durum === 409) return yukleGecmis();
+    hataAlani.textContent = hata(r, "Karar gönderilemedi.");
+  };
+  const onayla = el("button", { class: "ana kucuk", onclick: () => gonder("ONAY") }, t("Onaylıyorum"));
+  const itirazEt = el("button", { class: "kucuk", onclick: () => kutu.replaceChildren(itirazFormu(p, gonder, hataAlani)) }, t("İtiraz et"));
+
+  let baslik, aciklama, dugmeler;
+  if (p.durum === "DUZELTME_BEKLIYOR") {
+    baslik = el("b", {}, t("Puantaj onayı"));
+    aciklama = t("Bu ayda sonuçlanmamış düzeltme talebin var. Yöneticin karar verince puantajı onaylayabilirsin.");
+    dugmeler = [];
+  } else if (p.durum === "ONAYLANDI") {
+    baslik = el("span", { class: "etiket onay" }, t("Puantajı onayladın"));
+    aciklama = t("{z} tarihinde onayladın. Puantaj değişirse yeniden sorulur.", { z: zaman });
+    dugmeler = [itirazEt];
+  } else if (p.durum === "ITIRAZ") {
+    baslik = el("span", { class: "etiket ret" }, t("Puantaja itiraz ettin"));
+    aciklama = t("{z} · Gerekçe: {g}", { z: zaman, g: k.itiraz });
+    dugmeler = [onayla];
+  } else {
+    baslik = el("b", {}, p.durum === "DEGISTI" ? t("Puantaj değişti, yeniden bak") : t("Bu ayın puantajı onayını bekliyor"));
+    aciklama =
+      p.durum === "DEGISTI"
+        ? t("Son kararından sonra puantaj değişti (onaylanan düzeltme ya da geç gelen kayıt). Günlere yeniden bak; doğruysa onayla, değilse itiraz et.")
+        : t("Günlere ve toplamlara bak. Doğruysa onayla; yanlış bir gün varsa o güne tıklayıp düzeltme iste ya da itiraz et.");
+    dugmeler = [itirazEt, onayla];
+  }
+  kutu.className = `puantaj ${p.durum.toLowerCase()}`;
+  kutu.replaceChildren(
+    el("div", { class: "metin" }, baslik, el("p", {}, aciklama)),
+    el("div", { class: "dugmeler" }, ...dugmeler),
+    hataAlani,
+  );
+}
+
+function itirazFormu(p, gonder, hataAlani) {
+  const gerekce = el("textarea", { rows: "2", maxlength: "1000", placeholder: t("ör. 12 Kasım'da müşterideydim, devamsız görünüyor") });
+  const vazgec = el("button", { type: "button", class: "kucuk", onclick: () => puantajCiz(p) }, t("Vazgeç"));
+  const yolla = el("button", { type: "submit", class: "ana kucuk" }, t("İtirazı gönder"));
+  const form = el("form", { class: "itiraz" },
+    el("label", {}, t("İtiraz gerekçesi"), gerekce),
+    hataAlani,
+    el("div", { class: "dugmeler" }, vazgec, yolla),
+    el("p", {}, t("İtirazın İK'ya ve yöneticine görünür. Yanlış bir günün saatini düzeltmek için o güne tıklayıp düzeltme iste.")));
+  form.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const g = gerekce.value.trim();
+    if (g.length < 5) return (hataAlani.textContent = t("Gerekçe yaz (en az 5 karakter)."));
+    gonder("ITIRAZ", g);
+  });
+  setTimeout(() => gerekce.focus(), 0);
+  return form;
 }
 
 /** Takvim hücresi: [sınıf, kısa metin]. */

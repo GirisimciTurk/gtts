@@ -382,6 +382,25 @@ kişi verisi yok, farklar türe ve duruma göre sayılır). Bir günün damgası
 `GET /admin/evidence-seals/{gun}/timestamp` ile indirilir ve GTTS olmadan doğrulanabilir:
 `openssl ts -verify -digest <kok> -sha256 -in damga.tsr -token_in -CAfile tsa-kok.pem`.
 
+### Aylık puantaj onayı
+
+Ay bitince çalışan masaüstünde Geçmiş sekmesinde ayın günlerini ve toplamını görür. Doğruysa onaylar,
+yanlış bir gün varsa düzeltme ister ya da gerekçeyle itiraz eder (`server/src/timesheet.ts`,
+`timesheet_approvals`). Karar, gösterilen puantajın kanonik metnine (`icerik`: gün gün durum, beklenen
+başlangıç, geliş, çıkış, net çalışma, geç gelme, erken çıkış, devamsızlık; ay toplamı) ve onun SHA-256
+özetine bağlanır. Durumlar:
+- `HAZIR_DEGIL`: ay bitmedi.
+- `BOS`: çalışma beklenen gün yok.
+- `DUZELTME_BEKLIYOR`: ayda sonuçlanmamış düzeltme talebi var.
+- `BEKLIYOR`: karar verilmedi.
+- `ONAYLANDI` / `ITIRAZ`: son karar şu anki puantaja ait.
+- `DEGISTI`: puantaj karardan sonra değişti (onaylanan düzeltme, geç gelen kayıt); yeniden karar istenir.
+
+Satırlar değişmez; her karar yeni satırdır ve denetim kaydına (`PUANTAJ_ONAY`, `PUANTAJ_ITIRAZ`) yazılır,
+yani günlük mühürle zincirlenir. Ayın 3'ünden itibaren karar vermemiş, o ay bitmeden GTTS'i kurmuş
+çalışana bir kez `PUANTAJ` bildirimi gider. Kararları İK herkes için, yönetici yönettikleri için
+`GET /timesheets?ay=` (panelde "Puantaj onayları") ile görür.
+
 ## Günlük hesaplama
 
 Hesaplama saf bir fonksiyondur (`server/src/compute/day.ts`); ham olaylar ve çalışan girdileri

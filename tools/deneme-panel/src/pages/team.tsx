@@ -8,6 +8,7 @@ import type {
   PresenceState,
   SummariesResponse as SummariesSchema,
   TimelineResponse as TimelineSchema,
+  TimesheetsResponse as TimesheetsSchema,
 } from "@gtts/api";
 import type { z } from "zod";
 import {
@@ -38,9 +39,9 @@ import { api, csvBlob, saveBlob, send, useApi, type Me } from "../api";
 import { Feedback, useAction } from "../components/action";
 import { DayTimeline } from "../components/charts";
 import { Async, Avatar, Badge, Button, Card, cx, DateNav, Drawer, Empty, Field, Input, Meter, PageHeader, RefreshButton, Segmented, Select, Table, Td, tiklanirSatir, type Tone } from "../components/ui";
-import { bugun, goreli, GUN_DURUMU, gunEkle, oran, saat, sure, tarihKisa, tarihUzun, yerelSaat } from "../format";
+import { bugun, goreli, GUN_DURUMU, gunEkle, oran, saat, sure, tarihKisa, tarihUzun, yerelSaat, zamanDamgasi } from "../format";
 import { can, canAny, unitOptions, yonetirYaDaIk, type Yetkim } from "../manage";
-import { acilisGunu, git, rozetleriYenile } from "../nav";
+import { acilisGunu, git, hashParam, rozetleriYenile } from "../nav";
 import { showCalendar } from "./calendar";
 
 type SummariesResponse = z.infer<typeof SummariesSchema>;
@@ -49,6 +50,7 @@ type NotificationsResponse = z.infer<typeof NotificationsSchema>;
 type Notification = NotificationsResponse["bildirimler"][number];
 type Units = z.infer<typeof ManagedUnitsResponse>;
 type Timeline = z.infer<typeof TimelineSchema>;
+type Timesheets = z.infer<typeof TimesheetsSchema>;
 
 /**
  * Ekip seçici: yöneticiye ve İK'ya, personelini görebildiği birimler (alt birimler dahil). Organizasyonu
@@ -535,6 +537,90 @@ export function ExceptionsPage({ yetki }: { yetki: Yetkim }) {
             )}
           </Card>
         )}
+      </Async>
+    </>
+  );
+}
+
+// ───────────── Puantaj onayları ─────────────
+
+/** Geçen ay (YYYY-AA): ay bitince karar istenir. */
+function gecenAy(): string {
+  const [y, m] = bugun().split("-").map(Number) as [number, number];
+  return m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, "0")}`;
+}
+
+/**
+ * Çalışanların ay sonu puantaj kararları (GET /timesheets). Çalışan masaüstünde günleri ve toplamı
+ * onaylar ya da gerekçeyle itiraz eder; karar onayladığı puantajın SHA-256 özetine bağlıdır.
+ */
+export function TimesheetsPage({ yetki }: { yetki: Yetkim }) {
+  const [ay, setAy] = useState(() => {
+    const a = hashParam("ay");
+    return a && /^\d{4}-\d{2}$/.test(a) ? a : gecenAy();
+  });
+  const [ekip, setEkip] = useState("");
+  const state = useApi<Timesheets>(`timesheets?ay=${ay}${ekip ? `&ekip=${encodeURIComponent(ekip)}` : ""}`);
+  return (
+    <>
+      <PageHeader
+        title="Puantaj onayları"
+        description="Ay bitince çalışan kendi puantajını masaüstünden onaylar ya da gerekçeyle itiraz eder. Onay, onaylanan puantajın özetine bağlıdır; puantaj sonradan değişirse çalışandan yeniden istenir."
+      >
+        <EkipSecici yetki={yetki} value={ekip} onChange={setEkip} bos="Bütün ekipler" />
+        <Input type="month" value={ay} max={gecenAy()} onChange={(e) => e.target.value && setAy(e.target.value)} className="w-40" />
+        <RefreshButton onClick={state.reload} loading={state.loading} />
+      </PageHeader>
+      <Async state={state}>
+        {(r) => {
+          const onay = r.kisiler.filter((k) => k.karar === "ONAY").length;
+          const itiraz = r.kisiler.filter((k) => k.karar === "ITIRAZ").length;
+          const bekleyen = r.kisiler.length - onay - itiraz;
+          return (
+            <Card>
+              {r.kisiler.length === 0 ? (
+                <Empty title="Kimse yok">Bu ay için görebildiğin çalışan yok.</Empty>
+              ) : (
+                <>
+                  <div className="mb-4 flex flex-wrap gap-2 text-sm">
+                    <Badge tone="good" icon={<CircleCheck size={12} />}>{onay} onay</Badge>
+                    <Badge tone="critical" icon={<OctagonAlert size={12} />}>{itiraz} itiraz</Badge>
+                    <Badge tone="neutral" icon={<CircleDashed size={12} />}>{bekleyen} bekliyor</Badge>
+                  </div>
+                  <Table head={["Çalışan", "Karar", "Zaman", "İtiraz gerekçesi", "Özet"]} stack>
+                    {r.kisiler.map((k) => {
+                      const ad = k.calisan.ad_soyad ?? k.calisan.crm_personel_id;
+                      return (
+                        <tr key={k.calisan.employee_id}>
+                          <Td label="Çalışan">
+                            <div className="flex items-center gap-2">
+                              <Avatar name={ad} size={24} />
+                              {ad}
+                            </div>
+                          </Td>
+                          <Td label="Karar">
+                            {k.karar === "ONAY" ? (
+                              <Badge tone="good" icon={<CircleCheck size={12} />}>Onayladı</Badge>
+                            ) : k.karar === "ITIRAZ" ? (
+                              <Badge tone="critical" icon={<OctagonAlert size={12} />}>İtiraz etti</Badge>
+                            ) : (
+                              <Badge tone="neutral" icon={<CircleDashed size={12} />}>Bekliyor</Badge>
+                            )}
+                          </Td>
+                          <Td label="Zaman" className="tabular">{k.zaman ? zamanDamgasi(k.zaman) : "—"}</Td>
+                          <Td label="İtiraz gerekçesi" className="max-w-md whitespace-normal">{k.itiraz ?? ""}</Td>
+                          <Td label="Özet">
+                            {k.ozet && <code className="text-xs text-ink-2" title={k.ozet}>{k.ozet.slice(0, 12)}…</code>}
+                          </Td>
+                        </tr>
+                      );
+                    })}
+                  </Table>
+                </>
+              )}
+            </Card>
+          );
+        }}
       </Async>
     </>
   );

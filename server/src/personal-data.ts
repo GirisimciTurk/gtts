@@ -47,6 +47,7 @@ export const SECTIONS: Section[] = [
   by("classifications", "employee_id", "siniflandirmalar", "Olaylarınızın sınıflandırılması (iş, mola, kişisel)"),
   by("daily_summaries", "employee_id", "gunluk_ozetler", "Gün gün çalışma özetleriniz", "is_gunu"),
   by("corrections", "employee_id", "duzeltmeler", "Kayıtlarınızda yapılan ya da istediğiniz düzeltmeler", "talep_zamani"),
+  by("timesheet_approvals", "employee_id", "puantaj_kararlari", "Aylık puantajınız için verdiğiniz onay ve itirazlar", "zaman"),
   by("overtime_decisions", "employee_id", "fazla_calisma_kararlari", "Fazla çalışma onayları ve kararları"),
   by("field_days", "employee_id", "saha_gunleri", "Saha (ofis dışı) çalışma günleriniz"),
   by("leave_requests", "employee_id", "izin_talepleri", "İzin talepleriniz ve kararları", "talep_zamani"),

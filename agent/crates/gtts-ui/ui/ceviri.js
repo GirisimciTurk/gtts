@@ -111,6 +111,31 @@ export const EN = {
   "Ayrıntı için bir güne tıkla. Geliş ya da çıkış yanlışsa oradan düzeltme isteyebilirsin.":
     "Click a day for details. If the arrival or departure time is wrong, you can request a correction there.",
   "Gelmedi": "Absent",
+  // Aylık puantaj onayı
+  "Onaylıyorum": "I approve",
+  "{ay} puantajın onayını bekliyor": "Your {ay} timesheet awaits your approval",
+  "Geçen aya git": "Go to last month",
+  "İtiraz et": "Object",
+  "Puantaj onayı": "Timesheet approval",
+  "Bu ayda sonuçlanmamış düzeltme talebin var. Yöneticin karar verince puantajı onaylayabilirsin.":
+    "You have a correction request pending for this month. You can approve the timesheet once your manager decides.",
+  "Puantajı onayladın": "Timesheet approved",
+  "{z} tarihinde onayladın. Puantaj değişirse yeniden sorulur.": "You approved it on {z}. You will be asked again if the timesheet changes.",
+  "Puantaja itiraz ettin": "You objected to the timesheet",
+  "{z} · Gerekçe: {g}": "{z} · Reason: {g}",
+  "Puantaj değişti, yeniden bak": "Timesheet changed, please review again",
+  "Bu ayın puantajı onayını bekliyor": "This month's timesheet awaits your approval",
+  "Son kararından sonra puantaj değişti (onaylanan düzeltme ya da geç gelen kayıt). Günlere yeniden bak; doğruysa onayla, değilse itiraz et.":
+    "The timesheet changed after your last decision (an approved correction or a late record). Review the days again; approve if correct, otherwise object.",
+  "Günlere ve toplamlara bak. Doğruysa onayla; yanlış bir gün varsa o güne tıklayıp düzeltme iste ya da itiraz et.":
+    "Review the days and totals. Approve if correct; if a day is wrong, click it to request a correction, or object.",
+  "Karar gönderilemedi.": "The decision could not be sent.",
+  "ör. 12 Kasım'da müşterideydim, devamsız görünüyor": "e.g. I was at a client on 12 November, but I show as absent",
+  "İtirazı gönder": "Send objection",
+  "İtiraz gerekçesi": "Reason for objection",
+  "İtirazın İK'ya ve yöneticine görünür. Yanlış bir günün saatini düzeltmek için o güne tıklayıp düzeltme iste.":
+    "Your objection is visible to HR and your manager. To fix a day's times, click that day and request a correction.",
+  "Gerekçe yaz (en az 5 karakter).": "Write a reason (at least 5 characters).",
   "Henüz yok": "Not yet",
   "{n} dk geç geldin": "You arrived {n} min late",
   "{n} dk erken çıktın": "You left {n} min early",

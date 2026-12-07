@@ -34,6 +34,12 @@ export const EN: Record<string, string> = {
   "Bu işlem için sistem yöneticisi rolü gerekli": "This action requires the system administrator role",
   "Bu günün zaman damgalı mühürü yok": "There is no timestamped seal for this day",
 
+  // Aylık puantaj onayı
+  "Ay bitmeden puantaj onaylanamaz": "The timesheet cannot be approved before the month ends",
+  "Bu ay için puantaj yok": "There is no timesheet for this month",
+  "Bekleyen düzeltme talebi sonuçlanınca puantaj onaylanabilir": "The timesheet can be approved once the pending correction request is decided",
+  "Puantaj sen bakarken değişti; yeniden bak": "The timesheet changed while you were viewing it; please review it again",
+
   // Sorun bildirimleri
   "Tanılama bilgisi çok büyük": "The diagnostic information is too large",
   "Bugün çok sayıda sorun bildirdiniz; yarın yeniden deneyin ya da yöneticinize yazın":
