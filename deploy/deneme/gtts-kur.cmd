@@ -11,15 +11,25 @@ if errorlevel 1 (
   if errorlevel 1 (
     echo.
     echo GTTS kurulumu yönetici yetkisi ister ve onay verilmedi; kurulum yapılmadı.
-    echo Dosyaya sağ tıklayıp "Yönetici olarak çalıştır"ı seçin ya da BT birimine başvurun.
+    echo Dosyaya sağ tıklayıp "Yönetici olarak çalıştır"ı seçin ya da sistem yöneticinize başvurun.
     echo.
     pause
   )
   exit /b
 )
-powershell -NoProfile -ExecutionPolicy Bypass -Command "[Console]::OutputEncoding = [Text.Encoding]::UTF8; irm https://__ALAN__/depo/windows/kur.ps1 | iex"
+rem kur.ps1 hatayı kendisi açıklar ve $GTTS_KURULUM_HATASI'nı işaretler; betik indirilemezse PowerShell 1 döner.
+powershell -NoProfile -ExecutionPolicy Bypass -Command "[Console]::OutputEncoding = [Text.Encoding]::UTF8; irm https://__ALAN__/depo/windows/kur.ps1 | iex; if ($global:GTTS_KURULUM_HATASI) { exit 1 }"
+if errorlevel 1 (
+  echo.
+  echo Kurulum tamamlanamadı; nedeni yukarıda yazıyor. Sorun sürerse bu pencerenin ekran
+  echo görüntüsünü sistem yöneticinize gönderin.
+  echo.
+  pause
+  exit /b 1
+)
 echo.
-echo Birkaç saniye içinde tarayıcıda GTTS giriş sayfası açılır: şirket e-postanız ve şifrenizle
-echo giriş yapın. Açılmazsa saatin yanındaki GTTS simgesine sağ tıklayıp "Bu bilgisayarı kaydet"i seçin.
+echo Bu bilgisayar henüz kayıtlı değilse birkaç saniye içinde tarayıcıda GTTS giriş sayfası açılır:
+echo şirket e-postanız ve şifrenizle giriş yapın. Açılmazsa saatin yanındaki GTTS simgesine sağ
+echo tıklayıp "Bu bilgisayarı kaydet"i seçin.
 echo.
 pause

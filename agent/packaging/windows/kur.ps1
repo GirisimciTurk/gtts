@@ -41,58 +41,84 @@
                 -ArgumentList @("-NoProfile", "-ExecutionPolicy", "Bypass", "-NoExit", "-Command", $komut)
             Write-Host "Kurulum açılan yönetici penceresinde sürüyor."
         } catch {
-            Write-Host "Yönetici onayı verilmedi; GTTS kurulmadı. Yönetici hesabıyla yeniden deneyin ya da BT birimine başvurun." -ForegroundColor Red
+            Write-Host "Yönetici onayı verilmedi; GTTS kurulmadı. Yönetici hesabıyla yeniden deneyin ya da sistem yöneticinize başvurun." -ForegroundColor Red
         }
         return
     }
     [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+    $global:GTTS_KURULUM_HATASI = $false
+    try {
+        Write-Host "==> İmza sertifikası"
+        $cert = [Security.Cryptography.X509Certificates.X509Certificate2]::new([Convert]::FromBase64String($sertifika))
+        foreach ($ad in "Root", "TrustedPublisher") {
+            $st = [Security.Cryptography.X509Certificates.X509Store]::new($ad, "LocalMachine")
+            $st.Open("ReadWrite")
+            try { $st.Add($cert) } finally { $st.Close() }
+        }
+        Write-Host "    $($cert.Subject), $($cert.NotAfter.ToString('yyyy-MM-dd'))'e kadar geçerli ($($cert.Thumbprint))"
 
-    Write-Host "==> İmza sertifikası"
-    $cert = [Security.Cryptography.X509Certificates.X509Certificate2]::new([Convert]::FromBase64String($sertifika))
-    foreach ($ad in "Root", "TrustedPublisher") {
-        $st = [Security.Cryptography.X509Certificates.X509Store]::new($ad, "LocalMachine")
-        $st.Open("ReadWrite")
-        try { $st.Add($cert) } finally { $st.Close() }
-    }
-    Write-Host "    $($cert.Subject), $($cert.NotAfter.ToString('yyyy-MM-dd'))'e kadar geçerli ($($cert.Thumbprint))"
+        try { $surum = Invoke-RestMethod -UseBasicParsing "$depo/surum.json" }
+        catch { throw "GTTS deposuna ulaşılamadı ($depo); internet bağlantısını kontrol edip yeniden deneyin." }
+        if ("$($surum.dosya)" -cnotmatch '^gtts-agent-[0-9.]+\.msi$' -or "$($surum.sha256)" -cnotmatch '^[0-9a-f]{64}$') {
+            throw "Depodaki sürüm bilgisi okunamadı."
+        }
+        $kurulu = Get-ItemProperty "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*" -ErrorAction SilentlyContinue |
+            Where-Object { "$($_.DisplayName)" -clike "GTTS Aja*" } | Select-Object -First 1
 
-    $surum = Invoke-RestMethod -UseBasicParsing "$depo/surum.json"
-    if ("$($surum.dosya)" -cnotmatch '^gtts-agent-[0-9.]+\.msi$' -or "$($surum.sha256)" -cnotmatch '^[0-9a-f]{64}$') {
-        throw "Depodaki surum.json geçersiz"
-    }
-    $kurulu = Get-ItemProperty "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*" -ErrorAction SilentlyContinue |
-        Where-Object { "$($_.DisplayName)" -clike "GTTS Aja*" } | Select-Object -First 1
+        if ($kurulu -and $kurulu.DisplayVersion -eq $surum.surum) {
+            Write-Host "==> GTTS $($surum.surum) zaten kurulu"
+        } else {
+            $once = if ($kurulu) { " (kurulu sürüm: $($kurulu.DisplayVersion))" } else { "" }
+            Write-Host "==> GTTS $($surum.surum) indiriliyor$once"
+            $klasor = Join-Path $env:TEMP "gtts-kurulum"
+            New-Item -ItemType Directory -Force -Path $klasor | Out-Null
+            $msi = Join-Path $klasor $surum.dosya
+            try { Invoke-WebRequest -UseBasicParsing "$depo/$($surum.dosya)" -OutFile $msi }
+            catch { throw "GTTS paketi indirilemedi; internet bağlantısını kontrol edip yeniden deneyin." }
+            $ozet = (Get-FileHash -LiteralPath $msi -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($ozet -ne $surum.sha256) { throw "İndirilen paket bozuk ya da değiştirilmiş (özet uyuşmuyor); yeniden deneyin." }
+            $imza = Get-AuthenticodeSignature -LiteralPath $msi
+            if ($imza.Status -ne "Valid" -or $imza.SignerCertificate.Thumbprint -ne $cert.Thumbprint) {
+                throw "İndirilen paket şirketin GTTS imzasını taşımıyor; kurulmadı (imza: $($imza.Status), $($imza.SignerCertificate.Subject))."
+            }
 
-    if ($kurulu -and $kurulu.DisplayVersion -eq $surum.surum) {
-        Write-Host "==> GTTS $($surum.surum) zaten kurulu"
-    } else {
-        $once = if ($kurulu) { " (kurulu sürüm: $($kurulu.DisplayVersion))" } else { "" }
-        Write-Host "==> GTTS $($surum.surum) indiriliyor$once"
-        $klasor = Join-Path $env:TEMP "gtts-kurulum"
-        New-Item -ItemType Directory -Force -Path $klasor | Out-Null
-        $msi = Join-Path $klasor $surum.dosya
-        Invoke-WebRequest -UseBasicParsing "$depo/$($surum.dosya)" -OutFile $msi
-        $ozet = (Get-FileHash -LiteralPath $msi -Algorithm SHA256).Hash.ToLowerInvariant()
-        if ($ozet -ne $surum.sha256) { throw "İndirilen paketin SHA-256 özeti surum.json ile uyuşmuyor" }
-        $imza = Get-AuthenticodeSignature -LiteralPath $msi
-        if ($imza.Status -ne "Valid" -or $imza.SignerCertificate.Thumbprint -ne $cert.Thumbprint) {
-            throw "Paket şirketin GTTS sertifikasıyla imzalı değil (imza durumu: $($imza.Status); imzalayan: $($imza.SignerCertificate.Subject))"
+            Write-Host "==> Kuruluyor"
+            $gunluk = Join-Path $klasor "kurulum.log"
+            $argumanlar = @("/i", "`"$msi`"", "/qn", "/norestart", "/l*v", "`"$gunluk`"")
+            if ($ozellikler) { $argumanlar += $ozellikler }
+            if ($env:GTTS_SAHIPLIK) { $argumanlar += "SAHIPLIK=$env:GTTS_SAHIPLIK" }
+            $baslangic = Get-Date
+            $p = Start-Process -FilePath (Join-Path $env:SystemRoot "System32\msiexec.exe") -ArgumentList $argumanlar -Wait -PassThru
+            if ($p.ExitCode -eq 1618) { throw "Bu bilgisayarda başka bir kurulum sürüyor; bitince yeniden deneyin." }
+            if ($p.ExitCode -ne 0 -and $p.ExitCode -ne 3010) {
+                # Windows'un uygulama denetimi (Akıllı Uygulama Denetimi ya da şirket ilkesi) GTTS'i engellediyse
+                # servis başlamaz ve kurulum geri alınır (1603): nedeni açıkça söylenir.
+                $engel = Get-WinEvent -LogName "Microsoft-Windows-CodeIntegrity/Operational" -MaxEvents 50 -ErrorAction SilentlyContinue |
+                    Where-Object { $_.TimeCreated -ge $baslangic -and $_.Id -in 3033, 3077 -and $_.Message -like "*gtts*" } | Select-Object -First 1
+                if ($engel) {
+                    throw "Windows'un uygulama denetimi (Akıllı Uygulama Denetimi) GTTS'i engelledi; kurulum geri alındı. Sistem yöneticinize başvurun (msiexec $($p.ExitCode); günlük: $gunluk)."
+                }
+                throw "Kurulum tamamlanamadı (msiexec $($p.ExitCode)). Kurulum günlüğü: $gunluk"
+            }
+            Remove-Item -LiteralPath $msi
         }
 
-        Write-Host "==> Kuruluyor"
-        $gunluk = Join-Path $klasor "kurulum.log"
-        $argumanlar = @("/i", "`"$msi`"", "/qn", "/norestart", "/l*v", "`"$gunluk`"")
-        if ($ozellikler) { $argumanlar += $ozellikler }
-        if ($env:GTTS_SAHIPLIK) { $argumanlar += "SAHIPLIK=$env:GTTS_SAHIPLIK" }
-        $p = Start-Process -FilePath (Join-Path $env:SystemRoot "System32\msiexec.exe") -ArgumentList $argumanlar -Wait -PassThru
-        if ($p.ExitCode -ne 0 -and $p.ExitCode -ne 3010) { throw "Kurulum başarısız (msiexec $($p.ExitCode)); günlük: $gunluk" }
-        Remove-Item -LiteralPath $msi
+        # Servis kurulumdan hemen sonra bir süre "başlatılıyor" durumunda olabilir.
+        $servis = $null
+        foreach ($i in 1..15) {
+            $servis = Get-Service GttsAgent -ErrorAction SilentlyContinue
+            if ($servis -and $servis.Status -eq "Running") { break }
+            Start-Sleep -Seconds 1
+        }
+        if (-not $servis -or $servis.Status -ne "Running") {
+            throw "GTTS kuruldu ama servisi başlamadı. Bilgisayarı yeniden başlatın; sürerse sistem yöneticinize başvurun."
+        }
+        Write-Host "==> Tamam. GTTS saatin yanındaki simgede çalışıyor. Tarayıcıda giriş sayfası açılırsa şirket e-postanız ve şifrenizle giriş yapın." -ForegroundColor Green
+    } catch {
+        # Ham PowerShell hata kaydı yerine kısa neden ve ne yapılacağı; çift tıklanan .cmd çıkış kodunu buradan alır.
+        $global:GTTS_KURULUM_HATASI = $true
+        Write-Host ""
+        Write-Host "GTTS kurulamadı: $($_.Exception.Message)" -ForegroundColor Red
+        Write-Host "Sorun sürerse bu pencerenin ekran görüntüsünü sistem yöneticinize gönderin." -ForegroundColor Yellow
     }
-
-    $servis = Get-Service GttsAgent -ErrorAction SilentlyContinue
-    if (-not $servis -or $servis.Status -ne "Running") {
-        Write-Host "GTTS servisi çalışmıyor; Hizmetler'de 'GTTS çalışma süresi ajanı'na bakın." -ForegroundColor Yellow
-        return
-    }
-    Write-Host "==> Tamam. GTTS saatin yanındaki tepside açılır; giriş isterse şirket e-postanız ve şifrenizle girin." -ForegroundColor Green
 }
