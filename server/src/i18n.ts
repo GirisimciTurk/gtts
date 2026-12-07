@@ -32,7 +32,7 @@ export const EN: Record<string, string> = {
   "CSR imzası geçersiz": "The CSR signature is invalid",
   "Yalnızca ECDSA P-256 anahtarları kabul edilir": "Only ECDSA P-256 keys are accepted",
   "Bu işlem için sistem yöneticisi rolü gerekli": "This action requires the system administrator role",
-  "Bu günün zaman damgalı mühürü yok": "There is no timestamped seal for this day",
+  "Bu günün zaman damgalı mührü yok": "There is no timestamped seal for this day",
 
   // Aylık puantaj onayı
   "Ay bitmeden puantaj onaylanamaz": "The timesheet cannot be approved before the month ends",
@@ -212,13 +212,16 @@ export const EN: Record<string, string> = {
   "Geçmiş bir saate toplantı planlanamaz": "A meeting cannot be planned in the past",
   "Toplantı en fazla {gun} gün sonrasına planlanır": "A meeting can be planned at most {gun} days ahead",
   "En az bir katılımcı seçin": "Select at least one participant",
-  "Katılımcılar aktif çalışanlar olmalı": "Participants must be active employees",
+  "Seçilenlerden biri artık aktif çalışan değil; listeyi yenileyip yeniden seç":
+    "One of the selected people is no longer an active employee; refresh the list and select again",
   "Bu toplantı kimliği başka bir kayıtta kullanılmış": "This meeting ID is already used by another record",
   "Karar bekleyen öneri bulunamadı": "No suggestion awaiting a decision was found",
 
   // Ekler
   "Ek bulunamadı": "Attachment not found",
   "Ek deposu yapılandırılmamış": "Attachment storage is not configured",
+  "Dosya yükleme şu an kullanılamıyor; sistem yöneticisine haber ver":
+    "File upload is not available right now; tell your system administrator",
   "Ekin bağlanacağı kayıt bulunamadı": "The record for the attachment was not found",
   "Bu kayda ek yükleme yetkin yok": "You are not allowed to attach files to this record",
   "Desteklenmeyen dosya türü (JPG, PNG, HEIC, PDF, DOCX, XLSX)": "Unsupported file type (JPG, PNG, HEIC, PDF, DOCX, XLSX)",

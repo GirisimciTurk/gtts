@@ -356,7 +356,7 @@ export const adminRoutes = (db: Db, auth: UserAuthOptions | null, health: AdminH
       },
       async (req, reply) => {
         const [m] = await queryRows<{ zaman_damgasi: Buffer | null }>(db, sql`SELECT zaman_damgasi FROM evidence_seals WHERE gun = ${req.params.gun}::date`);
-        if (!m?.zaman_damgasi) throw new HttpError(404, "Bu günün zaman damgalı mühürü yok");
+        if (!m?.zaman_damgasi) throw new HttpError(404, "Bu günün zaman damgalı mührü yok");
         return reply
           .header("content-type", "application/timestamp-reply")
           .header("content-disposition", `attachment; filename="gtts-muhur-${req.params.gun}.tsr"`)

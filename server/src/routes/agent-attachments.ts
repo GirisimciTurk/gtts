@@ -26,7 +26,8 @@ export const agentAttachmentRoutes = (db: Db, auth: AgentAuthOptions | null, dep
   async (app) => {
     app.addHook("preHandler", requireDevice(db, auth));
     app.addHook("preHandler", async () => {
-      if (!deps) throw new HttpError(503, "Ek deposu yapılandırılmamış");
+      // Çalışana yapılandırma ayrıntısı değil, ne yapacağı (panelde yöneticiye "Ek deposu yapılandırılmamış").
+      if (!deps) throw new HttpError(503, "Dosya yükleme şu an kullanılamıyor; sistem yöneticisine haber ver");
     });
 
     /** Akşam raporu için gün kaydını bulur ya da açar; diğer türlerde verilen kimlik. */

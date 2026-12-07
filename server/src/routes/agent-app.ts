@@ -425,7 +425,7 @@ export const agentAppRoutes = (db: Db, auth: AgentAuthOptions | null, webPanel: 
           db,
           sql`SELECT id FROM employees WHERE aktif AND id = ANY(${sql.param(katilimcilar)}::uuid[])`,
         );
-        if (aktif.length !== katilimcilar.length) throw new HttpError(400, "Katılımcılar aktif çalışanlar olmalı");
+        if (aktif.length !== katilimcilar.length) throw new HttpError(400, "Seçilenlerden biri artık aktif çalışan değil; listeyi yenileyip yeniden seç");
 
         const m = { id: randomUUID(), duzenleyen_id: me, baslik: req.body.baslik, baslangic, bitis };
         const ad = await adOf(db, me);
