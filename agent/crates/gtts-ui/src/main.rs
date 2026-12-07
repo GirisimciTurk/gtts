@@ -26,6 +26,7 @@ use tokio::sync::OnceCell;
 const WINDOWS: &[(&str, &str, f64, f64)] = &[
     ("durum", "GTTS", 720.0, 720.0),
     ("hakkinda", "GTTS hakkında", 520.0, 200.0),
+    ("hosgeldin", "GTTS'e hoş geldin", 600.0, 560.0),
     ("hesap", "GTTS — Hesabım", 560.0, 660.0),
     ("sorun", "GTTS — Sorun bildir", 480.0, 470.0),
     ("mola", "GTTS — Bilgisayardan uzaktaydın", 420.0, 430.0),

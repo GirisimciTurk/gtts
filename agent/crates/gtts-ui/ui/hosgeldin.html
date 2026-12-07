@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<title>GTTS'e hoş geldin</title>
+<link rel="stylesheet" href="ortak.css">
+<style>
+  .ust { display: flex; gap: 14px; align-items: center; margin-bottom: 6px; }
+  .ust img { width: 44px; height: 44px; border-radius: 10px; }
+  .ust h1 { margin: 0; }
+  .iki { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 14px 0; }
+  .kutu { border: 1px solid color-mix(in srgb, CanvasText 12%, transparent); border-radius: 10px; padding: 10px 12px; }
+  .kutu h2 { margin: 0 0 6px; font-size: 13px; }
+  .kutu ul { margin: 0; padding-left: 18px; font-size: 12px; line-height: 1.6; }
+  .evet h2 { color: #13b180; }
+  .hayir h2 { color: #dc2626; }
+  .nerede { margin: 0; padding-left: 18px; font-size: 12px; line-height: 1.7; }
+  .kisisel { padding: 8px 12px; border-radius: 8px; background: color-mix(in srgb, #2468e5 10%, Canvas); font-size: 12px; }
+  h2.bolum { font-size: 13px; margin: 14px 0 6px; }
+  @media (max-width: 480px) { .iki { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+  <div class="ust">
+    <img src="logo.jpg" alt="">
+    <div>
+      <h1>GTTS'e hoş geldin</h1>
+      <p class="alt">Bu bilgisayar kaydedildi; GTTS çalışma süreni kendiliğinden tutar.</p>
+    </div>
+  </div>
+
+  <p class="kisisel" id="kisisel" hidden>Bu bilgisayar kişisel cihaz olarak kaydedildi: kayıt yalnızca mesai saatlerinde ya da "Güne başla" dedikten sonra yapılır.</p>
+
+  <div class="iki">
+    <div class="kutu evet">
+      <h2>Kaydedilenler</h2>
+      <ul>
+        <li>Oturum açma ve kapama</li>
+        <li>Ekran kilidi ve uyku</li>
+        <li>Bilgisayar başında olup olmadığın (yalnızca var/yok)</li>
+        <li>Kendi yazdığın plan, rapor, toplantı ve izinler</li>
+      </ul>
+    </div>
+    <div class="kutu hayir">
+      <h2>Kaydedilmeyenler</h2>
+      <ul>
+        <li>Ekran görüntüsü</li>
+        <li>Bastığın tuşlar ve yazdıkların</li>
+        <li>Açtığın uygulamalar, pencereler ve siteler</li>
+        <li>Dosyaların</li>
+      </ul>
+    </div>
+  </div>
+
+  <h2 class="bolum">Nerede ne var</h2>
+  <ul class="nerede">
+    <li><strong>Saatin yanındaki GTTS simgesi</strong>: tıklayınca "Bugünüm" penceresi açılır.</li>
+    <li><strong>Pencerenin sağ kenarı</strong>: toplantı, sabah planı, akşam raporu, saha bildirimi, izin talebi ve web hesabın.</li>
+    <li><strong>Üstteki kayıt durumu</strong>: tıklayınca durum kontrolü açılır; bir sorun varsa ne yapacağını söyler.</li>
+    <li><strong>Geçmiş sekmesi</strong>: günlerin ve aylık puantajın; ay sonunda puantajını onaylarsın ya da itiraz edersin.</li>
+  </ul>
+
+  <div class="eylemler">
+    <div class="hata" role="alert"></div>
+    <div class="dugmeler">
+      <button type="button" id="tamam">Tamam</button>
+      <button type="button" class="ana" id="ac">Bugünümü aç</button>
+    </div>
+  </div>
+  <script type="module">
+    import { pencereVerisi, kapat, sonuc, escIslemi } from "./ortak.js";
+
+    // Pencere verisi (tepsi verir): { sahiplik }. Bilgisayar kaydından sonra bir kez açılır.
+    const veri = (await pencereVerisi()) ?? {};
+    document.getElementById("kisisel").hidden = veri.sahiplik !== "KISISEL";
+    document.getElementById("tamam").addEventListener("click", kapat);
+    document.getElementById("ac").addEventListener("click", () => sonuc({ ac: "bugun" }));
+    escIslemi(kapat);
+    document.getElementById("ac").focus();
+  </script>
+</body>
+</html>

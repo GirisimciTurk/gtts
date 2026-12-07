@@ -344,6 +344,22 @@ fn relogin_notice(browser_opened_today: bool, first_code: bool, since_notice: Op
     }
 }
 
+/// Karşılama penceresi (ne kaydedilir, ne kaydedilmez, nerede ne var) bu işletim sistemi hesabında bir kez
+/// açılır: bilgisayar kaydından ve giriş yapıldıktan sonra. Klasör yoksa açılmaz (her açılışta tekrar etmesin).
+fn welcome_once(sahiplik: &str, tx: &mpsc::UnboundedSender<TrayCommand>) {
+    let Some(f) = user_dir().map(|d| d.join("hosgeldin-gosterildi")) else { return };
+    if f.exists() || std::fs::write(&f, chrono::Utc::now().to_rfc3339()).is_err() {
+        return;
+    }
+    let (data, tx) = (serde_json::json!({ "sahiplik": sahiplik }), tx.clone());
+    tokio::spawn(async move {
+        let Some((_, Some(sonuc))) = window::run("hosgeldin", Some(data), Opener::Auto).await else { return };
+        if sonuc["ac"] == "bugun" {
+            let _ = tx.send(TrayCommand::Panel(None));
+        }
+    });
+}
+
 /// Giriş sayfasının tarayıcıda kendiliğinden açıldığı son gün (tepsi yeniden başlasa da günde bir kez).
 fn relogin_day_file() -> Option<PathBuf> {
     user_dir().map(|d| d.join("giris-sayfasi-acildi"))
@@ -405,8 +421,10 @@ async fn watch_status(
     threshold: watch::Sender<u32>,
     tray: Option<tray::Tray>,
     pace: poll::Pace,
+    cmd: mpsc::UnboundedSender<TrayCommand>,
 ) {
     let mut status = client.status.clone();
+    let mut welcomed = false;
     let mut down_since = Some(Instant::now());
     let mut warned = false;
     let mut relogin = Relogin { kod: None, last_notice: None };
@@ -436,6 +454,9 @@ async fn watch_status(
                         tray::notify(tray.as_ref(), tr("GTTS bu hesapta açıldı"), tr("Kayıtların artık bu hesapta da tutuluyor."), None).await;
                     }
                     relogin.on_status(s.giris.as_ref(), tray.as_ref()).await;
+                    if s.giris.is_none() && !std::mem::replace(&mut welcomed, true) {
+                        welcome_once(&s.sahiplik, &cmd);
+                    }
                 }
             }
             None => {
@@ -662,7 +683,7 @@ async fn main() {
     let (active_tx, active_rx) = watch::channel(true);
     let pace = poll::Pace::new(active_rx, client.status.clone());
     let (threshold_tx, threshold_rx) = watch::channel(DEFAULT_IDLE_THRESHOLD_SN);
-    tokio::spawn(watch_status(client.clone(), view.clone(), threshold_tx, tray.clone(), pace.clone()));
+    tokio::spawn(watch_status(client.clone(), view.clone(), threshold_tx, tray.clone(), pace.clone(), cmd_tx.clone()));
     let (idle_tx, mut idle_rx) = mpsc::unbounded_channel();
     idle::spawn(threshold_rx, idle_tx);
     let (idle_client, idle_pace) = (client.clone(), pace.clone());
