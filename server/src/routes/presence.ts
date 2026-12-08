@@ -61,7 +61,7 @@ export const presenceRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPlu
       },
       async (req) => {
         const user = req.authUser!;
-        return withViewer(db, { employeeId: user.employeeId, ik: user.roller.has("IK") }, (vdb) => live(vdb, user, req.query.ofis ?? null));
+        return withViewer(db, { employeeId: user.employeeId, ik: user.roller.has("IK") }, (vdb) => live(vdb, db, user, req.query.ofis ?? null));
       },
     );
   };
@@ -69,8 +69,11 @@ export const presenceRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPlu
 /**
  * Görünür kişilerin canlı durumu; `db` izleyen bağlamındadır (RLS ham olayları da sınırlar).
  * İzin ve saha, türü ve notu gizleyen görünümlerden okunur (izin_gorunumu, saha_gorunumu).
+ * Onaylı mesai düzeltmesinin gelişi hesaplanan gelişin yerine geçer (gün hesabıyla aynı, src/compute/day.ts).
+ * Düzeltmeyi RLS İK'ya göstermez; burada yalnızca görünür kişilerin geliş saati okunduğu için `app` (uygulama
+ * bağlamı) kullanılır.
  */
-async function live(db: Db, user: AuthUser, ofis: number | null) {
+async function live(db: Db, app: Db, user: AuthUser, ofis: number | null) {
   const now = new Date();
   const ids = await presenceVisibleEmployees(db, user, businessDayOf(now, user.saatDilimi));
 
@@ -94,7 +97,8 @@ async function live(db: Db, user: AuthUser, ofis: number | null) {
       ...people.map((p) => businessDayWindow(businessDayOf(now, p.saat_dilimi), p.saat_dilimi).baslangic.getTime() - BOUNDARY_REACH_MS),
     ) - HEARTBEAT_GAP_MS,
   );
-  const [events, izinli, sahada, toplantida] = await Promise.all([
+  const gunOf = (p: Person) => businessDayOf(now, p.saat_dilimi);
+  const [events, izinli, sahada, toplantida, duzeltmeler] = await Promise.all([
     queryRows<RawEvent & { employee_id: string; tip: AgentEventType }>(db, sql`
       SELECT employee_id, device_id AS "deviceId", tip, cihaz_zamani AS zaman, office_id AS "officeId"
       FROM agent_events
@@ -110,7 +114,15 @@ async function live(db: Db, user: AuthUser, ofis: number | null) {
     queryRows<{ employee_id: string }>(db, sql`
       SELECT DISTINCT employee_id FROM calendar_events
       WHERE employee_id = ANY(${pids}::uuid[]) AND baslangic <= ${n} AND ${meetingEnd} > ${n}`),
+    // Bugünün onaylı mesai düzeltmesi: en son karar geçerlidir (computeEmployeeDay ile aynı).
+    queryRows<{ employee_id: string; is_gunu: string; gelis: string | null }>(app, sql`
+      SELECT DISTINCT ON (employee_id, is_gunu) employee_id, is_gunu::text AS is_gunu, yeni_deger->>'gelis' AS gelis
+      FROM corrections
+      WHERE employee_id = ANY(${pids}::uuid[]) AND is_gunu = ANY(${sql.param([...new Set(people.map(gunOf))])}::date[])
+        AND tur = 'MESAI' AND durum = 'ONAYLANDI'
+      ORDER BY employee_id, is_gunu, karar_zamani DESC`),
   ]);
+  const duzeltilen = new Map(duzeltmeler.map((d) => [`${d.employee_id}|${d.is_gunu}`, d.gelis]));
 
   const set = (r: { employee_id: string }[]) => new Set(r.map((x) => x.employee_id));
   const izin = set(izinli);
@@ -128,7 +140,10 @@ async function live(db: Db, user: AuthUser, ofis: number | null) {
     kisiler: people.map((p) => {
       const runs = allRuns(byEmployee.get(p.id) ?? [], now);
       // Gece 05:00'i az aşan çalışma bugünün gelişi sayılmaz (bkz. dayBoundary).
-      const day = workDay(runs, effectiveWindow(runs, businessDayWindow(businessDayOf(now, p.saat_dilimi), p.saat_dilimi)));
+      const day = workDay(runs, effectiveWindow(runs, businessDayWindow(gunOf(p), p.saat_dilimi)));
+      const fix = duzeltilen.get(`${p.id}|${gunOf(p)}`);
+      // Henüz gelmemiş bir saate düzeltilmişse (ileri saat) hesaplanan geliş kalır.
+      const gelis = fix && new Date(fix) <= now ? new Date(fix) : (day?.gelis ?? null);
       return {
         employee_id: p.id,
         crm_personel_id: p.crm_personel_id,
@@ -138,7 +153,7 @@ async function live(db: Db, user: AuthUser, ofis: number | null) {
           sahada: saha.has(p.id),
           toplantida: toplanti.has(p.id),
         }),
-        gelis: day?.gelis.toISOString() ?? null,
+        gelis: gelis?.toISOString() ?? null,
       };
     }),
   };

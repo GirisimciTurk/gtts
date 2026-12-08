@@ -402,6 +402,31 @@ describe.skipIf(!url)("günlük hesaplama, Benim günüm, Canlı durum", () => {
       expect(Object.keys(await durumlar("CRM-3", { roller: ["YONETICI"] }))).toEqual(["CRM-3"]);
     });
 
+    it("onaylı mesai düzeltmesi gelişin yerine geçer; yöneticiye ve İK'ya aynı görünür", async () => {
+      const gelis = async (sub: string, extra: Record<string, unknown> = {}) =>
+        ((await get("/presence/live", sub, extra)).json().kisiler as { crm_personel_id: string; gelis: string | null }[]).find(
+          (k) => k.crm_personel_id === "CRM-1",
+        )!.gelis;
+      const hesaplanan = await gelis("CRM-M");
+      expect(new Date(hesaplanan!).getTime()).toBeCloseTo(Date.parse(ago(20)), -4);
+      const gun = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Istanbul" }).format(new Date(Date.now() - 5 * 3_600_000));
+      const duzeltme = (yeni: string, karar: string) =>
+        pool.query(
+          `INSERT INTO corrections (id, employee_id, is_gunu, talep_eden, onaylayan, eski_deger, yeni_deger, gerekce, durum, karar_zamani, tur)
+           VALUES ($1, $2, $3, $2, $4, '{}', $5, 'Kart okuyucu', 'ONAYLANDI', $6, 'MESAI')`,
+          [randomUUID(), id.e1, gun, id.mudur, JSON.stringify({ tur: "MESAI", gelis: yeni, cikis: null }), karar],
+        );
+      // En son karar geçerlidir.
+      const yeni = ago(45);
+      await duzeltme(ago(50), ago(5));
+      await duzeltme(yeni, ago(2));
+      expect(await gelis("CRM-M")).toBe(yeni);
+      expect(await gelis("CRM-IK", { roller: ["IK"] })).toBe(await gelis("CRM-M"));
+      expect(await gelis("CRM-1")).toBe(await gelis("CRM-M"));
+      await pool.query(`DELETE FROM corrections WHERE employee_id = $1`, [id.e1]);
+      expect(await gelis("CRM-M")).toBe(hesaplanan);
+    });
+
     it("ofis filtresi uygulanır", async () => {
       expect(Object.keys(await durumlar("CRM-M", {}, "?ofis=2"))).toEqual(["CRM-3"]);
     });
