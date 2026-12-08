@@ -1,6 +1,7 @@
 import {
   Activity,
   Award,
+  Banknote,
   Bell,
   BriefcaseBusiness,
   Bug,
@@ -32,6 +33,7 @@ import {
   TriangleAlert,
   Trophy,
   UserCog,
+  Wallet,
   X,
 } from "lucide-react";
 import { Fragment, useEffect, useState, type FormEvent, type ReactNode } from "react";
@@ -43,6 +45,7 @@ import { hashParcalari, rozetDinle } from "./nav";
 import { PermissionsPage, PersonnelPage, TasksPage, UnitsPage } from "./pages/manage";
 import { BeyanPage, PazarPage } from "./pages/is";
 import { BasariPage, OdullerPage } from "./pages/basari";
+import { HakedisimPage, HakedisPage } from "./pages/hakedis";
 import { Avatar, Button, cx, Notice, Skeleton } from "./components/ui";
 import { DevicesPage, HealthPage, OfficesPage } from "./pages/admin";
 import { FeedbackDrawer, IssueReportsPage } from "./pages/feedback";
@@ -80,6 +83,7 @@ const ROUTES: Route[] = [
   { id: "hesap", ad: "Hesabım", icon: <CircleUserRound size={16} />, grup: "Ben", render: (me, _y, reloadMe) => <AccountPage sifreGecici={me.sifre_gecici} onPasswordChanged={reloadMe} /> },
   { id: "beyan", ad: "İş beyanım", icon: <FileClock size={16} />, grup: "Ben", goster: serbestMi, render: () => <BeyanPage /> },
   { id: "basari", ad: "Başarı Puanı", icon: <Sparkles size={16} />, grup: "Ben", render: () => <BasariPage /> },
+  { id: "hakedisim", ad: "Hakedişim", icon: <Wallet size={16} />, grup: "Ben", render: () => <HakedisimPage /> },
   { id: "erisim", ad: "Verimi kim gördü", icon: <Eye size={16} />, grup: "Ben", render: () => <AccessLogPage /> },
   { id: "takdir", ad: "Kupa ve alkış", icon: <Trophy size={16} />, grup: "Topluluk", render: (_m, y) => <TakdirPage yetki={y} /> },
   { id: "soru-sor", ad: "Soru Sor", icon: <MessageCircleQuestion size={16} />, grup: "Topluluk", render: (_m, y) => <SoruPage yetki={y} /> },
@@ -109,6 +113,14 @@ const ROUTES: Route[] = [
     grup: "Yönetim",
     goster: (y) => can(y, "IK") || can(y, "MUHASEBE"),
     render: () => <PayrollPage />,
+  },
+  {
+    id: "hakedis",
+    ad: "Hakediş",
+    icon: <Banknote size={16} />,
+    grup: "Yönetim",
+    goster: (y) => can(y, "IK") || can(y, "MUHASEBE"),
+    render: (_m, y) => <HakedisPage yetki={y} />,
   },
   {
     id: "basari-odulleri",

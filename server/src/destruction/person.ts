@@ -96,6 +96,10 @@ export const PERSON_PLAN: Step[] = [
     sil: (p) => sql`UPDATE questions SET soran_id = NULL, anonim = (tur = 'SORU') WHERE soran_id = ${p}`,
     kolonlar: ["questions.soran_id"],
   },
+  // Hakediş: kalemleri, hakedişleri ve ödeme profili silinir (kişi yasal saklama süresi dolmadan imha edilmez).
+  mine("payout_lines"),
+  mine("payouts"),
+  mine("payment_profiles"),
   // Başarı Puanı kalemleri ve ödülleri kişinindir, silinir (onur listesinden de çıkar).
   mine("achievement_entries"),
   mine("achievement_awards"),
@@ -177,6 +181,9 @@ export const KEPT: Record<string, string> = {
   "question_answers.gizleyen": "başkasının yanıtını gizlemesi (İK): soru-cevap kaydı",
   "work_declarations.karar_veren_id": "başkasının iş beyanına verdiği karar: o kişinin hakediş kaydı",
   "bounties.yayimlayan_id": "yayımladığı açık görev ilanı: şirket kaydı, üstlenenin hakedişi",
+  "payment_profiles.guncelleyen": "başkasının ödeme profilini güncelleyen muhasebeci: o kişinin kaydı",
+  "payment_profiles.vergi_kaydi_dogrulayan": "başkasının vergi kaydını doğrulayan muhasebeci: o kişinin ödeme kaydı",
+  "payout_runs.kesinlestiren_id": "ayın hakedişini kesinleştiren muhasebeci: şirketin ödeme kaydı",
   "error_resolutions.cozen": "hatayı çözüldü işaretlemesi: sistem kaydı",
 };
 

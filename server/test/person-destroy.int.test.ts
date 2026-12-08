@@ -126,6 +126,18 @@ describe.skipIf(!url)("kişi bazında imha", () => {
     // Başarı Puanı: kalemleri ve ödülü silinir.
     await q(`INSERT INTO achievement_entries (employee_id, gun, tur, miktar, bp, kaynak_id) VALUES ($1, '2020-10-03', 'BEYAN', 120, 4, $2)`, [giden, beyanGiden]);
     await q(`INSERT INTO achievement_awards (tur, donem, employee_id, bp, katki, tutar, calisma_turu) VALUES ('GUNUN_YILDIZI', '2020-10-03', $1, 4, 4, 25, 'TAM_ZAMANLI')`, [giden]);
+    // Hakediş: profili, hakedişi ve kalemi silinir; ayın kaydı (kesinleştiren müdür) kalır.
+    await q(`INSERT INTO payment_profiles (employee_id, ulke, para_birimi, guncelleyen) VALUES ($1, 'TR', 'TRY', $2)`, [giden, mudur]);
+    await q(`INSERT INTO payout_runs (ay, kur_eur, kur_try, kesinlestiren_id) VALUES ('2020-10-01', 0.85, 8, $1)`, [mudur]);
+    const hakedis = (await q(
+      `INSERT INTO payouts (ay, employee_id, calisma_turu, odeme_turu, para_birimi, toplam, durum) VALUES ('2020-10-01', $1, 'TAM_ZAMANLI', 'PERFORMANS_PRIMI', 'TRY', 200, 'BORDRO') RETURNING id`,
+      [giden],
+    )).rows[0].id as string;
+    await q(
+      `INSERT INTO payout_lines (payout_id, employee_id, kalem, kaynak_id, gun, miktar, birim_tutar, tutar, para_birimi, odeme_tutari, bekletildi)
+       VALUES ($1, $2, 'BASARI_ODULU', gen_random_uuid(), '2020-10-03', 1, 25, 25, 'USD', 200, false)`,
+      [hakedis, giden],
+    );
     await q(`INSERT INTO employee_preferences (employee_id, dil, bolge, saat_sistemi, para_birimi, hafta_baslangici) VALUES ($1, 'tr', 'tr-TR', 24, 'TRY', 1)`, [giden]);
     // Ekler: dosyası depoda, kilidi ayrılış + 6 yıl.
     for (const [id, sahip, yukleyen] of [[ekGiden, giden, giden], [ekMudur, mudur, giden]] as const) {
@@ -200,7 +212,7 @@ describe.skipIf(!url)("kişi bazında imha", () => {
     expect(k.silinen).toMatchObject({
       agent_events: 1, agent_event_ids: 1, devices: 1, daily_summaries: 1, time_entries: 1, daily_plans: 1, daily_plan_items: 1,
       tasks: 1, leave_requests: 1, access_log: 1, audit_log: 3, notifications: 1, employee_preferences: 1, unit_memberships: 1, attachments: 1,
-      work_declarations: 1, bounties: 1, achievement_entries: 1, achievement_awards: 1,
+      work_declarations: 1, bounties: 1, achievement_entries: 1, achievement_awards: 1, payment_profiles: 1, payouts: 1, payout_lines: 1,
     });
     expect(kaldirilan_bolumler).toContain("agent_events_2020_10");
 
@@ -226,6 +238,9 @@ describe.skipIf(!url)("kişi bazında imha", () => {
     expect(await count(`work_declarations WHERE id = $1`, [beyanGiden])).toBe(0);
     expect(await count(`achievement_entries WHERE employee_id = $1`, [giden])).toBe(0);
     expect(await count(`achievement_awards WHERE employee_id = $1`, [giden])).toBe(0);
+    expect(await count(`payouts WHERE employee_id = $1`, [giden])).toBe(0);
+    expect(await count(`payment_profiles WHERE employee_id = $1`, [giden])).toBe(0);
+    expect(await count(`payout_runs WHERE ay = '2020-10-01'`)).toBe(1);
     expect(await count(`audit_log WHERE hedef = $1`, [`work_declaration:${beyanGiden}`])).toBe(0);
     expect((await q(`SELECT alan_id, task_id, yayimlayan_id FROM bounties WHERE id = $1`, [ilan])).rows).toEqual([
       { alan_id: null, task_id: ilanKarti, yayimlayan_id: mudur },

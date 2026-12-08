@@ -28,3 +28,4 @@ export * from "./recognitions.js";
 export * from "./questions.js";
 export * from "./work.js";
 export * from "./achievements.js";
+export * from "./payouts.js";

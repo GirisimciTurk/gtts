@@ -343,6 +343,18 @@ export const EN: Record<string, string> = {
   "Bu kartın bu haftaki beyanı onaylandı; değişmez": "This card's declaration for this week is approved and cannot change",
   "Beyan bulunamadı": "Declaration not found",
   "Başarı ödüllerinin listesini yalnızca İK ve muhasebe görür": "Only HR and accounting can see the list of achievement awards",
+  "Hakedişi ve ödeme profillerini yalnızca muhasebe yönetir": "Only accounting manages earnings and payment profiles",
+  "Hakedişleri yalnızca muhasebe ve İK görür": "Only accounting and HR can see earnings",
+  "Kendi ödeme profilini düzenleyemezsin": "You cannot edit your own payment profile",
+  "Saatlik ücret ve belge türü serbest uzman içindir; tam zamanlının ödemesi bordrodan":
+    "Hourly rate and document type are for freelancers; full-time pay goes through payroll",
+  "Belge türü ülkeye uygun değil": "The document type does not match the country",
+  "Ay bitmeden hakediş kesinleşmez": "Earnings cannot be finalized before the month ends",
+  "Bu ay ya da sonraki bir ay kesinleşti; hakediş aylar sırasıyla kesinleşir":
+    "This month or a later one is already finalized; earnings are finalized month by month",
+  "Başarı Puanı ayı henüz kesinleşmedi; ayın son günü herkes için kapanınca kesinleşir":
+    "The achievement points month is not final yet; it is finalized once the last day has closed for everyone",
+  "Bu ayın hakedişi kesinleşmedi": "Earnings for this month are not finalized",
   "Onaylanan beyan silinmez": "An approved declaration cannot be deleted",
   "Gelecek hafta gönderilmez": "A future week cannot be submitted",
   "Gönderilecek taslak beyan yok": "There are no draft declarations to submit",
