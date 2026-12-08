@@ -7,6 +7,9 @@ COPY package.json pnpm-workspace.yaml pnpm-lock.yaml tsconfig.base.json ./
 COPY packages/api/package.json packages/api/
 COPY tools/deneme-panel/package.json tools/deneme-panel/
 RUN pnpm install --frozen-lockfile --filter @gtts/deneme-panel...
+# Panel @gtts/api'den sabitler (değer) alır: paket derlenmeden Vite onu çözemez (yalnızca tip içe aktarımı silinir).
+COPY packages/api packages/api
+RUN pnpm --filter @gtts/api build
 COPY tools/deneme-panel tools/deneme-panel
 RUN pnpm --filter @gtts/deneme-panel build
 

@@ -87,6 +87,8 @@ jobs:
       - uses: actions/checkout@v7
       - run: docker build -q -f deploy/server.Dockerfile -t gtts-server:ci .
       - run: docker run --rm --entrypoint pg_dump gtts-server:ci --version | grep -q ' 16\.'
+      # Deneme CRM'i ve panel: panelin derlenmesi yerelde var olan packages/api/dist'e yaslanabiliyordu (8 Aralık 2026).
+      - run: docker build -q -f deploy/deneme-crm.Dockerfile -t gtts-deneme-crm:ci .
 
   # Ek deposu (RustFS: nesne kilidi, uygulama ve imha hesaplarının politikaları), gerçek ClamAV ve
   # özet e-postası için SMTP (Mailpit).

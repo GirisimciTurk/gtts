@@ -37,7 +37,10 @@ uzak() { $ssh_cmd "$sunucu" "$@"; }
 # Hata verirse 1 döner (çağıran geri döner; set -e burada kesmez, çünkü kur bir if içinde çağrılır).
 kur() {
     c="$1"
-    git archive "$c" | uzak "tar -x -C $kok && echo $c > $kok/SURUM" || return 1
+    # Kod klasörleri açılmadan önce silinir: üstüne açılırsa başka sürümün eklediği dosyalar kalır (geri dönüşte
+    # yeni sürümün dosyaları eski kodla derlenmeye çalışılır). deploy/ kalır: .env, secrets/, depo/ git'te değildir.
+    klasorler="$(git ls-tree "$c" | awk '$2 == "tree" && $4 != "deploy" { printf "%s ", $4 }')"
+    git archive "$c" | uzak "cd $kok && rm -rf $klasorler && tar -x -C $kok && echo $c > $kok/SURUM" || return 1
     uzak "cd $kok/deploy && { grep -q '^GTTS_SURUM=' .env && sed -i 's/^GTTS_SURUM=.*/GTTS_SURUM=$c/' .env || printf '\nGTTS_SURUM=$c\n' >> .env; } \
         && docker compose build -q && docker compose up -d \
         && { docker compose exec -T caddy cat /etc/caddy/Caddyfile | cmp -s - Caddyfile || docker compose restart caddy; }"
