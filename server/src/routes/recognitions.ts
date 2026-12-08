@@ -13,6 +13,7 @@ import {
   KISI_BASI_HAFTALIK,
   KUPA_PUANI,
   KUPALAR,
+  SISTEM_KUPALARI,
   RecognitionCreate,
   RecognitionHide,
   RecognitionParams,
@@ -41,6 +42,7 @@ const KUPA_ADI: Record<Kupa, { tr: string; en: string }> = {
   BILGELIK: { tr: "Bilgelik Kupası", en: "Wisdom Cup" },
   MERAK: { tr: "Merak Puanı", en: "Curiosity Points" },
   SINERJI: { tr: "Sinerji Kupası", en: "Synergy Cup" },
+  ACIK_GOREV: { tr: "Açık Görev Kupası", en: "Open Task Cup" },
 };
 
 type Row = {
@@ -115,7 +117,7 @@ async function notifyReceiver(db: Db, w: Exec, id: string, alan: string, kupa: K
 export async function awardSystemKupa(
   db: Db,
   w: Exec,
-  k: { alan_id: string; kupa: "BILGELIK" | "MERAK" | "SINERJI"; mesaj: string; kaynak: string },
+  k: { alan_id: string; kupa: (typeof SISTEM_KUPALARI)[number]; mesaj: string; kaynak: string },
 ): Promise<string | null> {
   const id = randomUUID();
   const res = await w.execute(sql`

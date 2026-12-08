@@ -88,7 +88,7 @@ function isoWeek(d: Date): string {
 }
 
 /** Çalışanın en yakın yöneticisi ve o yöneticinin etkin vekilleri (aktif olanlar). */
-async function managersOf(db: Db, employeeId: string, tarih: string, now: Date): Promise<string[]> {
+export async function managersOf(db: Db, employeeId: string, tarih: string, now: Date): Promise<string[]> {
   const rows = await queryRows<{ id: string }>(
     db,
     sql`WITH RECURSIVE zincir AS (

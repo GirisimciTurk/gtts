@@ -5,6 +5,7 @@
 import type {
   Correction as CorrectionSchema,
   CorrectionsResponse,
+  DeclarationsResponse,
   FieldDaysListResponse,
   LeaveBalanceResponse,
   LeaveRequest as LeaveRequestSchema,
@@ -21,13 +22,15 @@ import { api, download, send, useApi } from "../api";
 import { Feedback, useAction } from "../components/action";
 import { Async, Badge, Button, Card, Drawer, Empty, Field, Input, Notice, PageHeader, RefreshButton, Select, Stat, Table, Td, tiklanirSatir } from "../components/ui";
 import { bugun, GUN_DURUMU, KATEGORILER, saat, sure, tarihKisa, yerelAn, yerelSaat, yerelTarih, zamanDamgasi } from "../format";
-import { yonetirYaDaIk, type Yetkim } from "../manage";
+import { canAny, yonetirYaDaIk, type Yetkim } from "../manage";
+import { saatMetni, SpRozeti } from "./is";
 import { rozetleriYenile } from "../nav";
 
 type Payroll = z.infer<typeof PayrollResponse>;
 type PayrollPerson = Payroll["kisiler"][number];
 type Offices = z.infer<typeof ManagedOfficesResponse>;
 type Overtime = z.infer<typeof OvertimeListResponse>;
+type Declarations = z.infer<typeof DeclarationsResponse>;
 type OvertimeWeek = Overtime["haftalar"][number];
 type LeaveTypes = z.infer<typeof LeaveTypesAdminResponse>;
 type LeaveRequests = z.infer<typeof LeaveRequestsResponse>;
@@ -466,17 +469,19 @@ function eskiOzeti(c: Correction): string {
     .join(", ");
 }
 
-export const showApprovals = (y: Yetkim): boolean => yonetirYaDaIk(y);
+/** Yöneticiler ve İK; Açık Görev ilanı yayımlayabilenler (GOREV_ATA) de teslim beyanlarına karar verir. */
+export const showApprovals = (y: Yetkim): boolean => yonetirYaDaIk(y) || canAny(y, "GOREV_ATA");
 
 /** Karar vermen beklenen talep sayısı (menüdeki rozet). */
 export async function onayBekleyen(): Promise<number> {
-  const [i, d, s, f] = await Promise.all([
+  const [i, d, s, f, b] = await Promise.all([
     api<LeaveRequests>("leave-requests?bekleyen=true"),
     api<Corrections>("corrections?bekleyen=true"),
     api<FieldDays>("field-days?bekleyen=true"),
     api<Overtime>("overtime?bekleyen=true"),
+    api<Declarations>("declarations"),
   ]);
-  return [i.izinler, d.duzeltmeler, s.saha_gunleri, f.haftalar].reduce((n, l) => n + l.filter((x) => x.karar_verebilir).length, 0);
+  return [i.izinler, d.duzeltmeler, s.saha_gunleri, f.haftalar, b.beyanlar].reduce((n, l) => n + l.filter((x) => x.karar_verebilir).length, 0);
 }
 
 export function ApprovalsPage() {
@@ -484,19 +489,28 @@ export function ApprovalsPage() {
   const duzeltmeler = useApi<Corrections>("corrections?bekleyen=true");
   const saha = useApi<FieldDays>("field-days?bekleyen=true");
   const fazla = useApi<Overtime>("overtime?bekleyen=true");
+  const beyanlar = useApi<Declarations>("declarations");
   const yenile = () => {
     izinler.reload();
     duzeltmeler.reload();
     saha.reload();
     fazla.reload();
+    beyanlar.reload();
     rozetleriYenile();
   };
   const toplam =
-    (izinler.data?.izinler.length ?? 0) + (duzeltmeler.data?.duzeltmeler.length ?? 0) + (saha.data?.saha_gunleri.length ?? 0) + (fazla.data?.haftalar.length ?? 0);
-  const yukleniyor = izinler.loading || duzeltmeler.loading || saha.loading || fazla.loading;
+    (izinler.data?.izinler.length ?? 0) +
+    (duzeltmeler.data?.duzeltmeler.length ?? 0) +
+    (saha.data?.saha_gunleri.length ?? 0) +
+    (fazla.data?.haftalar.length ?? 0) +
+    (beyanlar.data?.beyanlar.length ?? 0);
+  const yukleniyor = izinler.loading || duzeltmeler.loading || saha.loading || fazla.loading || beyanlar.loading;
   return (
     <>
-      <PageHeader title="Onay kuyruğu" description="Karar vermen beklenen izin talepleri, zaman düzeltmeleri, saha bildirimleri ve haftalık fazla çalışma. Ret için gerekçe yazılır; çalışana bildirim gider.">
+      <PageHeader
+        title="Onay kuyruğu"
+        description="Karar vermen beklenen izin talepleri, zaman düzeltmeleri, saha bildirimleri, haftalık fazla çalışma ve serbest uzmanların iş beyanları. Ret için gerekçe yazılır; çalışana bildirim gider."
+      >
         <RefreshButton onClick={yenile} loading={yukleniyor} />
       </PageHeader>
       {!yukleniyor && toplam === 0 && (
@@ -593,8 +607,63 @@ export function ApprovalsPage() {
             )
           }
         </Async>
+        <Async state={beyanlar}>{(d) => d.beyanlar.length > 0 && <BeyanKuyrugu beyanlar={d.beyanlar} onDone={yenile} />}</Async>
       </div>
     </>
+  );
+}
+
+/** Serbest uzmanların gönderdiği haftalar: kişi ve hafta başına bir kart; haftanın tamamı birden onaylanır. */
+function BeyanKuyrugu({ beyanlar, onDone }: { beyanlar: Declarations["beyanlar"]; onDone: () => void }) {
+  const gruplar = new Map<string, Declarations["beyanlar"]>();
+  for (const b of beyanlar) {
+    const k = `${b.calisan.employee_id}:${b.hafta}`;
+    gruplar.set(k, [...(gruplar.get(k) ?? []), b]);
+  }
+  return (
+    <>
+      {[...gruplar].map(([k, l]) => (
+        <BeyanHaftasi key={k} beyanlar={l} onDone={onDone} />
+      ))}
+    </>
+  );
+}
+
+function BeyanHaftasi({ beyanlar, onDone }: { beyanlar: Declarations["beyanlar"]; onDone: () => void }) {
+  const a = useAction();
+  const ilk = beyanlar[0]!;
+  const dakika = beyanlar.reduce((n, b) => n + b.dakika, 0);
+  return (
+    <Card
+      title={`İş beyanı: ${ilk.calisan.ad_soyad ?? "—"}${ilk.calisan.sehir ? ` · ${ilk.calisan.sehir}` : ""} · ${tarihKisa(ilk.hafta)} haftası`}
+      action={
+        <Button
+          variant="primary"
+          disabled={a.busy}
+          onClick={() => void a.run(() => send("POST", "declarations/approve", { ids: beyanlar.map((b) => b.id) })).then((ok) => ok && onDone())}
+        >
+          <Check size={14} /> Haftayı onayla ({beyanlar.length} kart, {saatMetni(dakika)})
+        </Button>
+      }
+    >
+      <Table stack head={["Kart", "Süre", "Teslim", "Not", ""]}>
+        {beyanlar.map((b) => (
+          <tr key={b.id}>
+            <Td className="font-medium">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {b.gorev.baslik} <SpRozeti sp={b.gorev.story_point} />
+                {b.gorev.acik_gorev_id && <Badge tone="warning">Açık görev</Badge>}
+              </div>
+            </Td>
+            <Td label="Süre" className="tabular whitespace-nowrap">{b.dakika ? saatMetni(b.dakika) : "—"}</Td>
+            <Td label="Teslim">{b.teslim ? <Badge tone="good">Teslim · IP devri {b.ip_devri_surum}</Badge> : "—"}</Td>
+            <Td label="Not" className="max-w-56 text-ink-2 max-sm:max-w-none">{b.not_metni || "—"}</Td>
+            <Td className="text-right">{b.karar_verebilir && <Decide path={`declarations/${b.id}/decision`} onDone={onDone} />}</Td>
+          </tr>
+        ))}
+      </Table>
+      {a.error && <div className="mt-2 text-xs text-critical-ink">{a.error}</div>}
+    </Card>
   );
 }
 

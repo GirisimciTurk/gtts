@@ -643,6 +643,10 @@ function hedefEkran(b: Notification, yetki: Yetkim): { ekran: string; params?: R
       return { ekran: "takdir" };
     case "soru-sor":
       return { ekran: "soru-sor", params: typeof l.soru_id === "string" ? { soru: l.soru_id } : {} };
+    case "beyan":
+      return { ekran: "beyan", params: typeof l.hafta === "string" ? { hafta: l.hafta } : {} };
+    case "pazar":
+      return { ekran: "pazar" };
     case "hesap":
       return { ekran: "hesap" };
     case "tatil-takvimi":
@@ -679,7 +683,7 @@ export function NotificationsPage({ yetki }: { yetki: Yetkim }) {
 
   return (
     <>
-      <PageHeader title="Bildirimler" description="İstisnalar, toplantılar, görevler, kupalar, sorularına gelen yanıtlar, hesap ve tatil takvimi bildirimleri (90 gün tutulur). Bildirime tıklayınca okundu sayılır ve ilgili ekran açılır.">
+      <PageHeader title="Bildirimler" description="İstisnalar, toplantılar, görevler, kupalar, sorularına gelen yanıtlar, iş beyanları, açık görevler, hesap ve tatil takvimi bildirimleri (90 gün tutulur). Bildirime tıklayınca okundu sayılır ve ilgili ekran açılır.">
         <Button disabled={sayi === 0 || a.busy} onClick={() => void a.run(() => isaretle({ hepsi: true }))}>
           <CheckCheck size={15} /> Tümünü okundu say
         </Button>

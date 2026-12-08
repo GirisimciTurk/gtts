@@ -11,8 +11,8 @@ export const KISI_BASI_HAFTALIK = 2;
 
 /** Kişiden kişiye verilen kupalar ve puanları. */
 export const KISI_KUPALARI = ["SORUN_COZME", "INOVASYON", "KRIZ"] as const;
-/** Sistemin verdiği kupalar (Soru Sor, Haftanın Merak Sorusu, kahve eşleştirici). */
-export const SISTEM_KUPALARI = ["BILGELIK", "MERAK", "SINERJI"] as const;
+/** Sistemin verdiği kupalar (Soru Sor, Haftanın Merak Sorusu, kahve eşleştirici, Açık Görev Pazarı). */
+export const SISTEM_KUPALARI = ["BILGELIK", "MERAK", "SINERJI", "ACIK_GOREV"] as const;
 export const KUPALAR = [...KISI_KUPALARI, ...SISTEM_KUPALARI] as const;
 export const Kupa = z.enum(KUPALAR);
 export type Kupa = z.infer<typeof Kupa>;
@@ -24,6 +24,7 @@ export const KUPA_PUANI: Record<Kupa, number> = {
   BILGELIK: 15,
   MERAK: 10,
   SINERJI: 10,
+  ACIK_GOREV: 20,
 };
 
 const Kisi = z.object({

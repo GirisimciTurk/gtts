@@ -245,7 +245,7 @@ personel ve ofis aktarımı, `https://<alan>/deneme-crm/panel/` altında **denem
 React + Vite + Tailwind; telefonda da kullanılır): Bugünüm (sabah planı, Günlük işlerim, akşam raporu, saha
 bildirimi, düzeltme talebi), Haftam, İzinlerim (talep, geri çekme, bakiye), Canlı durum, Ekip planları, Günlük
 özetler (ekip ve kişi süzgeci, CSV, gerekçeyle dakika düzeyinde çizelge), Bildirimler (okundu, ilgili ekrana
-gitme), Görevler, **Kupa ve alkış** (takdir jetonları, şirket içi kupa akışı), **Soru Sor** (adıyla ya da anonim soru, Haftanın Merak Sorusu); yöneticiye ve İK'ya **İstisnalar** ve **Onay kuyruğu** (izin, zaman düzeltmesi, saha
+gitme), Görevler, **Kupa ve alkış** (takdir jetonları, şirket içi kupa akışı), **Soru Sor** (adıyla ya da anonim soru, Haftanın Merak Sorusu), **Açık Görev Pazarı** (ilan, üstlenme); serbest uzmana **İş beyanım** (haftalık süre ve teslim beyanı); yöneticiye ve İK'ya **İstisnalar** ve **Onay kuyruğu** (izin, zaman düzeltmesi, saha
 bildirimi, haftalık fazla çalışma; menüde bekleyen sayısı); İK ve muhasebeye **Puantaj** (aylık çizelge, onaylı fazla çalışma, Excel/CSV); yetkiye göre **Personel** (işe alma, Excel/CSV'den toplu aktarım, kart, mesai, mola hakkı, yetkiler, işten
 çıkarma), **Birimler ve mola**, **Yetkiler** (şablonlar), mesai yetkisiyle **Vardiyalar** (şablonlar, haftalık çizelge, vardiya izni), İK'ya **Tatiller ve izin türleri** (takvimi onaylama), genel müdür ve İK'ya **Denetim kaydı**; sistem yönetimi yetkisine Cihazlar, Ofisler,
 Sistem sağlığı. Panel, oturumdaki kişi adına 10 dakikalık token üretip istekleri Zaman Servisine iletir
@@ -435,6 +435,20 @@ Serbest uzmanlar ve şehirler arası ekipler için GTTS modülü; aşama aşama 
   (`POST /questions/merak`, İstanbul takvimiyle pazartesi açılır); o hafta yanıtlayan bir kez +10 Merak alır.
   İK soruyu ve yanıtı gerekçeyle gizler (`SORU_GIZLE`, `YANIT_GIZLE`). Kişi imhasında yanıtları silinir,
   adıyla sorduğu sorular başkalarının yanıtlarıyla kalır ama adsızlaşır.
+- **Story point** (`tasks.story_point`, Fibonacci 1–13): kartın puanını atanan kişi belirlemez; görevi düzenleyebilen
+  başka biri belirler. Açık Görev kartının puanı ilandan gelir, teslimi onaylanan kartın puanı kilitlenir.
+- **İş beyanı** (`work_declarations`, `src/routes/work.ts`): serbest uzman izlenmez; çalıştığı süreyi ve teslimi
+  kendisine atanmış bir karta beyan eder ("kart yoksa ödeme yok"; bu hafta ve önceki dört hafta). Beyanlar taslakta
+  toplanır, `POST /me/declarations/submit` ile hafta Pod Liderine gider: Açık Görev kartında ilanı yayımlayana,
+  diğerlerinde kişinin yönetici zincirine (bildirim `BEYAN`; pod'u olmayan gönderemez). Karar Onay kuyruğundadır
+  (`POST /declarations/{id}/decision`, haftanın tamamı `POST /declarations/approve`); ret gerekçelidir ve serbest
+  uzmana bildirilir. Teslim, fikri mülkiyet devri metninin (`IP_DEVRI_SURUM`) onayını ister; onaylanan teslim kartı
+  tamamlar ve story point'i beyana kilitler. Onaylanan beyan değişmez (tetikleyici) ve hakedişe girer.
+- **Açık Görev Pazarı** (`bounties`): Pod Lideri (birim yöneticisi ya da GOREV_ATA) acil ya da ek işi ödül, para
+  birimi, story point ve son tarihle yayımlar (`ACIK_GOREV_YAYINLA`); yalnızca serbest uzman tek tıkla üstlenir,
+  kendisine kart açılır. Teslimi beyan edilmeden üstlenen vazgeçebilir (ilan yeniden açılır), yayımlayan iptal
+  edebilir. Teslim onaylanınca Açık Görev Kupası (+20) verilir. Kişi imhasında beyanları silinir; üstlendiği ilan
+  ve kartı şirket kaydı olarak kalır, üstlenen boşalır.
 
 ## Günlük hesaplama
 

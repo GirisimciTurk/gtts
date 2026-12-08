@@ -57,6 +57,8 @@ import {
 import { bugun, tarihKisa, zamanDamgasi } from "../format";
 import { Feedback, useAction } from "../components/action";
 import { ImportPanel } from "./import-drawer";
+import { SpRozeti } from "./is";
+import { STORY_POINTS } from "@gtts/api";
 import {
   CALISMA_TURU,
   can,
@@ -1448,31 +1450,43 @@ export function TasksPage({ yetki }: { yetki: Yetkim }) {
         .map((p) => ({ value: p.id, label: p.id === yetki.employee_id ? `${p.ad_soyad} (ben)` : (p.ad_soyad ?? p.crm_personel_id) })),
     [people.data, yetki],
   );
-  const [f, setF] = useState({ baslik: "", atanan_id: "" });
+  const [f, setF] = useState({ baslik: "", atanan_id: "", story_point: "" });
   const a = useAction();
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     const ok = await a.run(
-      () => send("POST", "tasks", { id: crypto.randomUUID(), baslik: f.baslik, ...(f.atanan_id ? { atanan_id: f.atanan_id } : {}) }),
+      () =>
+        send("POST", "tasks", {
+          id: crypto.randomUUID(),
+          baslik: f.baslik,
+          ...(f.atanan_id ? { atanan_id: f.atanan_id } : {}),
+          ...(f.atanan_id && f.story_point ? { story_point: Number(f.story_point) } : {}),
+        }),
       "Görev atandı; kişiye bildirim gitti",
     );
     if (ok) {
-      setF({ ...f, baslik: "" });
+      setF({ ...f, baslik: "", story_point: "" });
       state.reload();
     }
   };
   return (
     <>
-      <PageHeader title="Görevler" description="Kendine ya da yetkinin kapsamındaki kişilere görev ata. Atanan kişi görevi ajanın Planım ekranında görür.">
+      <PageHeader
+        title="Görevler"
+        description="Kendine ya da yetkinin kapsamındaki kişilere görev ata. Atanan kişi görevi ajanın Planım ekranında görür. Story point'i kartı atayan belirler; kişi kendi kartının puanını belirlemez."
+      >
         <RefreshButton onClick={state.reload} loading={state.loading} />
       </PageHeader>
       <Card className="mb-6" title="Görev ata">
-        <form onSubmit={submit} className="grid items-end gap-3 md:grid-cols-[1fr_16rem_auto]">
+        <form onSubmit={submit} className="grid items-end gap-3 md:grid-cols-[1fr_16rem_8rem_auto]">
           <Field label="Görev">
             <Input required maxLength={200} value={f.baslik} placeholder="Ör. Müşteri teklifini hazırla" onChange={(e) => setF({ ...f, baslik: e.target.value })} />
           </Field>
           <Field label="Kime">
-            <Select value={f.atanan_id} onChange={(v) => setF({ ...f, atanan_id: v })} options={kisiler.filter((k) => k.value !== yetki.employee_id)} placeholder="Kendime" />
+            <Select value={f.atanan_id} onChange={(v) => setF({ ...f, atanan_id: v, story_point: v ? f.story_point : "" })} options={kisiler.filter((k) => k.value !== yetki.employee_id)} placeholder="Kendime" />
+          </Field>
+          <Field label="Story point">
+            <Select value={f.story_point} disabled={!f.atanan_id} onChange={(v) => setF({ ...f, story_point: v })} options={SP_SECENEK} placeholder="—" />
           </Field>
           <Button type="submit" variant="primary" disabled={a.busy}>
             <Plus size={15} /> Ata
@@ -1498,10 +1512,15 @@ export function TasksPage({ yetki }: { yetki: Yetkim }) {
             {d.gorevler.length === 0 ? (
               <Empty title={durum === "ACIK" ? "Açık görev yok" : "Tamamlanan görev yok"} />
             ) : (
-              <Table head={["Görev", "Atanan", "Açan", "Açılış", ""]}>
+              <Table head={["Görev", "SP", "Atanan", "Açan", "Açılış", ""]}>
                 {d.gorevler.map((g) => (
                   <tr key={g.id}>
-                    <Td className="font-medium">{g.baslik}</Td>
+                    <Td className="font-medium">
+                      {g.baslik} {g.acik_gorev_id && <Badge tone="warning">Açık görev</Badge>}
+                    </Td>
+                    <Td className="w-28">
+                      <TaskSp g={g} me={yetki.employee_id} onDone={state.reload} />
+                    </Td>
                     <Td>{g.atanan.ad_soyad ?? g.atanan.crm_personel_id}</Td>
                     <Td className="text-ink-2">{g.olusturan.ad_soyad ?? g.olusturan.crm_personel_id}</Td>
                     <Td className="whitespace-nowrap text-ink-2">{zamanDamgasi(g.olusturma_zamani)}</Td>
@@ -1519,6 +1538,27 @@ export function TasksPage({ yetki }: { yetki: Yetkim }) {
         )}
       </Async>
     </>
+  );
+}
+
+const SP_SECENEK = STORY_POINTS.map((n) => ({ value: String(n), label: `${n} SP` }));
+
+/** Kartın puanı: atanan kişi değiştiremez; Açık Görev kartında ve teslimi onaylanan kartta kilitli. */
+function TaskSp({ g, me, onDone }: { g: Tasks["gorevler"][number]; me: string; onDone: () => void }): ReactNode {
+  const a = useAction();
+  const kilitli = !g.duzenlenebilir || g.atanan.employee_id === me || g.acik_gorev_id !== null || g.teslim_onaylandi || g.durum !== "ACIK";
+  if (kilitli) return g.story_point === null ? <span className="text-ink-2">—</span> : <SpRozeti sp={g.story_point} />;
+  return (
+    <div>
+      <Select
+        value={g.story_point === null ? "" : String(g.story_point)}
+        disabled={a.busy}
+        placeholder="—"
+        options={SP_SECENEK}
+        onChange={(v) => void a.run(() => send("PATCH", `tasks/${g.id}`, { story_point: v ? Number(v) : null })).then((ok) => ok && onDone())}
+      />
+      {a.error && <div className="text-xs text-critical-ink">{a.error}</div>}
+    </div>
   );
 }
 

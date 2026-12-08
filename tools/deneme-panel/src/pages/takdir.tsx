@@ -1,6 +1,6 @@
 import type { Kupa, Recognition, RecognitionPeopleResponse, RecognitionsMeResponse, RecognitionsResponse } from "@gtts/api";
 import type { z } from "zod";
-import { BookOpen, Handshake, Lightbulb, LifeBuoy, Sparkles, Trophy, Wrench } from "lucide-react";
+import { BookOpen, Handshake, LifeBuoy, Lightbulb, Sparkles, Target, Trophy, Wrench } from "lucide-react";
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { api, send, useApi } from "../api";
 import { Async, Avatar, Badge, Button, Card, cx, Empty, Field, Input, Notice, PageHeader, RefreshButton, Segmented, Select, Stat, Textarea } from "../components/ui";
@@ -21,6 +21,7 @@ export const KUPA = {
   BILGELIK: { ad: "Bilgelik", puan: 15, icon: <BookOpen size={14} />, aciklama: "Soru Sor'da aydınlatıcı yanıt" },
   MERAK: { ad: "Merak", puan: 10, icon: <Sparkles size={14} />, aciklama: "Haftanın Merak Sorusuna katıldı" },
   SINERJI: { ad: "Sinerji", puan: 10, icon: <Handshake size={14} />, aciklama: "Kahve eşleştiricide tanıştı" },
+  ACIK_GOREV: { ad: "Açık Görev", puan: 20, icon: <Target size={14} />, aciklama: "Açık Görev Pazarından üstlendiği işi teslim etti" },
 } satisfies Record<Kupa, { ad: string; puan: number; icon: ReactNode; aciklama: string }>;
 
 const KISI_KUPALARI: KisiKupa[] = ["SORUN_COZME", "INOVASYON", "KRIZ"];

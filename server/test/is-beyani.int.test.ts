@@ -1,0 +1,303 @@
+/**
+ * SynergyHub 4. aşama (0050_is_beyani.sql): story point, serbest uzmanın haftalık iş beyanı ve Açık Görev
+ * Pazarı. Kartın puanını atanan belirlemez; beyan yalnızca kendi kartına, hafta gönderilince Pod Liderinin
+ * (yönetici zinciri; Açık Görev kartında yayımlayan) kuyruğuna düşer. Teslim fikri mülkiyet devri ister,
+ * onaylanınca kartı tamamlar ve puanı kilitler. TEST_DATABASE_URL tanımlı değilse atlanır; veritabanı sıfırlanır.
+ */
+import { randomUUID } from "node:crypto";
+import pg from "pg";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { IP_DEVRI_SURUM } from "@gtts/api";
+import { buildApp } from "../src/app.js";
+import { createDb } from "../src/db/client.js";
+import { migrate } from "../src/db/migrate.js";
+import { createTestAuth, type TestAuth } from "./helpers/auth.js";
+
+const url = process.env.TEST_DATABASE_URL;
+
+describe.skipIf(!url)("İş beyanı ve Açık Görev Pazarı (SynergyHub 4. aşama)", () => {
+  let pool: pg.Pool;
+  let db: ReturnType<typeof createDb>;
+  let app: Awaited<ReturnType<typeof buildApp>>;
+  let auth: TestAuth;
+  const id = { lider: randomUUID(), lider2: randomUUID(), ayse: randomUUID(), john: randomUUID(), jan: randomUUID(), yalniz: randomUUID() };
+  const birim = { pod1: randomUUID(), pod2: randomUUID() };
+  const hafta = { john: "", jan: "" };
+
+  const call = async (kim: string, method: "GET" | "POST" | "PATCH" | "DELETE", path: string, payload?: unknown) =>
+    app.inject({
+      method,
+      url: `/api/v1${path}`,
+      headers: { authorization: `Bearer ${await auth.userToken(kim)}` },
+      ...(payload === undefined ? {} : { payload: payload as Record<string, unknown> }),
+    });
+  const gorev = async (kim: string, baslik: string, ek: Record<string, unknown> = {}) => {
+    const r = await call(kim, "POST", "/tasks", { id: randomUUID(), baslik, ...ek });
+    expect(r.statusCode, r.body).toBe(201);
+    return r.json().id as string;
+  };
+  const beyan = (kim: string, task_id: string, h: string, ek: Record<string, unknown> = {}) =>
+    call(kim, "POST", "/me/declarations", { task_id, hafta: h, dakika: 60, ...ek });
+  const haftaEkle = (h: string, n: number) => {
+    const d = new Date(`${h}T00:00:00Z`);
+    d.setUTCDate(d.getUTCDate() + 7 * n);
+    return d.toISOString().slice(0, 10);
+  };
+  const bildirimler = async (alici: string, tur: string) =>
+    (await pool.query(`SELECT baslik, govde, baglanti FROM notifications WHERE alici_id = $1 AND tur = $2 ORDER BY sira`, [alici, tur])).rows;
+
+  beforeAll(async () => {
+    const admin = new pg.Client({ connectionString: url });
+    await admin.connect();
+    await admin.query("DROP SCHEMA public CASCADE; CREATE SCHEMA public;");
+    await admin.end();
+    await migrate(url!, () => {});
+    pool = new pg.Pool({ connectionString: url });
+    db = createDb(pool);
+    await pool.query(
+      `INSERT INTO employees (id, crm_personel_id, ad_soyad, eposta, sehir, saat_dilimi, calisma_turu, aktif, ise_giris) VALUES
+         ($1, 'P-LIDER', 'Leyla Lider', 'lider@firma.test', 'İstanbul', 'Europe/Istanbul', 'TAM_ZAMANLI', true, '2020-01-06'),
+         ($2, 'P-LIDER2', 'Lars Lider', 'lider2@firma.test', 'Berlin', 'Europe/Berlin', 'TAM_ZAMANLI', true, '2020-01-06'),
+         ($3, 'P-AYSE', 'Ayşe', 'ayse@firma.test', 'Ankara', 'Europe/Istanbul', 'TAM_ZAMANLI', true, '2020-01-06'),
+         ($4, 'P-JOHN', 'John', 'john@firma.test', 'Boston', 'America/New_York', 'SERBEST', true, '2020-01-06'),
+         ($5, 'P-JAN', 'Jan', 'jan@firma.test', 'Berlin', 'Europe/Berlin', 'SERBEST', true, '2020-01-06'),
+         ($6, 'P-YALNIZ', 'Yalnız', 'yalniz@firma.test', 'Boston', 'America/New_York', 'SERBEST', true, '2020-01-06')`,
+      [id.lider, id.lider2, id.ayse, id.john, id.jan, id.yalniz],
+    );
+    await pool.query(
+      `INSERT INTO org_units (id, crm_birim_id, ad, tur, ust_birim_id, yonetici_id) VALUES
+         ($1, 'B-POD1', 'Yazılım Pod', 'EKIP', NULL, $3), ($2, 'B-POD2', 'Tasarım Pod', 'EKIP', NULL, $4)`,
+      [birim.pod1, birim.pod2, id.lider, id.lider2],
+    );
+    for (const [k, u] of [["ayse", birim.pod1], ["john", birim.pod1], ["jan", birim.pod2]] as const) {
+      await pool.query(`INSERT INTO unit_memberships (employee_id, unit_id, baslangic) VALUES ($1, $2, '2020-01-06')`, [id[k], u]);
+    }
+    const h = async (tz: string) => (await pool.query(`SELECT date_trunc('week', now() AT TIME ZONE $1)::date::text AS h`, [tz])).rows[0].h as string;
+    hafta.john = await h("America/New_York");
+    hafta.jan = await h("Europe/Berlin");
+    auth = await createTestAuth();
+    app = await buildApp(db, { logger: false }, { userAuth: auth.userAuth, agentAuth: auth.agentAuth });
+  });
+
+  afterAll(async () => {
+    await app?.close();
+    await pool?.end();
+  });
+
+  it("story point: kartın puanını atanan belirlemez; atayan belirler ve değiştirir", async () => {
+    const kendi = await call("P-JOHN", "POST", "/tasks", { id: randomUUID(), baslik: "Kendi işim", story_point: 13 });
+    expect(kendi.statusCode).toBe(403);
+    expect(kendi.json().hata).toBe("Kartın story point'ini atanan kişi belirlemez");
+
+    const t = await gorev("P-LIDER", "Giriş ekranını yenile", { atanan_id: id.john, story_point: 5 });
+    const liste = await call("P-JOHN", "GET", "/tasks");
+    expect(liste.json().gorevler.find((g: { id: string }) => g.id === t)).toMatchObject({ story_point: 5, acik_gorev_id: null, teslim_onaylandi: false });
+    expect((await call("P-JOHN", "PATCH", `/tasks/${t}`, { story_point: 8 })).statusCode).toBe(403);
+    // Atanan başlığı değiştirebilir; puanı aynı gönderirse değişiklik sayılmaz.
+    expect((await call("P-JOHN", "PATCH", `/tasks/${t}`, { baslik: "Giriş ekranını yenile (v2)", story_point: 5 })).statusCode).toBe(200);
+    const p = await call("P-LIDER", "PATCH", `/tasks/${t}`, { story_point: 8 });
+    expect(p.statusCode, p.body).toBe(200);
+    expect(p.json().story_point).toBe(8);
+  });
+
+  it("iş beyanı: yalnızca serbest uzman, kendi kartına; taslak gönderilince Pod Liderine düşer, teslim onayı kartı tamamlar", async () => {
+    const t = await gorev("P-LIDER", "Ödeme formu", { atanan_id: id.john, story_point: 3 });
+    const baskasinin = await gorev("P-LIDER", "Ayşe'nin işi", { atanan_id: id.ayse });
+
+    const tam = await call("P-AYSE", "GET", "/me/declarations");
+    expect(tam.statusCode).toBe(403);
+    const bos = await call("P-JOHN", "GET", "/me/declarations");
+    expect(bos.statusCode, bos.body).toBe(200);
+    expect(bos.json()).toMatchObject({ hafta: hafta.john, bu_hafta: hafta.john, yazilabilir: true, beyanlar: [], ip_devri: { surum: IP_DEVRI_SURUM } });
+    expect(bos.json().kartlar.map((k: { id: string }) => k.id)).toContain(t);
+
+    expect((await beyan("P-JOHN", baskasinin, hafta.john)).json().hata).toBe("Beyan yalnızca sana atanmış bir karta yazılır");
+    expect((await beyan("P-JOHN", t, haftaEkle(hafta.john, 1))).statusCode).toBe(400);
+    expect((await beyan("P-JOHN", t, haftaEkle(hafta.john, -5))).statusCode).toBe(400);
+    expect((await beyan("P-JOHN", t, hafta.john, { dakika: 0 })).statusCode).toBe(400);
+
+    const ilk = await beyan("P-JOHN", t, hafta.john, { dakika: 120, not_metni: "Form ve doğrulama" });
+    expect(ilk.statusCode, ilk.body).toBe(201);
+    expect(ilk.json()).toMatchObject({ durum: "TASLAK", dakika: 120, teslim: false, ip_devri_surum: null, gorev: { id: t, story_point: 3 } });
+    const teslimIpsiz = await beyan("P-JOHN", t, hafta.john, { dakika: 180, teslim: true });
+    expect(teslimIpsiz.json().hata).toBe("Teslim için fikri mülkiyet devrini onaylamalısın");
+    const ikinci = await beyan("P-JOHN", t, hafta.john, { dakika: 180, teslim: true, ip_devri_surum: IP_DEVRI_SURUM });
+    expect(ikinci.statusCode, ikinci.body).toBe(200);
+    expect(ikinci.json()).toMatchObject({ id: ilk.json().id, dakika: 180, teslim: true, ip_devri_surum: IP_DEVRI_SURUM, durum: "TASLAK" });
+    expect(ikinci.json().ip_devri_zamani).not.toBeNull();
+
+    // Taslak kuyruğa düşmez.
+    expect((await call("P-LIDER", "GET", "/declarations")).json().beyanlar).toEqual([]);
+    const g = await call("P-JOHN", "POST", "/me/declarations/submit", { hafta: hafta.john });
+    expect(g.statusCode, g.body).toBe(200);
+    expect(g.json()).toEqual({ gonderilen: 1 });
+    expect((await call("P-JOHN", "POST", "/me/declarations/submit", { hafta: hafta.john })).json().hata).toBe("Gönderilecek taslak beyan yok");
+    expect(await bildirimler(id.lider, "BEYAN")).toEqual([
+      { baslik: `İş beyanı: John, ${hafta.john} haftası`, govde: "1 kart, toplam 3 saat; onayını bekliyor", baglanti: { ekran: "onaylar" } },
+    ]);
+    expect(await bildirimler(id.lider2, "BEYAN")).toEqual([]);
+
+    const kuyruk = await call("P-LIDER", "GET", "/declarations");
+    expect(kuyruk.json().beyanlar).toMatchObject([{ id: ilk.json().id, durum: "BEKLIYOR", karar_verebilir: true, calisan: { employee_id: id.john, sehir: "Boston" } }]);
+    expect((await call("P-LIDER2", "GET", "/declarations")).json().beyanlar).toEqual([]);
+    expect((await call("P-AYSE", "GET", "/declarations")).json().beyanlar).toEqual([]);
+
+    const d = ilk.json().id as string;
+    expect((await call("P-LIDER2", "POST", `/declarations/${d}/decision`, { karar: "ONAYLA" })).statusCode).toBe(404);
+    expect((await call("P-JOHN", "POST", `/declarations/${d}/decision`, { karar: "ONAYLA" })).json().hata).toBe("Kendi beyanına karar veremezsin");
+    const onay = await call("P-LIDER", "POST", `/declarations/${d}/decision`, { karar: "ONAYLA" });
+    expect(onay.statusCode, onay.body).toBe(200);
+    expect(onay.json()).toMatchObject({ durum: "ONAYLANDI", story_point: 3, karar_veren: { employee_id: id.lider }, karar_verebilir: false });
+    expect((await pool.query(`SELECT durum FROM tasks WHERE id = $1`, [t])).rows[0].durum).toBe("TAMAMLANDI");
+    expect((await pool.query(`SELECT ayrinti FROM audit_log WHERE islem = 'BEYAN_ONAY' AND hedef = $1`, [`work_declaration:${d}`])).rows).toEqual([
+      { ayrinti: { employee_id: id.john, hafta: hafta.john, dakika: 180, teslim: true, story_point: 3 } },
+    ]);
+    // Tam zamanlı kartta teslim kupa vermez.
+    expect(Number((await pool.query(`SELECT count(*) FROM recognitions`)).rows[0].count)).toBe(0);
+
+    // Onaylanan beyan ve puan kilitli.
+    expect((await call("P-LIDER", "PATCH", `/tasks/${t}`, { story_point: 5 })).json().hata).toBe("Teslimi onaylanan kartın story point'i değişmez");
+    expect((await beyan("P-JOHN", t, hafta.john)).json().hata).toBe("Bu kartın teslimi onaylandı; yeni beyan yazılmaz");
+    expect((await call("P-JOHN", "DELETE", `/me/declarations/${d}`)).json().hata).toBe("Onaylanan beyan silinmez");
+    await expect(pool.query(`UPDATE work_declarations SET dakika = 999 WHERE id = $1`, [d])).rejects.toThrow(/Onaylanan iş beyanı değişmez/);
+    expect((await call("P-JOHN", "GET", "/me/declarations")).json().kartlar.map((k: { id: string }) => k.id)).not.toContain(t);
+  });
+
+  it("ret gerekçelidir ve serbest uzmana bildirilir; düzeltilen beyan yeniden gönderilir, toplu onay ya hep ya hiç", async () => {
+    const t = await gorev("P-LIDER", "API belgesi", { atanan_id: id.john });
+    const t2 = await gorev("P-LIDER", "Hata ayıklama", { atanan_id: id.john });
+    const d = (await beyan("P-JOHN", t, hafta.john, { dakika: 600 })).json().id as string;
+    // Bildirimde ondalık Türkçe yazılır: 10 saat 30 dakika → "10,5 saat".
+    const t3 = await gorev("P-LIDER", "Kod incelemesi", { atanan_id: id.john });
+    const d3 = (await beyan("P-JOHN", t3, haftaEkle(hafta.john, -1), { dakika: 630 })).json().id as string;
+    await call("P-JOHN", "POST", "/me/declarations/submit", { hafta: haftaEkle(hafta.john, -1) });
+    expect((await bildirimler(id.lider, "BEYAN")).at(-1)).toMatchObject({ govde: "1 kart, toplam 10,5 saat; onayını bekliyor" });
+    expect((await call("P-LIDER", "POST", `/declarations/${d3}/decision`, { karar: "ONAYLA" })).statusCode).toBe(200);
+    const d2 = (await beyan("P-JOHN", t2, hafta.john, { dakika: 30 })).json().id as string;
+    expect((await call("P-JOHN", "POST", "/me/declarations/submit", { hafta: hafta.john })).json()).toEqual({ gonderilen: 2 });
+
+    expect((await call("P-LIDER", "POST", `/declarations/${d}/decision`, { karar: "REDDET" })).statusCode).toBe(400);
+    const red = await call("P-LIDER", "POST", `/declarations/${d}/decision`, { karar: "REDDET", gerekce: "10 saat fazla; kartta 4 saatlik iş var" });
+    expect(red.statusCode, red.body).toBe(200);
+    expect(red.json()).toMatchObject({ durum: "REDDEDILDI", red_gerekcesi: "10 saat fazla; kartta 4 saatlik iş var" });
+    expect(await bildirimler(id.john, "BEYAN")).toEqual([
+      { baslik: "Beyan reddedildi: API belgesi", govde: "Leyla Lider: 10 saat fazla; kartta 4 saatlik iş var", baglanti: { ekran: "beyan", hafta: hafta.john } },
+    ]);
+
+    const duzelt = await beyan("P-JOHN", t, hafta.john, { dakika: 240 });
+    expect(duzelt.json()).toMatchObject({ id: d, durum: "TASLAK", karar_veren: null, red_gerekcesi: null, gonderme_zamani: null });
+    expect((await call("P-JOHN", "POST", "/me/declarations/submit", { hafta: hafta.john })).json()).toEqual({ gonderilen: 1 });
+
+    // Onaylanmış bir beyan karışınca hiçbiri onaylanmaz.
+    const onayli = (await pool.query(`SELECT id FROM work_declarations WHERE durum = 'ONAYLANDI' LIMIT 1`)).rows[0].id;
+    const karisik = await call("P-LIDER", "POST", "/declarations/approve", { ids: [d, d2, onayli] });
+    expect(karisik.statusCode).toBe(409);
+    expect((await pool.query(`SELECT count(*) FROM work_declarations WHERE id = ANY($1) AND durum = 'BEKLIYOR'`, [[d, d2]])).rows[0].count).toBe("2");
+    const toplu = await call("P-LIDER", "POST", "/declarations/approve", { ids: [d, d2] });
+    expect(toplu.statusCode, toplu.body).toBe(200);
+    expect(toplu.json()).toEqual({ onaylanan: 2 });
+    // Saat beyanı kartı tamamlamaz.
+    expect((await pool.query(`SELECT durum FROM tasks WHERE id = $1`, [t])).rows[0].durum).toBe("ACIK");
+    // Düzeltilen beyanın eski reddi silinir: Leyla'nın kararları önceki teslim, geçen haftanın beyanı ve bu iki onay.
+    expect((await call("P-LIDER", "GET", "/declarations?durum=KARARLI")).json().beyanlar.length).toBe(4);
+  });
+
+  it("Açık Görev Pazarı: Pod Lideri yayımlar, serbest uzman üstlenir; teslim yayımlayana düşer, onayda Açık Görev Kupası", async () => {
+    const ilanId = randomUUID();
+    const ilan = { id: ilanId, baslik: "Ödeme sağlayıcısı entegrasyonu", aciklama: "Acil", story_point: 5, odul: 150.5, para_birimi: "USD" };
+    expect((await call("P-JOHN", "POST", "/bounties", ilan)).json().hata).toBe("Açık görevi yalnızca Pod Liderleri yayımlar");
+    expect((await call("P-AYSE", "POST", "/bounties", ilan)).statusCode).toBe(403);
+    expect((await call("P-LIDER2", "POST", "/bounties", { ...ilan, son_tarih: "2020-01-01" })).statusCode).toBe(400);
+    const y = await call("P-LIDER2", "POST", "/bounties", ilan);
+    expect(y.statusCode, y.body).toBe(201);
+    expect(y.json()).toMatchObject({ durum: "ACIK", odul: 150.5, para_birimi: "USD", yayimladim: true, ustlenebilir: false, alan: null });
+    expect((await call("P-LIDER2", "POST", "/bounties", ilan)).statusCode).toBe(200);
+    expect((await pool.query(`SELECT count(*) FROM audit_log WHERE islem = 'ACIK_GOREV_YAYINLA'`)).rows[0].count).toBe("1");
+
+    const johnListe = (await call("P-JOHN", "GET", "/bounties")).json();
+    expect(johnListe.yayimlayabilir).toBe(false);
+    expect(johnListe.ilanlar).toMatchObject([{ id: ilanId, ustlenebilir: true, yayimlayan: { employee_id: id.lider2, sehir: "Berlin" } }]);
+    expect((await call("P-LIDER", "GET", "/bounties")).json()).toMatchObject({ yayimlayabilir: true, ilanlar: [{ ustlenebilir: false }] });
+
+    expect((await call("P-AYSE", "POST", `/bounties/${ilanId}/claim`)).json().hata).toBe("Açık görevi yalnızca serbest uzmanlar üstlenir");
+    const al = await call("P-JOHN", "POST", `/bounties/${ilanId}/claim`);
+    expect(al.statusCode, al.body).toBe(200);
+    expect(al.json()).toMatchObject({ durum: "ALINDI", benim: true, alan: { employee_id: id.john } });
+    const kart = al.json().task_id as string;
+    expect((await pool.query(`SELECT atanan_id, olusturan_id, story_point, baslik FROM tasks WHERE id = $1`, [kart])).rows[0]).toEqual({
+      atanan_id: id.john,
+      olusturan_id: id.lider2,
+      story_point: 5,
+      baslik: ilan.baslik,
+    });
+    expect((await call("P-JAN", "POST", `/bounties/${ilanId}/claim`)).json().hata).toBe("Bu işi başka biri üstlendi");
+    expect((await call("P-JOHN", "POST", `/bounties/${ilanId}/claim`)).json().hata).toBe("Bu işi zaten üstlendin");
+    expect(await bildirimler(id.lider2, "GOREV")).toMatchObject([{ baslik: `Açık görev üstlenildi: ${ilan.baslik}`, govde: "John bu işi üstlendi" }]);
+    expect((await call("P-JOHN", "GET", "/bounties?liste=BENIM")).json().ilanlar.map((b: { id: string }) => b.id)).toEqual([ilanId]);
+    expect((await call("P-JOHN", "GET", "/bounties")).json().ilanlar).toEqual([]);
+
+    // Kartın puanı ve ataması ilandan gelir.
+    expect((await call("P-LIDER2", "PATCH", `/tasks/${kart}`, { story_point: 8 })).json().hata).toBe("Açık Görev kartının story point'i ilandan gelir; değişmez");
+    expect((await call("P-LIDER2", "PATCH", `/tasks/${kart}`, { atanan_id: id.jan })).statusCode).toBe(409);
+
+    // Teslim yayımlayanın kuyruğuna düşer; kişinin yöneticisi görür ama karar veremez.
+    await beyan("P-JOHN", kart, hafta.john, { dakika: 300, teslim: true, ip_devri_surum: IP_DEVRI_SURUM });
+    await call("P-JOHN", "POST", "/me/declarations/submit", { hafta: hafta.john });
+    const bildirim = await bildirimler(id.lider2, "BEYAN");
+    expect(bildirim).toMatchObject([{ govde: "1 kart, toplam 5 saat; onayını bekliyor" }]);
+    expect((await call("P-LIDER", "GET", "/declarations")).json().beyanlar).toEqual([]);
+    const kuyruk = (await call("P-LIDER2", "GET", "/declarations")).json().beyanlar;
+    expect(kuyruk).toMatchObject([{ gorev: { id: kart, acik_gorev_id: ilanId, story_point: 5 }, teslim: true, karar_verebilir: true }]);
+    const d = kuyruk[0].id as string;
+    expect((await call("P-LIDER", "POST", `/declarations/${d}/decision`, { karar: "ONAYLA" })).statusCode).toBe(403);
+    expect((await call("P-JOHN", "GET", "/bounties?liste=BENIM")).json().ilanlar[0].durum).toBe("TESLIM_BEKLIYOR");
+    expect((await call("P-JOHN", "POST", `/bounties/${ilanId}/release`)).json().hata).toBe("Teslimi beyan edilen işten vazgeçilmez");
+    expect((await call("P-LIDER2", "POST", `/bounties/${ilanId}/cancel`)).statusCode).toBe(409);
+
+    const onay = await call("P-LIDER2", "POST", `/declarations/${d}/decision`, { karar: "ONAYLA" });
+    expect(onay.statusCode, onay.body).toBe(200);
+    expect((await pool.query(`SELECT kupa, puan, kaynak, veren_id FROM recognitions WHERE alan_id = $1`, [id.john])).rows).toEqual([
+      { kupa: "ACIK_GOREV", puan: 20, kaynak: `bounty:${ilanId}`, veren_id: null },
+    ]);
+    expect((await call("P-JOHN", "GET", "/bounties?liste=BENIM")).json().ilanlar[0].durum).toBe("TAMAMLANDI");
+    expect((await pool.query(`SELECT durum FROM tasks WHERE id = $1`, [kart])).rows[0].durum).toBe("TAMAMLANDI");
+  });
+
+  it("vazgeçme ilanı yeniden açar, iptal kartı kapatır ve üstlenene bildirilir", async () => {
+    const ilanId = randomUUID();
+    expect((await call("P-LIDER", "POST", "/bounties", { id: ilanId, baslik: "Logo varyasyonları", story_point: 2, odul: 80, para_birimi: "EUR" })).statusCode).toBe(201);
+    const ilk = (await call("P-JAN", "POST", `/bounties/${ilanId}/claim`)).json().task_id as string;
+    await beyan("P-JAN", ilk, hafta.jan, { dakika: 45 });
+    expect((await call("P-JOHN", "POST", `/bounties/${ilanId}/release`)).json().hata).toBe("Yalnızca işi üstlenen vazgeçebilir");
+    const birak = await call("P-JAN", "POST", `/bounties/${ilanId}/release`);
+    expect(birak.statusCode, birak.body).toBe(200);
+    expect(birak.json()).toMatchObject({ durum: "ACIK", alan: null, task_id: null, benim: false });
+    expect((await pool.query(`SELECT durum FROM tasks WHERE id = $1`, [ilk])).rows[0].durum).toBe("IPTAL");
+    expect((await pool.query(`SELECT count(*) FROM work_declarations WHERE task_id = $1`, [ilk])).rows[0].count).toBe("0");
+    expect((await call("P-JAN", "GET", "/me/declarations")).json().kartlar.map((k: { id: string }) => k.id)).not.toContain(ilk);
+
+    const ikinci = (await call("P-JOHN", "POST", `/bounties/${ilanId}/claim`)).json().task_id as string;
+    expect((await call("P-LIDER2", "POST", `/bounties/${ilanId}/cancel`)).json().hata).toBe("İlanı yalnızca yayımlayan iptal eder");
+    const iptal = await call("P-LIDER", "POST", `/bounties/${ilanId}/cancel`);
+    expect(iptal.statusCode, iptal.body).toBe(200);
+    expect(iptal.json()).toMatchObject({ durum: "IPTAL", alan: { employee_id: id.john } });
+    expect((await pool.query(`SELECT durum FROM tasks WHERE id = $1`, [ikinci])).rows[0].durum).toBe("IPTAL");
+    expect(await bildirimler(id.john, "GOREV")).toContainEqual({
+      baslik: "Açık görev iptal edildi: Logo varyasyonları",
+      govde: "İlanı yayımlayan bu işi iptal etti",
+      baglanti: { ekran: "pazar" },
+    });
+    expect((await call("P-LIDER", "POST", `/bounties/${ilanId}/cancel`)).json().hata).toBe("İlan zaten iptal edildi");
+    expect((await call("P-JAN", "POST", `/bounties/${ilanId}/claim`)).json().hata).toBe("İlan iptal edildi");
+    expect((await beyan("P-JOHN", ikinci, hafta.john)).json().hata).toBe("İptal edilen karta beyan yazılmaz");
+  });
+
+  it("pod'u olmayan serbest uzmanın haftası gönderilmez: onaylayacak kimse yok", async () => {
+    const t = await gorev("P-YALNIZ", "Kendi açtığım kart");
+    expect((await beyan("P-YALNIZ", t, hafta.john)).statusCode).toBe(201);
+    const g = await call("P-YALNIZ", "POST", "/me/declarations/submit", { hafta: hafta.john });
+    expect(g.statusCode).toBe(409);
+    expect(g.json().hata).toBe("Beyanını onaylayacak Pod Liderin yok; İK'dan seni bir pod'a (birime) bağlamasını iste");
+    expect((await pool.query(`SELECT durum FROM work_declarations WHERE employee_id = $1`, [id.yalniz])).rows).toEqual([{ durum: "TASLAK" }]);
+  });
+});

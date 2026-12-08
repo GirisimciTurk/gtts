@@ -39,6 +39,9 @@ describe.skipIf(!url)("kişi bazında imha", () => {
   const soruMudur = randomUUID();
   const yanitMudur = randomUUID();
   const yanitGiden = randomUUID(); // gidenin yanıtı: silinir
+  const ilan = randomUUID(); // müdürün ilanı, gidenin üstlendiği: ilan ve kartı kalır, üstlenen boşalır
+  const ilanKarti = randomUUID();
+  const beyanGiden = randomUUID(); // gidenin onaylanan iş beyanı: silinir (müdürün kararı onunla gider)
 
   const q = (text: string, values: unknown[] = []) => pool.query(text, values);
   const count = async (text: string, values: unknown[] = []) => Number((await q(`SELECT count(*) AS n FROM ${text}`, values)).rows[0].n);
@@ -106,6 +109,20 @@ describe.skipIf(!url)("kişi bazında imha", () => {
       [yanitMudur, soruGiden, mudur, yanitGiden, soruMudur, giden],
     );
     await q(`UPDATE questions SET secilen_yanit_id = CASE id WHEN $1::uuid THEN $2::uuid ELSE $3::uuid END`, [soruGiden, yanitMudur, yanitGiden]);
+    // Açık Görev Pazarı: müdürün ilanını giden üstlendi, teslimi onaylandı.
+    await q(`INSERT INTO tasks (id, atanan_id, olusturan_id, baslik, story_point) VALUES ($1, $2, $3, 'İlan işi', 5)`, [ilanKarti, giden, mudur]);
+    await q(
+      `INSERT INTO bounties (id, baslik, story_point, odul, para_birimi, yayimlayan_id, alan_id, alinma_zamani, task_id)
+       VALUES ($1, 'İlan işi', 5, 100, 'USD', $2, $3, '2020-10-01', $4)`,
+      [ilan, mudur, giden, ilanKarti],
+    );
+    await q(
+      `INSERT INTO work_declarations (id, employee_id, task_id, hafta, dakika, teslim, ip_devri_surum, ip_devri_zamani, story_point, durum,
+                                      gonderme_zamani, karar_veren_id, karar_zamani)
+       VALUES ($1, $2, $3, '2020-09-28', 120, true, 'IPD-2026-12', '2020-10-02', 5, 'ONAYLANDI', '2020-10-02', $4, '2020-10-03')`,
+      [beyanGiden, giden, ilanKarti, mudur],
+    );
+    await q(`INSERT INTO audit_log (yapan, islem, hedef, ayrinti) VALUES ($1, 'BEYAN_ONAY', $2, '{}')`, [mudur, `work_declaration:${beyanGiden}`]);
     await q(`INSERT INTO employee_preferences (employee_id, dil, bolge, saat_sistemi, para_birimi, hafta_baslangici) VALUES ($1, 'tr', 'tr-TR', 24, 'TRY', 1)`, [giden]);
     // Ekler: dosyası depoda, kilidi ayrılış + 6 yıl.
     for (const [id, sahip, yukleyen] of [[ekGiden, giden, giden], [ekMudur, mudur, giden]] as const) {
@@ -179,7 +196,8 @@ describe.skipIf(!url)("kişi bazında imha", () => {
     expect(k).toMatchObject({ crm_personel_id: "CRM-GIDEN", dosya_sayisi: 1, silinen_surum: 1 });
     expect(k.silinen).toMatchObject({
       agent_events: 1, agent_event_ids: 1, devices: 1, daily_summaries: 1, time_entries: 1, daily_plans: 1, daily_plan_items: 1,
-      tasks: 1, leave_requests: 1, access_log: 1, audit_log: 2, notifications: 1, employee_preferences: 1, unit_memberships: 1, attachments: 1,
+      tasks: 1, leave_requests: 1, access_log: 1, audit_log: 3, notifications: 1, employee_preferences: 1, unit_memberships: 1, attachments: 1,
+      work_declarations: 1, bounties: 1,
     });
     expect(kaldirilan_bolumler).toContain("agent_events_2020_10");
 
@@ -201,6 +219,13 @@ describe.skipIf(!url)("kişi bazında imha", () => {
     ]);
     expect(await count(`question_answers WHERE yazan_id = $1`, [giden])).toBe(0);
     expect((await q(`SELECT secilen_yanit_id FROM questions WHERE id = $1`, [soruMudur])).rows).toEqual([{ secilen_yanit_id: null }]);
+    // İş beyanı silinir (onaylanmış olsa da; denetim satırıyla); ilan ve kartı kalır, üstlenen boşalır.
+    expect(await count(`work_declarations WHERE id = $1`, [beyanGiden])).toBe(0);
+    expect(await count(`audit_log WHERE hedef = $1`, [`work_declaration:${beyanGiden}`])).toBe(0);
+    expect((await q(`SELECT alan_id, task_id, yayimlayan_id FROM bounties WHERE id = $1`, [ilan])).rows).toEqual([
+      { alan_id: null, task_id: ilanKarti, yayimlayan_id: mudur },
+    ]);
+    expect(await count(`tasks WHERE id = $1`, [ilanKarti])).toBe(1);
     expect((await stat(join(dir, "ekler", ekMudur))).isFile()).toBe(true);
     expect(await count(`pg_class WHERE relname = 'agent_events_2020_10'`)).toBe(0);
 

@@ -43,6 +43,7 @@ import { adminRoutes } from "./routes/admin.js";
 import { timesheetRoutes } from "./routes/timesheets.js";
 import { recognitionRoutes } from "./routes/recognitions.js";
 import { questionRoutes } from "./routes/questions.js";
+import { workRoutes } from "./routes/work.js";
 import { agentFeedbackRoutes, feedbackRoutes } from "./routes/feedback.js";
 import { agentErrorRoutes, errorRoutes } from "./routes/errors.js";
 import { logCaptureHook, ServerErrorSink } from "./error-log.js";
@@ -243,6 +244,7 @@ export async function buildApp(db: Db, opts: FastifyServerOptions = {}, deps: Ap
       await v1.register(timesheetRoutes(db, deps.userAuth ?? null));
       await v1.register(recognitionRoutes(db, deps.userAuth ?? null));
       await v1.register(questionRoutes(db, deps.userAuth ?? null));
+      await v1.register(workRoutes(db, deps.userAuth ?? null));
       await v1.register(leaveRoutes(db, deps.userAuth ?? null));
       await v1.register(holidayRoutes(db, deps.userAuth ?? null));
       await v1.register(notificationRoutes(db, deps.userAuth ?? null));

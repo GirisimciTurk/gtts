@@ -54,7 +54,8 @@ export const PERSON_PLAN: Step[] = [
         OR hedef IN (SELECT 'leave_request:' || id FROM leave_requests WHERE employee_id = ${p})
         OR hedef IN (SELECT 'correction:' || id FROM corrections WHERE employee_id = ${p})
         OR hedef IN (SELECT 'field_day:' || id FROM field_days WHERE employee_id = ${p})
-        OR hedef IN (SELECT 'device:' || id FROM devices WHERE employee_id = ${p})`,
+        OR hedef IN (SELECT 'device:' || id FROM devices WHERE employee_id = ${p})
+        OR hedef IN (SELECT 'work_declaration:' || id FROM work_declarations WHERE employee_id = ${p})`,
     kolonlar: [],
   },
   {
@@ -95,6 +96,14 @@ export const PERSON_PLAN: Step[] = [
     sil: (p) => sql`UPDATE questions SET soran_id = NULL, anonim = (tur = 'SORU') WHERE soran_id = ${p}`,
     kolonlar: ["questions.soran_id"],
   },
+  // İş beyanı ve Açık Görev Pazarı: beyanları silinir; üstlendiği ilan şirket kaydı olarak kalır, üstlenen
+  // boşalır (ilanın kartı da kalır).
+  mine("work_declarations"),
+  {
+    tablo: "bounties",
+    sil: (p) => sql`UPDATE bounties SET alan_id = NULL WHERE alan_id = ${p}`,
+    kolonlar: ["bounties.alan_id"],
+  },
   mine("field_days"),
   mine("overtime_decisions"),
   mine("shift_assignments"),
@@ -116,6 +125,8 @@ export const PERSON_PLAN: Step[] = [
         AND NOT EXISTS (SELECT 1 FROM allocations x WHERE x.task_id = t.id)
         AND NOT EXISTS (SELECT 1 FROM timer_events x WHERE x.task_id = t.id)
         AND NOT EXISTS (SELECT 1 FROM daily_plan_items x WHERE x.task_id = t.id)
+        AND NOT EXISTS (SELECT 1 FROM work_declarations x WHERE x.task_id = t.id)
+        AND NOT EXISTS (SELECT 1 FROM bounties x WHERE x.task_id = t.id)
         AND NOT EXISTS (SELECT 1 FROM attachments x WHERE x.kayit_turu = 'GOREV' AND x.kayit_id = t.id)`,
     kolonlar: ["tasks.atanan_id"],
   },
@@ -161,6 +172,8 @@ export const KEPT: Record<string, string> = {
   "recognitions.gizleyen": "başkasının kupasını gizlemesi (İK): o kişinin kaydı",
   "questions.gizleyen": "başkasının sorusunu gizlemesi (İK): soru-cevap kaydı",
   "question_answers.gizleyen": "başkasının yanıtını gizlemesi (İK): soru-cevap kaydı",
+  "work_declarations.karar_veren_id": "başkasının iş beyanına verdiği karar: o kişinin hakediş kaydı",
+  "bounties.yayimlayan_id": "yayımladığı açık görev ilanı: şirket kaydı, üstlenenin hakedişi",
   "error_resolutions.cozen": "hatayı çözüldü işaretlemesi: sistem kaydı",
 };
 

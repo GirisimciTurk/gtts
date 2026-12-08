@@ -11,6 +11,10 @@
  * - proje, atanan kişinin bugünkü ekibinin etkin proje listesinden seçilir;
  * - proje listesini ekibin yönetici zinciri (ekip lideri ve üstü) yönetir.
  * Atama denetim kaydına (`GOREV_ATAMA`) yazılır ve atanan kişiye `GOREV` bildirimi gider.
+ *
+ * Story point (SynergyHub, 0050_is_beyani.sql): kartın puanını atanan kişi belirlemez; görevi düzenleyebilen
+ * başka biri belirler. Açık Görev Pazarından gelen kartın puanı ilandan gelir ve kart başkasına atanmaz;
+ * teslimi onaylanan kartın puanı değişmez.
  */
 import { sql, type SQL } from "drizzle-orm";
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
@@ -47,6 +51,7 @@ const security = [{ crmKullanici: [] }];
 
 const ATAMA_YETKISI = "Görevi yalnızca kendine ya da yönettiğin birimlerdeki kişilere atayabilirsin";
 const PROJE_EKIPTE_DEGIL = "Proje atanan kişinin ekibinin proje listesinde değil";
+const PUAN_ATANANDA_DEGIL = "Kartın story point'ini atanan kişi belirlemez";
 
 interface TaskRow {
   id: string;
@@ -64,6 +69,9 @@ interface TaskRow {
   durum: Task["durum"];
   olusturma_zamani: Date;
   tamamlanma_zamani: Date | null;
+  story_point: Task["story_point"];
+  acik_gorev_id: string | null;
+  teslim_onaylandi: boolean;
   duzenlenebilir: boolean;
 }
 
@@ -85,12 +93,15 @@ const taskSelect = (user: AuthUser, gun: string, where: SQL) => sql`
   SELECT t.id, t.baslik, t.atanan_id, ea.crm_personel_id AS atanan_crm, ea.ad_soyad AS atanan_ad,
          t.olusturan_id, eo.crm_personel_id AS olusturan_crm, eo.ad_soyad AS olusturan_ad,
          t.proje_id, p.ad AS proje_ad, t.crm_musteri_id, t.is_turu, t.durum, t.olusturma_zamani, t.tamamlanma_zamani,
+         t.story_point, b.id AS acik_gorev_id,
+         EXISTS (SELECT 1 FROM work_declarations d WHERE d.task_id = t.id AND d.teslim AND d.durum = 'ONAYLANDI') AS teslim_onaylandi,
          (t.atanan_id = ${user.employeeId}::uuid OR t.olusturan_id = ${user.employeeId}::uuid
           OR gtts_yonetir(${user.employeeId}::uuid, t.atanan_id, current_date) OR ${assignScope(user, gun)}) AS duzenlenebilir
   FROM tasks t
   JOIN employees ea ON ea.id = t.atanan_id
   JOIN employees eo ON eo.id = t.olusturan_id
   LEFT JOIN projects p ON p.id = t.proje_id
+  LEFT JOIN bounties b ON b.task_id = t.id
   WHERE ${where}`;
 
 function toTask(r: TaskRow): Task {
@@ -106,6 +117,9 @@ function toTask(r: TaskRow): Task {
     durum: r.durum,
     olusturma_zamani: r.olusturma_zamani.toISOString(),
     tamamlanma_zamani: r.tamamlanma_zamani?.toISOString() ?? null,
+    story_point: r.story_point,
+    acik_gorev_id: r.acik_gorev_id,
+    teslim_onaylandi: r.teslim_onaylandi,
     duzenlenebilir: r.duzenlenebilir,
   };
 }
@@ -271,13 +285,15 @@ export const taskRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPluginA
         const [emp] = await queryRows<{ id: string }>(db, sql`SELECT id FROM employees WHERE id = ${atanan} AND aktif`);
         if (!emp) throw new HttpError(404, "Çalışan bulunamadı");
         if (atanan !== me && !(await canAssign(db, user, atanan, gun))) throw new HttpError(403, ATAMA_YETKISI);
+        if (b.story_point !== undefined && atanan === me) throw new HttpError(403, PUAN_ATANANDA_DEGIL);
         if (b.proje_id && !(await projectInTeam(db, b.proje_id, atanan, gun))) throw new HttpError(400, PROJE_EKIPTE_DEGIL);
 
         const now = new Date();
         const created = await db.transaction(async (tx) => {
           const r = await tx.execute(sql`
-            INSERT INTO tasks (id, atanan_id, olusturan_id, baslik, proje_id, crm_musteri_id, is_turu, olusturma_zamani)
-            VALUES (${b.id}, ${atanan}, ${me}, ${b.baslik}, ${b.proje_id ?? null}, ${b.crm_musteri_id ?? null}, ${b.is_turu ?? null}, ${now.toISOString()})
+            INSERT INTO tasks (id, atanan_id, olusturan_id, baslik, proje_id, crm_musteri_id, is_turu, story_point, olusturma_zamani)
+            VALUES (${b.id}, ${atanan}, ${me}, ${b.baslik}, ${b.proje_id ?? null}, ${b.crm_musteri_id ?? null}, ${b.is_turu ?? null},
+                    ${b.story_point ?? null}, ${now.toISOString()})
             ON CONFLICT (id) DO NOTHING`);
           if (!r.rowCount) return false;
           if (atanan !== me) {
@@ -301,7 +317,8 @@ export const taskRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPluginA
           description:
             "Görevi atanan, açan, atananın yönetici zinciri ve atananın birimini kapsayan GOREV_ATA yetkisi olan düzenler ve " +
             "tamamlar; yeniden atama yeni atanana atama yetkisi ister. " +
-            "Ekip değişen atamada proje yeni ekibin listesinde değilse `proje_id` de verilmelidir (null kaldırır).",
+            "Ekip değişen atamada proje yeni ekibin listesinde değilse `proje_id` de verilmelidir (null kaldırır). " +
+            "Story point'i atanan kişi değiştiremez; Açık Görev kartının puanı ve ataması değişmez, teslimi onaylanan kartın puanı kilitlidir.",
           security,
           params: TaskParams,
           body: TaskUpdate,
@@ -323,6 +340,15 @@ export const taskRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPluginA
 
         const atanan = b.atanan_id ?? task.atanan_id;
         const reassigned = atanan !== task.atanan_id;
+        if (reassigned && task.acik_gorev_id) {
+          throw new HttpError(409, "Açık Görev kartı başkasına atanmaz; üstlenen vazgeçince ilan yeniden açılır");
+        }
+        const puanDegisir = b.story_point !== undefined && b.story_point !== task.story_point;
+        if (puanDegisir) {
+          if (task.atanan_id === me || atanan === me) throw new HttpError(403, PUAN_ATANANDA_DEGIL);
+          if (task.acik_gorev_id) throw new HttpError(409, "Açık Görev kartının story point'i ilandan gelir; değişmez");
+          if (task.teslim_onaylandi) throw new HttpError(409, "Teslimi onaylanan kartın story point'i değişmez");
+        }
         if (reassigned) {
           const [emp] = await queryRows<{ id: string }>(db, sql`SELECT id FROM employees WHERE id = ${atanan} AND aktif`);
           if (!emp) throw new HttpError(404, "Çalışan bulunamadı");
@@ -339,6 +365,7 @@ export const taskRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPluginA
         if (b.proje_id !== undefined) sets.push(sql`proje_id = ${b.proje_id}`);
         if (b.crm_musteri_id !== undefined) sets.push(sql`crm_musteri_id = ${b.crm_musteri_id}`);
         if (b.is_turu !== undefined) sets.push(sql`is_turu = ${b.is_turu}`);
+        if (puanDegisir) sets.push(sql`story_point = ${b.story_point ?? null}`);
         if (b.durum !== undefined && b.durum !== task.durum) {
           sets.push(sql`durum = ${b.durum}`); // tamamlanma_zamani tetikleyiciyle (0027)
         }

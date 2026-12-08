@@ -15,6 +15,14 @@ import { Person } from "./approvals.js";
 const Timestamp = z.iso.datetime({ offset: true });
 export const TASK_STATES = ["ACIK", "TAMAMLANDI"] as const;
 
+/**
+ * Story point (SynergyHub): işin göreli büyüklüğü, Fibonacci ölçeği. Kartın puanını atanan kişi belirlemez;
+ * görevi düzenleyebilen başka biri (açan, yönetici zinciri, GOREV_ATA) belirler. Açık Görev Pazarından gelen
+ * kartın puanı ilandan gelir, teslimi onaylanan kartın puanı kilitlenir.
+ */
+export const STORY_POINTS = [1, 2, 3, 5, 8, 13] as const;
+export const StoryPoint = z.literal(STORY_POINTS);
+
 export const TaskProject = z.object({ id: z.uuid(), ad: z.string() });
 
 export const Task = z.object({
@@ -30,6 +38,11 @@ export const Task = z.object({
   durum: z.enum(TASK_STATES),
   olusturma_zamani: Timestamp,
   tamamlanma_zamani: Timestamp.nullable(),
+  story_point: StoryPoint.nullable(),
+  /** Kart Açık Görev Pazarından üstlenildi (puanı ilandan gelir, değişmez). */
+  acik_gorev_id: z.uuid().nullable(),
+  /** Teslim beyanı onaylandı: puan kilitli. */
+  teslim_onaylandi: z.boolean(),
   /**
    * İsteyen bu görevi düzenleyip tamamlayabilir mi: atanan, açan, atananın yönetici zinciri ya da atananın
    * birimini kapsayan GOREV_ATA yetkisi olan.
@@ -71,6 +84,8 @@ export const TaskCreate = z.object({
   proje_id: z.uuid().optional(),
   crm_musteri_id: z.string().trim().min(1).max(100).optional(),
   is_turu: z.enum(TASK_KINDS).optional(),
+  /** Yalnızca başkasına açılan görevde: kendi kartının puanını kimse belirlemez. */
+  story_point: StoryPoint.optional(),
 });
 
 /** PATCH /tasks/{id} — verilen alanlar değişir; null proje, müşteri ve iş türünü kaldırır. */
@@ -83,6 +98,8 @@ export const TaskUpdate = z
     crm_musteri_id: z.string().trim().min(1).max(100).nullable(),
     is_turu: z.enum(TASK_KINDS).nullable(),
     durum: z.enum(TASK_STATES),
+    /** Atanan kişi değiştiremez; null kaldırır. */
+    story_point: StoryPoint.nullable(),
   })
   .partial()
   .refine((b) => Object.keys(b).length > 0, { message: "En az bir alan gerekli" });
