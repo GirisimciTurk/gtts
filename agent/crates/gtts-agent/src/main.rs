@@ -162,10 +162,11 @@ async fn cli(args: Vec<String>) -> anyhow::Result<()> {
     let config = config::Config::from_env().context("yapılandırma okunamadı")?;
 
     match args.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
-        [] => {
-            wait_for_registration(&config).await?;
-            run_until_stopped(&config).await.map(|_| ())
-        }
+        [] => match wait_for_registration(&config).await? {
+            Registration::Ready => run_until_stopped(&config).await.map(|_| ()),
+            // Temiz çıkış: birimin Restart=always'i 5 sn sonra yeni kimlik bilgileriyle başlatır.
+            Registration::RestartForCredentials => Ok(()),
+        },
         ["register", "--sahiplik", s] => register::run(&config, s.parse::<Ownership>().map_err(anyhow::Error::msg)?).await,
         // Otomatik güncellemenin kurulum adımı, elle (ve CI'daki MSI denemesinde): imza denetimi ve
         // ajandan bağımsız msiexec. Kurulum arka planda sürer; günlüğü durum klasöründedir.
@@ -186,12 +187,21 @@ async fn cli(args: Vec<String>) -> anyhow::Result<()> {
     }
 }
 
+enum Registration {
+    /// Kayıtlı; ajan bu süreçte başlayabilir.
+    Ready,
+    /// Kayıt bu süreç beklerken yapıldı ve systemd'nin açtığı kimlik bilgileri süreç başlarken alındı:
+    /// cihaz anahtarı eski (ör. panelden silinen kaydın anahtarı) ya da hiç yok. Süreç başlarsa sertifika
+    /// ile anahtar uyuşmaz ve her denemede aynı hatayı verir; yeniden başlamalı.
+    RestartForCredentials,
+}
+
 /// Kayıtsız bilgisayarda (Linux'ta kayıt komut satırından: `sudo gtts-agent register`) kayıt yapılana kadar
 /// bekler; servis sürekli yeniden başlayıp günlüğü doldurmaz. Durdurulursa hata döner.
-async fn wait_for_registration(config: &config::Config) -> anyhow::Result<()> {
+async fn wait_for_registration(config: &config::Config) -> anyhow::Result<Registration> {
     let state = identity::StateDir::new(&config.state_dir);
     if state.is_registered() {
-        return Ok(());
+        return Ok(Registration::Ready);
     }
     tracing::warn!("bu bilgisayar kayıtlı değil; `sudo gtts-agent register --sahiplik SIRKET|KISISEL` bekleniyor");
     let wait = async {
@@ -201,8 +211,15 @@ async fn wait_for_registration(config: &config::Config) -> anyhow::Result<()> {
     };
     tokio::select! {
         () = wait => {
-            tracing::info!("cihaz kaydı bulundu; ajan başlıyor");
-            Ok(())
+            // `register` yeni anahtarı /etc/credstore.encrypted'a yazar; systemd onu yalnızca servis
+            // başlarken $CREDENTIALS_DIRECTORY'ye açar.
+            if std::env::var_os("CREDENTIALS_DIRECTORY").is_some() {
+                tracing::info!("cihaz kaydı bulundu; yeni anahtarın açılması için servis yeniden başlıyor");
+                Ok(Registration::RestartForCredentials)
+            } else {
+                tracing::info!("cihaz kaydı bulundu; ajan başlıyor");
+                Ok(Registration::Ready)
+            }
         }
         () = shutdown_signal() => bail!("kayıt beklenirken durduruldu"),
     }

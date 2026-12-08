@@ -492,9 +492,10 @@ Sahte CRM'de servis token'ı: `curl localhost:9000/oauth/token -d grant_type=cli
      yeniden etkinleştirilmiş mi diye bakar. Etkinleşince kayda devam eder; Windows'ta tepsiyi açık
      oturumlarda yeniden başlatır, Linux'ta tepsi bir sonraki oturum açılışında gelir.
    - **Silme (geri alınamaz):** ajan tepsiyi kapatır, gönderilmemiş kuyruğu boşaltır, durum klasöründeki
-     GTTS kimliğini siler (önce `device.json`) ve durur. Linux'ta birimin `ConditionPathExists` koşulu
-     yeniden başlamasını engeller; Windows'ta servis `HKLM\SOFTWARE\GTTS\Silindi` işaretini bırakır,
-     açılışta kayda girmez ve tepsi açılmaz. Yeniden kullanmak için yönetici olarak
+     GTTS kimliğini siler (önce `device.json`) ve durur. Linux'ta systemd servisi yeniden başlatır, ajan
+     `sudo gtts-agent register …` ile yeniden kaydedilmeyi bekler; Windows'ta servis
+     `HKLM\SOFTWARE\GTTS\Silindi` işaretini bırakır, açılışta kayda girmez ve tepsi açılmaz. Yeniden
+     kullanmak için yönetici olarak
      `gtts-agent register --sahiplik …` (işareti kaldırır) ya da kaldırıp yeniden kurun. Sunucudaki geçmiş
      kayıtlar silinmez; yeniden kaydedilen bilgisayar yeni bir cihaz olur. Linux'ta systemd kimlik
      bilgisi deposundaki şifreli anahtarlar sertleştirilmiş servisten silinemez (sertifikasız işe yaramaz).
@@ -518,7 +519,10 @@ Durum klasörü (`GTTS_STATE_DIR`; Linux'ta varsayılan `/var/lib/gtts-agent`): 
 toplayıcıları ve tepsi kanalını açar; CRM adresleri ilk gerektiğinde öğrenilir. Açılışta ağ yoksa da
 (otel ağı, VPN kapalı, CRM bakımda) kayıt başlar. Yerel bir sorunla açılamazsa servis durmaz, artan
 aralıklarla (30 sn'den 15 dk'ya) yeniden dener; Windows'ta MSI hata koduyla duran servisi de yeniden
-başlatır (`FailureActionsWhen`). Linux'ta kayıtsız ajan kaydı bekler (`sudo gtts-agent register …`).
+başlatır (`FailureActionsWhen`). Linux'ta kayıtsız ajan kaydı bekler (`sudo gtts-agent register …`);
+kayıt gelince bir kez çıkar ve systemd onu 5 sn sonra yeniden başlatır, çünkü yeni cihaz anahtarı
+(`ImportCredential`) servise yalnızca başlarken açılır. Çıkmasaydı silinen kaydın eski anahtarıyla yeni
+sertifika uyuşmaz, ajan her denemede `KeyMismatch` hatası verirdi.
 Sertifika yenilemesinde yeni sertifika önce `device-cert.pem.yeni` adıyla yazılır, sonra anahtar; yenileme
 yarıda kalırsa açılışta anahtarla eşleşen sertifika seçilir.
 
