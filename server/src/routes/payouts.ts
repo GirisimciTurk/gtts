@@ -104,7 +104,7 @@ async function loadPayouts(db: Executor, where: SQL, limit = 1000): Promise<(Pay
            r.kur_eur::float8 AS kur_eur, r.kur_try::float8 AS kur_try
     FROM payouts h JOIN employees e ON e.id = h.employee_id JOIN payout_runs r ON r.ay = h.ay
     WHERE ${where}
-    ORDER BY h.ay DESC, e.ad_soyad, e.crm_personel_id
+    ORDER BY h.ay DESC, e.ad_soyad, e.crm_personel_id, h.calisma_turu
     LIMIT ${limit}`)).rows as unknown as HakedisRow[];
   if (!rows.length) return [];
   const kalemler = (await db.execute(sql`
@@ -265,16 +265,20 @@ export const payoutRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPlugi
     async function engel(db: Executor, ay: string, user: AuthUser): Promise<string | null> {
       if (ay >= yerelTarih(new Date(), user.saatDilimi).slice(0, 7)) return "Ay bitmeden hakediş kesinleşmez";
       const [r] = (await db.execute(sql`
-        SELECT (SELECT max(ay) FROM payout_runs)::text AS son,
+        SELECT (SELECT max(ay) FROM payout_runs)::text AS son, (SELECT max(ay) + interval '1 month' FROM payout_runs)::date::text AS sonraki,
                EXISTS (SELECT 1 FROM achievement_periods WHERE tur = 'AY' AND donem = ${`${ay}-01`}::date) AS bp`)).rows as {
         son: string | null;
+        sonraki: string | null;
         bp: boolean;
       }[];
       if (r?.son && r.son >= `${ay}-01`) return "Bu ay ya da sonraki bir ay kesinleşti; hakediş aylar sırasıyla kesinleşir";
+      if (r?.sonraki && r.sonraki !== `${ay}-01`) return "Hakediş aylar sırasıyla kesinleşir; önce aradaki ayı kesinleştir";
       if (!r?.bp) return "Başarı Puanı ayı henüz kesinleşmedi; ayın son günü herkes için kapanınca kesinleşir";
       return null;
     }
-    const kurlar = (k: { kur_eur: number; kur_try: number }): Kurlar => ({ USD: 1, EUR: k.kur_eur, TRY: k.kur_try });
+    // Kur 6 ondalıkla saklanır: hesap da saklanan kurla yapılsın (dışa aktarılan kur tutarları yeniden üretsin).
+    const alti = (n: number) => Math.round(n * 1e6) / 1e6;
+    const kurlar = (k: { kur_eur: number; kur_try: number }): Kurlar => ({ USD: 1, EUR: alti(k.kur_eur), TRY: alti(k.kur_try) });
     async function hesapla(w: Executor, ay: string, kur: Kurlar): Promise<Payout[]> {
       const kaynaklar = await payoutSources(w, ayinSonu(ay), null);
       const kisiler = await payoutPeople(w, [...new Set(kaynaklar.map((k) => k.employee_id))]);
@@ -459,7 +463,8 @@ export const payoutRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPlugi
         const { ay } = req.body;
         const kur = kurlar(req.body);
         const hakedisler = await db.transaction(async (tx) => {
-          await tx.execute(sql`LOCK TABLE payout_runs IN EXCLUSIVE MODE`);
+          // Aynı anda iki kesinleştirme olmasın. Tablo kilidi (LOCK TABLE) gtts_app'te yok: işlem süreli danışma kilidi.
+          await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('hakedis-kesinlestir'))`);
           const neden = await engel(tx, ay, user);
           if (neden) throw new HttpError(409, neden);
           const liste = await hesapla(tx, ay, kur);
@@ -491,7 +496,7 @@ export const payoutRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPlugi
 
     async function bildir(tx: Executor, ay: string, liste: Payout[]) {
       if (!liste.length) return;
-      const tercih = await loadPreferences(db, liste.map((h) => h.calisan.employee_id));
+      const tercih = await loadPreferences(tx, liste.map((h) => h.calisan.employee_id));
       for (const h of liste) {
         const t = tercih.get(h.calisan.employee_id);
         const en = t?.dil === "en";

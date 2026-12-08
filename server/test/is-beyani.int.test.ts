@@ -11,12 +11,14 @@ import { IP_DEVRI_SURUM } from "@gtts/api";
 import { buildApp } from "../src/app.js";
 import { createDb } from "../src/db/client.js";
 import { migrate } from "../src/db/migrate.js";
+import { appRolePool } from "./helpers/app-role.js";
 import { createTestAuth, type TestAuth } from "./helpers/auth.js";
 
 const url = process.env.TEST_DATABASE_URL;
 
 describe.skipIf(!url)("İş beyanı ve Açık Görev Pazarı (SynergyHub 4. aşama)", () => {
   let pool: pg.Pool;
+  let appPool: pg.Pool;
   let db: ReturnType<typeof createDb>;
   let app: Awaited<ReturnType<typeof buildApp>>;
   let auth: TestAuth;
@@ -53,7 +55,8 @@ describe.skipIf(!url)("İş beyanı ve Açık Görev Pazarı (SynergyHub 4. aşa
     await admin.end();
     await migrate(url!, () => {});
     pool = new pg.Pool({ connectionString: url });
-    db = createDb(pool);
+    appPool = appRolePool(url!);
+    db = createDb(appPool);
     await pool.query(
       `INSERT INTO employees (id, crm_personel_id, ad_soyad, eposta, sehir, saat_dilimi, calisma_turu, aktif, ise_giris) VALUES
          ($1, 'P-LIDER', 'Leyla Lider', 'lider@firma.test', 'İstanbul', 'Europe/Istanbul', 'TAM_ZAMANLI', true, '2020-01-06'),
@@ -81,6 +84,7 @@ describe.skipIf(!url)("İş beyanı ve Açık Görev Pazarı (SynergyHub 4. aşa
 
   afterAll(async () => {
     await app?.close();
+    await appPool?.end();
     await pool?.end();
   });
 
@@ -158,6 +162,19 @@ describe.skipIf(!url)("İş beyanı ve Açık Görev Pazarı (SynergyHub 4. aşa
     // Onaylanan beyan ve puan kilitli.
     expect((await call("P-LIDER", "PATCH", `/tasks/${t}`, { story_point: 5 })).json().hata).toBe("Teslimi onaylanan kartın story point'i değişmez");
     expect((await beyan("P-JOHN", t, hafta.john)).json().hata).toBe("Bu kartın teslimi onaylandı; yeni beyan yazılmaz");
+    // Teslimden önceki haftanın reddedilen saat beyanı teslimden sonra da düzeltilip gönderilir (yeni hafta açılmaz).
+    const gecen = haftaEkle(hafta.john, -1);
+    const reddedilen = (await pool.query(
+      `INSERT INTO work_declarations (id, employee_id, task_id, hafta, dakika, durum, gonderme_zamani, karar_veren_id, karar_zamani, red_gerekcesi)
+       VALUES (gen_random_uuid(), $1, $2, $3, 600, 'REDDEDILDI', now(), $4, now(), 'Fazla') RETURNING id`,
+      [id.john, t, gecen, id.lider],
+    )).rows[0].id as string;
+    const duzeltme = await beyan("P-JOHN", t, gecen, { dakika: 240 });
+    expect(duzeltme.statusCode, duzeltme.body).toBe(200);
+    expect(duzeltme.json()).toMatchObject({ id: reddedilen, durum: "TASLAK", dakika: 240 });
+    expect((await beyan("P-JOHN", t, gecen, { teslim: true, ip_devri_surum: IP_DEVRI_SURUM })).json().hata).toBe("Bu kartın teslimi onaylandı; yeni beyan yazılmaz");
+    expect((await beyan("P-JOHN", t, haftaEkle(hafta.john, -2))).json().hata).toBe("Bu kartın teslimi onaylandı; yeni beyan yazılmaz");
+    expect((await call("P-JOHN", "DELETE", `/me/declarations/${reddedilen}`)).statusCode).toBe(204);
     expect((await call("P-JOHN", "DELETE", `/me/declarations/${d}`)).json().hata).toBe("Onaylanan beyan silinmez");
     await expect(pool.query(`UPDATE work_declarations SET dakika = 999 WHERE id = $1`, [d])).rejects.toThrow(/Onaylanan iş beyanı değişmez/);
     expect((await call("P-JOHN", "GET", "/me/declarations")).json().kartlar.map((k: { id: string }) => k.id)).not.toContain(t);
@@ -224,6 +241,11 @@ describe.skipIf(!url)("İş beyanı ve Açık Görev Pazarı (SynergyHub 4. aşa
     expect(al.statusCode, al.body).toBe(200);
     expect(al.json()).toMatchObject({ durum: "ALINDI", benim: true, alan: { employee_id: id.john } });
     const kart = al.json().task_id as string;
+    // Kart elle tamamlanmaz (story point primi teslimsiz alınmasın): ne üstlenen ne yayımlayan.
+    for (const kim of ["P-JOHN", "P-LIDER2"]) {
+      const t = await call(kim, "PATCH", `/tasks/${kart}`, { durum: "TAMAMLANDI" });
+      expect(t.statusCode, t.body).toBe(409);
+    }
     expect((await pool.query(`SELECT atanan_id, olusturan_id, story_point, baslik FROM tasks WHERE id = $1`, [kart])).rows[0]).toEqual({
       atanan_id: id.john,
       olusturan_id: id.lider2,
@@ -267,8 +289,15 @@ describe.skipIf(!url)("İş beyanı ve Açık Görev Pazarı (SynergyHub 4. aşa
     const ilanId = randomUUID();
     expect((await call("P-LIDER", "POST", "/bounties", { id: ilanId, baslik: "Logo varyasyonları", story_point: 2, odul: 80, para_birimi: "EUR" })).statusCode).toBe(201);
     const ilk = (await call("P-JAN", "POST", `/bounties/${ilanId}/claim`)).json().task_id as string;
-    await beyan("P-JAN", ilk, hafta.jan, { dakika: 45 });
+    const bekleyen = (await beyan("P-JAN", ilk, hafta.jan, { dakika: 45 })).json().id as string;
     expect((await call("P-JOHN", "POST", `/bounties/${ilanId}/release`)).json().hata).toBe("Yalnızca işi üstlenen vazgeçebilir");
+    // Onay bekleyen saat beyanı varken ilan ne bırakılır ne iptal edilir (beyan karar verecek kimsesiz kalırdı).
+    expect((await call("P-JAN", "POST", "/me/declarations/submit", { hafta: hafta.jan })).json()).toEqual({ gonderilen: 1 });
+    const BEKLEYEN = "Bu işin onay bekleyen saat beyanı var: önce yayımlayan karar vermeli ya da üstlenen beyanı geri çekmeli";
+    expect((await call("P-JAN", "POST", `/bounties/${ilanId}/release`)).json().hata).toBe(BEKLEYEN);
+    expect((await call("P-LIDER", "POST", `/bounties/${ilanId}/cancel`)).json().hata).toBe(BEKLEYEN);
+    expect((await call("P-JAN", "DELETE", `/me/declarations/${bekleyen}`)).statusCode).toBe(204);
+    await beyan("P-JAN", ilk, hafta.jan, { dakika: 45 });
     const birak = await call("P-JAN", "POST", `/bounties/${ilanId}/release`);
     expect(birak.statusCode, birak.body).toBe(200);
     expect(birak.json()).toMatchObject({ durum: "ACIK", alan: null, task_id: null, benim: false });

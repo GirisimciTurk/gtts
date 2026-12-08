@@ -23,8 +23,10 @@ const KUPA_ADI: Record<string, string> = {
   ACIK_GOREV: "Açık Görev Kupası",
 };
 
-interface KaynakRow {
+export interface KaynakRow {
   employee_id: string;
+  /** Kalemin ait olduğu çalışma türü: kişinin türü sonradan değişse de kalem kazanıldığı türle ödenir. */
+  tur: "TAM_ZAMANLI" | "SERBEST";
   kalem: PayoutLine["kalem"];
   kaynak_id: string;
   gun: string;
@@ -39,10 +41,10 @@ interface KaynakRow {
 export async function payoutSources(db: Executor, kesim: string, kisi: string | null): Promise<KaynakRow[]> {
   const k = kisi ? sql`AND x.employee_id = ${kisi}` : sql``;
   const q: SQL = sql`
-    SELECT x.employee_id, x.kalem, x.kaynak_id, x.gun::text AS gun, x.aciklama, x.miktar::text AS miktar,
+    SELECT x.employee_id, x.tur, x.kalem, x.kaynak_id, x.gun::text AS gun, x.aciklama, x.miktar::text AS miktar,
            x.birim_tutar::text AS birim_tutar, x.tutar::text AS tutar, x.para_birimi
     FROM (
-      SELECT d.employee_id, 'SAAT'::text AS kalem, d.id AS kaynak_id, (d.karar_zamani AT TIME ZONE e.saat_dilimi)::date AS gun,
+      SELECT d.employee_id, 'SERBEST'::text AS tur, 'SAAT'::text AS kalem, d.id AS kaynak_id, (d.karar_zamani AT TIME ZONE e.saat_dilimi)::date AS gun,
              t.baslik || ' · ' || d.hafta::text || ' haftası' AS aciklama, round(d.dakika / 60.0, 2) AS miktar,
              p.saatlik_ucret AS birim_tutar, round(d.dakika * p.saatlik_ucret / 60.0, 2) AS tutar, p.para_birimi
       FROM work_declarations d
@@ -51,24 +53,25 @@ export async function payoutSources(db: Executor, kesim: string, kisi: string | 
       LEFT JOIN payment_profiles p ON p.employee_id = d.employee_id
       WHERE d.durum = 'ONAYLANDI' AND d.dakika > 0
       UNION ALL
-      SELECT a.employee_id, 'STORY_POINT', a.kaynak_id, a.gun, coalesce(t.baslik, ''), a.miktar,
+      SELECT a.employee_id, e.calisma_turu, 'STORY_POINT', a.kaynak_id, a.gun, coalesce(t.baslik, ''), a.miktar,
              ${SP_PRIMI_USD}::numeric, a.miktar * ${SP_PRIMI_USD}::numeric, 'USD'
-      FROM achievement_entries a LEFT JOIN tasks t ON t.id = a.kaynak_id
+      FROM achievement_entries a JOIN employees e ON e.id = a.employee_id LEFT JOIN tasks t ON t.id = a.kaynak_id
       WHERE a.tur = 'KART'
       UNION ALL
-      SELECT a.employee_id, 'KUPA', a.kaynak_id, a.gun, r.kupa, r.puan,
+      SELECT a.employee_id, e.calisma_turu, 'KUPA', a.kaynak_id, a.gun, r.kupa, r.puan,
              ${KUPA_PUANI_USD}::numeric, round(r.puan * ${KUPA_PUANI_USD}::numeric, 2), 'USD'
-      FROM achievement_entries a JOIN recognitions r ON r.id = a.kaynak_id
-      WHERE a.tur IN ('KUPA', 'BILGELIK')
+      FROM achievement_entries a JOIN employees e ON e.id = a.employee_id JOIN recognitions r ON r.id = a.kaynak_id
+      -- İK'nın gizlediği kupa ödenmez (puandan da düşer).
+      WHERE a.tur IN ('KUPA', 'BILGELIK') AND r.gizlenme IS NULL
       UNION ALL
-      SELECT d.employee_id, 'ACIK_GOREV', b.id, (d.karar_zamani AT TIME ZONE e.saat_dilimi)::date, b.baslik, 1,
+      SELECT d.employee_id, 'SERBEST', 'ACIK_GOREV', b.id, (d.karar_zamani AT TIME ZONE e.saat_dilimi)::date, b.baslik, 1,
              b.odul, b.odul, b.para_birimi
       FROM bounties b
       JOIN work_declarations d ON d.task_id = b.task_id AND d.teslim AND d.durum = 'ONAYLANDI'
       JOIN employees e ON e.id = d.employee_id
-      WHERE b.odul > 0
+      WHERE b.odul > 0 AND b.iptal_zamani IS NULL
       UNION ALL
-      SELECT w.employee_id, 'BASARI_ODULU', w.id, w.donem,
+      SELECT w.employee_id, w.calisma_turu, 'BASARI_ODULU', w.id, w.donem,
              CASE w.tur
                WHEN 'GUNUN_YILDIZI' THEN 'Günün Yıldızı ' || w.donem::text
                WHEN 'HAFTANIN_MVP' THEN 'Haftanın En İyisi, ' || w.donem::text || ' haftası'
@@ -115,15 +118,21 @@ export function kupaAdi(kod: string): string {
   return KUPA_ADI[kod] ?? kod;
 }
 
-/** Kalemleri kişi başına hakedişe toplar; ödeme tutarı ayın kuruyla hakedişin para birimine çevrilir. */
+/**
+ * Kalemleri kişi ve çalışma türü başına hakedişe toplar; ödeme tutarı ayın kuruyla hakedişin para birimine çevrilir.
+ * Türü değişen kişinin eski türden kalan kalemleri ayrı hakedişe girer: serbest döneminin saatleri faturayla, tam
+ * zamanlı döneminin ödülleri bordroyla ödenir.
+ */
 export function buildPayouts(ay: string, kaynaklar: KaynakRow[], kisiler: Map<string, KisiRow>, kur: Kurlar): Payout[] {
   const gruplar = new Map<string, KaynakRow[]>();
-  for (const r of kaynaklar) gruplar.set(r.employee_id, [...(gruplar.get(r.employee_id) ?? []), r]);
+  for (const r of kaynaklar) gruplar.set(`${r.employee_id}|${r.tur}`, [...(gruplar.get(`${r.employee_id}|${r.tur}`) ?? []), r]);
   const sonuc: Payout[] = [];
-  for (const [id, satirlar] of gruplar) {
+  for (const [anahtar, satirlar] of gruplar) {
+    const id = anahtar.split("|")[0]!;
+    const tur = satirlar[0]!.tur;
     const p = kisiler.get(id);
     if (!p) continue;
-    const serbest = p.calisma_turu === "SERBEST";
+    const serbest = tur === "SERBEST";
     const para: ParaBirimi = p.para_birimi ?? "USD";
     const ucretsizSaat = satirlar.some((s) => s.kalem === "SAAT" && s.tutar === null);
     const neden = !serbest
@@ -155,7 +164,7 @@ export function buildPayouts(ay: string, kaynaklar: KaynakRow[], kisiler: Map<st
       ay,
       calisan: { employee_id: id, ad_soyad: p.ad_soyad, sehir: p.sehir },
       crm_personel_id: p.crm_personel_id,
-      calisma_turu: p.calisma_turu,
+      calisma_turu: tur,
       odeme_turu: serbest ? "HIZMET_BEDELI" : "PERFORMANS_PRIMI",
       ulke: p.ulke,
       belge_turu: p.belge_turu,
@@ -166,7 +175,10 @@ export function buildPayouts(ay: string, kaynaklar: KaynakRow[], kisiler: Map<st
       kalemler,
     });
   }
-  return sonuc.sort((a, b) => (a.calisan.ad_soyad ?? "").localeCompare(b.calisan.ad_soyad ?? "", "tr") || a.crm_personel_id.localeCompare(b.crm_personel_id));
+  return sonuc.sort(
+    (a, b) =>
+      (a.calisan.ad_soyad ?? "").localeCompare(b.calisan.ad_soyad ?? "", "tr") || a.crm_personel_id.localeCompare(b.crm_personel_id) || a.calisma_turu.localeCompare(b.calisma_turu),
+  );
 }
 
 /** Durum ve para birimine göre toplamlar. */

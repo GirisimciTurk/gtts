@@ -89,14 +89,14 @@ const rowsOf = async <T>(x: Exec, q: ReturnType<typeof sql>): Promise<T[]> => (a
 /** Bir saat dilimine göre bu haftanın pazartesisi. */
 const haftaSql = (saatDilimi: string) => sql`date_trunc('week', now() AT TIME ZONE ${saatDilimi})::date`;
 
-/** Alana bildirim: dil ve ad havuzdan okunur, bildirim `w` (işlem) ile yazılır. */
-async function notifyReceiver(db: Db, w: Exec, id: string, alan: string, kupa: Kupa, veren: string | null) {
-  const dil = (await loadPreferences(db, [alan])).get(alan)?.dil ?? "tr";
+/** Alana bildirim, alanın dilinde; okuma ve yazma `w` (işlem) üzerinden. */
+async function notifyReceiver(w: Exec, id: string, alan: string, kupa: Kupa, veren: string | null) {
+  const dil = (await loadPreferences(w, [alan])).get(alan)?.dil ?? "tr";
   const ad = KUPA_ADI[kupa][dil];
   const puan = KUPA_PUANI[kupa];
   let kim = "";
   if (veren) {
-    const [v] = await queryRows<{ ad: string }>(db, sql`SELECT coalesce(ad_soyad, crm_personel_id) AS ad FROM employees WHERE id = ${veren}`);
+    const [v] = await rowsOf<{ ad: string }>(w, sql`SELECT coalesce(ad_soyad, crm_personel_id) AS ad FROM employees WHERE id = ${veren}`);
     kim = v?.ad ?? "";
   }
   const baslik = `${ad} (+${puan})`;
@@ -115,7 +115,6 @@ async function notifyReceiver(db: Db, w: Exec, id: string, alan: string, kupa: K
  * önler. Verildiyse kimliği, daha önce verilmişse null döner.
  */
 export async function awardSystemKupa(
-  db: Db,
   w: Exec,
   k: { alan_id: string; kupa: (typeof SISTEM_KUPALARI)[number]; mesaj: string; kaynak: string },
 ): Promise<string | null> {
@@ -126,7 +125,7 @@ export async function awardSystemKupa(
     FROM employees e WHERE e.id = ${k.alan_id}
     ON CONFLICT (alan_id, kupa, kaynak) WHERE kaynak IS NOT NULL DO NOTHING`);
   if (!res.rowCount) return null;
-  await notifyReceiver(db, w, id, k.alan_id, k.kupa, null);
+  await notifyReceiver(w, id, k.alan_id, k.kupa, null);
   return id;
 }
 
@@ -285,7 +284,7 @@ export const recognitionRoutes = (db: Db, auth: UserAuthOptions | null): Fastify
             INSERT INTO recognitions (id, alan_id, veren_id, kupa, puan, mesaj, hafta)
             VALUES (${id}, ${b.alan_id}, ${user.employeeId}, ${b.kupa}, ${KUPA_PUANI[b.kupa]}, ${b.mesaj}, ${s!.hafta}::date)`);
           await audit(tx, user.employeeId, "KUPA_VER", `recognition:${id}`, { alan_id: b.alan_id, kupa: b.kupa });
-          await notifyReceiver(db, tx, id, b.alan_id, b.kupa, user.employeeId);
+          await notifyReceiver(tx, id, b.alan_id, b.kupa, user.employeeId);
         });
         const [row] = await queryRows<Row>(db, sql`${SELECT} WHERE r.id = ${id}`);
         reply.code(201);

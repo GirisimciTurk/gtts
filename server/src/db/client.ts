@@ -8,7 +8,8 @@ export type Db = NodePgDatabase<typeof schema> & { $client: pg.Pool };
 
 export function createPool(connectionString: string): pg.Pool {
   // Pilot sunucusu 4 GB RAM: bağlantı sayısını düşük tut.
-  return new pg.Pool({ connectionString, max: 10 });
+  // Bağlantı 15 sn'de alınamazsa istek hata verir: bir kilitlenme bütün sunucuyu sonsuza dek bekletmesin.
+  return new pg.Pool({ connectionString, max: 10, connectionTimeoutMillis: 15_000 });
 }
 
 export function createDb(pool: pg.Pool): Db {
@@ -16,6 +17,17 @@ export function createDb(pool: pg.Pool): Db {
 }
 
 const dialect = new PgDialect();
+
+/** Havuz ya da işlem: işlem içinden çağrılan yardımcılar işlemin bağlantısını kullanmalı. */
+export type Exec = Pick<Db, "execute">;
+
+/**
+ * `execute` ile okuma: işlemde de çalışır (queryRows havuzdan ayrı bağlantı alır). Kilit tutan bir işlemin içinden
+ * havuzdan okumak, havuz dolunca kilidi bekleyenlerle birbirini sonsuza dek bekler. Zaman damgaları metin döner.
+ */
+export async function rowsOf<T>(x: Exec, query: SQL): Promise<T[]> {
+  return (await x.execute(query)).rows as T[];
+}
 
 /**
  * Ham SQL okuması. `db.execute` Drizzle'ın tip ayarlarıyla zaman damgalarını metin döndürür;

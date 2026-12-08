@@ -80,7 +80,7 @@ function HakedisTablosu({ hakedisler }: { hakedisler: Payout[] }) {
   return (
     <Table head={["Kişi", "Tür", "Belge", "Durum", "Kalem", "Toplam"]}>
       {hakedisler.map((h) => {
-        const k = h.calisan.employee_id;
+        const k = `${h.calisan.employee_id}-${h.calisma_turu}`;
         return (
           <Fragment key={k}>
             <tr className="cursor-pointer hover:bg-ink/3" onClick={() => setAcik(acik === k ? null : k)}>
@@ -481,15 +481,15 @@ export function HakedisimPage() {
                   ) : (
                     <ul className="divide-y divide-hairline">
                       {d.hakedisler.map((h) => (
-                        <li key={h.ay} className="py-3">
-                          <button type="button" className="flex w-full items-center justify-between gap-3 text-left" onClick={() => setAcik(acik === h.ay ? null : h.ay)}>
+                        <li key={`${h.ay}-${h.calisma_turu}`} className="py-3">
+                          <button type="button" className="flex w-full items-center justify-between gap-3 text-left" onClick={() => setAcik(acik === `${h.ay}-${h.calisma_turu}` ? null : `${h.ay}-${h.calisma_turu}`)}>
                             <span className="flex items-center gap-2 font-medium capitalize">
-                              {acik === h.ay ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+                              {acik === `${h.ay}-${h.calisma_turu}` ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
                               {ayAdi(h.ay)} <DurumRozeti h={h} />
                             </span>
                             <span className="font-semibold tabular-nums">{para(h.toplam, h.para_birimi)}</span>
                           </button>
-                          {acik === h.ay && (
+                          {acik === `${h.ay}-${h.calisma_turu}` && (
                             <div className="mt-3">
                               <div className="mb-2 text-xs text-ink-2">
                                 Kur: 1 USD = {h.kur_eur.toLocaleString("tr-TR")} EUR = {h.kur_try.toLocaleString("tr-TR")} TRY

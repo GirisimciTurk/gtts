@@ -46,7 +46,7 @@ export const PERSON_PLAN: Step[] = [
   mine("access_log", "hedef_employee"),
   {
     // Kişinin kayıtları hakkındaki denetim satırları (kişi, ekleri, izinleri, düzeltmeleri, saha
-    // günleri, cihazları). Kişinin başkaları için yaptığı işlemler (yapan) kalır.
+    // günleri, cihazları, beyanları, aldığı kupalar, sunumları). Kişinin başkaları için yaptığı işlemler (yapan) kalır.
     tablo: "audit_log",
     sil: (p) => sql`
       DELETE FROM audit_log WHERE hedef = 'employee:' || ${p}
@@ -55,7 +55,10 @@ export const PERSON_PLAN: Step[] = [
         OR hedef IN (SELECT 'correction:' || id FROM corrections WHERE employee_id = ${p})
         OR hedef IN (SELECT 'field_day:' || id FROM field_days WHERE employee_id = ${p})
         OR hedef IN (SELECT 'device:' || id FROM devices WHERE employee_id = ${p})
-        OR hedef IN (SELECT 'work_declaration:' || id FROM work_declarations WHERE employee_id = ${p})`,
+        OR hedef IN (SELECT 'work_declaration:' || id FROM work_declarations WHERE employee_id = ${p})
+        -- Aldığı kupalar (verişin ve gizlenişin kaydı alanı adlandırır) ve sahnesi silinen Demo Day sunumları.
+        OR hedef IN (SELECT 'recognition:' || id FROM recognitions WHERE alan_id = ${p})
+        OR hedef IN (SELECT 'demo_entry:' || id FROM demo_entries WHERE sahip_id = ${p})`,
     kolonlar: [],
   },
   {

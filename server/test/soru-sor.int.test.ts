@@ -11,12 +11,14 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { buildApp } from "../src/app.js";
 import { createDb } from "../src/db/client.js";
 import { migrate } from "../src/db/migrate.js";
+import { appRolePool } from "./helpers/app-role.js";
 import { createTestAuth, type TestAuth } from "./helpers/auth.js";
 
 const url = process.env.TEST_DATABASE_URL;
 
 describe.skipIf(!url)("Soru Sor (SynergyHub 3. aşama)", () => {
   let pool: pg.Pool;
+  let appPool: pg.Pool;
   let db: ReturnType<typeof createDb>;
   let app: Awaited<ReturnType<typeof buildApp>>;
   let auth: TestAuth;
@@ -47,7 +49,8 @@ describe.skipIf(!url)("Soru Sor (SynergyHub 3. aşama)", () => {
     await admin.end();
     await migrate(url!, () => {});
     pool = new pg.Pool({ connectionString: url });
-    db = createDb(pool);
+    appPool = appRolePool(url!);
+    db = createDb(appPool);
     await pool.query(
       `INSERT INTO employees (id, crm_personel_id, ad_soyad, eposta, sehir, saat_dilimi, calisma_turu, aktif, ise_giris) VALUES
          ($1, 'P-AYSE', 'Ayşe', 'ayse@firma.test', 'İstanbul', 'Europe/Istanbul', 'TAM_ZAMANLI', true, '2020-01-06'),
@@ -71,6 +74,7 @@ describe.skipIf(!url)("Soru Sor (SynergyHub 3. aşama)", () => {
   afterAll(async () => {
     await app?.close();
     await logged?.close();
+    await appPool?.end();
     await pool?.end();
   });
 
@@ -175,6 +179,17 @@ describe.skipIf(!url)("Soru Sor (SynergyHub 3. aşama)", () => {
     expect(gunluk.join("")).toContain("/api/v1/recognitions/me");
   });
 
+  it("İK anonim sorduğunda kişisine zaman damgası yazılmaz (İK rolünün görülme anı soruyla eşleşmesin)", async () => {
+    await pool.query(`UPDATE employees SET ik_rolu_goruldu = NULL WHERE id = $1`, [id.ik]);
+    const s = await ik("POST", "/questions", { baslik: "Ekipler arası iletişimi nasıl iyileştiririz?", anonim: true });
+    expect(s.statusCode, s.body).toBe(201);
+    await ik("GET", "/questions");
+    expect((await pool.query(`SELECT ik_rolu_goruldu FROM employees WHERE id = $1`, [id.ik])).rows[0].ik_rolu_goruldu).toBeNull();
+    // Diğer rotalarda yazılır (İK bildirimlerinin alıcıları).
+    await ik("GET", "/recognitions/me");
+    expect((await pool.query(`SELECT ik_rolu_goruldu FROM employees WHERE id = $1`, [id.ik])).rows[0].ik_rolu_goruldu).not.toBeNull();
+  });
+
   it("süzgeçler ve sayfalama: yanıtsızlar, adımla sorduklarım", async () => {
     const b = (await sor("P-JAN", "Boston'la toplantı saati ne zaman?")).json().soru.id;
     const yanitsiz = (await call("P-AYSE", "GET", "/questions?durum=yanitsiz")).json().sorular as { id: string; yanit_sayisi: number }[];
@@ -251,5 +266,30 @@ describe.skipIf(!url)("Soru Sor (SynergyHub 3. aşama)", () => {
       { yapan: id.ik, islem: "YANIT_GIZLE" },
       { yapan: id.ik, islem: "SORU_GIZLE" },
     ]);
+  });
+
+  it("gizlenen Merak sorusu haftasını tutmaz: İK yerine yenisini yayımlar", async () => {
+    const h = new Date(`${buHafta}T00:00:00Z`);
+    h.setUTCDate(h.getUTCDate() + 21);
+    const hafta = h.toISOString().slice(0, 10);
+    const ilk = await ik("POST", "/questions/merak", { baslik: "Yazım hatalı bir Merak sorusu", hafta });
+    expect(ilk.statusCode, ilk.body).toBe(201);
+    expect((await ik("POST", "/questions/merak", { baslik: "Düzeltilmiş Merak sorusu", hafta })).statusCode).toBe(409);
+    expect((await ik("POST", `/questions/${ilk.json().id}/hide`, { gerekce: "Yazım hatası; yenisi yayımlanacak" })).statusCode).toBe(200);
+    const yeni = await ik("POST", "/questions/merak", { baslik: "Düzeltilmiş Merak sorusu", hafta });
+    expect(yeni.statusCode, yeni.body).toBe(201);
+  });
+
+  it("seçilen yanıtın yazarı imha edilse de soruda ikinci kez yanıt seçilmez (ikinci Bilgelik Kupası yok)", async () => {
+    const s = (await sor("P-AYSE", "Yeni başlayana hangi kitabı önerirsin?")).json().soru.id as string;
+    const y1 = (await yanitla("P-JAN", s, "Temiz Kod")).json().id as string;
+    const y2 = (await yanitla("P-JOHN", s, "Pragmatik Programcı")).json().id as string;
+    expect((await call("P-AYSE", "POST", `/questions/${s}/accept`, { yanit_id: y1 })).statusCode).toBe(200);
+    // İmha yanıtı siler; seçim (ON DELETE SET NULL) boşalır.
+    await pool.query(`DELETE FROM recognitions WHERE kaynak = $1`, [`soru:${s}`]);
+    await pool.query(`DELETE FROM question_answers WHERE id = $1`, [y1]);
+    expect((await pool.query(`SELECT secilen_yanit_id FROM questions WHERE id = $1`, [s])).rows[0].secilen_yanit_id).toBeNull();
+    expect((await call("P-AYSE", "POST", `/questions/${s}/accept`, { yanit_id: y2 })).json().hata).toBe("Bu soruda yanıt zaten seçildi");
+    expect((await pool.query(`SELECT count(*) FROM recognitions WHERE kaynak = $1`, [`soru:${s}`])).rows[0].count).toBe("0");
   });
 });

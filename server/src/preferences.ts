@@ -5,7 +5,7 @@
  */
 import { sql } from "drizzle-orm";
 import type { Preferences } from "@gtts/api";
-import { queryRows, type Db } from "./db/client.js";
+import { rowsOf, type Exec } from "./db/client.js";
 
 const BY_COUNTRY: Record<string, Preferences> = {
   TR: { dil: "tr", bolge: "tr-TR", saat_sistemi: 24, para_birimi: "TRY", hafta_baslangici: 1 },
@@ -22,9 +22,9 @@ const FALLBACK: Preferences = { dil: "en", bolge: "en-GB", saat_sistemi: 24, par
 export const defaultPreferences = (ulke: string): Preferences => BY_COUNTRY[ulke.toUpperCase()] ?? FALLBACK;
 
 /** Çalışanların tercihleri (kaydı olmayanlar için ülke varsayılanı). */
-export async function loadPreferences(db: Db, ids: string[]): Promise<Map<string, Preferences & { kayitli: boolean }>> {
+export async function loadPreferences(db: Exec, ids: string[]): Promise<Map<string, Preferences & { kayitli: boolean }>> {
   if (ids.length === 0) return new Map();
-  const rows = await queryRows<{
+  const rows = await rowsOf<{
     id: string;
     ulke: string;
     dil: Preferences["dil"] | null;

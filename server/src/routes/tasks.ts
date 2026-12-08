@@ -34,7 +34,7 @@ import {
   TaskUpdate,
   type Preferences,
 } from "@gtts/api";
-import { queryRows, withViewer, type Db } from "../db/client.js";
+import { queryRows, rowsOf, withViewer, type Db } from "../db/client.js";
 import { requireUser, type AuthUser, type UserAuthOptions } from "../auth/user-token.js";
 import { HttpError } from "../http-error.js";
 import { audit } from "../audit.js";
@@ -173,9 +173,9 @@ async function unitByCrmId(db: Db, crmBirimId: string): Promise<{ id: string; ad
 }
 
 /** Görev ataması bildirimi, atananın dilinde. */
-async function notifyAssigned(db: Db, w: Writer, task: { id: string; baslik: string }, atanan: string, atayan: string, now: Date) {
-  const [kim] = await queryRows<{ ad: string }>(db, sql`SELECT coalesce(ad_soyad, crm_personel_id) AS ad FROM employees WHERE id = ${atayan}`);
-  const dil: Preferences["dil"] = (await loadPreferences(db, [atanan])).get(atanan)?.dil ?? "tr";
+async function notifyAssigned(w: Writer, task: { id: string; baslik: string }, atanan: string, atayan: string, now: Date) {
+  const [kim] = await rowsOf<{ ad: string }>(w, sql`SELECT coalesce(ad_soyad, crm_personel_id) AS ad FROM employees WHERE id = ${atayan}`);
+  const dil: Preferences["dil"] = (await loadPreferences(w, [atanan])).get(atanan)?.dil ?? "tr";
   const ad = kim?.ad ?? "";
   const baslik = dil === "en" ? `New task: ${task.baslik}` : `Yeni görev: ${task.baslik}`;
   const govde = dil === "en" ? `${ad} assigned you a task` : `${ad} sana bir görev atadı`;
@@ -185,6 +185,8 @@ async function notifyAssigned(db: Db, w: Writer, task: { id: string; baslik: str
             ${JSON.stringify({ ekran: "gorevler", gorev_id: task.id })}::jsonb)
     ON CONFLICT (alici_id, anahtar) DO NOTHING`);
 }
+
+const TESLIMLE_TAMAMLANIR = "Serbest uzmanın ve Açık Görevin kartı, teslimi iş beyanında onaylanınca tamamlanır";
 
 const isUniqueViolation = (e: unknown) => (e as { code?: string; cause?: { code?: string } }).code === "23505" || (e as { cause?: { code?: string } }).cause?.code === "23505";
 
@@ -298,7 +300,7 @@ export const taskRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPluginA
           if (!r.rowCount) return false;
           if (atanan !== me) {
             await audit(tx, me, "GOREV_ATAMA", b.id, { atanan, onceki: null, baslik: b.baslik });
-            await notifyAssigned(db, tx, { id: b.id, baslik: b.baslik }, atanan, me, now);
+            await notifyAssigned(tx, { id: b.id, baslik: b.baslik }, atanan, me, now);
           }
           return true;
         });
@@ -367,15 +369,28 @@ export const taskRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPluginA
         if (b.is_turu !== undefined) sets.push(sql`is_turu = ${b.is_turu}`);
         if (puanDegisir) sets.push(sql`story_point = ${b.story_point ?? null}`);
         if (b.durum !== undefined && b.durum !== task.durum) {
+          // Serbest uzmanın ve Açık Görevin kartı teslimin onaylanmasıyla (iş beyanı) tamamlanır: elle tamamlanan kart
+          // story point primi ve Başarı Puanı getirmesin.
+          if (b.durum === "TAMAMLANDI") {
+            const [k] = await queryRows<{ serbest: boolean }>(db, sql`SELECT calisma_turu = 'SERBEST' AS serbest FROM employees WHERE id = ${atanan}`);
+            if (task.acik_gorev_id || k?.serbest) throw new HttpError(409, TESLIMLE_TAMAMLANIR);
+          }
           sets.push(sql`durum = ${b.durum}`); // tamamlanma_zamani tetikleyiciyle (0027)
         }
         if (sets.length) {
           const now = new Date();
           await db.transaction(async (tx) => {
+            if (puanDegisir) {
+              // Teslim kararı kartı kilitleyip story point'i beyana yazar: kilit alındıktan sonra yeniden bakılır.
+              await tx.execute(sql`SELECT 1 FROM tasks WHERE id = ${task.id} FOR UPDATE`);
+              const [k] = await rowsOf<{ teslimli: boolean }>(tx, sql`
+                SELECT EXISTS (SELECT 1 FROM work_declarations x WHERE x.task_id = ${task.id} AND x.teslim AND x.durum = 'ONAYLANDI') AS teslimli`);
+              if (k?.teslimli) throw new HttpError(409, "Teslimi onaylanan kartın story point'i değişmez");
+            }
             await tx.execute(sql`UPDATE tasks SET ${sql.join(sets, sql`, `)} WHERE id = ${task.id}`);
             if (reassigned) {
               await audit(tx, me, "GOREV_ATAMA", task.id, { atanan, onceki: task.atanan_id, baslik: b.baslik ?? task.baslik });
-              if (atanan !== me) await notifyAssigned(db, tx, { id: task.id, baslik: b.baslik ?? task.baslik }, atanan, me, now);
+              if (atanan !== me) await notifyAssigned(tx, { id: task.id, baslik: b.baslik ?? task.baslik }, atanan, me, now);
             }
           });
         }

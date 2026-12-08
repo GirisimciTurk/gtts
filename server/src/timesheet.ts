@@ -232,7 +232,9 @@ export async function pendingTimesheetReminders(db: Db, now: Date): Promise<{ id
         FROM unnest(${sql.param(aday.map((a) => a.id))}::uuid[], ${sql.param(aday.map((a) => a.ay))}::text[]) AS a(id, ay)
         JOIN employees e ON e.id = a.id
         WHERE (e.ise_giris IS NULL OR e.ise_giris < (a.ay || '-01')::date + interval '1 month')
-          AND EXISTS (SELECT 1 FROM devices d WHERE d.employee_id = a.id
+          -- Karar masaüstünden verilir: serbest uzmanın ve uygulaması silinmiş olanın hatırlatması olmaz.
+          AND e.calisma_turu = 'TAM_ZAMANLI'
+          AND EXISTS (SELECT 1 FROM devices d WHERE d.employee_id = a.id AND d.silinme_zamani IS NULL
                         AND (d.kayit_zamani AT TIME ZONE e.saat_dilimi)::date < (a.ay || '-01')::date + interval '1 month')
           AND NOT EXISTS (SELECT 1 FROM timesheet_approvals t WHERE t.employee_id = a.id AND t.ay = a.ay)
           AND NOT EXISTS (SELECT 1 FROM notifications n WHERE n.alici_id = a.id AND n.anahtar = 'puantaj:' || a.ay)`)

@@ -15,7 +15,7 @@
 import { pendingTimesheetReminders } from "../timesheet.js";
 import { sql } from "drizzle-orm";
 import type { ExceptionType } from "@gtts/api";
-import { queryRows, type Db } from "../db/client.js";
+import { queryRows, rowsOf, type Db, type Exec } from "../db/client.js";
 import { businessDayOf } from "../compute/tz.js";
 import { employeeDayExceptions } from "../compute/day-exceptions.js";
 import { YEARLY_LIMIT_SN, type DayException } from "../compute/exceptions.js";
@@ -88,8 +88,8 @@ function isoWeek(d: Date): string {
 }
 
 /** Çalışanın en yakın yöneticisi ve o yöneticinin etkin vekilleri (aktif olanlar). */
-export async function managersOf(db: Db, employeeId: string, tarih: string, now: Date): Promise<string[]> {
-  const rows = await queryRows<{ id: string }>(
+export async function managersOf(db: Exec, employeeId: string, tarih: string, now: Date): Promise<string[]> {
+  const rows = await rowsOf<{ id: string }>(
     db,
     sql`WITH RECURSIVE zincir AS (
           SELECT u.id, u.ust_birim_id, u.yonetici_id

@@ -53,7 +53,10 @@ export const timesheetRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPl
               SELECT karar, zaman, itiraz, ozet FROM timesheet_approvals t
               WHERE t.employee_id = e.id AND t.ay = ${ay} ORDER BY zaman DESC, id LIMIT 1
             ) k ON true
-            WHERE e.id <> gtts_izleyen() AND e.imha_zamani IS NULL AND e.calisma_turu = 'TAM_ZAMANLI'
+            WHERE e.id <> gtts_izleyen() AND e.imha_zamani IS NULL
+              -- Türü ay içinde serbeste dönenin tam zamanlı günleri de onaya gelir.
+              AND (e.calisma_turu = 'TAM_ZAMANLI' OR EXISTS (
+                SELECT 1 FROM daily_summaries s WHERE s.employee_id = e.id AND s.is_gunu BETWEEN ${`${ay}-01`}::date AND ${sonGun}::date))
               AND (gtts_ik() OR gtts_yonetir(gtts_izleyen(), e.id, ${sonGun}))
               AND (e.ise_giris IS NULL OR e.ise_giris <= ${sonGun})
               AND (e.ayrilis IS NULL OR e.ayrilis >= ${`${ay}-01`}::date)

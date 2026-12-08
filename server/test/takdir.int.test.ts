@@ -10,12 +10,14 @@ import { buildApp } from "../src/app.js";
 import { createDb } from "../src/db/client.js";
 import { migrate } from "../src/db/migrate.js";
 import { awardSystemKupa } from "../src/routes/recognitions.js";
+import { appRolePool } from "./helpers/app-role.js";
 import { createTestAuth, type TestAuth } from "./helpers/auth.js";
 
 const url = process.env.TEST_DATABASE_URL;
 
 describe.skipIf(!url)("Takdir kupaları (SynergyHub 2. aşama)", () => {
   let pool: pg.Pool;
+  let appPool: pg.Pool;
   let db: ReturnType<typeof createDb>;
   let app: Awaited<ReturnType<typeof buildApp>>;
   let auth: TestAuth;
@@ -38,7 +40,8 @@ describe.skipIf(!url)("Takdir kupaları (SynergyHub 2. aşama)", () => {
     await admin.end();
     await migrate(url!, () => {});
     pool = new pg.Pool({ connectionString: url });
-    db = createDb(pool);
+    appPool = appRolePool(url!);
+    db = createDb(appPool);
     await pool.query(
       `INSERT INTO employees (id, crm_personel_id, ad_soyad, eposta, sehir, saat_dilimi, calisma_turu, aktif, ise_giris) VALUES
          ($1, 'P-AYSE', 'Ayşe', 'ayse@firma.test', 'İstanbul', 'Europe/Istanbul', 'TAM_ZAMANLI', true, '2020-01-06'),
@@ -57,6 +60,7 @@ describe.skipIf(!url)("Takdir kupaları (SynergyHub 2. aşama)", () => {
 
   afterAll(async () => {
     await app?.close();
+    await appPool?.end();
     await pool?.end();
   });
 
@@ -159,8 +163,8 @@ describe.skipIf(!url)("Takdir kupaları (SynergyHub 2. aşama)", () => {
   });
 
   it("sistem kupası aynı olay için bir kez verilir ve bildirilir", async () => {
-    const ilk = await db.transaction((tx) => awardSystemKupa(db, tx, { alan_id: id.jan, kupa: "BILGELIK", mesaj: "Soruya aydınlatıcı yanıt", kaynak: "soru:1" }));
-    const tekrar = await db.transaction((tx) => awardSystemKupa(db, tx, { alan_id: id.jan, kupa: "BILGELIK", mesaj: "Soruya aydınlatıcı yanıt", kaynak: "soru:1" }));
+    const ilk = await db.transaction((tx) => awardSystemKupa(tx, { alan_id: id.jan, kupa: "BILGELIK", mesaj: "Soruya aydınlatıcı yanıt", kaynak: "soru:1" }));
+    const tekrar = await db.transaction((tx) => awardSystemKupa(tx, { alan_id: id.jan, kupa: "BILGELIK", mesaj: "Soruya aydınlatıcı yanıt", kaynak: "soru:1" }));
     expect(ilk).toBeTruthy();
     expect(tekrar).toBeNull();
     const { rows } = await pool.query(`SELECT puan, veren_id FROM recognitions WHERE id = $1`, [ilk]);
@@ -176,4 +180,13 @@ describe.skipIf(!url)("Takdir kupaları (SynergyHub 2. aşama)", () => {
     expect(adlar).not.toContain("Ayşe");
     expect(adlar).not.toContain("Giden");
   });
+
+  it("aynı kişinin eşzamanlı gönderimleri bağlantı havuzunu kilitlemez", async () => {
+    // Gönderim işlem içinde kilit tutarken havuzdan okursa havuz (10 bağlantı) dolunca istekler birbirini bekler.
+    const alanlar = [id.b1, id.b2, id.ayse, id.jan, id.john, id.ik];
+    const yanitlar = await Promise.all(Array.from({ length: 14 }, (_, i) => ver("P-B3", alanlar[i % alanlar.length]!, "SORUN_COZME", `Eşzamanlı teşekkür ${i}`)));
+    const kodlar = yanitlar.map((r) => r.statusCode);
+    expect(kodlar.every((k) => k === 201 || k === 409), kodlar.join(",")).toBe(true);
+    expect(kodlar.filter((k) => k === 201)).toHaveLength(5);
+  }, 20_000);
 });

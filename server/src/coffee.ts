@@ -4,9 +4,10 @@
  */
 import { randomInt } from "node:crypto";
 import { sql } from "drizzle-orm";
-import { KAHVE_SAAT_DILIMI, KAHVE_TEKRAR_HAFTA } from "@gtts/api";
-import { queryRows, type Db } from "./db/client.js";
+import { KAHVE_EK_GUN, KAHVE_SAAT_DILIMI, KAHVE_TEKRAR_HAFTA } from "@gtts/api";
+import { rowsOf, type Db, type Exec } from "./db/client.js";
 import { loadPreferences } from "./preferences.js";
+import { awardSystemKupa } from "./routes/recognitions.js";
 
 /**
  * Altın Çakışma Penceresi (İstanbul saatiyle; panelde tools/deneme-panel/src/sehirler.ts CAKISMA). Dört şehrin
@@ -94,7 +95,10 @@ export async function matchCoffee(db: Db, now: Date): Promise<{ hafta: string; g
     if ((await tx.execute(sql`SELECT 1 FROM coffee_rounds WHERE hafta = ${hafta}::date`)).rows.length) return null;
     const kisiler = (await tx.execute(sql`
       SELECT e.id, e.sehir, e.saat_dilimi FROM coffee_optins o JOIN employees e ON e.id = o.employee_id
-      WHERE e.aktif AND e.imha_zamani IS NULL ORDER BY e.id`)).rows as unknown as Katilimci[];
+      WHERE e.aktif AND e.imha_zamani IS NULL
+        -- Bu hafta içinde ayrılacak olan eşleşmez: ayrılınca eşi görüşmeyi tamamlayamaz.
+        AND (e.ayrilis IS NULL OR e.ayrilis > ${hafta}::date + 6)
+      ORDER BY e.id`)).rows as unknown as Katilimci[];
     const yeni = await tx.execute(sql`
       INSERT INTO coffee_rounds (hafta, katilimci) VALUES (${hafta}::date, ${kisiler.length}) ON CONFLICT DO NOTHING RETURNING 1`);
     if (!yeni.rows.length) return null;
@@ -111,18 +115,19 @@ export async function matchCoffee(db: Db, now: Date): Promise<{ hafta: string; g
         await tx.execute(sql`INSERT INTO coffee_members (match_id, hafta, employee_id) VALUES (${id}, ${hafta}::date, ${u.id})`);
       }
     }
+    // Bildirimler eşleşmeyle aynı işlemde: yarıda kalan bir çalıştırma bildirimsiz eşleşme bırakmasın.
+    await notifyGroups(tx, hafta, gruplar);
     return { hafta, gruplar };
   });
   if (!sonuc) return null;
-  await notifyGroups(db, sonuc.hafta, sonuc.gruplar);
   return { hafta: sonuc.hafta, grup: sonuc.gruplar.length };
 }
 
-async function notifyGroups(db: Db, hafta: string, gruplar: Katilimci[][]) {
+async function notifyGroups(db: Exec, hafta: string, gruplar: Katilimci[][]) {
   const ids = gruplar.flat().map((k) => k.id);
   if (!ids.length) return;
   const adlar = new Map(
-    (await queryRows<{ id: string; ad_soyad: string | null; crm_personel_id: string }>(db, sql`
+    (await rowsOf<{ id: string; ad_soyad: string | null; crm_personel_id: string }>(db, sql`
       SELECT id, ad_soyad, crm_personel_id FROM employees WHERE id = ANY(${sql.param(ids)}::uuid[])`)).map((r) => [r.id, r.ad_soyad ?? r.crm_personel_id]),
   );
   const tercih = await loadPreferences(db, ids);
@@ -145,4 +150,49 @@ async function notifyGroups(db: Db, hafta: string, gruplar: Katilimci[][]) {
         ON CONFLICT (alici_id, anahtar) DO NOTHING`);
     }
   }
+}
+
+/** Kupa akışı herkese açık: mesaj kimin kimle eşleştiğini söylemez (eşleşmeleri yalnızca eşler görür). */
+export const SINERJI_MESAJI = "Kahve Ruleti: yeni bir iş arkadaşınla tanıştın";
+
+/**
+ * Eşleşme tamamlandı mı: grubun etkin herkesi görüştük dedi ve en az iki kişi dedi. Tamamlandıysa görüştük diyen
+ * her birine Sinerji Kupası verir ve onların kimliklerini döndürür; değilse boş liste. Eşleşme satırı kilitli olmalı.
+ */
+export async function completeMatch(tx: Exec, id: string, simdi: Date): Promise<string[]> {
+  const uyeler = await rowsOf<{ employee_id: string; gorustu: boolean; aktif: boolean }>(tx, sql`
+    SELECT u.employee_id, u.gorustuk IS NOT NULL AS gorustu, e.aktif
+    FROM coffee_members u JOIN employees e ON e.id = u.employee_id WHERE u.match_id = ${id}`);
+  const gorusen = uyeler.filter((u) => u.gorustu);
+  if (gorusen.length < 2 || uyeler.some((u) => u.aktif && !u.gorustu)) return [];
+  const tamam = await tx.execute(sql`
+    UPDATE coffee_matches SET tamamlanma = ${simdi.toISOString()}::timestamptz WHERE id = ${id} AND tamamlanma IS NULL RETURNING 1`);
+  if (!tamam.rows.length) return [];
+  for (const u of gorusen) {
+    await awardSystemKupa(tx, { alan_id: u.employee_id, kupa: "SINERJI", mesaj: SINERJI_MESAJI, kaynak: `kahve:${id}` });
+  }
+  return gorusen.map((u) => u.employee_id);
+}
+
+/**
+ * Süresi geçmemiş açık eşleşmelerden, görüşmeyen tek kişi ayrıldığı için tamamlanmış sayılması gerekenleri tamamlar
+ * (görüştük diyenler düğmeye bir daha basamaz). Tamamlanan eşleşme sayısını döndürür.
+ */
+export async function sweepCoffee(db: Db, now: Date): Promise<number> {
+  const adaylar = await rowsOf<{ id: string }>(db, sql`
+    SELECT m.id FROM coffee_matches m
+    WHERE m.tamamlanma IS NULL
+      AND ${now.toISOString()}::timestamptz < (m.hafta::timestamp + make_interval(days => ${7 + KAHVE_EK_GUN}::int)) AT TIME ZONE ${KAHVE_SAAT_DILIMI}
+      AND NOT EXISTS (SELECT 1 FROM coffee_members u JOIN employees e ON e.id = u.employee_id
+                      WHERE u.match_id = m.id AND e.aktif AND u.gorustuk IS NULL)
+      AND (SELECT count(*) FROM coffee_members u WHERE u.match_id = m.id AND u.gorustuk IS NOT NULL) >= 2`);
+  let n = 0;
+  for (const { id } of adaylar) {
+    const tamam = await db.transaction(async (tx) => {
+      await tx.execute(sql`SELECT 1 FROM coffee_matches WHERE id = ${id} FOR UPDATE`);
+      return completeMatch(tx, id, now);
+    });
+    if (tamam.length) n++;
+  }
+  return n;
 }

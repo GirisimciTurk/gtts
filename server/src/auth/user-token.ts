@@ -98,8 +98,11 @@ export function remoteJwks(url: string): JWTVerifyGetKey {
   return createRemoteJWKSet(new URL(url), { cooldownDuration: 30_000, cacheMaxAge: 10 * 60_000 });
 }
 
-/** CRM rotaları için preHandler: token'ı doğrular ve `req.authUser`'ı doldurur. */
-export function requireUser(db: Db, opts: UserAuthOptions | null) {
+/**
+ * CRM rotaları için preHandler: token'ı doğrular ve `req.authUser`'ı doldurur. `izsiz` rotalar (Soru Sor) kişiye
+ * zaman damgası yazmaz: İK rolünün görülme anı anonim sorunun zamanıyla eşleşip soranı ele verirdi.
+ */
+export function requireUser(db: Db, opts: UserAuthOptions | null, secenek: { izsiz?: boolean } = {}) {
   return async (req: FastifyRequest, reply: FastifyReply) => {
     if (!opts) {
       return reply.code(503).send({ hata: "Kullanıcı kimlik doğrulaması yapılandırılmadı (CRM_JWKS_URL)" });
@@ -132,7 +135,7 @@ export function requireUser(db: Db, opts: UserAuthOptions | null) {
 
     // İK rolünün son görülmesi (İK bildirimlerinin alıcıları); yalnızca değişince ya da saatte bir yazılır.
     const ik = etkinRoller.has("IK");
-    await db.execute(sql`
+    if (!secenek.izsiz) await db.execute(sql`
       UPDATE employees SET ik_rolu_goruldu = CASE WHEN ${ik} THEN now() END
       WHERE id = ${row.id} AND CASE WHEN ${ik} THEN ik_rolu_goruldu IS NULL OR ik_rolu_goruldu < now() - interval '1 hour'
                                     ELSE ik_rolu_goruldu IS NOT NULL END`);

@@ -135,7 +135,8 @@ describe.skipIf(!url)("Serbest uzman (SynergyHub 1. aşama)", () => {
       `INSERT INTO shift_assignments (employee_id, tarih, shift_id) VALUES ($1, $2, $4), ($1, $3, $4)`,
       [id.tam, addDays(bugun, -3), addDays(bugun, 2), sablon],
     );
-    const r = await call("P-GM", "PATCH", `/manage/employees/${id.tam}`, { calisma_turu: "SERBEST" });
+    // Panel boş mesai alanlarını da gönderir: aynı sütun iki kez atanmamalı.
+    const r = await call("P-GM", "PATCH", `/manage/employees/${id.tam}`, { calisma_turu: "SERBEST", mesai_baslangic: null, mesai_bitis: null, gunluk_mola_dk: null, esnek_mesai: false });
     expect(r.statusCode, r.body).toBe(200);
     expect(r.json()).toMatchObject({ calisma_turu: "SERBEST", mesai_baslangic: null, mesai_bitis: null, gunluk_mola_dk: null });
     const kalan = await pool.query(`SELECT tarih::text FROM shift_assignments WHERE employee_id = $1`, [id.tam]);
@@ -183,5 +184,25 @@ describe.skipIf(!url)("Serbest uzman (SynergyHub 1. aşama)", () => {
     expect(await icerir("/presence/live")).toEqual({ serbest: false, tam: true });
     expect(await icerir(`/plans?tarih=${bugun}&ekip=POD`)).toEqual({ serbest: false, tam: true });
     expect((await icerir(`/exceptions?tarih=${addDays(bugun, -1)}&ekip=POD`)).serbest).toBe(false);
+  });
+
+  it("tam zamanlıya dönenin izin kıdemi geçiş gününden sayılır; önceki tam zamanlı yılları korunur", async () => {
+    const kidem = async (e: string) => (await pool.query(`SELECT izin_kidem_baslangic::text AS k FROM employees WHERE id = $1`, [e])).rows[0].k;
+    const hak = async (e: string) => Number((await pool.query(`SELECT count(*) FROM leave_balances WHERE employee_id = $1 AND hareket = 'HAK_EDIS'`, [e])).rows[0].count);
+    // Hiç tam zamanlı olmamış serbest uzman: 2020'den beri serbestti, kıdemi bugün başlar, geriye dönük hak ediş yok.
+    const r = await call("P-GM", "PATCH", `/manage/employees/${id.serbest}`, { calisma_turu: "TAM_ZAMANLI", mesai_baslangic: "09:00", mesai_bitis: "18:00" });
+    expect(r.statusCode, r.body).toBe(200);
+    expect(await kidem(id.serbest)).toBe(bugun);
+    await runDailyCompute(db, new Date());
+    expect(await hak(id.serbest)).toBe(0);
+
+    // Tam zamanlı yılları dolmuş biri serbest olup geri dönerse dolan yılları kalır, sonraki yıl bugünden bir yıl sonra dolar.
+    const once = await hak(id.gm);
+    expect(once).toBeGreaterThan(0);
+    expect((await call("P-GM", "PATCH", `/manage/employees/${id.gm}`, { calisma_turu: "SERBEST", mesai_baslangic: null, mesai_bitis: null })).statusCode).toBe(200);
+    expect((await call("P-GM", "PATCH", `/manage/employees/${id.gm}`, { calisma_turu: "TAM_ZAMANLI", mesai_baslangic: "09:00", mesai_bitis: "18:00" })).statusCode).toBe(200);
+    expect(await kidem(id.gm)).toBe(`${Number(bugun.slice(0, 4)) - once}${bugun.slice(4)}`);
+    await runDailyCompute(db, new Date());
+    expect(await hak(id.gm)).toBe(once);
   });
 });

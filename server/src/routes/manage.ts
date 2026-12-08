@@ -51,7 +51,7 @@ import {
   type Permission,
 } from "@gtts/api";
 import { z } from "zod";
-import { queryRows, type Db } from "../db/client.js";
+import { queryRows, rowsOf, type Db } from "../db/client.js";
 import { requireUser, type AuthUser, type UserAuthOptions } from "../auth/user-token.js";
 import { covers, hasAny, isCompanyHead, loadPermissions, toScopes, type Permissions } from "../auth/permissions.js";
 import { HttpError } from "../http-error.js";
@@ -546,20 +546,31 @@ export const manageRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPlugi
             }
             if (b.ulke !== undefined) set.push(sql`ulke = ${b.ulke}`);
             if (b.saat_dilimi !== undefined) set.push(sql`saat_dilimi = ${b.saat_dilimi}`);
-            if (b.mesai_baslangic !== undefined) set.push(sql`mesai_baslangic = ${b.mesai_baslangic}::time`);
-            if (b.mesai_bitis !== undefined) set.push(sql`mesai_bitis = ${b.mesai_bitis}::time`);
+            // Serbestleşirken mesai alanları yukarıda boşaltıldı; gövdedeki (boş) değerler ikinci kez atanmaz.
+            if (b.mesai_baslangic !== undefined && !serbestlesir) set.push(sql`mesai_baslangic = ${b.mesai_baslangic}::time`);
+            if (b.mesai_bitis !== undefined && !serbestlesir) set.push(sql`mesai_bitis = ${b.mesai_bitis}::time`);
             if (b.calisma_gunleri !== undefined) set.push(sql`calisma_gunleri = ${sql.param([...new Set(b.calisma_gunleri)].sort())}::smallint[]`);
-            if (b.esnek_mesai !== undefined) set.push(sql`esnek_mesai = ${b.esnek_mesai}`);
-            if (b.gunluk_mola_dk !== undefined) set.push(sql`gunluk_mola_dk = ${b.gunluk_mola_dk}`);
+            if (b.esnek_mesai !== undefined && !serbestlesir) set.push(sql`esnek_mesai = ${b.esnek_mesai}`);
+            if (b.gunluk_mola_dk !== undefined && !serbestlesir) set.push(sql`gunluk_mola_dk = ${b.gunluk_mola_dk}`);
             if (set.length) await tx.execute(sql`UPDATE employees SET ${sql.join(set, sql`, `)} WHERE id = ${t.id}`);
             if (serbestlesir) {
               await tx.execute(sql`DELETE FROM shift_assignments WHERE employee_id = ${t.id} AND tarih >= ${bugunOf(tz)}::date`);
             }
             if (yeniBirim) await moveToUnit(tx, t.id, yeniBirim, bugunOf(tz));
+            // Serbest uzmanlık iş sözleşmesi değildir: tam zamanlıya dönenin izin kıdemi bugünden sayılır; daha önceki tam
+            // zamanlı döneminden dolmuş kıdem yılları korunur (İş Kanunu m.54), yarım kalan yıl sayılmaz.
+            let kidem: string | null = null;
+            if (t.calisma_turu === "SERBEST" && tur === "TAM_ZAMANLI") {
+              const [k] = await rowsOf<{ k: string }>(tx, sql`
+                UPDATE employees e SET izin_kidem_baslangic = (${bugunOf(tz)}::date - make_interval(years => coalesce(
+                  (SELECT max(l.hak_edis_yili) FROM leave_balances l WHERE l.employee_id = e.id AND l.hareket = 'HAK_EDIS'), 0)::int))::date
+                WHERE id = ${t.id} RETURNING izin_kidem_baslangic::text AS k`);
+              kidem = k?.k ?? null;
+            }
             const onceki = Object.fromEntries(
               Object.keys(b).map((k) => [k, k === "birim_id" ? t.birim_id : (t as unknown as Record<string, unknown>)[k] ?? null]),
             );
-            await audit(tx, u.employeeId, "PERSONEL_DUZENLE", `employee:${t.id}`, { yeni: b, onceki });
+            await audit(tx, u.employeeId, "PERSONEL_DUZENLE", `employee:${t.id}`, { yeni: b, onceki, ...(kidem ? { izin_kidem_baslangic: kidem } : {}) });
           })
           .catch(epostaCakismasi(BASKASINDA));
         return toEmployee((await loadEmployee(db, t.id))!);

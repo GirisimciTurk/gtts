@@ -12,12 +12,14 @@ import { buildApp } from "../src/app.js";
 import { createDb } from "../src/db/client.js";
 import { migrate } from "../src/db/migrate.js";
 import { finalizeAchievements } from "../src/achievements.js";
+import { appRolePool } from "./helpers/app-role.js";
 import { createTestAuth, type TestAuth } from "./helpers/auth.js";
 
 const url = process.env.TEST_DATABASE_URL;
 
 describe.skipIf(!url)("Hakediş ve muhasebe aktarımı (SynergyHub 6. aşama)", () => {
   let pool: pg.Pool;
+  let appPool: pg.Pool;
   let db: ReturnType<typeof createDb>;
   let app: Awaited<ReturnType<typeof buildApp>>;
   let auth: TestAuth;
@@ -60,7 +62,8 @@ describe.skipIf(!url)("Hakediş ve muhasebe aktarımı (SynergyHub 6. aşama)", 
     await admin.end();
     await migrate(url!, () => {});
     pool = new pg.Pool({ connectionString: url });
-    db = createDb(pool);
+    appPool = appRolePool(url!);
+    db = createDb(appPool);
     await pool.query(
       `INSERT INTO employees (id, crm_personel_id, ad_soyad, eposta, sehir, saat_dilimi, calisma_turu, aktif, ise_giris) VALUES
          ($1, 'P-MUH', 'Muhasebe', 'muh@firma.test', 'İstanbul', 'Europe/Istanbul', 'TAM_ZAMANLI', true, '2020-01-06'),
@@ -95,6 +98,7 @@ describe.skipIf(!url)("Hakediş ve muhasebe aktarımı (SynergyHub 6. aşama)", 
 
   afterAll(async () => {
     await app?.close();
+    await appPool?.end();
     await pool?.end();
   });
 

@@ -32,7 +32,8 @@ export const BEKLETME_NEDENLERI = ["ODEME_PROFILI_YOK", "VERGI_KAYDI_YOK", "SAAT
 const Ay = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, "YYYY-AA");
 const Kisi = z.object({ employee_id: z.uuid(), ad_soyad: z.string().nullable(), sehir: z.string().nullable() });
 const Tutar = z.number();
-const Kur = z.coerce.number().positive().max(1_000_000);
+// numeric(12, 6): en fazla 999999,999999.
+const Kur = z.coerce.number().positive().max(999_999);
 
 export const PaymentProfile = z.object({
   ulke: Ulke,

@@ -139,6 +139,15 @@ describe.skipIf(!url)("kişi bazında imha", () => {
       `INSERT INTO demo_entries (hafta, sahip_id, oneren_id, baslik, sira) VALUES ('2020-09-28', $1, $2, 'Müdürün işi', 2) RETURNING id`, [mudur, giden],
     )).rows[0].id as string;
     await q(`INSERT INTO demo_votes (hafta, employee_id, entry_id) VALUES ('2020-09-28', $1, $2), ('2020-09-28', $3, $4)`, [giden, mudurunIsi, mudur, isi]);
+    // Aldığı kupanın ve sahnesi silinen sunumun denetim satırları gidenin adını taşır: silinir.
+    const kupa = (await q(
+      `INSERT INTO recognitions (id, alan_id, veren_id, kupa, puan, mesaj, hafta) VALUES (gen_random_uuid(), $1, $2, 'KRIZ', 10, 'Teşekkürler', '2020-09-28') RETURNING id`,
+      [giden, mudur],
+    )).rows[0].id as string;
+    await q(
+      `INSERT INTO audit_log (yapan, islem, hedef, ayrinti) VALUES ($1, 'KUPA_VER', $2, jsonb_build_object('alan_id', $3::text)), ($1, 'DEMO_DAY_SAHNE', $4, '{}')`,
+      [mudur, `recognition:${kupa}`, giden, `demo_entry:${isi}`],
+    );
     await q(`INSERT INTO demo_thanks (hafta, employee_id, metin) VALUES ('2020-09-28', $1, 'Hepinize teşekkürler')`, [giden]);
     // Hakediş: profili, hakedişi ve kalemi silinir; ayın kaydı (kesinleştiren müdür) kalır.
     await q(`INSERT INTO payment_profiles (employee_id, ulke, para_birimi, guncelleyen) VALUES ($1, 'TR', 'TRY', $2)`, [giden, mudur]);
@@ -225,7 +234,7 @@ describe.skipIf(!url)("kişi bazında imha", () => {
     expect(k).toMatchObject({ crm_personel_id: "CRM-GIDEN", dosya_sayisi: 1, silinen_surum: 1 });
     expect(k.silinen).toMatchObject({
       agent_events: 1, agent_event_ids: 1, devices: 1, daily_summaries: 1, time_entries: 1, daily_plans: 1, daily_plan_items: 1,
-      tasks: 1, leave_requests: 1, access_log: 1, audit_log: 3, notifications: 1, employee_preferences: 1, unit_memberships: 1, attachments: 1,
+      tasks: 1, leave_requests: 1, access_log: 1, audit_log: 5, notifications: 1, employee_preferences: 1, unit_memberships: 1, attachments: 1,
       work_declarations: 1, bounties: 1, achievement_entries: 1, achievement_awards: 1, payment_profiles: 1, payouts: 1, payout_lines: 1,
       coffee_optins: 1, coffee_members: 1, demo_votes: 2, demo_entries: 2, demo_thanks: 1,
     });
@@ -261,6 +270,7 @@ describe.skipIf(!url)("kişi bazında imha", () => {
     expect(await count(`demo_entries WHERE sahip_id = $1`, [giden])).toBe(0);
     expect(await count(`demo_votes`)).toBe(0);
     expect(await count(`audit_log WHERE hedef = $1`, [`work_declaration:${beyanGiden}`])).toBe(0);
+    expect(await count(`audit_log WHERE islem IN ('KUPA_VER', 'DEMO_DAY_SAHNE')`)).toBe(0);
     expect((await q(`SELECT alan_id, task_id, yayimlayan_id FROM bounties WHERE id = $1`, [ilan])).rows).toEqual([
       { alan_id: null, task_id: ilanKarti, yayimlayan_id: mudur },
     ]);

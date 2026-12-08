@@ -51,6 +51,7 @@ import { SYNC_CLIENT, issuer, signingKey } from "./keys.js";
 import { beklemeMetni, girisSiniri, istemciIp } from "./limits.js";
 import { panelHandler, type GirisSonucu } from "./panel.js";
 import { Passwords } from "./passwords.js";
+import { Yenilemeler } from "./yenileme.js";
 
 x509.cryptoProvider.set(globalThis.crypto);
 
@@ -191,7 +192,8 @@ function ayni(a: string, b: string): boolean {
   const y = Buffer.from(b);
   return x.length === y.length && timingSafeEqual(x, y);
 }
-const refreshTokens = new Map<string, string>(); // refresh_token → sub
+const yenilemeler = new Yenilemeler(() => rand());
+const refreshTokens = yenilemeler.etkin; // refresh_token → sub
 
 /** Yenileme token'ları diskte tutulur: yeniden başlatmada ajanların yeniden kayıt olması gerekmesin. */
 async function loadRefreshTokens() {
@@ -380,9 +382,7 @@ async function main() {
 
   const issue = issuer(signer, ISSUER);
 
-  const tokenResponse = async (sub: string) => {
-    const refresh = rand();
-    refreshTokens.set(refresh, sub);
+  const tokenResponse = async (sub: string, refresh = yenilemeler.ver(sub)) => {
     saveRefreshTokens();
     return {
       access_token: await issue(sub, { azp: AGENT_CLIENT }, "1h"),
@@ -488,15 +488,14 @@ async function main() {
           return json(res, 200, await tokenResponse(grant.sub));
         }
         if (grantType === "refresh_token") {
-          const old = form.get("refresh_token") ?? "";
-          const sub = refreshTokens.get(old);
-          if (!sub) return json(res, 400, { error: "invalid_grant" });
-          refreshTokens.delete(old); // döndürmeli refresh token
-          if (![...USERS.values()].some((u) => u.sub === sub)) {
+          const yeni = yenilemeler.dondur(form.get("refresh_token") ?? "");
+          if (!yeni) return json(res, 400, { error: "invalid_grant" });
+          if (![...USERS.values()].some((u) => u.sub === yeni.sub)) {
+            yenilemeler.iptal(yeni.yeni);
             saveRefreshTokens();
             return json(res, 400, { error: "invalid_grant" }); // çalışan ayrıldı
           }
-          return json(res, 200, await tokenResponse(sub));
+          return json(res, 200, await tokenResponse(yeni.sub, yeni.yeni));
         }
         if (grantType === "client_credentials") {
           if (SYNC_SECRET === null || form.get("client_id") !== SYNC_CLIENT || form.get("client_secret") !== SYNC_SECRET) {

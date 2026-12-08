@@ -4,13 +4,16 @@
  * TEST_DATABASE_URL tanımlı değilse atlanır; veritabanı sıfırlanır.
  */
 import { randomUUID } from "node:crypto";
+import { sql } from "drizzle-orm";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { buildApp } from "../src/app.js";
 import { createDb } from "../src/db/client.js";
 import { migrate } from "../src/db/migrate.js";
-import { eslestir, matchCoffee, type Katilimci } from "../src/coffee.js";
+import { eslestir, matchCoffee, sweepCoffee, type Katilimci } from "../src/coffee.js";
+import { withViewer } from "../src/db/client.js";
 import { demoHaftasi, demoZamanlari } from "../src/routes/demo-day.js";
+import { appRolePool } from "./helpers/app-role.js";
 import { createTestAuth, type TestAuth } from "./helpers/auth.js";
 
 const url = process.env.TEST_DATABASE_URL;
@@ -55,6 +58,7 @@ describe("Kahve Ruleti eşleştirmesi (saf)", () => {
 
 describe.skipIf(!url)("Kahve Ruleti ve Demo Day (SynergyHub 7. aşama)", () => {
   let pool: pg.Pool;
+  let appPool: pg.Pool;
   let db: ReturnType<typeof createDb>;
   let app: Awaited<ReturnType<typeof buildApp>>;
   let auth: TestAuth;
@@ -77,7 +81,8 @@ describe.skipIf(!url)("Kahve Ruleti ve Demo Day (SynergyHub 7. aşama)", () => {
     await admin.end();
     await migrate(url!, () => {});
     pool = new pg.Pool({ connectionString: url });
-    db = createDb(pool);
+    appPool = appRolePool(url!);
+    db = createDb(appPool);
     await pool.query(
       `INSERT INTO employees (id, crm_personel_id, ad_soyad, eposta, sehir, saat_dilimi, calisma_turu, aktif, ise_giris) VALUES
          ($1, 'P-IK', 'İnsan Kaynakları', 'ik@firma.test', 'İstanbul', 'Europe/Istanbul', 'TAM_ZAMANLI', true, '2020-01-06'),
@@ -94,6 +99,7 @@ describe.skipIf(!url)("Kahve Ruleti ve Demo Day (SynergyHub 7. aşama)", () => {
 
   afterAll(async () => {
     await app?.close();
+    await appPool?.end();
     await pool?.end();
   });
 
@@ -134,7 +140,8 @@ describe.skipIf(!url)("Kahve Ruleti ve Demo Day (SynergyHub 7. aşama)", () => {
     const k = (await pool.query(`SELECT alan_id, puan, mesaj FROM recognitions WHERE kupa = 'SINERJI' ORDER BY alan_id`)).rows;
     expect(k).toHaveLength(3);
     expect(k.every((x) => x.puan === 10)).toBe(true);
-    expect(k.find((x) => x.alan_id === id.ali).mesaj).toMatch(/^Kahve Ruleti: .* ile tanıştın$/);
+    // Kupa akışı herkese açık: mesaj eşin adını taşımaz.
+    expect(new Set(k.map((x) => x.mesaj))).toEqual(new Set(["Kahve Ruleti: yeni bir iş arkadaşınla tanıştın"]));
     expect((await call("P-ALI", "GET", "/coffee/me")).json().sinerji_puani).toBe(10);
 
     // Süre: eşleşme haftası ve sonraki hafta.
@@ -256,5 +263,30 @@ describe.skipIf(!url)("Kahve Ruleti ve Demo Day (SynergyHub 7. aşama)", () => {
     d = (await call("P-AYSE", "GET", "/demo-day?hafta=2026-12-07")).json();
     expect(d).toMatchObject({ durum: "KAPANDI", kazananlar: [fatura], oyum: fatura, sonraki_hafta: "2026-12-14", tesekkur_yazabilir: false });
     expect((await call("P-JAN", "PUT", "/demo-day/thanks", { metin: "Geç teşekkür" })).statusCode).toBe(403);
+  });
+
+  it("görüşmeyen tek kişi ayrılınca günlük iş eşleşmeyi tamamlar; eşleşmeleri İK göremez", async () => {
+    const hafta = "2026-12-14";
+    await pool.query(`INSERT INTO coffee_rounds (hafta, katilimci) VALUES ($1, 3) ON CONFLICT DO NOTHING`, [hafta]);
+    const { rows: [{ id: m }] } = await pool.query(`INSERT INTO coffee_matches (hafta) VALUES ($1) RETURNING id`, [hafta]);
+    await pool.query(
+      `INSERT INTO coffee_members (match_id, hafta, employee_id, gorustuk) VALUES ($1, $2, $3, now()), ($1, $2, $4, now()), ($1, $2, $5, NULL)`,
+      [m, hafta, id.ali, id.ayse, id.jan],
+    );
+    const an = new Date("2026-12-16T09:00:00Z");
+    expect(await sweepCoffee(db, an)).toBe(0); // Jan henüz görüşmedi
+    await pool.query(`UPDATE employees SET aktif = false WHERE id = $1`, [id.jan]);
+    try {
+      expect(await sweepCoffee(db, an)).toBe(1);
+      expect(await sweepCoffee(db, an)).toBe(0);
+      const { rows } = await pool.query(`SELECT alan_id FROM recognitions WHERE kaynak = $1 ORDER BY alan_id`, [`kahve:${m}`]);
+      expect(rows.map((r) => r.alan_id).sort()).toEqual([id.ali, id.ayse].sort());
+    } finally {
+      await pool.query(`UPDATE employees SET aktif = true WHERE id = $1`, [id.jan]);
+    }
+    const ikGorur = await withViewer(db, { employeeId: id.ik, ik: true }, async (v) => (await v.execute(sql`SELECT count(*)::int AS n FROM coffee_members`)).rows[0]);
+    expect(ikGorur).toEqual({ n: 0 });
+    const aliGorur = await withViewer(db, { employeeId: id.ali, ik: false }, async (v) => (await v.execute(sql`SELECT count(*)::int AS n FROM coffee_members WHERE match_id = ${m}`)).rows[0]);
+    expect(aliGorur).toEqual({ n: 1 });
   });
 });

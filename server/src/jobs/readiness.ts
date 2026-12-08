@@ -41,6 +41,8 @@ export async function readiness(db: Db, cfg: ReadinessConfig, now = new Date()):
       sql`SELECT coalesce(o.kod, 'ofissiz') AS kod, count(*)::int AS kisi
           FROM employees e LEFT JOIN offices o ON o.id = e.office_id
           WHERE ${aktif}
+            -- Serbest uzman masaüstü uygulamasını kullanmaz: cihazsızlığı eksik değildir.
+            AND e.calisma_turu = 'TAM_ZAMANLI'
             AND NOT EXISTS (SELECT 1 FROM devices d WHERE d.employee_id = e.id AND d.aktif AND d.silinme_zamani IS NULL)
           GROUP BY 1 ORDER BY 1`,
     ),

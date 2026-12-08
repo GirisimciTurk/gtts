@@ -19,7 +19,7 @@ import {
 import { queryRows, type Db } from "../db/client.js";
 import { requireUser, type UserAuthOptions } from "../auth/user-token.js";
 import { HttpError } from "../http-error.js";
-import { awardSystemKupa } from "./recognitions.js";
+import { completeMatch } from "../coffee.js";
 
 const errors = { 400: ErrorResponse, 401: ErrorResponse, 403: ErrorResponse, 404: ErrorResponse, 409: ErrorResponse, 503: ErrorResponse };
 const security = [{ crmKullanici: [] }];
@@ -146,24 +146,7 @@ export const coffeeRoutes = (db: Db, auth: UserAuthOptions | null, saat: () => D
           await tx.execute(sql`
             UPDATE coffee_members SET gorustuk = ${simdi.toISOString()}::timestamptz
             WHERE match_id = ${id} AND employee_id = ${me} AND gorustuk IS NULL`);
-          const uyeler = (await tx.execute(sql`
-            SELECT u.employee_id, coalesce(e.ad_soyad, e.crm_personel_id) AS ad, u.gorustuk IS NOT NULL AS gorustu, e.aktif
-            FROM coffee_members u JOIN employees e ON e.id = u.employee_id WHERE u.match_id = ${id}`)).rows as {
-            employee_id: string;
-            ad: string;
-            gorustu: boolean;
-            aktif: boolean;
-          }[];
-          const gorusen = uyeler.filter((u) => u.gorustu);
-          if (gorusen.length < 2 || uyeler.some((u) => u.aktif && !u.gorustu)) return false;
-          const tamam = await tx.execute(sql`
-            UPDATE coffee_matches SET tamamlanma = ${simdi.toISOString()}::timestamptz WHERE id = ${id} AND tamamlanma IS NULL RETURNING 1`);
-          if (!tamam.rows.length) return false;
-          for (const u of gorusen) {
-            const esler = gorusen.filter((x) => x.employee_id !== u.employee_id).map((x) => x.ad).join(", ");
-            await awardSystemKupa(db, tx, { alan_id: u.employee_id, kupa: "SINERJI", mesaj: `Kahve Ruleti: ${esler} ile tanıştın`.slice(0, 500), kaynak: `kahve:${id}` });
-          }
-          return gorusen.some((u) => u.employee_id === me);
+          return (await completeMatch(tx, id, simdi)).includes(me);
         });
         const [eslesme] = await loadMatches(db, me, sql`m.id = ${id}`, 1);
         return { eslesme: eslesme!, sinerji_puani: verilen ? KUPA_PUANI.SINERJI : null };

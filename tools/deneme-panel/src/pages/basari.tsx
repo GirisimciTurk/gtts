@@ -5,7 +5,7 @@ import { ChevronLeft, ChevronRight, Crown, Gem, Medal, Star } from "lucide-react
 import { useState, type ReactNode } from "react";
 import { useApi } from "../api";
 import { Async, Badge, Button, Card, cx, Empty, PageHeader, RefreshButton, Stat, Table, Td, type Tone } from "../components/ui";
-import { tarihKisa } from "../format";
+import { tarihKisa, yerelTarih } from "../format";
 import { git, hashParam } from "../nav";
 import { para, saatMetni } from "./is";
 import { KUPA } from "./takdir";
@@ -304,9 +304,10 @@ export function YildizRozeti() {
 // ───────────── Başarı ödülleri (İK ve muhasebe) ─────────────
 
 export function OdullerPage() {
-  const [ay, setAy] = useState<string>(() => hashParam("ay") ?? new Date().toISOString().slice(0, 7));
+  // Ay şirket takvimiyle (İstanbul): UTC ayı gece yarısından sonraki üç saatte bir önceki aydır.
+  const [ay, setAy] = useState<string>(() => hashParam("ay") ?? yerelTarih(Date.now()).slice(0, 7));
   const state = useApi<Awards>(`achievements/awards?ay=${ay}`);
-  const buAy = new Date().toISOString().slice(0, 7);
+  const buAy = yerelTarih(Date.now()).slice(0, 7);
   return (
     <>
       <PageHeader

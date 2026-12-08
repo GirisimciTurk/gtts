@@ -56,11 +56,11 @@ export function BeyanPage() {
           return (
             <>
               <div className="mb-4 flex flex-wrap items-center gap-2">
-                <Button variant="ghost" onClick={() => setHafta(gunEkle(d.hafta, -7))}>
+                <Button variant="ghost" onClick={() => { setDuzenlenen(null); setHafta(gunEkle(d.hafta, -7)); }}>
                   <ChevronLeft size={15} /> Önceki
                 </Button>
                 <div className="min-w-40 text-center font-medium">{tarihKisa(d.hafta)} haftası</div>
-                <Button variant="ghost" disabled={d.hafta >= d.bu_hafta} onClick={() => setHafta(gunEkle(d.hafta, 7))}>
+                <Button variant="ghost" disabled={d.hafta >= d.bu_hafta} onClick={() => { setDuzenlenen(null); setHafta(gunEkle(d.hafta, 7)); }}>
                   Sonraki <ChevronRight size={15} />
                 </Button>
                 {!d.yazilabilir && <Badge tone="neutral">Bu haftaya beyan yazılmaz</Badge>}
@@ -73,7 +73,7 @@ export function BeyanPage() {
               <div className="grid gap-6 lg:grid-cols-[22rem_1fr]">
                 {d.yazilabilir ? (
                   <BeyanFormu
-                    key={duzenlenen?.id ?? "yeni"}
+                    key={`${d.hafta}-${duzenlenen?.id ?? "yeni"}`}
                     veri={d}
                     duzenlenen={duzenlenen}
                     onDone={() => {
@@ -185,7 +185,8 @@ function BeyanFormu({ veri, duzenlenen, onDone }: { veri: Mine; duzenlenen: Work
       () =>
         send("POST", "me/declarations", {
           task_id: f.task_id,
-          hafta: veri.hafta,
+          // Düzenlenen beyan kendi haftasına yazılır.
+          hafta: duzenlenen?.hafta ?? veri.hafta,
           dakika,
           teslim: f.teslim,
           not_metni: f.not_metni,

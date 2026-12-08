@@ -62,7 +62,8 @@ function DemoIcerik({ d, benim, onChange }: { d: Demo; benim: string; onChange: 
   const toplamOy = sahne.reduce((t, a) => t + (a.oy ?? 0), 0);
   return (
     <div className="space-y-6">
-      <Oturum d={d} onChange={onChange} />
+      {/* Hafta değişince form o haftanın bağlantılarıyla yeniden kurulur. */}
+      <Oturum key={d.hafta} d={d} onChange={onChange} />
       {d.tesekkur.length > 0 && <Tesekkur d={d} onChange={onChange} />}
       <Card title={<span className="flex items-center gap-2"><Presentation size={16} /> Sahne</span>}>
         {sahne.length === 0 ? (

@@ -333,6 +333,8 @@ export const EN: Record<string, string> = {
     "An open task card cannot be reassigned; the listing reopens when the claimant releases it",
   "Açık Görev kartının story point'i ilandan gelir; değişmez": "An open task card's story points come from the listing and cannot change",
   "Teslimi onaylanan kartın story point'i değişmez": "Story points cannot change once the card's delivery is approved",
+  "Serbest uzmanın ve Açık Görevin kartı, teslimi iş beyanında onaylanınca tamamlanır":
+    "A freelancer's card and an Open Task card are completed when their delivery is approved in the work declaration",
   "İş beyanı serbest uzmanlar içindir; tam zamanlı çalışmanın süresi ajandan gelir":
     "Work declarations are for freelance specialists; full-time work time comes from the desktop app",
   "Beyan bu haftaya ya da önceki dört haftaya yazılır": "Declarations can be written for this week or the previous four weeks",
@@ -352,6 +354,10 @@ export const EN: Record<string, string> = {
   "Ay bitmeden hakediş kesinleşmez": "Earnings cannot be finalized before the month ends",
   "Bu ay ya da sonraki bir ay kesinleşti; hakediş aylar sırasıyla kesinleşir":
     "This month or a later one is already finalized; earnings are finalized month by month",
+  "Bu işin onay bekleyen saat beyanı var: önce yayımlayan karar vermeli ya da üstlenen beyanı geri çekmeli":
+    "This task has an hours declaration awaiting approval: the publisher must decide first, or the person who took it must withdraw it",
+  "Kendi yayımladığın işi üstlenemezsin": "You cannot claim a task you published",
+  "Hakediş aylar sırasıyla kesinleşir; önce aradaki ayı kesinleştir": "Earnings are finalized month by month; finalize the month in between first",
   "Başarı Puanı ayı henüz kesinleşmedi; ayın son günü herkes için kapanınca kesinleşir":
     "The achievement points month is not final yet; it is finalized once the last day has closed for everyone",
   "Bu ayın hakedişi kesinleşmedi": "Earnings for this month are not finalized",

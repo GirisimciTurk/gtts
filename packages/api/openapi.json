@@ -42092,12 +42092,12 @@
                   "kur_eur": {
                     "type": "number",
                     "exclusiveMinimum": 0,
-                    "maximum": 1000000
+                    "maximum": 999999
                   },
                   "kur_try": {
                     "type": "number",
                     "exclusiveMinimum": 0,
-                    "maximum": 1000000
+                    "maximum": 999999
                   }
                 },
                 "required": [
@@ -42606,7 +42606,7 @@
             "schema": {
               "type": "number",
               "exclusiveMinimum": 0,
-              "maximum": 1000000
+              "maximum": 999999
             },
             "in": "query",
             "name": "kur_eur",
@@ -42616,7 +42616,7 @@
             "schema": {
               "type": "number",
               "exclusiveMinimum": 0,
-              "maximum": 1000000
+              "maximum": 999999
             },
             "in": "query",
             "name": "kur_try",

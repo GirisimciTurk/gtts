@@ -43,7 +43,7 @@ import { queryRows, withViewer, type Db } from "../db/client.js";
 import { requireUser, type AuthUser, type UserAuthOptions } from "../auth/user-token.js";
 import { HttpError } from "../http-error.js";
 import { audit } from "../audit.js";
-import { businessDayOf } from "../compute/tz.js";
+import { businessDayOf, localParts } from "../compute/tz.js";
 import { loadPreferences } from "../preferences.js";
 import { managedUnits } from "../reports/time-by.js";
 import { managersOf } from "../jobs/notifications.js";
@@ -299,15 +299,17 @@ export const workRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPluginA
         if (b.hafta > bu || b.hafta < haftaEkle(bu, -GECMIS_HAFTA)) {
           throw new HttpError(400, "Beyan bu haftaya ya da önceki dört haftaya yazılır");
         }
-        const [t] = await queryRows<{ atanan_id: string; durum: string; teslimli: boolean }>(
+        const [t] = await queryRows<{ atanan_id: string; durum: string; teslimli: boolean; mevcut: boolean }>(
           db,
           sql`SELECT t.atanan_id, t.durum,
-                     EXISTS (SELECT 1 FROM work_declarations x WHERE x.task_id = t.id AND x.teslim AND x.durum = 'ONAYLANDI') AS teslimli
+                     EXISTS (SELECT 1 FROM work_declarations x WHERE x.task_id = t.id AND x.teslim AND x.durum = 'ONAYLANDI') AS teslimli,
+                     EXISTS (SELECT 1 FROM work_declarations x WHERE x.task_id = t.id AND x.employee_id = ${me} AND x.hafta = ${b.hafta}::date AND x.durum <> 'ONAYLANDI') AS mevcut
               FROM tasks t WHERE t.id = ${b.task_id}`,
         );
         if (!t || t.atanan_id !== me) throw new HttpError(403, "Beyan yalnızca sana atanmış bir karta yazılır");
         if (t.durum === "IPTAL") throw new HttpError(409, "İptal edilen karta beyan yazılmaz");
-        if (t.teslimli) throw new HttpError(409, "Bu kartın teslimi onaylandı; yeni beyan yazılmaz");
+        // Teslimi onaylanan karta yeni beyan yazılmaz; o haftaların reddedilen ya da taslak saat beyanı düzeltilebilir.
+        if (t.teslimli && (b.teslim || !t.mevcut)) throw new HttpError(409, "Bu kartın teslimi onaylandı; yeni beyan yazılmaz");
         if (b.teslim && b.ip_devri_surum !== IP_DEVRI_SURUM) throw new HttpError(400, "Teslim için fikri mülkiyet devrini onaylamalısın");
 
         const ip = b.teslim ? sql`${IP_DEVRI_SURUM}, now()` : sql`NULL, NULL`;
@@ -373,6 +375,11 @@ export const workRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPluginA
         const ad = await adOf(me);
         const gonderilen = await db
           .transaction(async (tx) => {
+            // Açık Görev kartlarının ilanları tutulur: gönderim sürerken ilan bırakılamaz ya da iptal edilemez (bekleyen
+            // beyan askıda kalırdı); bırakma/iptal önce bittiyse kart iptal olmuştur ve beyan gönderilmez.
+            await tx.execute(sql`
+              SELECT 1 FROM bounties b JOIN work_declarations d ON d.task_id = b.task_id
+              WHERE d.employee_id = ${me} AND d.hafta = ${hafta}::date AND d.durum = 'TASLAK' FOR SHARE OF b`);
             const rows = await rowsOf<{ dakika: number; yayimlayan_id: string | null }>(
               tx,
               sql`UPDATE work_declarations d SET durum = 'BEKLIYOR', gonderme_zamani = ${now.toISOString()}, guncelleme = now()
@@ -387,7 +394,7 @@ export const workRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPluginA
               alicilar.set(id, { adet: a.adet + 1, dakika: a.dakika + dk });
             };
             const podlu = rows.some((r) => !r.yayimlayan_id);
-            const yoneticiler = podlu ? await managersOf(db, me, businessDayOf(now, user.saatDilimi), now) : [];
+            const yoneticiler = podlu ? await managersOf(tx, me, businessDayOf(now, user.saatDilimi), now) : [];
             if (podlu && yoneticiler.length === 0) {
               throw new HttpError(409, "Beyanını onaylayacak Pod Liderin yok; İK'dan seni bir pod'a (birime) bağlamasını iste");
             }
@@ -464,7 +471,7 @@ export const workRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPluginA
         sql`SELECT d.employee_id, d.task_id, d.hafta::text AS hafta, d.dakika, d.teslim, d.durum, t.baslik, t.story_point AS gorev_sp,
                    b.id AS bounty_id, b.yayimlayan_id, gtts_yonetir(${me}::uuid, d.employee_id, current_date) AS yonetir
             FROM work_declarations d JOIN tasks t ON t.id = d.task_id LEFT JOIN bounties b ON b.task_id = d.task_id
-            WHERE d.id = ${id} FOR UPDATE OF d`,
+            WHERE d.id = ${id} FOR UPDATE OF d, t`,
       );
       if (!d) throw new HttpError(404, "Beyan bulunamadı");
       if (d.employee_id === me) throw new HttpError(403, "Kendi beyanına karar veremezsin");
@@ -483,7 +490,7 @@ export const workRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPluginA
         if (d.teslim) {
           await tx.execute(sql`UPDATE tasks SET durum = 'TAMAMLANDI' WHERE id = ${d.task_id} AND durum = 'ACIK'`);
           if (d.bounty_id) {
-            await awardSystemKupa(db, tx, {
+            await awardSystemKupa(tx, {
               alan_id: d.employee_id,
               kupa: "ACIK_GOREV",
               mesaj: `Açık görevi teslim etti: ${d.baslik}`.slice(0, 500),
@@ -643,6 +650,9 @@ export const workRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPluginA
 
     /** İlanı kilitleyip okur (işlem içinde). */
     async function lockBounty(tx: Tx, id: string) {
+      // Önce kilit, sonra ayrı sorgu: kilidi beklerken işlenen beyanlar (gönderme ilanı FOR SHARE ile tutar) yeni anlık
+      // görüntüde görünür; tek sorguda EXISTS'ler eski anlık görüntüyle değerlendirilirdi.
+      await tx.execute(sql`SELECT 1 FROM bounties WHERE id = ${id} FOR UPDATE`);
       const [b] = await rowsOf<{
         baslik: string;
         story_point: number;
@@ -652,17 +662,20 @@ export const workRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPluginA
         task_id: string | null;
         iptal: boolean;
         teslim_beyani: boolean;
+        bekleyen: boolean;
       }>(
         tx,
         sql`SELECT b.baslik, b.story_point, b.son_tarih::text AS son_tarih, b.yayimlayan_id, b.alan_id, b.task_id,
                    b.iptal_zamani IS NOT NULL AS iptal,
-                   EXISTS (SELECT 1 FROM work_declarations x WHERE x.task_id = b.task_id AND x.teslim AND x.durum IN ('BEKLIYOR', 'ONAYLANDI')) AS teslim_beyani
-            FROM bounties b WHERE b.id = ${id} FOR UPDATE OF b`,
+                   EXISTS (SELECT 1 FROM work_declarations x WHERE x.task_id = b.task_id AND x.teslim AND x.durum IN ('BEKLIYOR', 'ONAYLANDI')) AS teslim_beyani,
+                   EXISTS (SELECT 1 FROM work_declarations x WHERE x.task_id = b.task_id AND x.durum = 'BEKLIYOR') AS bekleyen
+            FROM bounties b WHERE b.id = ${id}`,
       );
       if (!b) throw new HttpError(404, "İlan bulunamadı");
       return b;
     }
-    /** Kartı iptal eder; karttaki taslak ve reddedilen beyanlar silinir (bekleyen ve onaylanan kalır). */
+    const BEKLEYEN_BEYAN = "Bu işin onay bekleyen saat beyanı var: önce yayımlayan karar vermeli ya da üstlenen beyanı geri çekmeli";
+    /** Kartı iptal eder; karttaki taslak ve reddedilen beyanlar silinir (onaylananlar kalır; bekleyen varken çağrılmaz). */
     async function cancelCard(tx: Tx, taskId: string) {
       await tx.execute(sql`DELETE FROM work_declarations WHERE task_id = ${taskId} AND durum IN ('TASLAK', 'REDDEDILDI')`);
       await tx.execute(sql`UPDATE tasks SET durum = 'IPTAL' WHERE id = ${taskId}`);
@@ -684,11 +697,15 @@ export const workRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPluginA
         const user = req.authUser!;
         const me = user.employeeId;
         if (!(await serbestMi(me))) throw new HttpError(403, "Açık görevi yalnızca serbest uzmanlar üstlenir");
-        const bugun = businessDayOf(new Date(), user.saatDilimi);
+        // Son tarih takvim günüdür: 05:00'te başlayan iş günü gece yarısından sonra bir önceki günü sayardı.
+        const y = localParts(new Date(), user.saatDilimi);
+        const bugun = `${y.year}-${String(y.month).padStart(2, "0")}-${String(y.day).padStart(2, "0")}`;
         const ad = await adOf(me);
         await db.transaction(async (tx) => {
           const b = await lockBounty(tx, req.params.id);
           if (b.iptal) throw new HttpError(409, "İlan iptal edildi");
+          // Yayımlayan teslime karar verir; kendi ilanını üstlenen kendi beyanına karar veremezdi.
+          if (b.yayimlayan_id === me) throw new HttpError(409, "Kendi yayımladığın işi üstlenemezsin");
           if (b.task_id) throw new HttpError(409, b.alan_id === me ? "Bu işi zaten üstlendin" : "Bu işi başka biri üstlendi");
           if (b.son_tarih && b.son_tarih < bugun) throw new HttpError(409, "İlanın son tarihi geçti");
           const taskId = randomUUID();
@@ -730,6 +747,8 @@ export const workRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPluginA
           const b = await lockBounty(tx, req.params.id);
           if (b.alan_id !== me || b.iptal) throw new HttpError(403, "Yalnızca işi üstlenen vazgeçebilir");
           if (b.teslim_beyani) throw new HttpError(409, "Teslimi beyan edilen işten vazgeçilmez");
+          // Bırakılan ilanın kartı ilandan kopar: bekleyen beyana karar verecek kimse kalmaz.
+          if (b.bekleyen) throw new HttpError(409, BEKLEYEN_BEYAN);
           await cancelCard(tx, b.task_id!);
           await tx.execute(sql`UPDATE bounties SET alan_id = NULL, alinma_zamani = NULL, task_id = NULL WHERE id = ${req.params.id}`);
           await notify(
@@ -769,6 +788,7 @@ export const workRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPluginA
           if (b.yayimlayan_id !== me) throw new HttpError(403, "İlanı yalnızca yayımlayan iptal eder");
           if (b.iptal) throw new HttpError(409, "İlan zaten iptal edildi");
           if (b.teslim_beyani) throw new HttpError(409, "Teslimi beyan edilen ilan iptal edilmez; önce beyana karar ver");
+          if (b.bekleyen) throw new HttpError(409, BEKLEYEN_BEYAN);
           await tx.execute(sql`UPDATE bounties SET iptal_zamani = now() WHERE id = ${req.params.id}`);
           if (b.task_id) {
             await cancelCard(tx, b.task_id);

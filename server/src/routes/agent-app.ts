@@ -39,7 +39,7 @@ import {
   Preferences,
   PreferencesResponse,
 } from "@gtts/api";
-import { queryRows, type Db } from "../db/client.js";
+import { queryRows, rowsOf, type Db } from "../db/client.js";
 import { requireDevice, type AgentAuthOptions } from "../auth/agent-auth.js";
 import { accountOf, requestIp } from "../account.js";
 import { audit } from "../audit.js";
@@ -144,7 +144,6 @@ const NOTICE: Record<MeetingNotice, Record<Preferences["dil"], (ad: string) => s
 
 /** Toplantı bildirimi (alıcının saat dilimi, dili ve bölge biçimiyle). Okuma havuzdan, yazma verilen işlemden. */
 async function notifyMeeting(
-  db: Db,
   w: Writer,
   alicilar: string[],
   m: { id: string; baslik: string | null; baslangic: Date; bitis: Date },
@@ -153,11 +152,11 @@ async function notifyMeeting(
   ad: string,
 ): Promise<void> {
   if (alicilar.length === 0) return;
-  const people = await queryRows<{ id: string; saat_dilimi: string }>(
-    db,
+  const people = await rowsOf<{ id: string; saat_dilimi: string }>(
+    w,
     sql`SELECT id, saat_dilimi FROM employees WHERE id = ANY(${sql.param(alicilar)}::uuid[]) AND aktif`,
   );
-  const prefs = await loadPreferences(db, people.map((p) => p.id));
+  const prefs = await loadPreferences(w, people.map((p) => p.id));
   for (const p of people) {
     const pref = prefs.get(p.id)!;
     const govde = meetingTime(m.baslangic, m.bitis, p.saat_dilimi, pref) + (m.baslik ? ` · ${m.baslik}` : "");
@@ -437,7 +436,7 @@ export const agentAppRoutes = (db: Db, auth: AgentAuthOptions | null, webPanel: 
             await tx.execute(sql`INSERT INTO meeting_attendees (meeting_id, employee_id) VALUES (${m.id}, ${k})`);
           }
           await addToCalendar(tx, me, m);
-          await notifyMeeting(db, tx, katilimcilar, m, `toplanti:${m.id}:davet`, "davet", ad);
+          await notifyMeeting(tx, katilimcilar, m, `toplanti:${m.id}:davet`, "davet", ad);
         });
         return reply.code(201).send(await loadMeeting(db, me, m.id));
       },
@@ -476,7 +475,6 @@ export const agentAppRoutes = (db: Db, auth: AgentAuthOptions | null, webPanel: 
             if (yanit === "KATILIYOR") await addToCalendar(tx, me, m);
             else await removeFromCalendar(tx, m.id, me);
             await notifyMeeting(
-              db,
               tx,
               [m.duzenleyen_id],
               m,
@@ -518,7 +516,7 @@ export const agentAppRoutes = (db: Db, auth: AgentAuthOptions | null, webPanel: 
         await db.transaction(async (tx) => {
           await tx.execute(sql`UPDATE meetings SET iptal_zamani = now() WHERE id = ${m.id}`);
           await removeFromCalendar(tx, m.id);
-          await notifyMeeting(db, tx, alicilar.map((a) => a.employee_id), m, `toplanti:${m.id}:iptal`, "iptal", ad);
+          await notifyMeeting(tx, alicilar.map((a) => a.employee_id), m, `toplanti:${m.id}:iptal`, "iptal", ad);
         });
         return loadMeeting(db, me, m.id);
       },

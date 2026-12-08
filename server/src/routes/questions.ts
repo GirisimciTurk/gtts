@@ -145,9 +145,9 @@ async function detail(db: Db, user: AuthUser, id: string) {
 }
 
 /** Adıyla sorulan soruya yanıt gelince sorana bildirim. */
-async function notifyAsker(db: Db, w: Exec, soru: { id: string; baslik: string; soran_id: string }, yanitId: string, yazan: string) {
-  const dil = (await loadPreferences(db, [soru.soran_id])).get(soru.soran_id)?.dil ?? "tr";
-  const [y] = await queryRows<{ ad: string }>(db, sql`SELECT coalesce(ad_soyad, crm_personel_id) AS ad FROM employees WHERE id = ${yazan}`);
+async function notifyAsker(w: Exec, soru: { id: string; baslik: string; soran_id: string }, yanitId: string, yazan: string) {
+  const dil = (await loadPreferences(w, [soru.soran_id])).get(soru.soran_id)?.dil ?? "tr";
+  const [y] = await rowsOf<{ ad: string }>(w, sql`SELECT coalesce(ad_soyad, crm_personel_id) AS ad FROM employees WHERE id = ${yazan}`);
   const baslik = `${dil === "en" ? "New answer" : "Yeni yanıt"}: ${soru.baslik}`;
   const govde = dil === "en" ? `${y?.ad ?? ""} answered your question` : `${y?.ad ?? ""} soruna yanıt yazdı`;
   await w.execute(sql`
@@ -163,7 +163,7 @@ export const questionRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPlu
     app.addHook("onRoute", (r) => {
       r.logLevel = "warn";
     });
-    app.addHook("preHandler", requireUser(db, auth));
+    app.addHook("preHandler", requireUser(db, auth, { izsiz: true }));
 
     app.get(
       "/questions",
@@ -335,9 +335,12 @@ export const questionRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPlu
         const yanitId = randomUUID();
         let merak: string | null = null;
         await db.transaction(async (tx) => {
+          // Gizleme soruyu günceller: paylaşımlı kilitle eşzamanlı gizlenen soruya yanıt girmez.
+          const [k] = await rowsOf<{ gizli: boolean }>(tx, sql`SELECT gizlenme IS NOT NULL AS gizli FROM questions WHERE id = ${id} FOR SHARE`);
+          if (k?.gizli) throw new HttpError(409, "Bu soru gizlendi; yanıtlanamaz");
           await tx.execute(sql`INSERT INTO question_answers (id, soru_id, yazan_id, metin) VALUES (${yanitId}, ${id}, ${user.employeeId}, ${req.body.metin})`);
           if (q.tur === "MERAK" && q.bu_hafta && q.soran_id !== user.employeeId) {
-            merak = await awardSystemKupa(db, tx, {
+            merak = await awardSystemKupa(tx, {
               alan_id: user.employeeId,
               kupa: "MERAK",
               mesaj: `Haftanın Merak Sorusu: ${q.baslik}`.slice(0, 500),
@@ -345,7 +348,7 @@ export const questionRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPlu
             });
           }
           if (q.tur === "SORU" && q.soran_id && q.soran_id !== user.employeeId) {
-            await notifyAsker(db, tx, { id, baslik: q.baslik, soran_id: q.soran_id }, yanitId, user.employeeId);
+            await notifyAsker(tx, { id, baslik: q.baslik, soran_id: q.soran_id }, yanitId, user.employeeId);
           }
         });
         const [a] = await queryRows<ARow>(db, sql`${A_SELECT} WHERE a.id = ${yanitId}`);
@@ -375,9 +378,11 @@ export const questionRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPlu
         const { id } = req.params;
         const { yanit_id, anahtar } = req.body;
         await db.transaction(async (tx) => {
-          const [q] = await rowsOf<{ tur: string; baslik: string; anonim: boolean; soran_id: string | null; ozet: Buffer | null; secilen: string | null; gizli: boolean }>(
+          const [q] = await rowsOf<{ tur: string; baslik: string; anonim: boolean; soran_id: string | null; ozet: Buffer | null; secilen: boolean; gizli: boolean }>(
             tx,
-            sql`SELECT tur, baslik, anonim, soran_id, anahtar_ozeti AS ozet, secilen_yanit_id AS secilen, gizlenme IS NOT NULL AS gizli
+            // Seçilen yanıtın yazarı imha edilince yanıt silinir ve seçim boşalır; seçim anı kalır, ikinci Bilgelik Kupası verilmez.
+            sql`SELECT tur, baslik, anonim, soran_id, anahtar_ozeti AS ozet, secilen_yanit_id IS NOT NULL OR secim_zamani IS NOT NULL AS secilen,
+                       gizlenme IS NOT NULL AS gizli
                 FROM questions WHERE id = ${id} FOR UPDATE`,
           );
           if (!q) throw new HttpError(404, "Soru bulunamadı");
@@ -394,8 +399,8 @@ export const questionRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPlu
           );
           if (!a || a.gizli) throw new HttpError(404, "Yanıt bulunamadı");
           if (a.yazan_id === user.employeeId) throw new HttpError(400, "Kendi yanıtını seçemezsin");
-          await tx.execute(sql`UPDATE questions SET secilen_yanit_id = ${yanit_id} WHERE id = ${id}`);
-          await awardSystemKupa(db, tx, {
+          await tx.execute(sql`UPDATE questions SET secilen_yanit_id = ${yanit_id}, secim_zamani = now() WHERE id = ${id}`);
+          await awardSystemKupa(tx, {
             alan_id: a.yazan_id,
             kupa: "BILGELIK",
             mesaj: `Soru Sor: “${q.baslik}” sorusuna en aydınlatıcı yanıt`.slice(0, 500),
@@ -428,7 +433,7 @@ export const questionRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPlu
           const [h] = await rowsOf<{ gecmis: boolean; var: boolean }>(
             tx,
             sql`SELECT ${b.hafta}::date < ${merakHaftasi} AS gecmis,
-                       EXISTS (SELECT 1 FROM questions WHERE tur = 'MERAK' AND hafta = ${b.hafta}::date) AS var`,
+                       EXISTS (SELECT 1 FROM questions WHERE tur = 'MERAK' AND hafta = ${b.hafta}::date AND gizlenme IS NULL) AS var`,
           );
           if (h!.gecmis) throw new HttpError(400, "Geçmiş bir haftaya Merak sorusu yayımlanmaz");
           if (h!.var) throw new HttpError(409, "O haftanın Merak sorusu zaten var");
@@ -436,6 +441,12 @@ export const questionRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPlu
             INSERT INTO questions (id, tur, baslik, metin, soran_id, hafta)
             VALUES (${id}, 'MERAK', ${b.baslik}, ${b.metin}, ${user.employeeId}, ${b.hafta}::date)`);
           await audit(tx, user.employeeId, "MERAK_YAYINLA", `question:${id}`, { hafta: b.hafta });
+        }).catch((e: unknown) => {
+          // Aynı haftaya eşzamanlı ikinci yayın (benzersiz indeks).
+          for (let x: unknown = e; x && typeof x === "object"; x = (x as { cause?: unknown }).cause) {
+            if ((x as { code?: string }).code === "23505") throw new HttpError(409, "O haftanın Merak sorusu zaten var");
+          }
+          throw e;
         });
         const [q] = await queryRows<QRow>(db, sql`${Q_SELECT} WHERE q.id = ${id}`);
         reply.code(201);

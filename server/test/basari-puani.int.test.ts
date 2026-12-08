@@ -10,12 +10,14 @@ import { buildApp } from "../src/app.js";
 import { createDb } from "../src/db/client.js";
 import { migrate } from "../src/db/migrate.js";
 import { finalizeAchievements } from "../src/achievements.js";
+import { appRolePool } from "./helpers/app-role.js";
 import { createTestAuth, type TestAuth } from "./helpers/auth.js";
 
 const url = process.env.TEST_DATABASE_URL;
 
 describe.skipIf(!url)("Başarı Puanı, Günün Yıldızı, Haftanın En İyisi ve aylık kademe (SynergyHub 5. aşama)", () => {
   let pool: pg.Pool;
+  let appPool: pg.Pool;
   let db: ReturnType<typeof createDb>;
   let app: Awaited<ReturnType<typeof buildApp>>;
   let auth: TestAuth;
@@ -41,6 +43,15 @@ describe.skipIf(!url)("Başarı Puanı, Günün Yıldızı, Haftanın En İyisi 
       `INSERT INTO tasks (id, atanan_id, olusturan_id, baslik, durum, tamamlanma_zamani, story_point) VALUES ($1, $2, $3, $4, 'TAMAMLANDI', $5, $6)`,
       [t, atanan, id.ali === atanan ? id.ayse : id.ali, baslik, tamamlanma, sp],
     );
+    // Serbest uzmanın kartı onaylanan teslimle sayılır.
+    if (atanan === id.john) {
+      await pool.query(
+        `INSERT INTO work_declarations (id, employee_id, task_id, hafta, dakika, teslim, ip_devri_surum, ip_devri_zamani, story_point, durum,
+                                        gonderme_zamani, karar_veren_id, karar_zamani)
+         VALUES ($1, $2, $3, date_trunc('week', $4::timestamptz AT TIME ZONE 'America/New_York')::date - 7, 0, true, 'v1', $4, $5, 'ONAYLANDI', $4, $6, $4)`,
+        [randomUUID(), atanan, t, tamamlanma, sp, id.ali],
+      );
+    }
     return t;
   };
   const oduller = async () =>
@@ -54,7 +65,8 @@ describe.skipIf(!url)("Başarı Puanı, Günün Yıldızı, Haftanın En İyisi 
     await admin.end();
     await migrate(url!, () => {});
     pool = new pg.Pool({ connectionString: url });
-    db = createDb(pool);
+    appPool = appRolePool(url!);
+    db = createDb(appPool);
     await pool.query(
       `INSERT INTO employees (id, crm_personel_id, ad_soyad, eposta, sehir, saat_dilimi, calisma_turu, aktif, ise_giris) VALUES
          ($1, 'P-ALI', 'Ali', 'ali@firma.test', 'İstanbul', 'Europe/Istanbul', 'TAM_ZAMANLI', true, '2020-01-06'),
@@ -69,6 +81,7 @@ describe.skipIf(!url)("Başarı Puanı, Günün Yıldızı, Haftanın En İyisi 
 
   afterAll(async () => {
     await app?.close();
+    await appPool?.end();
     await pool?.end();
   });
 

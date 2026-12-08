@@ -59,6 +59,9 @@ export function kalemlerSql(bas: string, bit: string, kisi: string | null): SQL 
              t.story_point * ${BP_KURALI.story_point}::int, t.id
       FROM tasks t JOIN employees e ON e.id = t.atanan_id
       WHERE t.durum = 'TAMAMLANDI' AND t.story_point IS NOT NULL AND ${aralik(sql`t.tamamlanma_zamani`)} ${k(sql`t.atanan_id`)}
+        -- Serbest uzmanın ve Açık Görevin kartı yalnızca onaylanan teslimle sayılır (fikri mülkiyet devri onaylı).
+        AND (e.calisma_turu = 'TAM_ZAMANLI' AND NOT EXISTS (SELECT 1 FROM bounties b WHERE b.task_id = t.id)
+             OR EXISTS (SELECT 1 FROM work_declarations d WHERE d.task_id = t.id AND d.teslim AND d.durum = 'ONAYLANDI'))
       UNION ALL
       SELECT r.alan_id, (r.zaman AT TIME ZONE e.saat_dilimi)::date,
              CASE WHEN r.kupa = 'BILGELIK' THEN 'BILGELIK' ELSE 'KUPA' END, 1,
@@ -100,7 +103,7 @@ async function rows<T>(tx: Tx, q: SQL): Promise<T[]> {
 }
 
 /** Bir günü kesinleştirir: kalemler, günün yıldızı; pazarsa hafta, ayın son günüyse ay. */
-async function kesinlestir(db: Db, tx: Tx, gun: string): Promise<OdulRow[]> {
+async function kesinlestir(tx: Tx, gun: string): Promise<OdulRow[]> {
   const [yeni] = await rows<{ ok: number }>(tx, sql`
     INSERT INTO achievement_periods (tur, donem) VALUES ('GUN', ${gun}) ON CONFLICT DO NOTHING RETURNING 1 AS ok`);
   if (!yeni) return [];
@@ -176,13 +179,14 @@ async function kesinlestir(db: Db, tx: Tx, gun: string): Promise<OdulRow[]> {
       oduller.push(...kademe);
     }
   }
-  await bildir(db, tx, oduller);
+  await bildir(tx, oduller);
   return oduller;
 }
 
-async function bildir(db: Db, tx: Tx, oduller: OdulRow[]): Promise<void> {
+async function bildir(tx: Tx, oduller: OdulRow[]): Promise<void> {
   if (!oduller.length) return;
-  const tercih = await loadPreferences(db, [...new Set(oduller.map((o) => o.employee_id))]);
+  // İşlemin içinden: havuzdan ikinci bağlantı istenmez.
+  const tercih = await loadPreferences(tx, [...new Set(oduller.map((o) => o.employee_id))]);
   for (const o of oduller) {
     const en = tercih.get(o.employee_id)?.dil === "en";
     const serbest = o.calisma_turu === "SERBEST";
@@ -227,6 +231,6 @@ export async function finalizeAchievements(db: Db, sonGun: string): Promise<{ gu
   const gunler: string[] = [];
   for (let g = p?.son ? gunEkle(p.son, 1) : sonGun; g <= sonGun && gunler.length < EN_FAZLA_GUN; g = gunEkle(g, 1)) gunler.push(g);
   let odul = 0;
-  for (const g of gunler) odul += (await db.transaction((tx) => kesinlestir(db, tx, g))).length;
+  for (const g of gunler) odul += (await db.transaction((tx) => kesinlestir(tx, g))).length;
   return { gun: gunler.length, odul };
 }

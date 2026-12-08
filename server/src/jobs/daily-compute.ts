@@ -29,7 +29,7 @@ import { sendDigests, type Mailer } from "./email-digest.js";
 import { deliverReports, type Sender } from "./report-delivery.js";
 import { sealDays, type TsaOptions } from "../evidence/seal.js";
 import { finalizeAchievements } from "../achievements.js";
-import { matchCoffee } from "../coffee.js";
+import { matchCoffee, sweepCoffee } from "../coffee.js";
 
 /** Advisory lock anahtarı ("GTTS" + iş no). */
 const LOCK_KEY = 0x47545453_01;
@@ -187,6 +187,7 @@ async function runLocked(
   });
   // Kahve Ruleti: haftanın (İstanbul) eşleşmesi yapılmadıysa yapılır (src/coffee.ts).
   const kahve = await adim("kahve_eslestirme", () => matchCoffee(db, now));
+  await adim("kahve_tamamlama", () => sweepCoffee(db, now));
   const bildirim = await adim("bildirimler", () =>
     generateNotifications(db, now, (err, employee_id) => log?.error({ err, employee_id }, "bildirimler üretilemedi")),
   );
@@ -282,8 +283,9 @@ async function closeExpiredDelegations(db: Db, now: Date): Promise<void> {
 async function accrueLeave(db: Db, now: Date): Promise<void> {
   const people = await queryRows<{ id: string; ise_giris: string; dogum_tarihi: string | null; ayrilis: string | null; saat_dilimi: string }>(
     db,
-    sql`SELECT id, ise_giris::text, dogum_tarihi::text, ayrilis::text, saat_dilimi FROM employees
-        WHERE ulke = 'TR' AND ise_giris IS NOT NULL AND calisma_turu = 'TAM_ZAMANLI'`,
+    // Serbest dönemden tam zamanlıya geçende kıdem geçiş gününden sayılır (izin_kidem_baslangic).
+    sql`SELECT id, coalesce(izin_kidem_baslangic, ise_giris)::text AS ise_giris, dogum_tarihi::text, ayrilis::text, saat_dilimi FROM employees
+        WHERE ulke = 'TR' AND coalesce(izin_kidem_baslangic, ise_giris) IS NOT NULL AND calisma_turu = 'TAM_ZAMANLI'`,
   );
   for (const p of people) {
     for (const a of accruals(p.ise_giris, p.dogum_tarihi, localDate(now, p.saat_dilimi), p.ayrilis)) {
