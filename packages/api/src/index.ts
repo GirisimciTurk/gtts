@@ -29,3 +29,5 @@ export * from "./questions.js";
 export * from "./work.js";
 export * from "./achievements.js";
 export * from "./payouts.js";
+export * from "./coffee.js";
+export * from "./demoday.js";

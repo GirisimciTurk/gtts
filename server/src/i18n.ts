@@ -355,6 +355,22 @@ export const EN: Record<string, string> = {
   "Başarı Puanı ayı henüz kesinleşmedi; ayın son günü herkes için kapanınca kesinleşir":
     "The achievement points month is not final yet; it is finalized once the last day has closed for everyone",
   "Bu ayın hakedişi kesinleşmedi": "Earnings for this month are not finalized",
+  "Eşleşme bulunamadı": "Match not found",
+  "Bu eşleşmenin süresi geçti; görüşme eşleşme haftası ve sonraki hafta içinde işaretlenir":
+    "This match has expired; a chat can be marked during the match week and the following week",
+  "Kahve Ruleti istatistiklerini yalnızca İK görür": "Only HR can see Coffee Roulette statistics",
+  "Demo Day sahnesini ve bağlantılarını yalnızca İK yönetir": "Only HR manages the Demo Day stage and links",
+  "Demo Day oturumu başladı; aday gösterme kapandı": "The Demo Day session has started; nominations are closed",
+  "Demo Day oturumu başladı; sahne kilitlendi": "The Demo Day session has started; the stage is locked",
+  "Bu hafta en fazla 3 iş aday gösterebilirsin": "You can nominate at most 3 works this week",
+  "Aday bulunamadı": "Nomination not found",
+  "Adayı yalnızca gösteren, işin sahibi ya da İK geri çeker": "Only the nominator, the work's owner or HR can withdraw a nomination",
+  "Oylama açık değil; Demo Day oturumu başlayınca açılır, hafta sonunda kapanır":
+    "Voting is not open; it opens when the Demo Day session starts and closes at the end of the week",
+  "Sahnedeki iş bulunamadı": "No work on stage with that id",
+  "Kendi işine oy veremezsin": "You cannot vote for your own work",
+  "https:// ile başlayan bir bağlantı": "A link starting with https://",
+  "Teşekkür notunu geçen haftanın en iyisi yazar": "The thank-you note is written by last week's MVP",
   "Onaylanan beyan silinmez": "An approved declaration cannot be deleted",
   "Gelecek hafta gönderilmez": "A future week cannot be submitted",
   "Gönderilecek taslak beyan yok": "There are no draft declarations to submit",

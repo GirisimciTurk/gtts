@@ -126,6 +126,20 @@ describe.skipIf(!url)("kişi bazında imha", () => {
     // Başarı Puanı: kalemleri ve ödülü silinir.
     await q(`INSERT INTO achievement_entries (employee_id, gun, tur, miktar, bp, kaynak_id) VALUES ($1, '2020-10-03', 'BEYAN', 120, 4, $2)`, [giden, beyanGiden]);
     await q(`INSERT INTO achievement_awards (tur, donem, employee_id, bp, katki, tutar, calisma_turu) VALUES ('GUNUN_YILDIZI', '2020-10-03', $1, 4, 4, 25, 'TAM_ZAMANLI')`, [giden]);
+    // Kahve Ruleti: katılımı ve üyeliği silinir; eşleşme müdürle kalır. Demo Day: oyu, işi (müdürün oyuyla),
+    // teşekkür notu silinir; aday gösterdiği müdürün işi kalır, gösteren boşalır.
+    await q(`INSERT INTO coffee_optins (employee_id) VALUES ($1)`, [giden]);
+    await q(`INSERT INTO coffee_rounds (hafta, katilimci) VALUES ('2020-09-28', 2)`);
+    const kahve = (await q(`INSERT INTO coffee_matches (hafta) VALUES ('2020-09-28') RETURNING id`)).rows[0].id as string;
+    await q(`INSERT INTO coffee_members (match_id, hafta, employee_id) VALUES ($1, '2020-09-28', $2), ($1, '2020-09-28', $3)`, [kahve, giden, mudur]);
+    const isi = (await q(
+      `INSERT INTO demo_entries (hafta, sahip_id, oneren_id, baslik, sira) VALUES ('2020-09-28', $1, $1, 'Gidenin işi', 1) RETURNING id`, [giden],
+    )).rows[0].id as string;
+    const mudurunIsi = (await q(
+      `INSERT INTO demo_entries (hafta, sahip_id, oneren_id, baslik, sira) VALUES ('2020-09-28', $1, $2, 'Müdürün işi', 2) RETURNING id`, [mudur, giden],
+    )).rows[0].id as string;
+    await q(`INSERT INTO demo_votes (hafta, employee_id, entry_id) VALUES ('2020-09-28', $1, $2), ('2020-09-28', $3, $4)`, [giden, mudurunIsi, mudur, isi]);
+    await q(`INSERT INTO demo_thanks (hafta, employee_id, metin) VALUES ('2020-09-28', $1, 'Hepinize teşekkürler')`, [giden]);
     // Hakediş: profili, hakedişi ve kalemi silinir; ayın kaydı (kesinleştiren müdür) kalır.
     await q(`INSERT INTO payment_profiles (employee_id, ulke, para_birimi, guncelleyen) VALUES ($1, 'TR', 'TRY', $2)`, [giden, mudur]);
     await q(`INSERT INTO payout_runs (ay, kur_eur, kur_try, kesinlestiren_id) VALUES ('2020-10-01', 0.85, 8, $1)`, [mudur]);
@@ -213,6 +227,7 @@ describe.skipIf(!url)("kişi bazında imha", () => {
       agent_events: 1, agent_event_ids: 1, devices: 1, daily_summaries: 1, time_entries: 1, daily_plans: 1, daily_plan_items: 1,
       tasks: 1, leave_requests: 1, access_log: 1, audit_log: 3, notifications: 1, employee_preferences: 1, unit_memberships: 1, attachments: 1,
       work_declarations: 1, bounties: 1, achievement_entries: 1, achievement_awards: 1, payment_profiles: 1, payouts: 1, payout_lines: 1,
+      coffee_optins: 1, coffee_members: 1, demo_votes: 2, demo_entries: 2, demo_thanks: 1,
     });
     expect(kaldirilan_bolumler).toContain("agent_events_2020_10");
 
@@ -241,6 +256,10 @@ describe.skipIf(!url)("kişi bazında imha", () => {
     expect(await count(`payouts WHERE employee_id = $1`, [giden])).toBe(0);
     expect(await count(`payment_profiles WHERE employee_id = $1`, [giden])).toBe(0);
     expect(await count(`payout_runs WHERE ay = '2020-10-01'`)).toBe(1);
+    expect(await count(`coffee_members WHERE employee_id = $1`, [mudur])).toBe(1);
+    expect(await count(`demo_entries WHERE sahip_id = $1 AND oneren_id IS NULL`, [mudur])).toBe(1);
+    expect(await count(`demo_entries WHERE sahip_id = $1`, [giden])).toBe(0);
+    expect(await count(`demo_votes`)).toBe(0);
     expect(await count(`audit_log WHERE hedef = $1`, [`work_declaration:${beyanGiden}`])).toBe(0);
     expect((await q(`SELECT alan_id, task_id, yayimlayan_id FROM bounties WHERE id = $1`, [ilan])).rows).toEqual([
       { alan_id: null, task_id: ilanKarti, yayimlayan_id: mudur },

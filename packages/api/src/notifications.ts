@@ -7,11 +7,11 @@ import { z } from "zod";
  * (davet, iptal, yanıt), görev ataması, kapatılan sorun bildirimi (bildiren kişiye), alınan takdir kupası,
  * adıyla sorulan soruya gelen yanıt, serbest uzmanın iş beyanı (gönderilen hafta Pod Liderine, ret serbest
  * uzmana), Açık Görev Pazarı (üstlenme ilanı yayımlayana, iptal üstlenene) ve Başarı Puanı ödülleri (Günün
- * Yıldızı, Haftanın En İyisi, aylık kademe; kazanana) ve kesinleşen hakediş (serbest uzmana: ödenecek tutar ya da
- * bekletme nedeni).
+ * Yıldızı, Haftanın En İyisi, aylık kademe; kazanana), kesinleşen hakediş (serbest uzmana: ödenecek tutar ya da
+ * bekletme nedeni), Kahve Ruleti eşleşmesi (katılana) ve Demo Day sahnesi (sahneye alınan işin sahibine).
  * Kayıtlar 90 gün tutulur.
  */
-export const NOTIFICATION_TYPES = ["ISTISNA", "TATIL_TAKVIMI", "TOPLANTI", "GOREV", "SORUN_BILDIRIMI", "PUANTAJ", "TAKDIR", "SORU", "BEYAN", "BASARI", "HAKEDIS"] as const;
+export const NOTIFICATION_TYPES = ["ISTISNA", "TATIL_TAKVIMI", "TOPLANTI", "GOREV", "SORUN_BILDIRIMI", "PUANTAJ", "TAKDIR", "SORU", "BEYAN", "BASARI", "HAKEDIS", "KAHVE", "DEMO_DAY"] as const;
 export const NotificationType = z.enum(NOTIFICATION_TYPES);
 
 export const Notification = z.object({

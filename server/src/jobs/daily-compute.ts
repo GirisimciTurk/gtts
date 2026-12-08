@@ -29,6 +29,7 @@ import { sendDigests, type Mailer } from "./email-digest.js";
 import { deliverReports, type Sender } from "./report-delivery.js";
 import { sealDays, type TsaOptions } from "../evidence/seal.js";
 import { finalizeAchievements } from "../achievements.js";
+import { matchCoffee } from "../coffee.js";
 
 /** Advisory lock anahtarı ("GTTS" + iş no). */
 const LOCK_KEY = 0x47545453_01;
@@ -57,6 +58,8 @@ export interface RunResult {
   /** Kesinleşen Başarı Puanı günü ve verilen ödül sayısı. */
   basari_gunu: number;
   basari_odulu: number;
+  /** Bu tıkta yapılan Kahve Ruleti eşleşmesinin grup sayısı. */
+  kahve_grubu: number;
 }
 
 export async function runDailyCompute(
@@ -73,7 +76,7 @@ export async function runDailyCompute(
   try {
     const { rows } = await lockClient.query<{ ok: boolean }>("SELECT pg_try_advisory_lock($1) AS ok", [LOCK_KEY]);
     if (!rows[0]?.ok) {
-      return { calisti: false, kuyruga_eklenen: 0, hesaplanan: 0, hatali: 0, bildirim: 0, eposta: 0, rapor_gonderimi: 0, rapor_hatasi: 0, muhur: 0, damga: 0, basari_gunu: 0, basari_odulu: 0 };
+      return { calisti: false, kuyruga_eklenen: 0, hesaplanan: 0, hatali: 0, bildirim: 0, eposta: 0, rapor_gonderimi: 0, rapor_hatasi: 0, muhur: 0, damga: 0, basari_gunu: 0, basari_odulu: 0, kahve_grubu: 0 };
     }
     try {
       return await runLocked(db, now, log, store ?? null, mailer ?? null, sender ?? null, tsa ?? null);
@@ -182,6 +185,8 @@ async function runLocked(
         (SELECT min(q.is_gunu) - 1 FROM recompute_queue q WHERE q.deneme < ${MAX_ATTEMPTS}))::text AS gun`);
     return r?.gun ? finalizeAchievements(db, r.gun) : undefined;
   });
+  // Kahve Ruleti: haftanın (İstanbul) eşleşmesi yapılmadıysa yapılır (src/coffee.ts).
+  const kahve = await adim("kahve_eslestirme", () => matchCoffee(db, now));
   const bildirim = await adim("bildirimler", () =>
     generateNotifications(db, now, (err, employee_id) => log?.error({ err, employee_id }, "bildirimler üretilemedi")),
   );
@@ -200,6 +205,7 @@ async function runLocked(
     calisti: true, kuyruga_eklenen: enqueued?.rowCount ?? 0, hesaplanan, hatali, bildirim: bildirim?.olusan ?? 0,
     eposta: eposta?.gonderilen ?? 0, rapor_gonderimi: rapor?.basarili ?? 0, rapor_hatasi: rapor?.hatali ?? 0,
     muhur: muhur?.muhurlenen ?? 0, damga: muhur?.damgalanan ?? 0, basari_gunu: basari?.gun ?? 0, basari_odulu: basari?.odul ?? 0,
+    kahve_grubu: kahve?.grup ?? 0,
   };
 }
 
@@ -308,7 +314,7 @@ export function scheduleDailyCompute(
     if (running) return;
     running = runDailyCompute(db, new Date(), log, store, mailer, sender, tsa)
       .then((r) => {
-        if (r.kuyruga_eklenen || r.hesaplanan || r.hatali || r.bildirim || r.eposta || r.rapor_gonderimi || r.rapor_hatasi || r.muhur || r.damga || r.basari_gunu) {
+        if (r.kuyruga_eklenen || r.hesaplanan || r.hatali || r.bildirim || r.eposta || r.rapor_gonderimi || r.rapor_hatasi || r.muhur || r.damga || r.basari_gunu || r.kahve_grubu) {
           log.info(r, "günlük hesaplama");
         }
       })

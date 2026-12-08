@@ -245,7 +245,7 @@ personel ve ofis aktarımı, `https://<alan>/deneme-crm/panel/` altında **denem
 React + Vite + Tailwind; telefonda da kullanılır): Bugünüm (sabah planı, Günlük işlerim, akşam raporu, saha
 bildirimi, düzeltme talebi), Haftam, İzinlerim (talep, geri çekme, bakiye), Canlı durum, Ekip planları, Günlük
 özetler (ekip ve kişi süzgeci, CSV, gerekçeyle dakika düzeyinde çizelge), Bildirimler (okundu, ilgili ekrana
-gitme), Görevler, **Kupa ve alkış** (takdir jetonları, şirket içi kupa akışı), **Soru Sor** (adıyla ya da anonim soru, Haftanın Merak Sorusu), **Açık Görev Pazarı** (ilan, üstlenme); serbest uzmana **İş beyanım** (haftalık süre ve teslim beyanı); herkese **Başarı Puanı** (aylık BP dökümü, kademe, onur listesi; Günün Yıldızına ana ekranda tebrik); İK ve muhasebeye **Başarı ödülleri** ve **Hakediş** (ödeme profilleri, ay sonu, CSV/Excel aktarımı); herkese **Hakedişim**; yöneticiye ve İK'ya **İstisnalar** ve **Onay kuyruğu** (izin, zaman düzeltmesi, saha
+gitme), Görevler, **Kupa ve alkış** (takdir jetonları, şirket içi kupa akışı), **Soru Sor** (adıyla ya da anonim soru, Haftanın Merak Sorusu), **Açık Görev Pazarı** (ilan, üstlenme); serbest uzmana **İş beyanım** (haftalık süre ve teslim beyanı); herkese **Başarı Puanı** (aylık BP dökümü, kademe, onur listesi; Günün Yıldızına ana ekranda tebrik); İK ve muhasebeye **Başarı ödülleri** ve **Hakediş** (ödeme profilleri, ay sonu, CSV/Excel aktarımı); herkese **Hakedişim**, **Kahve Ruleti** ve **Demo Day**; yöneticiye ve İK'ya **İstisnalar** ve **Onay kuyruğu** (izin, zaman düzeltmesi, saha
 bildirimi, haftalık fazla çalışma; menüde bekleyen sayısı); İK ve muhasebeye **Puantaj** (aylık çizelge, onaylı fazla çalışma, Excel/CSV); yetkiye göre **Personel** (işe alma, Excel/CSV'den toplu aktarım, kart, mesai, mola hakkı, yetkiler, işten
 çıkarma), **Birimler ve mola**, **Yetkiler** (şablonlar), mesai yetkisiyle **Vardiyalar** (şablonlar, haftalık çizelge, vardiya izni), İK'ya **Tatiller ve izin türleri** (takvimi onaylama), genel müdür ve İK'ya **Denetim kaydı**; sistem yönetimi yetkisine Cihazlar, Ofisler,
 Sistem sağlığı. Panel, oturumdaki kişi adına 10 dakikalık token üretip istekleri Zaman Servisine iletir
@@ -475,6 +475,19 @@ Serbest uzmanlar ve şehirler arası ekipler için GTTS modülü; aşama aşama 
   uzmanların toplu ödeme listesi (belge notuyla). Deel/Remote gibi ödeme sağlayıcısına doğrudan bağlantı yoktur;
   toplu ödeme listesi onlara ya da bankaya yüklenir. `GET /me/payouts` kişinin profili, bekleyen kalemleri ve
   kesinleşen hakedişleri. Kişi imhasında profili, hakedişleri ve kalemleri silinir; ayın kaydı kalır.
+- **Kahve Ruleti** (`coffee_optins`, `coffee_rounds`, `coffee_matches`, `coffee_members`, `src/coffee.ts`):
+  gönüllüdür (`PUT /coffee/optin`). Günlük iş (adım `kahve_eslestirme`) her hafta (İstanbul, pazartesi) katılan
+  etkin kişileri bir kez eşler: farklı şehir, son 4 haftanın eşi olmamak ve farklı saat dilimi öncelikli; tek sayıda
+  bir grup üçlü olur. Kişiye `KAHVE` bildirimi gider (eşi ve Altın Çakışma Penceresi kendi saatiyle). Grubun etkin
+  herkesi `POST /coffee/matches/{id}/done` deyince her birine +10 Sinerji Kupası (eşleşme haftası ve sonraki hafta
+  içinde). İK son haftaların katılımını görür (`GET /coffee/stats`); kimin kimle eşleştiğini görmez.
+- **Demo Day** (`demo_days`, `demo_entries`, `demo_votes`, `demo_thanks`): her cuma 17:00 İstanbul, 15 dakika.
+  Hafta içinde herkes bir işi aday gösterir (kişi başına 3), İK en fazla 3'ünü sahneye alır (sahibine `DEMO_DAY`
+  bildirimi; sunum gönüllüdür, sahibi geri çekebilir) ve oturum bağlantılarını girer. Oturum başlayınca sahne
+  kilitlenir, alkış oylaması açılır, pazar bitince kapanır: kişi başına bir oy, kendi işine verilmez, kimin kime
+  verdiği görünmez; en çok oy alan (eşitlikte hepsi) Demo Day birincisidir (ödül yok). Geçen haftanın en iyisi
+  (Başarı Puanı) teşekkür notu yazar. `GET /demo-day?hafta=`. Kişi imhasında oyları, işi (işine verilen oylarla) ve
+  notu silinir; aday gösterdiği başkasının işinde gösteren boşalır.
 
 ## Günlük hesaplama
 

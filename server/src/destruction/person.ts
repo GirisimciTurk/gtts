@@ -97,6 +97,23 @@ export const PERSON_PLAN: Step[] = [
     kolonlar: ["questions.soran_id"],
   },
   // Hakediş: kalemleri, hakedişleri ve ödeme profili silinir (kişi yasal saklama süresi dolmadan imha edilmez).
+  // Kahve Ruleti: katılımı ve eşleşme üyeliği silinir (eşleşme öbür üyelerle kalır).
+  mine("coffee_optins"),
+  mine("coffee_members"),
+  // Demo Day: oyları, işine verilen oylar, işi ve teşekkür notu silinir; aday gösterdiği başkasının işinde gösteren boşalır.
+  mine("demo_votes"),
+  {
+    tablo: "demo_votes",
+    sil: (p) => sql`DELETE FROM demo_votes WHERE entry_id IN (SELECT id FROM demo_entries WHERE sahip_id = ${p})`,
+    kolonlar: [],
+  },
+  mine("demo_entries", "sahip_id"),
+  {
+    tablo: "demo_entries",
+    sil: (p) => sql`UPDATE demo_entries SET oneren_id = NULL WHERE oneren_id = ${p}`,
+    kolonlar: ["demo_entries.oneren_id"],
+  },
+  mine("demo_thanks"),
   mine("payout_lines"),
   mine("payouts"),
   mine("payment_profiles"),
@@ -184,6 +201,7 @@ export const KEPT: Record<string, string> = {
   "payment_profiles.guncelleyen": "başkasının ödeme profilini güncelleyen muhasebeci: o kişinin kaydı",
   "payment_profiles.vergi_kaydi_dogrulayan": "başkasının vergi kaydını doğrulayan muhasebeci: o kişinin ödeme kaydı",
   "payout_runs.kesinlestiren_id": "ayın hakedişini kesinleştiren muhasebeci: şirketin ödeme kaydı",
+  "demo_days.guncelleyen": "Demo Day oturum bağlantısını güncelleyen İK: şirket kaydı",
   "error_resolutions.cozen": "hatayı çözüldü işaretlemesi: sistem kaydı",
 };
 

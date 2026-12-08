@@ -11,6 +11,7 @@ import {
   CalendarRange,
   CircleUserRound,
   ClipboardList,
+  Coffee,
   Eye,
   FileCheck,
   FileClock,
@@ -25,6 +26,7 @@ import {
   MonitorSmartphone,
   Network,
   Palmtree,
+  Presentation,
   ScrollText,
   Sparkles,
   Store,
@@ -46,6 +48,8 @@ import { PermissionsPage, PersonnelPage, TasksPage, UnitsPage } from "./pages/ma
 import { BeyanPage, PazarPage } from "./pages/is";
 import { BasariPage, OdullerPage } from "./pages/basari";
 import { HakedisimPage, HakedisPage } from "./pages/hakedis";
+import { KahvePage } from "./pages/kahve";
+import { DemoDayPage } from "./pages/demo";
 import { Avatar, Button, cx, Notice, Skeleton } from "./components/ui";
 import { DevicesPage, HealthPage, OfficesPage } from "./pages/admin";
 import { FeedbackDrawer, IssueReportsPage } from "./pages/feedback";
@@ -88,6 +92,8 @@ const ROUTES: Route[] = [
   { id: "takdir", ad: "Kupa ve alkış", icon: <Trophy size={16} />, grup: "Topluluk", render: (_m, y) => <TakdirPage yetki={y} /> },
   { id: "soru-sor", ad: "Soru Sor", icon: <MessageCircleQuestion size={16} />, grup: "Topluluk", render: (_m, y) => <SoruPage yetki={y} /> },
   { id: "pazar", ad: "Açık Görev Pazarı", icon: <Store size={16} />, grup: "Topluluk", render: (_m, y) => <PazarPage yetki={y} /> },
+  { id: "kahve", ad: "Kahve Ruleti", icon: <Coffee size={16} />, grup: "Topluluk", render: (_m, y) => <KahvePage yetki={y} /> },
+  { id: "demo-day", ad: "Demo Day", icon: <Presentation size={16} />, grup: "Topluluk", render: (_m, y) => <DemoDayPage yetki={y} /> },
   { id: "canli", ad: "Canlı durum", icon: <Activity size={16} />, grup: "Ekip", goster: tamZamanli, render: (me) => <PresencePage me={me} /> },
   { id: "planlar", ad: "Ekip planları", icon: <ClipboardList size={16} />, grup: "Ekip", goster: tamZamanli, render: (_m, y) => <PlansPage yetki={y} /> },
   { id: "ozetler", ad: "Günlük özetler", icon: <Table2 size={16} />, grup: "Ekip", goster: tamZamanli, render: (_m, y) => <SummariesPage yetki={y} /> },
