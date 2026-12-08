@@ -42,6 +42,7 @@ import { agentAppRoutes } from "./routes/agent-app.js";
 import { adminRoutes } from "./routes/admin.js";
 import { timesheetRoutes } from "./routes/timesheets.js";
 import { recognitionRoutes } from "./routes/recognitions.js";
+import { questionRoutes } from "./routes/questions.js";
 import { agentFeedbackRoutes, feedbackRoutes } from "./routes/feedback.js";
 import { agentErrorRoutes, errorRoutes } from "./routes/errors.js";
 import { logCaptureHook, ServerErrorSink } from "./error-log.js";
@@ -125,6 +126,8 @@ export async function buildApp(db: Db, opts: FastifyServerOptions = {}, deps: Ap
     const status = err.statusCode ?? 500;
     if (status >= 500) {
       // Hata kaydına istek bağlamıyla (rota, kişi, cihaz) yazılır; günlük kancası bu satırı atlar.
+      // Anonim soru rotalarında kişi yazılmaz (routes/questions.ts).
+      const anonim = req.routeOptions?.config?.anonim === true;
       errorSink.record(
         {
           kaynak: "SUNUCU",
@@ -133,7 +136,7 @@ export async function buildApp(db: Db, opts: FastifyServerOptions = {}, deps: Ap
           mesaj: err.message || "beklenmeyen hata",
           ayrinti: { istek: req.id, durum: status, tur: err.name, yigin: err.stack?.split("\n").slice(0, 25).join("\n") },
         },
-        { employeeId: req.authUser?.employeeId ?? req.authDevice?.employeeId ?? null, deviceId: req.authDevice?.id ?? null },
+        anonim ? { employeeId: null, deviceId: null } : { employeeId: req.authUser?.employeeId ?? req.authDevice?.employeeId ?? null, deviceId: req.authDevice?.id ?? null },
       );
       req.log.error({ err, hata_kaydedildi: true }, "beklenmeyen hata");
       return reply.code(500).send({ hata: "Sunucu hatası" });
@@ -239,6 +242,7 @@ export async function buildApp(db: Db, opts: FastifyServerOptions = {}, deps: Ap
       await v1.register(exceptionRoutes(db, deps.userAuth ?? null));
       await v1.register(timesheetRoutes(db, deps.userAuth ?? null));
       await v1.register(recognitionRoutes(db, deps.userAuth ?? null));
+      await v1.register(questionRoutes(db, deps.userAuth ?? null));
       await v1.register(leaveRoutes(db, deps.userAuth ?? null));
       await v1.register(holidayRoutes(db, deps.userAuth ?? null));
       await v1.register(notificationRoutes(db, deps.userAuth ?? null));

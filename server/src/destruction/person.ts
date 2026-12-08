@@ -87,6 +87,14 @@ export const PERSON_PLAN: Step[] = [
   mine("corrections"),
   mine("timesheet_approvals"),
   mine("recognitions", "alan_id"),
+  // Soru Sor: yanıtları silinir (seçilen yanıtsa sorudaki seçim boşalır); adıyla sorduğu sorular başkalarının
+  // yanıtlarıyla birlikte kalır, soran boşalır (soru anonim görünür; Merak sorusu yayımlayansız kalır).
+  mine("question_answers", "yazan_id"),
+  {
+    tablo: "questions",
+    sil: (p) => sql`UPDATE questions SET soran_id = NULL, anonim = (tur = 'SORU') WHERE soran_id = ${p}`,
+    kolonlar: ["questions.soran_id"],
+  },
   mine("field_days"),
   mine("overtime_decisions"),
   mine("shift_assignments"),
@@ -151,6 +159,8 @@ export const KEPT: Record<string, string> = {
   "issue_reports.kapatan": "başkasının sorun bildirimini kapatması: o kişinin kaydı",
   "recognitions.veren_id": "başkasına verdiği takdir kupası: alanın kaydı",
   "recognitions.gizleyen": "başkasının kupasını gizlemesi (İK): o kişinin kaydı",
+  "questions.gizleyen": "başkasının sorusunu gizlemesi (İK): soru-cevap kaydı",
+  "question_answers.gizleyen": "başkasının yanıtını gizlemesi (İK): soru-cevap kaydı",
   "error_resolutions.cozen": "hatayı çözüldü işaretlemesi: sistem kaydı",
 };
 

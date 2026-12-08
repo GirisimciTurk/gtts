@@ -35,6 +35,10 @@ describe.skipIf(!url)("kişi bazında imha", () => {
   const izinMudur = randomUUID(); // gidenin onayladığı izin: kalır
   const ekGiden = randomUUID();
   const ekMudur = randomUUID(); // gidenin müdürün kaydına yüklediği ek: kalır
+  const soruGiden = randomUUID(); // gidenin adıyla sorduğu soru: adsızlaşır, müdürün yanıtıyla kalır
+  const soruMudur = randomUUID();
+  const yanitMudur = randomUUID();
+  const yanitGiden = randomUUID(); // gidenin yanıtı: silinir
 
   const q = (text: string, values: unknown[] = []) => pool.query(text, values);
   const count = async (text: string, values: unknown[] = []) => Number((await q(`SELECT count(*) AS n FROM ${text}`, values)).rows[0].n);
@@ -92,6 +96,16 @@ describe.skipIf(!url)("kişi bazında imha", () => {
       [mudur, giden, izinGiden, izinMudur],
     );
     await q(`INSERT INTO notifications (alici_id, tur, anahtar, baslik, govde) VALUES ($1, 'ISTISNA', 'k1', 'b', 'g')`, [giden]);
+    // Soru Sor: gidenin adıyla sorduğu soru (müdürün yanıtı seçili) ve müdürün sorusuna gidenin seçilen yanıtı.
+    await q(
+      `INSERT INTO questions (id, tur, baslik, metin, soran_id) VALUES ($1, 'SORU', 'Gidenin sorusu', '', $2), ($3, 'SORU', 'Müdürün sorusu', '', $4)`,
+      [soruGiden, giden, soruMudur, mudur],
+    );
+    await q(
+      `INSERT INTO question_answers (id, soru_id, yazan_id, metin) VALUES ($1, $2, $3, 'Müdürün yanıtı'), ($4, $5, $6, 'Gidenin yanıtı')`,
+      [yanitMudur, soruGiden, mudur, yanitGiden, soruMudur, giden],
+    );
+    await q(`UPDATE questions SET secilen_yanit_id = CASE id WHEN $1::uuid THEN $2::uuid ELSE $3::uuid END`, [soruGiden, yanitMudur, yanitGiden]);
     await q(`INSERT INTO employee_preferences (employee_id, dil, bolge, saat_sistemi, para_birimi, hafta_baslangici) VALUES ($1, 'tr', 'tr-TR', 24, 'TRY', 1)`, [giden]);
     // Ekler: dosyası depoda, kilidi ayrılış + 6 yıl.
     for (const [id, sahip, yukleyen] of [[ekGiden, giden, giden], [ekMudur, mudur, giden]] as const) {
@@ -181,6 +195,12 @@ describe.skipIf(!url)("kişi bazında imha", () => {
     expect(await count(`access_log WHERE goruntuleyen = $1`, [giden])).toBe(1);
     expect(await count(`audit_log WHERE yapan = $1`, [giden])).toBe(1);
     expect(await count(`attachments WHERE id = $1`, [ekMudur])).toBe(1);
+    // Soru Sor: gidenin sorusu müdürün yanıtıyla kalır ama adsızlaşır; gidenin yanıtı silinir, müdürün sorusundaki seçim boşalır.
+    expect((await q(`SELECT soran_id, anonim, secilen_yanit_id FROM questions WHERE id = $1`, [soruGiden])).rows).toEqual([
+      { soran_id: null, anonim: true, secilen_yanit_id: yanitMudur },
+    ]);
+    expect(await count(`question_answers WHERE yazan_id = $1`, [giden])).toBe(0);
+    expect((await q(`SELECT secilen_yanit_id FROM questions WHERE id = $1`, [soruMudur])).rows).toEqual([{ secilen_yanit_id: null }]);
     expect((await stat(join(dir, "ekler", ekMudur))).isFile()).toBe(true);
     expect(await count(`pg_class WHERE relname = 'agent_events_2020_10'`)).toBe(0);
 

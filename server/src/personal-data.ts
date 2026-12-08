@@ -50,6 +50,8 @@ export const SECTIONS: Section[] = [
   by("timesheet_approvals", "employee_id", "puantaj_kararlari", "Aylık puantajınız için verdiğiniz onay ve itirazlar", "zaman"),
   by("recognitions", "alan_id", "aldiginiz_kupalar", "Size verilen takdir kupaları, gerekçeleri ve puanları", "zaman"),
   by("recognitions", "veren_id", "verdiginiz_kupalar", "İş arkadaşlarınıza verdiğiniz takdir kupaları", "zaman"),
+  by("questions", "soran_id", "sordugunuz_sorular", "Soru Sor'da adınızla sorduğunuz sorular (anonim sorular kimseyle ilişkilendirilmez, burada yoktur)", "zaman"),
+  by("question_answers", "yazan_id", "yanitlariniz", "Soru Sor'da yazdığınız yanıtlar", "zaman"),
   by("overtime_decisions", "employee_id", "fazla_calisma_kararlari", "Fazla çalışma onayları ve kararları"),
   by("field_days", "employee_id", "saha_gunleri", "Saha (ofis dışı) çalışma günleriniz"),
   by("leave_requests", "employee_id", "izin_talepleri", "İzin talepleriniz ve kararları", "talep_zamani"),
@@ -101,6 +103,8 @@ export const NOT_EXPORTED: Record<string, string> = {
   "shift_assignments.atayan": "başkasına atanan vardiya: o kişinin verisi",
   "issue_reports.kapatan": "başkasının sorun bildirimini kapatması: o kişinin verisi",
   "recognitions.gizleyen": "başkasının kupasını gizlemesi (İK): o kişinin verisi",
+  "questions.gizleyen": "başkasının sorusunu gizlemesi (İK): soru-cevap kaydı",
+  "question_answers.gizleyen": "başkasının yanıtını gizlemesi (İK): soru-cevap kaydı",
   "error_resolutions.cozen": "yönetim işlemi (hatayı çözüldü işaretleme)",
   "tasks.olusturan_id": "başkasına atanan görev: o kişinin verisi; kendine atadıkları 'gorevler' bölümünde",
 };

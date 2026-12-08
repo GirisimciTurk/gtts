@@ -4,10 +4,11 @@ import { z } from "zod";
  * Anlık bildirimler. Zaman Servisi üretir; CRM listeler ve okundu işaretler, ajan yenilerini
  * tepside masaüstü bildirimi olarak gösterir. Kaynaklar: günlük istisnalar (en yakın yönetici ve
  * vekilleri; yasal sınırlar İK'ya da), onaylanmamış tatil takvimi (İK, haftada bir), planlı toplantılar
- * (davet, iptal, yanıt), görev ataması, kapatılan sorun bildirimi (bildiren kişiye) ve alınan takdir kupası.
+ * (davet, iptal, yanıt), görev ataması, kapatılan sorun bildirimi (bildiren kişiye), alınan takdir kupası
+ * ve adıyla sorulan soruya gelen yanıt.
  * Kayıtlar 90 gün tutulur.
  */
-export const NOTIFICATION_TYPES = ["ISTISNA", "TATIL_TAKVIMI", "TOPLANTI", "GOREV", "SORUN_BILDIRIMI", "PUANTAJ", "TAKDIR"] as const;
+export const NOTIFICATION_TYPES = ["ISTISNA", "TATIL_TAKVIMI", "TOPLANTI", "GOREV", "SORUN_BILDIRIMI", "PUANTAJ", "TAKDIR", "SORU"] as const;
 export const NotificationType = z.enum(NOTIFICATION_TYPES);
 
 export const Notification = z.object({

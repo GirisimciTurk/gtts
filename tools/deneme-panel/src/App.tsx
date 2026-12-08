@@ -28,6 +28,7 @@ import {
   X,
   Bug,
   Trophy,
+  MessageCircleQuestion,
 } from "lucide-react";
 import { Fragment, useEffect, useState, type FormEvent, type ReactNode } from "react";
 import isaret from "./assets/isaret.svg";
@@ -48,6 +49,7 @@ import { CalendarPage, showCalendar } from "./pages/calendar";
 import { ShiftsPage, showShifts } from "./pages/shifts";
 import { ExceptionsPage, NotificationsPage, PlansPage, PresencePage, SummariesPage, TimesheetsPage } from "./pages/team";
 import { TakdirPage } from "./pages/takdir";
+import { SoruPage } from "./pages/soru";
 
 interface Route {
   id: string;
@@ -72,6 +74,7 @@ const ROUTES: Route[] = [
   { id: "hesap", ad: "Hesabım", icon: <CircleUserRound size={16} />, grup: "Ben", render: (me, _y, reloadMe) => <AccountPage sifreGecici={me.sifre_gecici} onPasswordChanged={reloadMe} /> },
   { id: "erisim", ad: "Verimi kim gördü", icon: <Eye size={16} />, grup: "Ben", render: () => <AccessLogPage /> },
   { id: "takdir", ad: "Kupa ve alkış", icon: <Trophy size={16} />, grup: "Topluluk", render: (_m, y) => <TakdirPage yetki={y} /> },
+  { id: "soru-sor", ad: "Soru Sor", icon: <MessageCircleQuestion size={16} />, grup: "Topluluk", render: (_m, y) => <SoruPage yetki={y} /> },
   { id: "canli", ad: "Canlı durum", icon: <Activity size={16} />, grup: "Ekip", goster: tamZamanli, render: (me) => <PresencePage me={me} /> },
   { id: "planlar", ad: "Ekip planları", icon: <ClipboardList size={16} />, grup: "Ekip", goster: tamZamanli, render: (_m, y) => <PlansPage yetki={y} /> },
   { id: "ozetler", ad: "Günlük özetler", icon: <Table2 size={16} />, grup: "Ekip", goster: tamZamanli, render: (_m, y) => <SummariesPage yetki={y} /> },

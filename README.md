@@ -245,7 +245,7 @@ personel ve ofis aktarımı, `https://<alan>/deneme-crm/panel/` altında **denem
 React + Vite + Tailwind; telefonda da kullanılır): Bugünüm (sabah planı, Günlük işlerim, akşam raporu, saha
 bildirimi, düzeltme talebi), Haftam, İzinlerim (talep, geri çekme, bakiye), Canlı durum, Ekip planları, Günlük
 özetler (ekip ve kişi süzgeci, CSV, gerekçeyle dakika düzeyinde çizelge), Bildirimler (okundu, ilgili ekrana
-gitme), Görevler, **Kupa ve alkış** (takdir jetonları, şirket içi kupa akışı); yöneticiye ve İK'ya **İstisnalar** ve **Onay kuyruğu** (izin, zaman düzeltmesi, saha
+gitme), Görevler, **Kupa ve alkış** (takdir jetonları, şirket içi kupa akışı), **Soru Sor** (adıyla ya da anonim soru, Haftanın Merak Sorusu); yöneticiye ve İK'ya **İstisnalar** ve **Onay kuyruğu** (izin, zaman düzeltmesi, saha
 bildirimi, haftalık fazla çalışma; menüde bekleyen sayısı); İK ve muhasebeye **Puantaj** (aylık çizelge, onaylı fazla çalışma, Excel/CSV); yetkiye göre **Personel** (işe alma, Excel/CSV'den toplu aktarım, kart, mesai, mola hakkı, yetkiler, işten
 çıkarma), **Birimler ve mola**, **Yetkiler** (şablonlar), mesai yetkisiyle **Vardiyalar** (şablonlar, haftalık çizelge, vardiya izni), İK'ya **Tatiller ve izin türleri** (takvimi onaylama), genel müdür ve İK'ya **Denetim kaydı**; sistem yönetimi yetkisine Cihazlar, Ofisler,
 Sistem sağlığı. Panel, oturumdaki kişi adına 10 dakikalık token üretip istekleri Zaman Servisine iletir
@@ -425,6 +425,16 @@ Serbest uzmanlar ve şehirler arası ekipler için GTTS modülü; aşama aşama 
   (`KUPA_GIZLE`), gizlenen kupayı yalnızca İK, veren ve alan görür (RLS) ve puana sayılmaz. Alana `TAKDIR`
   bildirimi gider. Uçlar: `GET /recognitions`, `GET /recognitions/me`, `GET /recognitions/people`,
   `POST /recognitions`, `POST /recognitions/{id}/hide`.
+- **Soru Sor** (`questions`, `question_answers`, `src/routes/questions.ts`): herkes adıyla ya da anonim sorar,
+  yanıtlar adıyladır. Soran en aydınlatıcı yanıtı bir kez seçer; yazana Bilgelik Kupası (+15, kendi yanıtı
+  seçilmez). Anonim soruda soranın kimliği hiçbir yere yazılmaz: `soran_id` boş, denetim kaydı yok, hata
+  kaydında kişi yok, Soru Sor rotalarının hiçbirinde istek günlüğü (IP, adres) yok. Sorana bir kez rastgele
+  bir anahtar verilir (yalnızca SHA-256 özeti saklanır); yanıtları `POST /questions/mine` ile görmek ve yanıt
+  seçmek onunla olur, panel anahtarı tarayıcıda kişiye ayrı tutar. Anahtarı kaybeden soruyu sahiplenemez;
+  anonim soruya yanıt bildirimi gidemez. **Haftanın Merak Sorusu**nu İK bir hafta için yayımlar
+  (`POST /questions/merak`, İstanbul takvimiyle pazartesi açılır); o hafta yanıtlayan bir kez +10 Merak alır.
+  İK soruyu ve yanıtı gerekçeyle gizler (`SORU_GIZLE`, `YANIT_GIZLE`). Kişi imhasında yanıtları silinir,
+  adıyla sorduğu sorular başkalarının yanıtlarıyla kalır ama adsızlaşır.
 
 ## Günlük hesaplama
 
