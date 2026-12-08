@@ -148,6 +148,8 @@ export async function submitLeave(db: Db, employeeId: string, b: z.infer<typeof 
   const now = new Date();
   const emp = await loadEmployee(db, employeeId);
   if (!emp) throw new HttpError(404, "Çalışan bulunamadı");
+  // Serbest uzman iş sözleşmesiyle değil hizmet sözleşmesiyle çalışır: izni, raporu, izin bakiyesi yoktur.
+  if (emp.serbest) throw new HttpError(400, "Serbest uzmanlar izin talebi girmez; çalışmadığın günleri Pod Liderine bildirmen yeterli");
   const [type] = await queryRows<{ id: number; birim: "GUN" | "YARIM_GUN" | "SAAT"; bakiyeden_duser: boolean; ozel_nitelikli: boolean }>(
     db,
     sql`SELECT id, birim, bakiyeden_duser, ozel_nitelikli FROM leave_types WHERE id = ${b.leave_type_id} AND aktif`,

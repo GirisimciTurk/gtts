@@ -51,11 +51,11 @@ describe.skipIf(!url)("kişi bazında imha", () => {
     store = new FsStore(dir);
 
     await q(
-      `INSERT INTO employees (id, crm_personel_id, ad_soyad, eposta, dogum_tarihi, ise_giris, ayrilis, aktif) VALUES
-        ($1, 'CRM-GIDEN', 'Giden Kişi', 'giden@sirket.com', '1990-01-01', '2018-01-01', '2020-11-01', false),
-        ($2, 'CRM-YENI', 'Yeni Giden', 'yeni@sirket.com', NULL, NULL, '2021-06-01', false),
-        ($3, 'CRM-MUDUR', 'Müdür', 'mudur@sirket.com', NULL, NULL, NULL, true),
-        ($4, 'CRM-IK', 'İK', 'ik@sirket.com', NULL, NULL, NULL, true)`,
+      `INSERT INTO employees (id, crm_personel_id, ad_soyad, eposta, dogum_tarihi, ise_giris, ayrilis, aktif, sehir) VALUES
+        ($1, 'CRM-GIDEN', 'Giden Kişi', 'giden@sirket.com', '1990-01-01', '2018-01-01', '2020-11-01', false, 'Berlin'),
+        ($2, 'CRM-YENI', 'Yeni Giden', 'yeni@sirket.com', NULL, NULL, '2021-06-01', false, NULL),
+        ($3, 'CRM-MUDUR', 'Müdür', 'mudur@sirket.com', NULL, NULL, NULL, true, NULL),
+        ($4, 'CRM-IK', 'İK', 'ik@sirket.com', NULL, NULL, NULL, true, NULL)`,
       [giden, yeni, mudur, randomUUID()],
     );
     const birim = randomUUID();
@@ -185,8 +185,8 @@ describe.skipIf(!url)("kişi bazında imha", () => {
     expect(await count(`pg_class WHERE relname = 'agent_events_2020_10'`)).toBe(0);
 
     // Çalışan satırı: kimlik kalır, kişisel alanlar boş.
-    const { rows: [e] } = await q(`SELECT crm_personel_id, ad_soyad, eposta, dogum_tarihi, ise_giris, ayrilis::text, imha_zamani FROM employees WHERE id = $1`, [giden]);
-    expect(e).toMatchObject({ crm_personel_id: `IMHA-${giden}`, ad_soyad: null, eposta: null, dogum_tarihi: null, ise_giris: null, ayrilis: "2020-11-01" });
+    const { rows: [e] } = await q(`SELECT crm_personel_id, ad_soyad, eposta, dogum_tarihi, sehir, ise_giris, ayrilis::text, imha_zamani FROM employees WHERE id = $1`, [giden]);
+    expect(e).toMatchObject({ crm_personel_id: `IMHA-${giden}`, ad_soyad: null, eposta: null, dogum_tarihi: null, sehir: null, ise_giris: null, ayrilis: "2020-11-01" });
     expect(e.imha_zamani).toEqual(NOW);
     expect(await count(`audit_log WHERE islem = 'KISI_IMHA' AND hedef = $1`, [`person_destruction:${k.tutanak}`])).toBe(1);
 

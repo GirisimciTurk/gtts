@@ -223,7 +223,7 @@ async function destroyPerson(db: Db, store: DestroyingStore, operator: string, p
       out.silinen[step.tablo] = (out.silinen[step.tablo] ?? 0) + (r.rowCount ?? 0);
     }
     await tx.execute(sql`
-      UPDATE employees SET crm_personel_id = ${`IMHA-${p.id}`}, ad_soyad = NULL, eposta = NULL, dogum_tarihi = NULL,
+      UPDATE employees SET crm_personel_id = ${`IMHA-${p.id}`}, ad_soyad = NULL, eposta = NULL, dogum_tarihi = NULL, sehir = NULL,
         ise_giris = NULL, mesai_baslangic = NULL, mesai_bitis = NULL, aktif = false, ik_rolu_goruldu = NULL,
         son_ozet_tarihi = NULL, imha_zamani = ${now.toISOString()}::timestamptz
       WHERE id = ${p.id}`);

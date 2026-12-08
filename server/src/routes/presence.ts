@@ -77,6 +77,7 @@ async function live(db: Db, user: AuthUser, ofis: number | null) {
   const people = await queryRows<Person>(db, sql`
       SELECT id, crm_personel_id, office_id, saat_dilimi FROM employees
       WHERE id = ANY(${sql.param(ids)}::uuid[]) AND (${ofis}::smallint IS NULL OR office_id = ${ofis}::smallint)
+        AND calisma_turu = 'TAM_ZAMANLI' -- serbest uzman izlenmez (0047_calisma_turu.sql)
       ORDER BY crm_personel_id`);
   if (people.length === 0) return { zaman: now.toISOString(), kisiler: [] };
 

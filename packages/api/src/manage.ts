@@ -60,14 +60,28 @@ export const PermissionScope = z.object({
 });
 export type PermissionScope = z.infer<typeof PermissionScope>;
 
+/**
+ * Çalışma türü (SynergyHub, 2026-12-08). SERBEST: serbest uzman (freelancer). Masaüstü ajanını kaydedemez;
+ * mesaisi, mola hakkı, vardiyası, izin hak edişi, günlük hesabı, istisnası ve puantajı yoktur. Saat zorunluluğu
+ * ve izleme serbest çalışanı gizli işçi yapar (TR: SGK, DE: Scheinselbstständigkeit, ABD: IRS/DOL).
+ */
+export const CALISMA_TURLERI = ["TAM_ZAMANLI", "SERBEST"] as const;
+export const CalismaTuru = z.enum(CALISMA_TURLERI);
+export type CalismaTuru = z.infer<typeof CalismaTuru>;
+
 export const ManageMeResponse = z.object({
   employee_id: z.uuid(),
   genel_mudur: z.boolean(),
+  /** Oturumdaki kişinin çalışma türü: serbest uzmana mesai, izin ve puantaj ekranları gösterilmez. */
+  calisma_turu: CalismaTuru,
   yetkiler: z.array(PermissionScope),
 });
 export type ManageMeResponse = z.infer<typeof ManageMeResponse>;
 
 // ---- Personel ----
+
+/** Kişinin çalıştığı şehir (Boston, Berlin, İstanbul, Ankara…). */
+const Sehir = z.string().trim().min(1).max(60);
 
 export const ManagedEmployee = z.object({
   id: z.uuid(),
@@ -76,6 +90,8 @@ export const ManagedEmployee = z.object({
   eposta: z.string().nullable(),
   birim: Ref.nullable(),
   ofis_kodu: z.string().nullable(),
+  calisma_turu: CalismaTuru,
+  sehir: z.string().nullable(),
   ulke: z.string(),
   saat_dilimi: z.string(),
   mesai_baslangic: LocalTime.nullable(),
@@ -109,6 +125,9 @@ export const EmployeeCreate = z.object({
   eposta: z.email().max(200),
   birim_id: z.uuid(),
   ofis_kodu: z.string().min(1).max(50).nullable().default(null),
+  /** SERBEST'te mesai ve mola hakkı verilmez (verilirse 400); masaüstü ajanı kaydedilemez. */
+  calisma_turu: CalismaTuru.default("TAM_ZAMANLI"),
+  sehir: Sehir.nullable().default(null),
   ulke: z.string().regex(/^[A-Z]{2}$/, "ISO 3166-1 alfa-2 (ör. TR)").default("TR"),
   saat_dilimi: z.string().min(1).max(100).default("Europe/Istanbul"),
   mesai_baslangic: LocalTime.nullable().default("09:00"),
@@ -151,6 +170,12 @@ export const EmployeeUpdate = z
     eposta: z.email().max(200),
     birim_id: z.uuid(),
     ofis_kodu: z.string().min(1).max(50).nullable(),
+    sehir: Sehir.nullable(),
+    /**
+     * Çalışma türü (MESAI_DUZENLE). SERBEST'e geçişte mesai ve mola hakkı silinir, vardiya atamaları
+     * kalkar; kayıtlı etkin cihazı olan kişi önce cihazını sildirmelidir (409).
+     */
+    calisma_turu: CalismaTuru,
     ulke: z.string().regex(/^[A-Z]{2}$/),
     saat_dilimi: z.string().min(1).max(100),
     mesai_baslangic: LocalTime.nullable(),

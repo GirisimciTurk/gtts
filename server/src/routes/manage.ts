@@ -47,6 +47,7 @@ import {
   PermissionTemplateUpdate,
   UnitCreate,
   UnitUpdate,
+  type CalismaTuru,
   type Permission,
 } from "@gtts/api";
 import { z } from "zod";
@@ -100,6 +101,8 @@ interface EmpRow {
   birim_id: string | null;
   birim_ad: string | null;
   ofis_kodu: string | null;
+  calisma_turu: CalismaTuru;
+  sehir: string | null;
   ulke: string;
   saat_dilimi: string;
   mesai_baslangic: string | null;
@@ -119,7 +122,7 @@ interface EmpRow {
 function employeeQuery(where: ReturnType<typeof sql>) {
   return sql`
     SELECT e.id, e.crm_personel_id, e.ad_soyad, e.eposta, m.unit_id AS birim_id, u.ad AS birim_ad, o.kod AS ofis_kodu,
-           e.ulke, e.saat_dilimi, to_char(e.mesai_baslangic, 'HH24:MI') AS mesai_baslangic,
+           e.calisma_turu, e.sehir, e.ulke, e.saat_dilimi, to_char(e.mesai_baslangic, 'HH24:MI') AS mesai_baslangic,
            to_char(e.mesai_bitis, 'HH24:MI') AS mesai_bitis, e.calisma_gunleri::int[] AS calisma_gunleri,
            e.esnek_mesai, e.gunluk_mola_dk::int AS gunluk_mola_dk,
            coalesce(e.gunluk_mola_dk, (
@@ -145,6 +148,8 @@ const toEmployee = (r: EmpRow): ManagedEmployee => ({
   eposta: r.eposta,
   birim: r.birim_id ? { id: r.birim_id, ad: r.birim_ad } : null,
   ofis_kodu: r.ofis_kodu,
+  calisma_turu: r.calisma_turu,
+  sehir: r.sehir,
   ulke: r.ulke,
   saat_dilimi: r.saat_dilimi,
   mesai_baslangic: r.mesai_baslangic,
@@ -197,8 +202,17 @@ async function checkHire(db: Db, u: AuthUser, b: EmployeeCreate): Promise<void> 
   checkHours(b.mesai_baslangic, b.mesai_bitis);
 }
 
+/**
+ * Serbest uzmanın mesaisi, mola hakkı ve esnek mesaisi yoktur: işe alırken bu alanlar (varsayılanları dahil)
+ * yok sayılır. Toplu işe almada tek bir dosya iki türü birlikte taşıyabilsin diye hata verilmez.
+ */
+function hireFields(b: EmployeeCreate): EmployeeCreate {
+  return b.calisma_turu === "SERBEST" ? { ...b, mesai_baslangic: null, mesai_bitis: null, esnek_mesai: false, gunluk_mola_dk: null } : b;
+}
+
 /** Personeli ekler: P-0001 numarası, birim üyeliği (işe giriş gününden), denetim kaydı. */
-async function insertHire(tx: Tx, u: AuthUser, b: EmployeeCreate): Promise<{ id: string; no: string }> {
+async function insertHire(tx: Tx, u: AuthUser, girdi: EmployeeCreate): Promise<{ id: string; no: string }> {
+  const b = hireFields(girdi);
   const eposta = b.eposta.toLowerCase();
   const ise = b.ise_giris ?? businessDayOf(new Date(), b.saat_dilimi);
   const id = randomUUID();
@@ -209,11 +223,11 @@ async function insertHire(tx: Tx, u: AuthUser, b: EmployeeCreate): Promise<{ id:
     no = r!.n;
   } while (await one(tx, sql`SELECT 1 FROM employees WHERE crm_personel_id = ${no}`));
   await tx.execute(sql`
-    INSERT INTO employees (id, crm_personel_id, ad_soyad, eposta, office_id, ulke, saat_dilimi, mesai_baslangic,
-      mesai_bitis, calisma_gunleri, esnek_mesai, ise_giris, gunluk_mola_dk, aktif)
-    VALUES (${id}, ${no}, ${b.ad_soyad}, ${eposta}, ${ofis}, ${b.ulke}, ${b.saat_dilimi}, ${b.mesai_baslangic}::time,
-      ${b.mesai_bitis}::time, ${sql.param([...new Set(b.calisma_gunleri)].sort())}::smallint[], ${b.esnek_mesai},
-      ${ise}::date, ${b.gunluk_mola_dk}, true)`);
+    INSERT INTO employees (id, crm_personel_id, ad_soyad, eposta, office_id, calisma_turu, sehir, ulke, saat_dilimi,
+      mesai_baslangic, mesai_bitis, calisma_gunleri, esnek_mesai, ise_giris, gunluk_mola_dk, aktif)
+    VALUES (${id}, ${no}, ${b.ad_soyad}, ${eposta}, ${ofis}, ${b.calisma_turu}, ${b.sehir}, ${b.ulke}, ${b.saat_dilimi},
+      ${b.mesai_baslangic}::time, ${b.mesai_bitis}::time, ${sql.param([...new Set(b.calisma_gunleri)].sort())}::smallint[],
+      ${b.esnek_mesai}, ${ise}::date, ${b.gunluk_mola_dk}, true)`);
   await tx.execute(sql`INSERT INTO unit_memberships (employee_id, unit_id, baslangic) VALUES (${id}, ${b.birim_id}, ${ise}::date)`);
   await audit(tx, u.employeeId, "PERSONEL_EKLE", `employee:${id}`, { ...b, eposta, ise_giris: ise, personel_no: no });
   return { id, no };
@@ -265,7 +279,13 @@ export const manageRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPlugi
       { schema: { tags, summary: "Oturumdaki kişinin etkin yetkileri", security, response: { 200: ManageMeResponse, ...errors } } },
       async (req) => {
         const u = req.authUser!;
-        return { employee_id: u.employeeId, genel_mudur: u.yetki.genelMudur, yetkiler: toScopes(u.yetki) };
+        const kisi = await one<{ calisma_turu: CalismaTuru }>(db, sql`SELECT calisma_turu FROM employees WHERE id = ${u.employeeId}`);
+        return {
+          employee_id: u.employeeId,
+          genel_mudur: u.yetki.genelMudur,
+          calisma_turu: kisi?.calisma_turu ?? "TAM_ZAMANLI",
+          yetkiler: toScopes(u.yetki),
+        };
       },
     );
 
@@ -449,8 +469,10 @@ export const manageRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPlugi
           tags,
           summary: "Personel kartını, mesaisini ya da mola hakkını değiştir",
           description:
-            "Ad, e-posta, birim, ofis: PERSONEL_DUZENLE (birim değişirse yeni birim de kapsamda olmalı). Mesai saatleri, " +
-            "çalışma günleri, ülke, saat dilimi: MESAI_DUZENLE. Günlük mola hakkı: MOLA_DUZENLE. Birim değişikliği bugünden geçerlidir.",
+            "Ad, e-posta, birim, ofis, şehir: PERSONEL_DUZENLE (birim değişirse yeni birim de kapsamda olmalı). Çalışma türü, " +
+            "mesai saatleri, çalışma günleri, ülke, saat dilimi: MESAI_DUZENLE. Günlük mola hakkı: MOLA_DUZENLE. Birim " +
+            "değişikliği bugünden geçerlidir. Serbest uzmana mesai ya da mola hakkı verilemez (400). SERBEST'e geçişte mesai, " +
+            "mola hakkı ve bugünden sonraki vardiya atamaları silinir; etkin cihazı olan kişi önce cihazını sildirmelidir (409).",
           security,
           params: ManagedEmployeeParams,
           body: EmployeeUpdate,
@@ -463,8 +485,8 @@ export const manageRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPlugi
         const t = await loadEmployee(db, req.params.id);
         if (!t) throw new HttpError(404, "Çalışan bulunamadı");
         if (!t.aktif) throw new HttpError(409, "Ayrılmış personelin kartı değiştirilemez");
-        const kart = b.ad_soyad !== undefined || b.eposta !== undefined || b.birim_id !== undefined || b.ofis_kodu !== undefined;
-        const mesai = b.mesai_baslangic !== undefined || b.mesai_bitis !== undefined || b.calisma_gunleri !== undefined || b.esnek_mesai !== undefined || b.ulke !== undefined || b.saat_dilimi !== undefined;
+        const kart = b.ad_soyad !== undefined || b.eposta !== undefined || b.birim_id !== undefined || b.ofis_kodu !== undefined || b.sehir !== undefined;
+        const mesai = b.mesai_baslangic !== undefined || b.mesai_bitis !== undefined || b.calisma_gunleri !== undefined || b.esnek_mesai !== undefined || b.ulke !== undefined || b.saat_dilimi !== undefined || b.calisma_turu !== undefined;
         if (kart) requireTarget(u, t, "PERSONEL_DUZENLE", { self: true });
         if (mesai) requireTarget(u, t, "MESAI_DUZENLE", { self: true });
         if (b.gunluk_mola_dk !== undefined) requireTarget(u, t, "MOLA_DUZENLE", { self: true });
@@ -479,7 +501,29 @@ export const manageRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPlugi
         }
         const tz = b.saat_dilimi ?? t.saat_dilimi;
         if (b.saat_dilimi !== undefined && !validTimeZone(tz)) throw new HttpError(400, `Geçersiz saat dilimi: ${tz}`);
-        checkHours(b.mesai_baslangic !== undefined ? b.mesai_baslangic : t.mesai_baslangic, b.mesai_bitis !== undefined ? b.mesai_bitis : t.mesai_bitis);
+        const tur = b.calisma_turu ?? t.calisma_turu;
+        const serbestlesir = tur === "SERBEST" && t.calisma_turu !== "SERBEST";
+        if (tur === "SERBEST") {
+          if ((b.mesai_baslangic ?? null) !== null || (b.mesai_bitis ?? null) !== null) {
+            throw new HttpError(400, "Serbest uzmanın mesaisi olmaz: çalışma saati zorunluluğu gizli işçilik sayılır");
+          }
+          if ((b.gunluk_mola_dk ?? null) !== null) throw new HttpError(400, "Serbest uzmana mola hakkı tanımlanmaz");
+          if (b.esnek_mesai === true) throw new HttpError(400, "Serbest uzmanın mesaisi olmaz");
+        } else {
+          checkHours(b.mesai_baslangic !== undefined ? b.mesai_baslangic : t.mesai_baslangic, b.mesai_bitis !== undefined ? b.mesai_bitis : t.mesai_bitis);
+        }
+        if (serbestlesir) {
+          const cihaz = await one<{ n: number }>(
+            db,
+            sql`SELECT count(*)::int AS n FROM devices WHERE employee_id = ${t.id} AND silinme_zamani IS NULL`,
+          );
+          if (cihaz && cihaz.n > 0) {
+            throw new HttpError(
+              409,
+              `Bu kişinin kayıtlı ${cihaz.n} cihazı var: serbest uzman masaüstü uygulamasını kullanmaz. Önce Sistem → Cihazlar'dan cihazı silin.`,
+            );
+          }
+        }
 
         const BASKASINDA = "Bu e-posta adresiyle kayıtlı başka bir personel var";
         await db
@@ -495,6 +539,11 @@ export const manageRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPlugi
             if (b.ad_soyad !== undefined) set.push(sql`ad_soyad = ${b.ad_soyad}`);
             if (b.eposta !== undefined) set.push(sql`eposta = ${b.eposta.toLowerCase()}`);
             if (ofis !== undefined) set.push(sql`office_id = ${ofis}`);
+            if (b.sehir !== undefined) set.push(sql`sehir = ${b.sehir}`);
+            if (b.calisma_turu !== undefined) set.push(sql`calisma_turu = ${b.calisma_turu}`);
+            if (serbestlesir) {
+              set.push(sql`mesai_baslangic = NULL`, sql`mesai_bitis = NULL`, sql`gunluk_mola_dk = NULL`, sql`esnek_mesai = false`);
+            }
             if (b.ulke !== undefined) set.push(sql`ulke = ${b.ulke}`);
             if (b.saat_dilimi !== undefined) set.push(sql`saat_dilimi = ${b.saat_dilimi}`);
             if (b.mesai_baslangic !== undefined) set.push(sql`mesai_baslangic = ${b.mesai_baslangic}::time`);
@@ -503,6 +552,9 @@ export const manageRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPlugi
             if (b.esnek_mesai !== undefined) set.push(sql`esnek_mesai = ${b.esnek_mesai}`);
             if (b.gunluk_mola_dk !== undefined) set.push(sql`gunluk_mola_dk = ${b.gunluk_mola_dk}`);
             if (set.length) await tx.execute(sql`UPDATE employees SET ${sql.join(set, sql`, `)} WHERE id = ${t.id}`);
+            if (serbestlesir) {
+              await tx.execute(sql`DELETE FROM shift_assignments WHERE employee_id = ${t.id} AND tarih >= ${bugunOf(tz)}::date`);
+            }
             if (yeniBirim) await moveToUnit(tx, t.id, yeniBirim, bugunOf(tz));
             const onceki = Object.fromEntries(
               Object.keys(b).map((k) => [k, k === "birim_id" ? t.birim_id : (t as unknown as Record<string, unknown>)[k] ?? null]),

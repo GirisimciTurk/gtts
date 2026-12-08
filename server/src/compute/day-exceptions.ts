@@ -33,6 +33,13 @@ export async function employeesDayExceptions(
   tarih: string,
   now: Date,
 ): Promise<Map<string, DayException[]>> {
+  // Serbest uzmana istisna üretilmez (mesaisi, planı, molası yoktur); sonuçta boş listeyle yer alır.
+  const serbest = emps.filter((e) => e.serbest);
+  if (serbest.length) {
+    const sonuc = await employeesDayExceptions(db, emps.filter((e) => !e.serbest), tarih, now);
+    for (const e of serbest) sonuc.set(e.id, []);
+    return sonuc;
+  }
   if (emps.length === 0) return new Map();
   const reqs = emps.map((emp) => ({ emp, isGunu: tarih, window: businessDayWindow(tarih, emp.saatDilimi) }));
   const ids = sql.param(emps.map((e) => e.id));

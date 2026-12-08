@@ -72,6 +72,7 @@ export async function payroll(db: Db, ay: string, ofis: string | undefined, now:
     sql`SELECT e.id, e.crm_personel_id, e.ad_soyad, o.ad AS ofis, e.saat_dilimi, e.ulke
         FROM employees e LEFT JOIN offices o ON o.id = e.office_id
         WHERE (${ofis ?? null}::text IS NULL OR o.kod = ${ofis ?? null})
+          AND e.calisma_turu = 'TAM_ZAMANLI' -- serbest uzmanın puantajı olmaz; hakedişi ayrı hesaplanır
           AND ((e.aktif AND (e.ise_giris IS NULL OR e.ise_giris <= ${son}::date))
                OR EXISTS (SELECT 1 FROM daily_summaries s WHERE s.employee_id = e.id AND s.is_gunu BETWEEN ${ilk}::date AND ${son}::date))
         ORDER BY e.ad_soyad NULLS LAST, e.crm_personel_id`,

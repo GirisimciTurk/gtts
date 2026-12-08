@@ -57,7 +57,21 @@ import {
 import { bugun, tarihKisa, zamanDamgasi } from "../format";
 import { Feedback, useAction } from "../components/action";
 import { ImportPanel } from "./import-drawer";
-import { can, canAny, GUNLER, gunlerKisa, KAYNAK, unitOptions, YALNIZ_SIRKET, YETKI, YETKILER, type Yetkim } from "../manage";
+import {
+  CALISMA_TURU,
+  can,
+  canAny,
+  GUNLER,
+  gunlerKisa,
+  KAYNAK,
+  unitOptions,
+  YALNIZ_SIRKET,
+  YETKI,
+  YETKILER,
+  type Yetkim,
+} from "../manage";
+import { saatDilimde, sehirBul, SEHIRLER } from "../sehirler";
+import { SehirSeridi } from "../components/cities";
 
 type Employees = z.infer<typeof ManagedEmployeesResponse>;
 type Units = z.infer<typeof ManagedUnitsResponse>;
@@ -67,6 +81,51 @@ type EmpPerms = z.infer<typeof EmployeePermissionsResponse>;
 type Tasks = z.infer<typeof TasksResponse>;
 
 const dk = (sn: number | null) => (sn === null ? "" : String(Math.round(sn / 60)));
+
+type CalismaTuruT = ManagedEmployee["calisma_turu"];
+
+/** Şehir başına kişi sayısı ("istanbul" ile "İstanbul" aynı şehir sayılır). */
+function sehirSayilari(personel: ManagedEmployee[]): Map<string, number> {
+  const m = new Map<string, number>();
+  for (const p of personel) {
+    if (!p.sehir) continue;
+    const ad = sehirBul(p.sehir)?.ad ?? p.sehir;
+    m.set(ad, (m.get(ad) ?? 0) + 1);
+  }
+  return m;
+}
+
+const SEHIR_SECENEK = SEHIRLER.map((x) => ({ value: x.ad, label: `${x.ad} (${x.saat_dilimi})` }));
+
+/** Serbest uzmanın neden mesaisi, molası ve masaüstü uygulaması olmadığını anlatan not. */
+function SerbestNotu() {
+  return (
+    <Notice tone="info">
+      Serbest uzmanın mesaisi, mola hakkı, vardiyası, izni ve puantajı yoktur; GTTS masaüstü uygulamasını kurmaz, izlenmez. Çalışmasını web
+      panelinden kendisi bildirir, Pod Lideri onaylar. Saat zorunluluğu ve izleme serbest çalışanı hukuken işçi yapar (SGK; Almanya'da
+      Scheinselbstständigkeit; ABD'de IRS/DOL ölçütleri).
+    </Notice>
+  );
+}
+
+function TurSecimi({ value, onChange, disabled }: { value: CalismaTuruT; onChange: (v: CalismaTuruT) => void; disabled?: boolean }) {
+  return (
+    <FieldGroup label="Çalışma türü">
+      {disabled ? (
+        <div className="text-sm">{CALISMA_TURU[value]}</div>
+      ) : (
+        <Segmented<CalismaTuruT>
+          value={value}
+          onChange={onChange}
+          options={[
+            { value: "TAM_ZAMANLI", label: CALISMA_TURU.TAM_ZAMANLI },
+            { value: "SERBEST", label: CALISMA_TURU.SERBEST },
+          ]}
+        />
+      )}
+    </FieldGroup>
+  );
+}
 
 // ───────────────────────── Personel ─────────────────────────
 
@@ -85,7 +144,9 @@ export function PersonnelPage({ yetki }: { yetki: Yetkim }) {
   const filtered = (list: ManagedEmployee[]) => {
     const q = ara.trim().toLocaleLowerCase("tr");
     if (!q) return list;
-    return list.filter((p) => [p.ad_soyad, p.eposta, p.birim?.ad, p.crm_personel_id].some((v) => v?.toLocaleLowerCase("tr").includes(q)));
+    return list.filter((p) =>
+      [p.ad_soyad, p.eposta, p.birim?.ad, p.crm_personel_id, p.sehir, CALISMA_TURU[p.calisma_turu]].some((v) => v?.toLocaleLowerCase("tr").includes(q)),
+    );
   };
   const reload = () => {
     state.reload();
@@ -98,7 +159,10 @@ export function PersonnelPage({ yetki }: { yetki: Yetkim }) {
 
   return (
     <>
-      <PageHeader title="Personel" description="İşe alma, kart, mesai, mola hakkı, yetkiler ve işten çıkarma. Gördüğün kişiler yetkinin kapsamındakilerdir.">
+      <PageHeader
+        title="Personel"
+        description="İşe alma, kart, çalışma türü, mesai, mola hakkı, yetkiler ve işten çıkarma. Gördüğün kişiler yetkinin kapsamındakilerdir."
+      >
         <RefreshButton onClick={reload} loading={state.loading} />
         {canAny(yetki, "PERSONEL_EKLE") && (
           <Button onClick={() => setToplu(true)}>
@@ -122,9 +186,10 @@ export function PersonnelPage({ yetki }: { yetki: Yetkim }) {
         />
         <div className="relative w-full max-w-xs">
           <Search size={15} className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-ink-2" />
-          <Input placeholder="Ad, e-posta, birim" value={ara} onChange={(e) => setAra(e.target.value)} className="pl-9" />
+          <Input placeholder="Ad, e-posta, birim, şehir" value={ara} onChange={(e) => setAra(e.target.value)} className="pl-9" />
         </div>
       </div>
+      {durum === "aktif" && state.data && <SehirSeridi sayilar={sehirSayilari(state.data.personel)} />}
       <Async state={state}>
         {(d) => {
           const list = filtered(d.personel);
@@ -133,7 +198,7 @@ export function PersonnelPage({ yetki }: { yetki: Yetkim }) {
               {list.length === 0 ? (
                 <Empty title={durum === "aktif" ? "Kimse yok" : "Ayrılan personel yok"} />
               ) : (
-                <Table head={["Kişi", "Birim", "Mesai", "Mola hakkı", durum === "aktif" ? "İşe giriş" : "Ayrılış", ""]}>
+                <Table head={["Kişi", "Birim ve şehir", "Mesai", "Mola hakkı", durum === "aktif" ? "İşe giriş" : "Ayrılış", ""]}>
                   {list.map((p) => (
                     <tr key={p.id} {...tiklanirSatir(() => setSecili(p))}>
                       <Td>
@@ -152,9 +217,19 @@ export function PersonnelPage({ yetki }: { yetki: Yetkim }) {
                       <Td>
                         <div>{p.birim?.ad ?? "—"}</div>
                         {p.yonettigi.length > 0 && <div className="text-xs text-ink-2">Yönetici: {p.yonettigi.map((y) => y.ad).join(", ")}</div>}
+                        {p.sehir && (
+                          <div className="text-xs text-ink-2">
+                            {p.sehir} · <span className="tabular">{saatDilimde(new Date(), p.saat_dilimi)}</span>
+                          </div>
+                        )}
                       </Td>
                       <Td className="whitespace-nowrap">
-                        {p.mesai_baslangic ? (
+                        {p.calisma_turu === "SERBEST" ? (
+                          <>
+                            <Badge tone="info">Serbest uzman</Badge>
+                            <div className="mt-0.5 text-xs text-ink-2">Mesai yok</div>
+                          </>
+                        ) : p.mesai_baslangic ? (
                           <>
                             <div className="tabular">
                               {p.mesai_baslangic}–{p.mesai_bitis}
@@ -167,7 +242,9 @@ export function PersonnelPage({ yetki }: { yetki: Yetkim }) {
                         )}
                       </Td>
                       <Td className="whitespace-nowrap">
-                        {p.etkin_mola_dk === null ? (
+                        {p.calisma_turu === "SERBEST" ? (
+                          <span className="text-ink-2">—</span>
+                        ) : p.etkin_mola_dk === null ? (
                           <span className="text-ink-2">Sınır yok</span>
                         ) : (
                           <>
@@ -260,6 +337,8 @@ function HireDrawer({ yetki, units, offices, onClose, onDone }: {
   const [f, setF] = useState({
     ad_soyad: "",
     eposta: "",
+    calisma_turu: "TAM_ZAMANLI" as CalismaTuruT,
+    sehir: "",
     birim_id: secenek[0]?.value ?? "",
     ofis_kodu: offices[0]?.kod ?? "",
     mesai_baslangic: "09:00",
@@ -274,17 +353,22 @@ function HireDrawer({ yetki, units, offices, onClose, onDone }: {
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     let k: ManagedEmployee | null = null;
+    const serbest = f.calisma_turu === "SERBEST";
+    const yer = sehirBul(f.sehir);
     await a.run(async () => {
       k = await send<ManagedEmployee>("POST", "manage/employees", {
         ad_soyad: f.ad_soyad,
         eposta: f.eposta,
+        calisma_turu: f.calisma_turu,
+        sehir: f.sehir || null,
+        ...(yer && { saat_dilimi: yer.saat_dilimi, ulke: yer.ulke }),
         birim_id: f.birim_id,
         ofis_kodu: f.ofis_kodu || null,
-        mesai_baslangic: f.mesai_baslangic || null,
-        mesai_bitis: f.mesai_bitis || null,
+        mesai_baslangic: serbest ? null : f.mesai_baslangic || null,
+        mesai_bitis: serbest ? null : f.mesai_bitis || null,
         calisma_gunleri: f.calisma_gunleri,
         ise_giris: f.ise_giris,
-        gunluk_mola_dk: f.gunluk_mola_dk === "" ? null : Number(f.gunluk_mola_dk),
+        gunluk_mola_dk: serbest || f.gunluk_mola_dk === "" ? null : Number(f.gunluk_mola_dk),
         // Deneme CRM'inde kalır, Zaman Servisine gitmez.
         sifre: f.sifre,
       });
@@ -292,8 +376,14 @@ function HireDrawer({ yetki, units, offices, onClose, onDone }: {
     if (k) onDone(k, f.sifre);
   };
   return (
-    <Drawer open onClose={onClose} title="İşe al" subtitle="Kişi kaydedildiği anda panele ve ajana bu e-posta ve şifreyle giriş yapabilir.">
+    <Drawer
+      open
+      onClose={onClose}
+      title="İşe al"
+      subtitle={`Kişi kaydedildiği anda ${f.calisma_turu === "SERBEST" ? "web paneline" : "panele ve ajana"} bu e-posta ve şifreyle giriş yapabilir.`}
+    >
       <form onSubmit={submit} className="space-y-4">
+        <TurSecimi value={f.calisma_turu} onChange={(v) => set({ calisma_turu: v })} />
         <Field label="Ad soyad">
           <Input required autoFocus value={f.ad_soyad} onChange={(e) => set({ ad_soyad: e.target.value })} />
         </Field>
@@ -311,13 +401,24 @@ function HireDrawer({ yetki, units, offices, onClose, onDone }: {
             <Select value={f.ofis_kodu} onChange={(v) => set({ ofis_kodu: v })} options={offices.map((o) => ({ value: o.kod, label: o.ad }))} placeholder="Ofis yok (uzaktan)" />
           </Field>
         </div>
-        <Field label="İşe giriş tarihi">
-          <Input type="date" required value={f.ise_giris} onChange={(e) => set({ ise_giris: e.target.value })} />
-        </Field>
-        <HoursFields v={f} set={set} />
-        <Field label="Günlük mola hakkı (dk)" hint="Boş bırakılırsa biriminin kuralı uygulanır.">
-          <Input type="number" min={0} max={480} value={f.gunluk_mola_dk} onChange={(e) => set({ gunluk_mola_dk: e.target.value })} />
-        </Field>
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="Şehir" hint="Saat dilimi ve ülke şehirden gelir.">
+            <Select value={f.sehir} onChange={(v) => set({ sehir: v })} options={SEHIR_SECENEK} placeholder="Belirtilmedi" />
+          </Field>
+          <Field label={f.calisma_turu === "SERBEST" ? "Başlangıç tarihi" : "İşe giriş tarihi"}>
+            <Input type="date" required value={f.ise_giris} onChange={(e) => set({ ise_giris: e.target.value })} />
+          </Field>
+        </div>
+        {f.calisma_turu === "SERBEST" ? (
+          <SerbestNotu />
+        ) : (
+          <>
+            <HoursFields v={f} set={set} />
+            <Field label="Günlük mola hakkı (dk)" hint="Boş bırakılırsa biriminin kuralı uygulanır.">
+              <Input type="number" min={0} max={480} value={f.gunluk_mola_dk} onChange={(e) => set({ gunluk_mola_dk: e.target.value })} />
+            </Field>
+          </>
+        )}
         <Feedback a={a} />
         <div className="flex justify-end gap-2 pt-2">
           <Button variant="ghost" onClick={onClose}>
@@ -388,7 +489,7 @@ function PersonDrawer({ kisi, yetki, units, offices, ilkSifre, onClose, onChange
         onChange={setTab}
         tabs={[
           { value: "kart", label: "Kart" },
-          { value: "mesai", label: "Mesai ve mola" },
+          { value: "mesai", label: kisi.calisma_turu === "SERBEST" ? "Çalışma türü" : "Mesai ve mola" },
           { value: "yetki", label: "Yetkiler" },
           { value: "cikis", label: planli ? "Çıkış planı" : "İşten çıkar", hidden: !cikar },
         ]}
@@ -429,7 +530,13 @@ function CardTab({ kisi, units, offices, yetki, edit, onChanged }: {
   edit: boolean;
   onChanged: (k?: ManagedEmployee) => void;
 }) {
-  const [f, setF] = useState({ ad_soyad: kisi.ad_soyad ?? "", eposta: kisi.eposta ?? "", birim_id: kisi.birim?.id ?? "", ofis_kodu: kisi.ofis_kodu ?? "" });
+  const [f, setF] = useState({
+    ad_soyad: kisi.ad_soyad ?? "",
+    eposta: kisi.eposta ?? "",
+    birim_id: kisi.birim?.id ?? "",
+    ofis_kodu: kisi.ofis_kodu ?? "",
+    sehir: kisi.sehir ?? "",
+  });
   const set = (p: Partial<typeof f>) => setF((x) => ({ ...x, ...p }));
   const a = useAction();
   const secenek = unitOptions(units, (u) => u.tur !== "SIRKET" && (u.id === kisi.birim?.id || can(yetki, "PERSONEL_DUZENLE", u.id)));
@@ -440,6 +547,7 @@ function CardTab({ kisi, units, offices, yetki, edit, onChanged }: {
     if (f.eposta !== (kisi.eposta ?? "")) body.eposta = f.eposta;
     if (f.birim_id && f.birim_id !== kisi.birim?.id) body.birim_id = f.birim_id;
     if (f.ofis_kodu !== (kisi.ofis_kodu ?? "")) body.ofis_kodu = f.ofis_kodu || null;
+    if (f.sehir !== (kisi.sehir ?? "")) body.sehir = f.sehir || null;
     if (Object.keys(body).length === 0) return;
     await a.run(async () => onChanged(await send<ManagedEmployee>("PATCH", `manage/employees/${kisi.id}`, body)), "Kaydedildi");
   };
@@ -460,10 +568,21 @@ function CardTab({ kisi, units, offices, yetki, edit, onChanged }: {
           <Select value={f.ofis_kodu} disabled={!edit} onChange={(v) => set({ ofis_kodu: v })} options={offices.map((o) => ({ value: o.kod, label: o.ad }))} placeholder="Ofis yok (uzaktan)" />
         </Field>
       </div>
+      <Field label="Şehir" hint="Saat dilimi Mesai sekmesindedir; şehir değişince orada şehrin dilimine tek tıkla geçilir.">
+        <Select
+          value={f.sehir}
+          disabled={!edit}
+          onChange={(v) => set({ sehir: v })}
+          options={[...SEHIR_SECENEK, ...(f.sehir && !sehirBul(f.sehir) ? [{ value: f.sehir, label: f.sehir }] : [])]}
+          placeholder="Belirtilmedi"
+        />
+      </Field>
       <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 rounded-lg bg-ink/[0.03] p-3 text-sm">
         <dt className="text-ink-2">Personel no</dt>
         <dd className="font-mono text-xs leading-5">{kisi.crm_personel_id}</dd>
-        <dt className="text-ink-2">İşe giriş</dt>
+        <dt className="text-ink-2">Çalışma türü</dt>
+        <dd>{CALISMA_TURU[kisi.calisma_turu]}</dd>
+        <dt className="text-ink-2">{kisi.calisma_turu === "SERBEST" ? "Başlangıç" : "İşe giriş"}</dt>
         <dd>{tarihKisa(kisi.ise_giris ?? "") || "—"}</dd>
         {kisi.yonettigi.length > 0 && (
           <>
@@ -486,6 +605,7 @@ function CardTab({ kisi, units, offices, yetki, edit, onChanged }: {
 
 function HoursTab({ kisi, mesai, mola, onChanged }: { kisi: ManagedEmployee; mesai: boolean; mola: boolean; onChanged: (k?: ManagedEmployee) => void }) {
   const [f, setF] = useState({
+    calisma_turu: kisi.calisma_turu,
     esnek: kisi.esnek_mesai,
     mesai_baslangic: kisi.mesai_baslangic ?? "09:00",
     mesai_bitis: kisi.mesai_bitis ?? "18:00",
@@ -498,7 +618,12 @@ function HoursTab({ kisi, mesai, mola, onChanged }: { kisi: ManagedEmployee; mes
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     const body: Record<string, unknown> = {};
-    if (mesai) {
+    const serbest = f.calisma_turu === "SERBEST";
+    if (mesai && f.calisma_turu !== kisi.calisma_turu) body.calisma_turu = f.calisma_turu;
+    if (mesai && serbest) {
+      // Serbest uzmanın yalnızca saat dilimi kalır; mesai ve mola sunucuda boşaltılır.
+      if (f.saat_dilimi !== kisi.saat_dilimi) body.saat_dilimi = f.saat_dilimi;
+    } else if (mesai) {
       const bas = f.mesai_baslangic;
       const bit = f.mesai_bitis;
       if (bas !== kisi.mesai_baslangic || bit !== kisi.mesai_bitis) Object.assign(body, { mesai_baslangic: bas, mesai_bitis: bit });
@@ -506,7 +631,7 @@ function HoursTab({ kisi, mesai, mola, onChanged }: { kisi: ManagedEmployee; mes
       if ([...f.calisma_gunleri].sort().join() !== [...kisi.calisma_gunleri].sort().join()) body.calisma_gunleri = f.calisma_gunleri;
       if (f.saat_dilimi !== kisi.saat_dilimi) body.saat_dilimi = f.saat_dilimi;
     }
-    if (mola) {
+    if (mola && !serbest) {
       const m = f.gunluk_mola_dk === "" ? null : Number(f.gunluk_mola_dk);
       if (m !== kisi.gunluk_mola_dk) body.gunluk_mola_dk = m;
     }
@@ -515,42 +640,51 @@ function HoursTab({ kisi, mesai, mola, onChanged }: { kisi: ManagedEmployee; mes
   };
   return (
     <form onSubmit={submit} className="space-y-5">
-      <section className="space-y-4">
-        <h3 className="text-sm font-semibold">Mesai</h3>
-        <ReadOnlyNote show={!mesai} />
-        <label className="flex items-center gap-2 text-sm">
-          <input type="checkbox" checked={f.esnek} disabled={!mesai} onChange={(e) => set({ esnek: e.target.checked })} />
-          Esnek mesai (geç gelme ve erken çıkma uyarısı üretilmez)
-        </label>
-        <HoursFields v={f} set={set} disabled={!mesai} />
-        {f.esnek && <p className="-mt-2 text-xs text-ink-2">Esnek mesaide saatler yalnızca beklenen süreyi belirler (ör. 09:00–18:00 günde 9 saat).</p>}
-        <p className="text-xs text-ink-2">Belirli günler için farklı saat ya da vardiya izni Vardiyalar ekranından atanır.</p>
-        <Field label="Saat dilimi">
-          <Input value={f.saat_dilimi} disabled={!mesai} onChange={(e) => set({ saat_dilimi: e.target.value })} />
-        </Field>
-      </section>
-      <section className="space-y-4 border-t border-hairline pt-5">
-        <h3 className="flex items-center gap-2 text-sm font-semibold">
-          <Coffee size={15} /> Mola
-        </h3>
-        <ReadOnlyNote show={!mola} />
-        <Field
-          label="Günlük mola hakkı (dk)"
-          hint={
-            kisi.gunluk_mola_dk === null
-              ? kisi.etkin_mola_dk === null
-                ? "Boş: birimlerinde de kural yok, sınır uygulanmıyor."
-                : `Boş: biriminden ${kisi.etkin_mola_dk} dk uygulanıyor.`
-              : "Kişiye özel. Boş bırakılırsa biriminin kuralı uygulanır."
-          }
-        >
-          <Input type="number" min={0} max={480} value={f.gunluk_mola_dk} disabled={!mola} onChange={(e) => set({ gunluk_mola_dk: e.target.value })} />
-        </Field>
-        <p className="text-xs text-ink-2">
-          Günlük mola bu süreyi aşarsa İstisnalar ekranında "Mola hakkı aşıldı" görünür ve yöneticiye bildirim gider. Öğle arası ofis ayarıdır,
-          boşta sayılma eşiği birim ayarıdır (Birimler ve mola).
+      <ReadOnlyNote show={!mesai} />
+      <TurSecimi value={f.calisma_turu} disabled={!mesai} onChange={(v) => set({ calisma_turu: v })} />
+      {f.calisma_turu === "SERBEST" && kisi.calisma_turu !== "SERBEST" && (
+        <p className="-mt-2 text-xs text-ink-2">
+          Kaydedince mesaisi, mola hakkı ve bugünden sonraki vardiyaları silinir. Kayıtlı bilgisayarı varsa önce Sistem → Cihazlar'dan silinmelidir.
         </p>
-      </section>
+      )}
+      {f.calisma_turu === "SERBEST" && <SerbestNotu />}
+      <SaatDilimi kisi={kisi} value={f.saat_dilimi} disabled={!mesai} onChange={(v) => set({ saat_dilimi: v })} />
+      {f.calisma_turu === "TAM_ZAMANLI" && (
+        <>
+          <section className="space-y-4 border-t border-hairline pt-5">
+            <h3 className="text-sm font-semibold">Mesai</h3>
+            <label className="flex items-center gap-2 text-sm">
+              <input type="checkbox" checked={f.esnek} disabled={!mesai} onChange={(e) => set({ esnek: e.target.checked })} />
+              Esnek mesai (geç gelme ve erken çıkma uyarısı üretilmez)
+            </label>
+            <HoursFields v={f} set={set} disabled={!mesai} />
+            {f.esnek && <p className="-mt-2 text-xs text-ink-2">Esnek mesaide saatler yalnızca beklenen süreyi belirler (ör. 09:00–18:00 günde 9 saat).</p>}
+            <p className="text-xs text-ink-2">Belirli günler için farklı saat ya da vardiya izni Vardiyalar ekranından atanır.</p>
+          </section>
+          <section className="space-y-4 border-t border-hairline pt-5">
+            <h3 className="flex items-center gap-2 text-sm font-semibold">
+              <Coffee size={15} /> Mola
+            </h3>
+            <ReadOnlyNote show={!mola} />
+            <Field
+              label="Günlük mola hakkı (dk)"
+              hint={
+                kisi.gunluk_mola_dk === null
+                  ? kisi.etkin_mola_dk === null
+                    ? "Boş: birimlerinde de kural yok, sınır uygulanmıyor."
+                    : `Boş: biriminden ${kisi.etkin_mola_dk} dk uygulanıyor.`
+                  : "Kişiye özel. Boş bırakılırsa biriminin kuralı uygulanır."
+              }
+            >
+              <Input type="number" min={0} max={480} value={f.gunluk_mola_dk} disabled={!mola} onChange={(e) => set({ gunluk_mola_dk: e.target.value })} />
+            </Field>
+            <p className="text-xs text-ink-2">
+              Günlük mola bu süreyi aşarsa İstisnalar ekranında "Mola hakkı aşıldı" görünür ve yöneticiye bildirim gider. Öğle arası ofis ayarıdır,
+              boşta sayılma eşiği birim ayarıdır (Birimler ve mola).
+            </p>
+          </section>
+        </>
+      )}
       <Feedback a={a} />
       {(mesai || mola) && (
         <div className="flex justify-end">
@@ -560,6 +694,27 @@ function HoursTab({ kisi, mesai, mola, onChanged }: { kisi: ManagedEmployee; mes
         </div>
       )}
     </form>
+  );
+}
+
+/** Saat dilimi; kişinin şehri biliniyorsa ve dilimi farklıysa tek tıkla şehrinkine çevrilir. */
+function SaatDilimi({ kisi, value, disabled, onChange }: { kisi: ManagedEmployee; value: string; disabled: boolean; onChange: (v: string) => void }) {
+  const yer = kisi.sehir ? sehirBul(kisi.sehir) : undefined;
+  return (
+    <Field
+      label="Saat dilimi"
+      hint={
+        yer && yer.saat_dilimi !== value && !disabled ? (
+          <button type="button" className="text-accent underline-offset-2 hover:underline" onClick={() => onChange(yer.saat_dilimi)}>
+            {yer.ad} saat dilimini kullan ({yer.saat_dilimi})
+          </button>
+        ) : (
+          "IANA adı, ör. Europe/Istanbul, Europe/Berlin, America/New_York"
+        )
+      }
+    >
+      <Input value={value} disabled={disabled} onChange={(e) => onChange(e.target.value)} />
+    </Field>
   );
 }
 

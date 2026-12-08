@@ -89,7 +89,7 @@ export const planRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPluginA
                 )
                 SELECT DISTINCT e.id, e.crm_personel_id, e.ad_soyad
                 FROM unit_memberships m JOIN employees e ON e.id = m.employee_id
-                WHERE m.unit_id IN (SELECT id FROM alt) AND e.aktif
+                WHERE m.unit_id IN (SELECT id FROM alt) AND e.aktif AND e.calisma_turu = 'TAM_ZAMANLI'
                   AND m.baslangic <= ${tarih}::date AND (m.bitis IS NULL OR m.bitis > ${tarih}::date)
                   AND (e.id = gtts_izleyen() OR gtts_ekip_arkadasi(gtts_izleyen(), e.id, ${tarih}::date)
                        OR gtts_yonetir(gtts_izleyen(), e.id, ${tarih}::date))

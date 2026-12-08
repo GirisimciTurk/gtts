@@ -32,7 +32,7 @@ import { Fragment, useEffect, useState, type FormEvent, type ReactNode } from "r
 import isaret from "./assets/isaret.svg";
 import logo from "./assets/logo.jpg";
 import { api, ApiError, cikisNedeni, getMe, login, logout, ULASILAMADI, useApi, type Me } from "./api";
-import { can, canAny, yonetirYaDaIk, type Yetkim } from "./manage";
+import { can, canAny, serbestMi, yonetirYaDaIk, type Yetkim } from "./manage";
 import { hashParcalari, rozetDinle } from "./nav";
 import { PermissionsPage, PersonnelPage, TasksPage, UnitsPage } from "./pages/manage";
 import { Avatar, Button, cx, Notice, Skeleton } from "./components/ui";
@@ -60,16 +60,18 @@ interface Route {
 }
 
 const sistem = (y: Yetkim) => can(y, "SISTEM_YONETIMI");
+/** Mesai, izin ve devam ekranları: serbest uzmanın mesaisi ve izni yoktur, ekibin devam verisini de görmez. */
+const tamZamanli = (y: Yetkim) => !serbestMi(y);
 
 const ROUTES: Route[] = [
-  { id: "bugun", ad: "Bugünüm", icon: <Sun size={16} />, grup: "Ben", render: (_m, y) => <MyDayPage yetki={y} /> },
-  { id: "hafta", ad: "Haftam", icon: <CalendarDays size={16} />, grup: "Ben", render: () => <MyWeekPage /> },
-  { id: "izin", ad: "İzinlerim", icon: <Palmtree size={16} />, grup: "Ben", render: (_m, y) => <LeavePage yetki={y} /> },
+  { id: "bugun", ad: "Bugünüm", icon: <Sun size={16} />, grup: "Ben", goster: tamZamanli, render: (_m, y) => <MyDayPage yetki={y} /> },
+  { id: "hafta", ad: "Haftam", icon: <CalendarDays size={16} />, grup: "Ben", goster: tamZamanli, render: () => <MyWeekPage /> },
+  { id: "izin", ad: "İzinlerim", icon: <Palmtree size={16} />, grup: "Ben", goster: tamZamanli, render: (_m, y) => <LeavePage yetki={y} /> },
   { id: "hesap", ad: "Hesabım", icon: <CircleUserRound size={16} />, grup: "Ben", render: (me, _y, reloadMe) => <AccountPage sifreGecici={me.sifre_gecici} onPasswordChanged={reloadMe} /> },
   { id: "erisim", ad: "Verimi kim gördü", icon: <Eye size={16} />, grup: "Ben", render: () => <AccessLogPage /> },
-  { id: "canli", ad: "Canlı durum", icon: <Activity size={16} />, grup: "Ekip", render: (me) => <PresencePage me={me} /> },
-  { id: "planlar", ad: "Ekip planları", icon: <ClipboardList size={16} />, grup: "Ekip", render: (_m, y) => <PlansPage yetki={y} /> },
-  { id: "ozetler", ad: "Günlük özetler", icon: <Table2 size={16} />, grup: "Ekip", render: (_m, y) => <SummariesPage yetki={y} /> },
+  { id: "canli", ad: "Canlı durum", icon: <Activity size={16} />, grup: "Ekip", goster: tamZamanli, render: (me) => <PresencePage me={me} /> },
+  { id: "planlar", ad: "Ekip planları", icon: <ClipboardList size={16} />, grup: "Ekip", goster: tamZamanli, render: (_m, y) => <PlansPage yetki={y} /> },
+  { id: "ozetler", ad: "Günlük özetler", icon: <Table2 size={16} />, grup: "Ekip", goster: tamZamanli, render: (_m, y) => <SummariesPage yetki={y} /> },
   // İstisnalar yöneticiye (yönettiği kişiler) ve İK'ya üretilir; diğerlerine liste hep boştur.
   { id: "istisnalar", ad: "İstisnalar", icon: <TriangleAlert size={16} />, grup: "Ekip", goster: yonetirYaDaIk, render: (_m, y) => <ExceptionsPage yetki={y} /> },
   { id: "puantaj-onaylari", ad: "Puantaj onayları", icon: <FileCheck size={16} />, grup: "Ekip", goster: yonetirYaDaIk, render: (_m, y) => <TimesheetsPage yetki={y} /> },
@@ -252,7 +254,7 @@ function LoginPage({ onDone }: { onDone: () => void }) {
 
 function Shell({ me, reloadMe }: { me: Me; reloadMe: () => void }) {
   const yetkiState = useApi<Yetkim>("manage/me");
-  const yetki: Yetkim = yetkiState.data ?? { employee_id: "", genel_mudur: false, yetkiler: [] };
+  const yetki: Yetkim = yetkiState.data ?? { employee_id: "", genel_mudur: false, calisma_turu: "TAM_ZAMANLI", yetkiler: [] };
   const routes = ROUTES.filter((r) => !r.goster || r.goster(yetki));
   const [ekran, adres, go] = useHash();
   const route = routes.find((r) => r.id === ekran) ?? routes[0]!;

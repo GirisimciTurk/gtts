@@ -85,3 +85,34 @@ test("tablo: Türkçe Excel CSV'si (BOM, ;, tırnaklı alan) ve eksik sütun", (
   assert.equal(satirlar[1]!.kisi?.ofis_kodu, "IST");
   assert.deepEqual(toRows(parseTable("Ad Soyad,Birim\nA,YZ"), units, offices).eksik, ["E-posta"]);
 });
+
+test("çalışma türü ve şehir: serbest uzmana mesai yazılmaz, şehir saat dilimini getirir", () => {
+  const units = [birim("u1", "Yazılım Pod", "POD")];
+  const tablo = parseTable(
+    [
+      "Ad Soyad;E-posta;Birim;Mesai başlangıç;Çalışma türü;Şehir",
+      "Ayşe;ayse@x.com;Yazılım Pod;09:00;Tam zamanlı;istanbul",
+      "John;john@x.com;Yazılım Pod;;Serbest;BOSTON",
+      "Jan;jan@x.com;Yazılım Pod;;freelancer;Münih",
+      "Ali;ali@x.com;Yazılım Pod;09:00;Serbest uzman;Ankara",
+      "Can;can@x.com;Yazılım Pod;;yarı zamanlı;",
+    ].join("\n"),
+  );
+  const { satirlar } = toRows(tablo, units, []);
+  assert.deepEqual(satirlar[0]!.kisi, { ad_soyad: "Ayşe", eposta: "ayse@x.com", birim_id: "u1", mesai_baslangic: "09:00", sehir: "İstanbul", saat_dilimi: "Europe/Istanbul", ulke: "TR" });
+  assert.deepEqual(satirlar[1]!.kisi, {
+    ad_soyad: "John",
+    eposta: "john@x.com",
+    birim_id: "u1",
+    calisma_turu: "SERBEST",
+    mesai_baslangic: null,
+    mesai_bitis: null,
+    sehir: "Boston",
+    saat_dilimi: "America/New_York",
+    ulke: "US",
+  });
+  assert.equal(satirlar[2]!.kisi?.sehir, "Münih");
+  assert.equal(satirlar[2]!.kisi?.saat_dilimi, undefined);
+  assert.equal(satirlar[3]!.hata, "Serbest uzmana mesai ve mola yazılmaz");
+  assert.match(satirlar[4]!.hata ?? "", /Çalışma türü anlaşılmadı/);
+});

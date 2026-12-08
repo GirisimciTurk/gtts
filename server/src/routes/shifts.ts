@@ -63,7 +63,7 @@ const personSelect = sql`
   FROM employees e
   LEFT JOIN LATERAL (SELECT unit_id FROM unit_memberships WHERE employee_id = e.id AND bitis IS NULL ORDER BY baslangic DESC LIMIT 1) m ON true
   LEFT JOIN org_units u ON u.id = m.unit_id
-  WHERE e.aktif AND e.imha_zamani IS NULL`;
+  WHERE e.aktif AND e.imha_zamani IS NULL AND e.calisma_turu = 'TAM_ZAMANLI'`;
 
 export const shiftRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPluginAsyncZod =>
   async (app) => {
@@ -237,7 +237,15 @@ export const shiftRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPlugin
         const ids = [...new Set(b.employee_ids)];
         const tarihler = [...new Set(b.tarihler)].sort();
         const kisiler = await queryRows<PersonRow>(db, sql`${personSelect} AND e.id = ANY(${sql.param(ids)}::uuid[])`);
-        if (kisiler.length !== ids.length) throw new HttpError(404, "Çalışan bulunamadı");
+        if (kisiler.length !== ids.length) {
+          const serbest = await queryRows<{ ad: string }>(
+            db,
+            sql`SELECT coalesce(ad_soyad, crm_personel_id) AS ad FROM employees
+                WHERE id = ANY(${sql.param(ids)}::uuid[]) AND calisma_turu = 'SERBEST'`,
+          );
+          if (serbest.length) throw new HttpError(400, `Serbest uzmana vardiya atanmaz: ${serbest.map((k) => k.ad).join(", ")}`);
+          throw new HttpError(404, "Çalışan bulunamadı");
+        }
         for (const p of kisiler) if (!canEdit(u, p)) throw new HttpError(403, `${p.ad_soyad ?? p.crm_personel_id}: vardiyasını değiştirme yetkin yok`);
         if (b.islem === "VARDIYA") {
           const [t] = await queryRows<ShiftTemplate>(db, sql`${templateSelect} WHERE id = ${b.shift_id!}`);

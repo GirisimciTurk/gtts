@@ -81,3 +81,10 @@ export function gunlerKisa(g: number[]): string {
   if (s.length === 7) return "Her gün";
   return s.map((d) => GUNLER[d - 1]!.label).join(", ");
 }
+
+// ───────────── SynergyHub: çalışma türü (şehirler ve saat dilimleri sehirler.ts) ─────────────
+
+export const CALISMA_TURU = { TAM_ZAMANLI: "Tam zamanlı", SERBEST: "Serbest uzman" } as const;
+
+/** Oturumdaki kişi serbest uzman mı: mesai, izin ve puantaj ekranları ona gösterilmez. */
+export const serbestMi = (y: Yetkim | null) => y?.calisma_turu === "SERBEST";

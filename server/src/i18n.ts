@@ -293,6 +293,18 @@ export const EN: Record<string, string> = {
   "Çalışan doğrudan şirkete bağlanamaz": "An employee cannot belong directly to the company",
   "Yeni birim yetkinin kapsamında değil": "The new unit is outside the scope of your permission",
   "Bu e-posta adresiyle kayıtlı başka bir personel var": "Another employee with this email address already exists",
+  // Serbest uzman (SynergyHub, 0047_calisma_turu.sql)
+  "Serbest uzmanlar GTTS masaüstü uygulamasını kullanmaz; çalışmalarını web panelinden bildirir":
+    "Freelance specialists do not use the GTTS desktop app; they report their work in the web panel",
+  "Serbest uzmanlar izin talebi girmez; çalışmadığın günleri Pod Liderine bildirmen yeterli":
+    "Freelance specialists do not request leave; just tell your Pod Lead which days you will not work",
+  "Serbest uzmanın mesaisi olmaz: çalışma saati zorunluluğu gizli işçilik sayılır":
+    "A freelance specialist has no working hours: mandatory hours would make them a disguised employee",
+  "Serbest uzmana mola hakkı tanımlanmaz": "A freelance specialist has no break allowance",
+  "Serbest uzmanın mesaisi olmaz": "A freelance specialist has no working hours",
+  "Bu kişinin kayıtlı {n} cihazı var: serbest uzman masaüstü uygulamasını kullanmaz. Önce Sistem → Cihazlar'dan cihazı silin.":
+    "This person has {n} registered devices: freelance specialists do not use the desktop app. First delete the device under System → Devices.",
+  "Serbest uzmana vardiya atanmaz: {kisiler}": "Shifts cannot be assigned to freelance specialists: {kisiler}",
   "Bu kişi zaten ayrılmış": "This person has already left",
   "Ayrılış tarihi en fazla bir yıl sonrası olabilir": "The leaving date can be at most one year ahead",
   "Planlanmış bir ayrılış yok": "There is no planned leaving date",

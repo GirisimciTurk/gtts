@@ -130,7 +130,7 @@ async function runLocked(
     SELECT e.id, d::date
     FROM employees e
     CROSS JOIN LATERAL generate_series(${closed} - ${BACKFILL_DAYS - 1}::int, ${closed}, interval '1 day') AS d
-    WHERE (e.aktif OR e.ayrilis IS NOT NULL) AND e.imha_zamani IS NULL
+    WHERE (e.aktif OR e.ayrilis IS NOT NULL) AND e.imha_zamani IS NULL AND e.calisma_turu <> 'SERBEST'
       AND (e.ise_giris IS NULL OR d::date >= e.ise_giris)
       AND (e.ayrilis IS NULL OR d::date <= e.ayrilis)
       AND NOT EXISTS (SELECT 1 FROM daily_summaries s WHERE s.employee_id = e.id AND s.is_gunu = d::date)
@@ -258,13 +258,14 @@ async function closeExpiredDelegations(db: Db, now: Date): Promise<void> {
 
 /**
  * Yıllık izin hak edişleri: Türkiye'deki aktif çalışanların dolmuş her kıdem yılı için bir HAK_EDIS
- * satırı (yoksa) yazılır. İlk çalıştırmada işe girişten bugüne bütün yıllar oluşur.
+ * satırı (yoksa) yazılır. İlk çalıştırmada işe girişten bugüne bütün yıllar oluşur. Serbest uzmanın
+ * izin hakkı yoktur (iş sözleşmesi değil, hizmet sözleşmesi).
  */
 async function accrueLeave(db: Db, now: Date): Promise<void> {
   const people = await queryRows<{ id: string; ise_giris: string; dogum_tarihi: string | null; ayrilis: string | null; saat_dilimi: string }>(
     db,
     sql`SELECT id, ise_giris::text, dogum_tarihi::text, ayrilis::text, saat_dilimi FROM employees
-        WHERE ulke = 'TR' AND ise_giris IS NOT NULL`,
+        WHERE ulke = 'TR' AND ise_giris IS NOT NULL AND calisma_turu = 'TAM_ZAMANLI'`,
   );
   for (const p of people) {
     for (const a of accruals(p.ise_giris, p.dogum_tarihi, localDate(now, p.saat_dilimi), p.ayrilis)) {

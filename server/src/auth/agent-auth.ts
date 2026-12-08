@@ -21,6 +21,8 @@ import { agentVersionFromUserAgent } from "../agent/update-manifest.js";
 
 export const AGENT_CLIENT_ID = "gtts-ajan";
 export const AGENT_TOKEN_MAX_AGE = "1h";
+/** Serbest uzman ajan kaydedemez (403); ajan bunu gördüğünde yeniden denemez, kişiye paneli gösterir. */
+export const SERBEST_UZMAN_CODE = "SERBEST_UZMAN";
 
 export interface AgentAuthOptions {
   ca: DeviceCa;
@@ -71,13 +73,22 @@ export function requireAgentUser(db: Db, opts: AgentAuthOptions | null) {
     if (!opts) return unavailable(reply);
     const sub = await agentToken(opts, req);
     if (!sub) return reply.code(401).send({ hata: "Geçerli bir ajan token'ı gerekli" });
-    const [emp] = await queryRows<AgentUser>(
+    const [emp] = await queryRows<AgentUser & { serbest: boolean }>(
       db,
-      sql`SELECT id AS "employeeId", crm_personel_id AS "crmPersonelId", office_id AS "officeId"
+      sql`SELECT id AS "employeeId", crm_personel_id AS "crmPersonelId", office_id AS "officeId",
+                 calisma_turu = 'SERBEST' AS serbest
           FROM employees WHERE crm_personel_id = ${sub} AND aktif`,
     );
     if (!emp) return reply.code(403).send({ hata: "Kullanıcı aktif bir çalışan değil" });
-    req.agentUser = emp;
+    // Serbest uzman izlenmez (0047_calisma_turu.sql): çalışmasını web panelinden kendisi bildirir.
+    if (emp.serbest) {
+      return reply.code(403).send({
+        hata: "Serbest uzmanlar GTTS masaüstü uygulamasını kullanmaz; çalışmalarını web panelinden bildirir",
+        kod: SERBEST_UZMAN_CODE,
+      });
+    }
+    const { serbest: _, ...user } = emp;
+    req.agentUser = user;
   };
 }
 

@@ -65,7 +65,7 @@ export const exceptionRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPl
                 )
                 SELECT e.id, e.crm_personel_id, e.ad_soyad, gtts_yonetir(gtts_izleyen(), e.id, ${tarih}::date) AS yonetir
                 FROM employees e
-                WHERE e.aktif AND e.id <> gtts_izleyen()
+                WHERE e.aktif AND e.id <> gtts_izleyen() AND e.calisma_turu = 'TAM_ZAMANLI'
                   AND (gtts_ik() OR gtts_yonetir(gtts_izleyen(), e.id, ${tarih}::date))
                   AND (${unitId}::uuid IS NULL OR EXISTS (
                     SELECT 1 FROM unit_memberships m WHERE m.employee_id = e.id AND m.unit_id IN (SELECT id FROM alt)

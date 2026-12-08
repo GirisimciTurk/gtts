@@ -3,6 +3,7 @@
  * tabloyu işe alma satırlarına çevirir. Birim adla ya da CRM birim koduyla, ofis kodla ya da adla verilir.
  */
 import type { ManagedOffice, ManagedUnit } from "@gtts/api";
+import { sehirBul } from "./sehirler.ts";
 
 export interface ImportRow {
   /** Dosyadaki satır numarası (başlık 1. satır). */
@@ -39,13 +40,30 @@ const SUTUN: Record<string, string> = {
   "günlük mola (dk)": "gunluk_mola_dk",
   "günlük mola": "gunluk_mola_dk",
   "gunluk mola": "gunluk_mola_dk",
+  "çalışma türü": "calisma_turu",
+  "calisma turu": "calisma_turu",
+  "tür": "calisma_turu",
+  "şehir": "sehir",
+  "sehir": "sehir",
 };
 
-export const SABLON_BASLIK = ["Ad Soyad", "E-posta", "Birim", "Ofis", "Mesai başlangıç", "Mesai bitiş", "Çalışma günleri", "İşe giriş", "Günlük mola (dk)"];
+/** "Serbest", "serbest uzman", "freelancer" → SERBEST; "Tam zamanlı", "tam" ya da boş → TAM_ZAMANLI. */
+function parseTur(v: string): "TAM_ZAMANLI" | "SERBEST" | null {
+  const t = norm(v).replace(/ı/g, "i");
+  if (t === "" || /^tam( zamanli)?$/.test(t)) return "TAM_ZAMANLI";
+  if (/^(serbest( uzman)?|freelancer?)$/.test(t)) return "SERBEST";
+  return null;
+}
+
+export const SABLON_BASLIK = ["Ad Soyad", "E-posta", "Birim", "Ofis", "Mesai başlangıç", "Mesai bitiş", "Çalışma günleri", "İşe giriş", "Günlük mola (dk)", "Çalışma türü", "Şehir"];
 
 /** Excel'in Türkçe sürümünde açılabilen örnek CSV (UTF-8 BOM, `;`). */
 export function sablonCsv(birim: string, ofis: string): string {
-  const satirlar = [SABLON_BASLIK, ["Ayşe Yılmaz", "ayse.yilmaz@sirket.com.tr", birim, ofis, "09:00", "18:00", "Pzt-Cum", "", ""]];
+  const satirlar = [
+    SABLON_BASLIK,
+    ["Ayşe Yılmaz", "ayse.yilmaz@sirket.com.tr", birim, ofis, "09:00", "18:00", "Pzt-Cum", "", "", "Tam zamanlı", "İstanbul"],
+    ["John Smith", "john.smith@sirket.com.tr", birim, "", "", "", "", "", "", "Serbest", "Boston"],
+  ];
   return "﻿" + satirlar.map((s) => s.join(";")).join("\r\n") + "\r\n";
 }
 
@@ -205,6 +223,17 @@ export function toRows(tablo: string[][], units: ManagedUnit[], offices: Managed
       const n = Number(ham.gunluk_mola_dk);
       if (!Number.isInteger(n) || n < 0 || n > 480) return hata(`Günlük mola 0–480 dakika olmalı: ${ham.gunluk_mola_dk}`);
       kisi.gunluk_mola_dk = n;
+    }
+    const tur = parseTur(ham.calisma_turu ?? "");
+    if (!tur) return hata(`Çalışma türü anlaşılmadı: ${ham.calisma_turu} (Tam zamanlı ya da Serbest)`);
+    if (tur === "SERBEST") {
+      if (ham.mesai_baslangic || ham.mesai_bitis || ham.gunluk_mola_dk) return hata("Serbest uzmana mesai ve mola yazılmaz");
+      Object.assign(kisi, { calisma_turu: tur, mesai_baslangic: null, mesai_bitis: null });
+    }
+    if (ham.sehir) {
+      if (ham.sehir.length > 60) return hata("Şehir en fazla 60 karakter olabilir");
+      const yer = sehirBul(ham.sehir);
+      Object.assign(kisi, yer ? { sehir: yer.ad, saat_dilimi: yer.saat_dilimi, ulke: yer.ulke } : { sehir: ham.sehir });
     }
     return { satir: i + 2, ham, kisi, hata: null };
   });

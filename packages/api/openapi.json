@@ -41897,6 +41897,13 @@
                     "genel_mudur": {
                       "type": "boolean"
                     },
+                    "calisma_turu": {
+                      "type": "string",
+                      "enum": [
+                        "TAM_ZAMANLI",
+                        "SERBEST"
+                      ]
+                    },
                     "yetkiler": {
                       "type": "array",
                       "items": {
@@ -41957,6 +41964,7 @@
                   "required": [
                     "employee_id",
                     "genel_mudur",
+                    "calisma_turu",
                     "yetkiler"
                   ],
                   "additionalProperties": false
@@ -42542,6 +42550,19 @@
                               "null"
                             ]
                           },
+                          "calisma_turu": {
+                            "type": "string",
+                            "enum": [
+                              "TAM_ZAMANLI",
+                              "SERBEST"
+                            ]
+                          },
+                          "sehir": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
                           "ulke": {
                             "type": "string"
                           },
@@ -42667,6 +42688,8 @@
                           "eposta",
                           "birim",
                           "ofis_kodu",
+                          "calisma_turu",
+                          "sehir",
                           "ulke",
                           "saat_dilimi",
                           "mesai_baslangic",
@@ -42875,6 +42898,27 @@
                       }
                     ]
                   },
+                  "calisma_turu": {
+                    "default": "TAM_ZAMANLI",
+                    "type": "string",
+                    "enum": [
+                      "TAM_ZAMANLI",
+                      "SERBEST"
+                    ]
+                  },
+                  "sehir": {
+                    "default": null,
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 60
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
                   "ulke": {
                     "default": "TR",
                     "type": "string",
@@ -43026,6 +43070,19 @@
                         "null"
                       ]
                     },
+                    "calisma_turu": {
+                      "type": "string",
+                      "enum": [
+                        "TAM_ZAMANLI",
+                        "SERBEST"
+                      ]
+                    },
+                    "sehir": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
                     "ulke": {
                       "type": "string"
                     },
@@ -43151,6 +43208,8 @@
                     "eposta",
                     "birim",
                     "ofis_kodu",
+                    "calisma_turu",
+                    "sehir",
                     "ulke",
                     "saat_dilimi",
                     "mesai_baslangic",
@@ -43355,6 +43414,27 @@
                               "type": "string",
                               "minLength": 1,
                               "maxLength": 50
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "calisma_turu": {
+                          "default": "TAM_ZAMANLI",
+                          "type": "string",
+                          "enum": [
+                            "TAM_ZAMANLI",
+                            "SERBEST"
+                          ]
+                        },
+                        "sehir": {
+                          "default": null,
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 60
                             },
                             {
                               "type": "null"
@@ -43668,7 +43748,7 @@
         "tags": [
           "yönetim"
         ],
-        "description": "Ad, e-posta, birim, ofis: PERSONEL_DUZENLE (birim değişirse yeni birim de kapsamda olmalı). Mesai saatleri, çalışma günleri, ülke, saat dilimi: MESAI_DUZENLE. Günlük mola hakkı: MOLA_DUZENLE. Birim değişikliği bugünden geçerlidir.",
+        "description": "Ad, e-posta, birim, ofis, şehir: PERSONEL_DUZENLE (birim değişirse yeni birim de kapsamda olmalı). Çalışma türü, mesai saatleri, çalışma günleri, ülke, saat dilimi: MESAI_DUZENLE. Günlük mola hakkı: MOLA_DUZENLE. Birim değişikliği bugünden geçerlidir. Serbest uzmana mesai ya da mola hakkı verilemez (400). SERBEST'e geçişte mesai, mola hakkı ve bugünden sonraki vardiya atamaları silinir; etkin cihazı olan kişi önce cihazını sildirmelidir (409).",
         "requestBody": {
           "required": true,
           "content": {
@@ -43702,6 +43782,25 @@
                       {
                         "type": "null"
                       }
+                    ]
+                  },
+                  "sehir": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 60
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "calisma_turu": {
+                    "type": "string",
+                    "enum": [
+                      "TAM_ZAMANLI",
+                      "SERBEST"
                     ]
                   },
                   "ulke": {
@@ -43844,6 +43943,19 @@
                         "null"
                       ]
                     },
+                    "calisma_turu": {
+                      "type": "string",
+                      "enum": [
+                        "TAM_ZAMANLI",
+                        "SERBEST"
+                      ]
+                    },
+                    "sehir": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
                     "ulke": {
                       "type": "string"
                     },
@@ -43969,6 +44081,8 @@
                     "eposta",
                     "birim",
                     "ofis_kodu",
+                    "calisma_turu",
+                    "sehir",
                     "ulke",
                     "saat_dilimi",
                     "mesai_baslangic",
@@ -44247,6 +44361,19 @@
                         "null"
                       ]
                     },
+                    "calisma_turu": {
+                      "type": "string",
+                      "enum": [
+                        "TAM_ZAMANLI",
+                        "SERBEST"
+                      ]
+                    },
+                    "sehir": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
                     "ulke": {
                       "type": "string"
                     },
@@ -44372,6 +44499,8 @@
                     "eposta",
                     "birim",
                     "ofis_kodu",
+                    "calisma_turu",
+                    "sehir",
                     "ulke",
                     "saat_dilimi",
                     "mesai_baslangic",
@@ -44616,6 +44745,19 @@
                         "null"
                       ]
                     },
+                    "calisma_turu": {
+                      "type": "string",
+                      "enum": [
+                        "TAM_ZAMANLI",
+                        "SERBEST"
+                      ]
+                    },
+                    "sehir": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
                     "ulke": {
                       "type": "string"
                     },
@@ -44741,6 +44883,8 @@
                     "eposta",
                     "birim",
                     "ofis_kodu",
+                    "calisma_turu",
+                    "sehir",
                     "ulke",
                     "saat_dilimi",
                     "mesai_baslangic",

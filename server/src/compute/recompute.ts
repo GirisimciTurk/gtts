@@ -33,6 +33,8 @@ export interface EmployeeRow {
   ofisSaatDilimi: string | null;
   /** Esnek mesai: geç gelme ve erken çıkma istisnası üretilmez. */
   esnek?: boolean;
+  /** Serbest uzman (0047_calisma_turu.sql): günlük hesabı ve istisnası yoktur. */
+  serbest?: boolean;
 }
 
 export function isDayClosed(window: Interval, now: Date): boolean {
@@ -46,7 +48,7 @@ const EMPLOYEE_SELECT = sql`
          e.mesai_baslangic::text AS "mesaiBaslangic", e.mesai_bitis::text AS "mesaiBitis",
          e.calisma_gunleri AS "calismaGunleri", e.ulke, e.office_id AS "officeId",
          o.ogle_baslangic::text AS "ogleBaslangic", o.ogle_bitis::text AS "ogleBitis",
-         o.saat_dilimi AS "ofisSaatDilimi", e.esnek_mesai AS esnek
+         o.saat_dilimi AS "ofisSaatDilimi", e.esnek_mesai AS esnek, e.calisma_turu = 'SERBEST' AS serbest
   FROM employees e LEFT JOIN offices o ON o.id = e.office_id`;
 
 export async function loadEmployee(db: Db, employeeId: string): Promise<EmployeeRow | null> {
@@ -240,7 +242,8 @@ export async function computeEmployeeDay(
  */
 export async function recomputeDay(db: Db, employeeId: string, isGunu: string, now = new Date()): Promise<boolean> {
   const emp = await loadEmployee(db, employeeId);
-  if (!emp) return false;
+  // Serbest uzmanın günü hesaplanmaz: mesaisi ve izlenen olayı yoktur.
+  if (!emp || emp.serbest) return false;
   const { result, closed } = await computeEmployeeDay(db, emp, isGunu, now);
   if (!closed) return false;
   const t = result.totals;
