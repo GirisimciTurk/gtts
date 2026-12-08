@@ -6,10 +6,11 @@ import { z } from "zod";
  * vekilleri; yasal sınırlar İK'ya da), onaylanmamış tatil takvimi (İK, haftada bir), planlı toplantılar
  * (davet, iptal, yanıt), görev ataması, kapatılan sorun bildirimi (bildiren kişiye), alınan takdir kupası,
  * adıyla sorulan soruya gelen yanıt, serbest uzmanın iş beyanı (gönderilen hafta Pod Liderine, ret serbest
- * uzmana) ve Açık Görev Pazarı (üstlenme ilanı yayımlayana, iptal üstlenene).
+ * uzmana), Açık Görev Pazarı (üstlenme ilanı yayımlayana, iptal üstlenene) ve Başarı Puanı ödülleri (Günün
+ * Yıldızı, Haftanın En İyisi, aylık kademe; kazanana).
  * Kayıtlar 90 gün tutulur.
  */
-export const NOTIFICATION_TYPES = ["ISTISNA", "TATIL_TAKVIMI", "TOPLANTI", "GOREV", "SORUN_BILDIRIMI", "PUANTAJ", "TAKDIR", "SORU", "BEYAN"] as const;
+export const NOTIFICATION_TYPES = ["ISTISNA", "TATIL_TAKVIMI", "TOPLANTI", "GOREV", "SORUN_BILDIRIMI", "PUANTAJ", "TAKDIR", "SORU", "BEYAN", "BASARI"] as const;
 export const NotificationType = z.enum(NOTIFICATION_TYPES);
 
 export const Notification = z.object({

@@ -96,6 +96,9 @@ export const PERSON_PLAN: Step[] = [
     sil: (p) => sql`UPDATE questions SET soran_id = NULL, anonim = (tur = 'SORU') WHERE soran_id = ${p}`,
     kolonlar: ["questions.soran_id"],
   },
+  // Başarı Puanı kalemleri ve ödülleri kişinindir, silinir (onur listesinden de çıkar).
+  mine("achievement_entries"),
+  mine("achievement_awards"),
   // İş beyanı ve Açık Görev Pazarı: beyanları silinir; üstlendiği ilan şirket kaydı olarak kalır, üstlenen
   // boşalır (ilanın kartı da kalır).
   mine("work_declarations"),

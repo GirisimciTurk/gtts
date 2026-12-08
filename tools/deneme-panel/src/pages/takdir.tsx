@@ -7,6 +7,7 @@ import { Async, Avatar, Badge, Button, Card, cx, Empty, Field, Input, Notice, Pa
 import { Feedback, useAction } from "../components/action";
 import { goreli } from "../format";
 import { can, type Yetkim } from "../manage";
+import { YildizRozeti } from "./basari";
 
 type Feed = z.infer<typeof RecognitionsResponse>;
 type Me = z.infer<typeof RecognitionsMeResponse>;
@@ -71,6 +72,7 @@ export function TakdirPage({ yetki }: { yetki: Yetkim }) {
       >
         <RefreshButton onClick={reload} loading={me.loading || ilk.loading} />
       </PageHeader>
+      <YildizRozeti />
       <Async state={me} skeleton={<div className="h-28" />}>
         {(m) => (
           <div className="mb-4 grid gap-3 sm:grid-cols-3">

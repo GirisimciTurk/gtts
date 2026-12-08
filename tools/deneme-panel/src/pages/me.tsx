@@ -40,6 +40,7 @@ import { CorrectionForm, DUZELTME_TURU } from "./correction";
 import { bugun, gunEkle, GUN_DURUMU, oran, saat, sure, tarihKisa, tarihUzun, yerelAn, yerelTarih, zamanDamgasi } from "../format";
 import type { Yetkim } from "../manage";
 import { acilisGunu } from "../nav";
+import { YildizRozeti } from "./basari";
 
 type FieldDays = z.infer<typeof FieldDaysListResponse>;
 type AccessLogResponse = z.infer<typeof AccessLogSchema>;
@@ -675,6 +676,7 @@ export function MyDayPage({ yetki }: { yetki: Yetkim }) {
           </Button>
         )}
       </PageHeader>
+      <YildizRozeti />
       <Drawer open={duzelt} onClose={() => setDuzelt(false)} title="Düzeltme iste" subtitle={tarihUzun(tarih)}>
         {duzelt && state.data && (
           <CorrectionForm

@@ -245,7 +245,7 @@ personel ve ofis aktarımı, `https://<alan>/deneme-crm/panel/` altında **denem
 React + Vite + Tailwind; telefonda da kullanılır): Bugünüm (sabah planı, Günlük işlerim, akşam raporu, saha
 bildirimi, düzeltme talebi), Haftam, İzinlerim (talep, geri çekme, bakiye), Canlı durum, Ekip planları, Günlük
 özetler (ekip ve kişi süzgeci, CSV, gerekçeyle dakika düzeyinde çizelge), Bildirimler (okundu, ilgili ekrana
-gitme), Görevler, **Kupa ve alkış** (takdir jetonları, şirket içi kupa akışı), **Soru Sor** (adıyla ya da anonim soru, Haftanın Merak Sorusu), **Açık Görev Pazarı** (ilan, üstlenme); serbest uzmana **İş beyanım** (haftalık süre ve teslim beyanı); yöneticiye ve İK'ya **İstisnalar** ve **Onay kuyruğu** (izin, zaman düzeltmesi, saha
+gitme), Görevler, **Kupa ve alkış** (takdir jetonları, şirket içi kupa akışı), **Soru Sor** (adıyla ya da anonim soru, Haftanın Merak Sorusu), **Açık Görev Pazarı** (ilan, üstlenme); serbest uzmana **İş beyanım** (haftalık süre ve teslim beyanı); herkese **Başarı Puanı** (aylık BP dökümü, kademe, onur listesi; Günün Yıldızına ana ekranda tebrik); İK ve muhasebeye **Başarı ödülleri**; yöneticiye ve İK'ya **İstisnalar** ve **Onay kuyruğu** (izin, zaman düzeltmesi, saha
 bildirimi, haftalık fazla çalışma; menüde bekleyen sayısı); İK ve muhasebeye **Puantaj** (aylık çizelge, onaylı fazla çalışma, Excel/CSV); yetkiye göre **Personel** (işe alma, Excel/CSV'den toplu aktarım, kart, mesai, mola hakkı, yetkiler, işten
 çıkarma), **Birimler ve mola**, **Yetkiler** (şablonlar), mesai yetkisiyle **Vardiyalar** (şablonlar, haftalık çizelge, vardiya izni), İK'ya **Tatiller ve izin türleri** (takvimi onaylama), genel müdür ve İK'ya **Denetim kaydı**; sistem yönetimi yetkisine Cihazlar, Ofisler,
 Sistem sağlığı. Panel, oturumdaki kişi adına 10 dakikalık token üretip istekleri Zaman Servisine iletir
@@ -449,6 +449,17 @@ Serbest uzmanlar ve şehirler arası ekipler için GTTS modülü; aşama aşama 
   kendisine kart açılır. Teslimi beyan edilmeden üstlenen vazgeçebilir (ilan yeniden açılır), yayımlayan iptal
   edebilir. Teslim onaylanınca Açık Görev Kupası (+20) verilir. Kişi imhasında beyanları silinir; üstlendiği ilan
   ve kartı şirket kaydı olarak kalır, üstlenen boşalır.
+- **Başarı Puanı** (`achievement_entries`, `achievement_awards`, `src/achievements.ts`): onaylı çalışma saati
+  +2 BP/saat (tam zamanlıda kapanmış günün net çalışması, serbest uzmanda onaylanan beyan, onay gününe), tamamlanan
+  kart +10 BP/SP (kart bir kez sayılır), alınan kupa +3, Bilgelik yanıtı +40. Gün kişinin saat dilimindedir; günlük iş
+  herkes için kapanan ve günlük özeti hesaplanan günleri sırayla kesinleştirir (adım `basari_puani`; ilk çalıştırma
+  geçmişe dönmez) ve kalemleri deftere yazar. **Günün Yıldızı** günün katkısında (saat hariç BP) birincidir, 25 USD;
+  **Haftanın En İyisi** pazartesi–pazar toplam BP'de, 100 USD; **aylık kademe** Bronz 600 / Gümüş 900 / Altın 1.200 /
+  Süpernova 1.500 BP → 150 / 350 / 750 / 1.500 USD. Eşitlikte hepsi kazanır. Tam zamanlıya bordroda performans primi,
+  serbest uzmana faturada başarıya bağlı ek hizmet bedeli (success fee); ücretli izin (Gümüş 1, Süpernova 2 gün,
+  yıllık izin bakiyesine düzeltme) ve eğitim bütçesi (Altın) yalnızca tam zamanlıya. Kazanana `BASARI` bildirimi
+  gider. `GET /me/achievements` (kesinleşmemiş günler anlık), `GET /achievements/hall` (onur listesi, herkese),
+  `GET /achievements/awards` (İK ve muhasebe). Kişi imhasında kalemleri ve ödülleri silinir.
 
 ## Günlük hesaplama
 

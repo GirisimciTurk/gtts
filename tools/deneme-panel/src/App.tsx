@@ -1,5 +1,6 @@
 import {
   Activity,
+  Award,
   Bell,
   BriefcaseBusiness,
   Bug,
@@ -24,6 +25,7 @@ import {
   Network,
   Palmtree,
   ScrollText,
+  Sparkles,
   Store,
   Sun,
   Table2,
@@ -40,6 +42,7 @@ import { can, canAny, serbestMi, yonetirYaDaIk, type Yetkim } from "./manage";
 import { hashParcalari, rozetDinle } from "./nav";
 import { PermissionsPage, PersonnelPage, TasksPage, UnitsPage } from "./pages/manage";
 import { BeyanPage, PazarPage } from "./pages/is";
+import { BasariPage, OdullerPage } from "./pages/basari";
 import { Avatar, Button, cx, Notice, Skeleton } from "./components/ui";
 import { DevicesPage, HealthPage, OfficesPage } from "./pages/admin";
 import { FeedbackDrawer, IssueReportsPage } from "./pages/feedback";
@@ -76,6 +79,7 @@ const ROUTES: Route[] = [
   { id: "izin", ad: "İzinlerim", icon: <Palmtree size={16} />, grup: "Ben", goster: tamZamanli, render: (_m, y) => <LeavePage yetki={y} /> },
   { id: "hesap", ad: "Hesabım", icon: <CircleUserRound size={16} />, grup: "Ben", render: (me, _y, reloadMe) => <AccountPage sifreGecici={me.sifre_gecici} onPasswordChanged={reloadMe} /> },
   { id: "beyan", ad: "İş beyanım", icon: <FileClock size={16} />, grup: "Ben", goster: serbestMi, render: () => <BeyanPage /> },
+  { id: "basari", ad: "Başarı Puanı", icon: <Sparkles size={16} />, grup: "Ben", render: () => <BasariPage /> },
   { id: "erisim", ad: "Verimi kim gördü", icon: <Eye size={16} />, grup: "Ben", render: () => <AccessLogPage /> },
   { id: "takdir", ad: "Kupa ve alkış", icon: <Trophy size={16} />, grup: "Topluluk", render: (_m, y) => <TakdirPage yetki={y} /> },
   { id: "soru-sor", ad: "Soru Sor", icon: <MessageCircleQuestion size={16} />, grup: "Topluluk", render: (_m, y) => <SoruPage yetki={y} /> },
@@ -105,6 +109,14 @@ const ROUTES: Route[] = [
     grup: "Yönetim",
     goster: (y) => can(y, "IK") || can(y, "MUHASEBE"),
     render: () => <PayrollPage />,
+  },
+  {
+    id: "basari-odulleri",
+    ad: "Başarı ödülleri",
+    icon: <Award size={16} />,
+    grup: "Yönetim",
+    goster: (y) => can(y, "IK") || can(y, "MUHASEBE"),
+    render: () => <OdullerPage />,
   },
   { id: "yetkiler", ad: "Yetkiler", icon: <KeyRound size={16} />, grup: "Yönetim", goster: (y) => canAny(y, "YETKI_VER"), render: (_m, y) => <PermissionsPage yetki={y} /> },
   { id: "vardiyalar", ad: "Vardiyalar", icon: <CalendarClock size={16} />, grup: "Yönetim", goster: showShifts, render: (_m, y) => <ShiftsPage yetki={y} /> },

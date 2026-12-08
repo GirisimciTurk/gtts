@@ -342,6 +342,7 @@ export const EN: Record<string, string> = {
   "Teslim için fikri mülkiyet devrini onaylamalısın": "You must accept the intellectual property assignment to deliver",
   "Bu kartın bu haftaki beyanı onaylandı; değişmez": "This card's declaration for this week is approved and cannot change",
   "Beyan bulunamadı": "Declaration not found",
+  "Başarı ödüllerinin listesini yalnızca İK ve muhasebe görür": "Only HR and accounting can see the list of achievement awards",
   "Onaylanan beyan silinmez": "An approved declaration cannot be deleted",
   "Gelecek hafta gönderilmez": "A future week cannot be submitted",
   "Gönderilecek taslak beyan yok": "There are no draft declarations to submit",
