@@ -4,10 +4,10 @@ import { z } from "zod";
  * Anlık bildirimler. Zaman Servisi üretir; CRM listeler ve okundu işaretler, ajan yenilerini
  * tepside masaüstü bildirimi olarak gösterir. Kaynaklar: günlük istisnalar (en yakın yönetici ve
  * vekilleri; yasal sınırlar İK'ya da), onaylanmamış tatil takvimi (İK, haftada bir), planlı toplantılar
- * (davet, iptal, yanıt), görev ataması ve kapatılan sorun bildirimi (bildiren kişiye).
+ * (davet, iptal, yanıt), görev ataması, kapatılan sorun bildirimi (bildiren kişiye) ve alınan takdir kupası.
  * Kayıtlar 90 gün tutulur.
  */
-export const NOTIFICATION_TYPES = ["ISTISNA", "TATIL_TAKVIMI", "TOPLANTI", "GOREV", "SORUN_BILDIRIMI", "PUANTAJ"] as const;
+export const NOTIFICATION_TYPES = ["ISTISNA", "TATIL_TAKVIMI", "TOPLANTI", "GOREV", "SORUN_BILDIRIMI", "PUANTAJ", "TAKDIR"] as const;
 export const NotificationType = z.enum(NOTIFICATION_TYPES);
 
 export const Notification = z.object({
@@ -18,7 +18,7 @@ export const Notification = z.object({
   /**
    * CRM'in açacağı ekran: {"ekran":"istisnalar","tarih","employee_id","istisna"},
    * {"ekran":"tatil-takvimi","yil","ulke"}, {"ekran":"toplantilar","toplanti_id"},
-   * {"ekran":"gorevler","gorev_id"} ya da {"ekran":"sorun-bildirimleri","bildirim_id"}; bağlantısız
+   * {"ekran":"gorevler","gorev_id"}, {"ekran":"sorun-bildirimleri","bildirim_id"} ya da {"ekran":"takdir","kupa_id"}; bağlantısız
    * bildirimde boş nesne.
    */
   baglanti: z.record(z.string(), z.unknown()),

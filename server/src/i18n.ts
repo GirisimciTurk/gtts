@@ -305,6 +305,14 @@ export const EN: Record<string, string> = {
   "Bu kişinin kayıtlı {n} cihazı var: serbest uzman masaüstü uygulamasını kullanmaz. Önce Sistem → Cihazlar'dan cihazı silin.":
     "This person has {n} registered devices: freelance specialists do not use the desktop app. First delete the device under System → Devices.",
   "Serbest uzmana vardiya atanmaz: {kisiler}": "Shifts cannot be assigned to freelance specialists: {kisiler}",
+  // Takdir kupaları (0048_takdir.sql)
+  "Kendine kupa veremezsin": "You cannot give yourself a cup",
+  "Ayrılmış bir çalışana kupa verilmez": "Cups cannot be given to a former employee",
+  "Bu haftaki {n} jetonunu harcadın; pazartesi yenilenir": "You have used this week's {n} tokens; they renew on Monday",
+  "Bir kişiye haftada en fazla {n} kupa verilir": "You can give one person at most {n} cups a week",
+  "Kupayı yalnızca İK gizler": "Only HR can hide a cup",
+  "Bu kupa zaten gizlendi": "This cup is already hidden",
+  "Kupa bulunamadı": "Cup not found",
   "Bu kişi zaten ayrılmış": "This person has already left",
   "Ayrılış tarihi en fazla bir yıl sonrası olabilir": "The leaving date can be at most one year ahead",
   "Planlanmış bir ayrılış yok": "There is no planned leaving date",

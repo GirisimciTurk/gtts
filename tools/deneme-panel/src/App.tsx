@@ -27,6 +27,7 @@ import {
   TriangleAlert,
   X,
   Bug,
+  Trophy,
 } from "lucide-react";
 import { Fragment, useEffect, useState, type FormEvent, type ReactNode } from "react";
 import isaret from "./assets/isaret.svg";
@@ -46,12 +47,13 @@ import { AuditPage, showAudit } from "./pages/audit";
 import { CalendarPage, showCalendar } from "./pages/calendar";
 import { ShiftsPage, showShifts } from "./pages/shifts";
 import { ExceptionsPage, NotificationsPage, PlansPage, PresencePage, SummariesPage, TimesheetsPage } from "./pages/team";
+import { TakdirPage } from "./pages/takdir";
 
 interface Route {
   id: string;
   ad: string;
   icon: ReactNode;
-  grup: "Ben" | "Ekip" | "Yönetim" | "Sistem";
+  grup: "Ben" | "Topluluk" | "Ekip" | "Yönetim" | "Sistem";
   /** Menüde görünme koşulu (etkin yetkiler); yoksa herkese. */
   goster?: (y: Yetkim) => boolean;
   /** Menüdeki sayı rozeti. */
@@ -69,6 +71,7 @@ const ROUTES: Route[] = [
   { id: "izin", ad: "İzinlerim", icon: <Palmtree size={16} />, grup: "Ben", goster: tamZamanli, render: (_m, y) => <LeavePage yetki={y} /> },
   { id: "hesap", ad: "Hesabım", icon: <CircleUserRound size={16} />, grup: "Ben", render: (me, _y, reloadMe) => <AccountPage sifreGecici={me.sifre_gecici} onPasswordChanged={reloadMe} /> },
   { id: "erisim", ad: "Verimi kim gördü", icon: <Eye size={16} />, grup: "Ben", render: () => <AccessLogPage /> },
+  { id: "takdir", ad: "Kupa ve alkış", icon: <Trophy size={16} />, grup: "Topluluk", render: (_m, y) => <TakdirPage yetki={y} /> },
   { id: "canli", ad: "Canlı durum", icon: <Activity size={16} />, grup: "Ekip", goster: tamZamanli, render: (me) => <PresencePage me={me} /> },
   { id: "planlar", ad: "Ekip planları", icon: <ClipboardList size={16} />, grup: "Ekip", goster: tamZamanli, render: (_m, y) => <PlansPage yetki={y} /> },
   { id: "ozetler", ad: "Günlük özetler", icon: <Table2 size={16} />, grup: "Ekip", goster: tamZamanli, render: (_m, y) => <SummariesPage yetki={y} /> },
@@ -257,10 +260,11 @@ function Shell({ me, reloadMe }: { me: Me; reloadMe: () => void }) {
   const yetki: Yetkim = yetkiState.data ?? { employee_id: "", genel_mudur: false, calisma_turu: "TAM_ZAMANLI", yetkiler: [] };
   const routes = ROUTES.filter((r) => !r.goster || r.goster(yetki));
   const [ekran, adres, go] = useHash();
-  const route = routes.find((r) => r.id === ekran) ?? routes[0]!;
+  // Açılış ekranı: Bugünüm; serbest uzmanda (Bugünüm'ü yok) Kupa ve alkış.
+  const route = routes.find((r) => r.id === ekran) ?? routes.find((r) => r.id === "bugun") ?? routes.find((r) => r.id === "takdir") ?? routes[0]!;
   const [menu, setMenu] = useState(false);
   const [sorun, setSorun] = useState(false);
-  const gruplar = ["Ben", "Ekip", "Yönetim", "Sistem"] as const;
+  const gruplar = ["Ben", "Topluluk", "Ekip", "Yönetim", "Sistem"] as const;
   const rozet = useRozetler(yetkiState.data !== null && showApprovals(yetkiState.data), route.id);
   const rozetAdi = { bildirim: "okunmamış", onay: "karar bekliyor" } as const;
 

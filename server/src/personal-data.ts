@@ -48,6 +48,8 @@ export const SECTIONS: Section[] = [
   by("daily_summaries", "employee_id", "gunluk_ozetler", "Gün gün çalışma özetleriniz", "is_gunu"),
   by("corrections", "employee_id", "duzeltmeler", "Kayıtlarınızda yapılan ya da istediğiniz düzeltmeler", "talep_zamani"),
   by("timesheet_approvals", "employee_id", "puantaj_kararlari", "Aylık puantajınız için verdiğiniz onay ve itirazlar", "zaman"),
+  by("recognitions", "alan_id", "aldiginiz_kupalar", "Size verilen takdir kupaları, gerekçeleri ve puanları", "zaman"),
+  by("recognitions", "veren_id", "verdiginiz_kupalar", "İş arkadaşlarınıza verdiğiniz takdir kupaları", "zaman"),
   by("overtime_decisions", "employee_id", "fazla_calisma_kararlari", "Fazla çalışma onayları ve kararları"),
   by("field_days", "employee_id", "saha_gunleri", "Saha (ofis dışı) çalışma günleriniz"),
   by("leave_requests", "employee_id", "izin_talepleri", "İzin talepleriniz ve kararları", "talep_zamani"),
@@ -98,6 +100,7 @@ export const NOT_EXPORTED: Record<string, string> = {
   "recompute_queue.employee_id": "iç hesaplama kuyruğu",
   "shift_assignments.atayan": "başkasına atanan vardiya: o kişinin verisi",
   "issue_reports.kapatan": "başkasının sorun bildirimini kapatması: o kişinin verisi",
+  "recognitions.gizleyen": "başkasının kupasını gizlemesi (İK): o kişinin verisi",
   "error_resolutions.cozen": "yönetim işlemi (hatayı çözüldü işaretleme)",
   "tasks.olusturan_id": "başkasına atanan görev: o kişinin verisi; kendine atadıkları 'gorevler' bölümünde",
 };

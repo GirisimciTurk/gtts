@@ -86,6 +86,7 @@ export const PERSON_PLAN: Step[] = [
   mine("leave_requests"),
   mine("corrections"),
   mine("timesheet_approvals"),
+  mine("recognitions", "alan_id"),
   mine("field_days"),
   mine("overtime_decisions"),
   mine("shift_assignments"),
@@ -148,6 +149,8 @@ export const KEPT: Record<string, string> = {
   "org_units.yonetici_id": "organizasyon yapısı",
   "person_destructions.employee_id": "imha tutanağı",
   "issue_reports.kapatan": "başkasının sorun bildirimini kapatması: o kişinin kaydı",
+  "recognitions.veren_id": "başkasına verdiği takdir kupası: alanın kaydı",
+  "recognitions.gizleyen": "başkasının kupasını gizlemesi (İK): o kişinin kaydı",
   "error_resolutions.cozen": "hatayı çözüldü işaretlemesi: sistem kaydı",
 };
 

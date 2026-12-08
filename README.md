@@ -245,7 +245,7 @@ personel ve ofis aktarımı, `https://<alan>/deneme-crm/panel/` altında **denem
 React + Vite + Tailwind; telefonda da kullanılır): Bugünüm (sabah planı, Günlük işlerim, akşam raporu, saha
 bildirimi, düzeltme talebi), Haftam, İzinlerim (talep, geri çekme, bakiye), Canlı durum, Ekip planları, Günlük
 özetler (ekip ve kişi süzgeci, CSV, gerekçeyle dakika düzeyinde çizelge), Bildirimler (okundu, ilgili ekrana
-gitme), Görevler; yöneticiye ve İK'ya **İstisnalar** ve **Onay kuyruğu** (izin, zaman düzeltmesi, saha
+gitme), Görevler, **Kupa ve alkış** (takdir jetonları, şirket içi kupa akışı); yöneticiye ve İK'ya **İstisnalar** ve **Onay kuyruğu** (izin, zaman düzeltmesi, saha
 bildirimi, haftalık fazla çalışma; menüde bekleyen sayısı); İK ve muhasebeye **Puantaj** (aylık çizelge, onaylı fazla çalışma, Excel/CSV); yetkiye göre **Personel** (işe alma, Excel/CSV'den toplu aktarım, kart, mesai, mola hakkı, yetkiler, işten
 çıkarma), **Birimler ve mola**, **Yetkiler** (şablonlar), mesai yetkisiyle **Vardiyalar** (şablonlar, haftalık çizelge, vardiya izni), İK'ya **Tatiller ve izin türleri** (takvimi onaylama), genel müdür ve İK'ya **Denetim kaydı**; sistem yönetimi yetkisine Cihazlar, Ofisler,
 Sistem sağlığı. Panel, oturumdaki kişi adına 10 dakikalık token üretip istekleri Zaman Servisine iletir
@@ -407,6 +407,24 @@ Satırlar değişmez; her karar yeni satırdır ve denetim kaydına (`PUANTAJ_ON
 yani günlük mühürle zincirlenir. Ayın 3'ünden itibaren karar vermemiş, o ay bitmeden GTTS'i kurmuş
 çalışana bir kez `PUANTAJ` bildirimi gider. Kararları İK herkes için, yönetici yönettikleri için
 `GET /timesheets?ay=` (panelde "Puantaj onayları") ile görür.
+
+### SynergyHub
+
+Serbest uzmanlar ve şehirler arası ekipler için GTTS modülü; aşama aşama eklenir.
+
+- **Çalışma türü** (`employees.calisma_turu`): `TAM_ZAMANLI` ya da `SERBEST`. Serbest uzmanın mesaisi,
+  mola hakkı, vardiyası, izin hak edişi, günlük hesabı, istisnası ve puantajı olmaz; masaüstü ajanını
+  kaydedemez. Zaman takibi yalnızca beyandır. Personel kartında **şehir** tutulur; İstanbul, Ankara, Berlin
+  ve Boston saat dilimini ve ülkeyi doldurur. Personel ekranı İstanbul saatiyle 16:30–19:30 Altın Çakışma
+  Penceresini her şehrin saatine çevirir (`tools/deneme-panel/src/sehirler.ts`).
+- **Takdir jetonları ve kupalar** (`recognitions`, `packages/api/src/recognitions.ts`): herkesin haftada
+  5 jetonu olur (verenin saat dilimiyle pazartesiden); her jeton gerekçeli bir kupadır, bir kişiye haftada
+  en fazla 2. Kişiden kişiye Sorun Çözme +10, İnovasyon +15, Kriz Kurtarma +25; sistem Bilgelik +15,
+  Merak +10 ve Sinerji +10 verir (`awardSystemKupa`, aynı `kaynak` için bir kez). Sınırlar kişi başına
+  danışma kilidiyle eşzamanlı isteklerde de tutar. Akış şirket içinde herkese açıktır; İK gerekçeyle gizler
+  (`KUPA_GIZLE`), gizlenen kupayı yalnızca İK, veren ve alan görür (RLS) ve puana sayılmaz. Alana `TAKDIR`
+  bildirimi gider. Uçlar: `GET /recognitions`, `GET /recognitions/me`, `GET /recognitions/people`,
+  `POST /recognitions`, `POST /recognitions/{id}/hide`.
 
 ## Günlük hesaplama
 
