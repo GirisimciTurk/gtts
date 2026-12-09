@@ -206,7 +206,7 @@ surum="$(sed -n 's/^version = "\(.*\)"/\1/p' "$is/agent/Cargo.toml" | head -n 1)
 tepsi api GET /agent/account | jq -e '.durum == 200' >/dev/null || hata "hesap bilgisi alınamadı"
 tepsi api POST /agent/feedback '{"aciklama":"Gece testi: masaüstünden bildirim","tanilama_ekle":true,"tanilama":{"ekran":"1920x1080"}}' \
     | jq -e '.durum == 201' >/dev/null || hata "masaüstünden sorun bildirilemedi"
-printf '%%PDF-1.7\n%% GTTS gece testi\n' > "$is/ek.pdf"
+printf '%%PDF-1.7\n%% SyncHUB gece testi\n' > "$is/ek.pdf"
 tepsi ek 'kayit_turu=GUNLUK_RAPOR&tarih=bugun' gece-testi.pdf "$is/ek.pdf" \
     | jq -e '.durum == 201' >/dev/null || hata "ek yüklenemedi (RustFS ya da ClamAV)"
 # Bu bilgisayar kimin: masaüstünden kişisel seçilir, ajan ayarlarını hemen yeniler; sonra şirkete döner.
@@ -276,7 +276,7 @@ kisi_id="$(printf %s "$kisi" | jq -r .id)"
 kc="$is/cerez-kisi"
 i=0
 until [ "$(giris "$yeni_eposta" "$ilk" "$kc")" = 200 ]; do
-    # Deneme CRM'i kişi listesini GTTS'ten alır (bilinmeyen e-postada 5 sn sonra yeniden).
+    # Deneme CRM'i kişi listesini SyncHUB'dan alır (bilinmeyen e-postada 5 sn sonra yeniden).
     i=$((i + 1)); [ $i -lt 10 ] || hata "işe alınan kişi ilk şifresiyle giremedi"; sleep 2
 done
 ben "$kc" | jq -e '.sifre_gecici == true' >/dev/null || hata "ilk şifre geçici sayılmadı"
@@ -300,7 +300,7 @@ ben "$kc" | jq -e '.sifre_gecici == true' >/dev/null || hata "yöneticinin verdi
 echo "    ilk şifre, kendi şifresi, geçici şifre, oturum kapanması: tamam"
 
 adim "işten çıkarılanın bilgisayarı"
-# Ayrılan çalışanın bilgisayarı kilitlenmez: ajan eski kimliği siler, bilgisayarı devralan (ya da GTTS'i
+# Ayrılan çalışanın bilgisayarı kilitlenmez: ajan eski kimliği siler, bilgisayarı devralan (ya da SyncHUB'ı
 # yeniden kuran) kendi hesabıyla kaydeder.
 ajan2() { GTTS_STATE_DIR="$is/ajan2" GTTS_SOCKET="$is/ajan2.sock" "$ajan" "$@"; }
 cihaz_kaydet() { # <e-posta> <şifre> <günlük>

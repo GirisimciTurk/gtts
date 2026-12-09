@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# GTTS ajanı Linux paketleri: Ubuntu (.deb) ve CachyOS/Arch (.pkg.tar.zst).
+# SyncHUB ajanı Linux paketleri: Ubuntu (.deb) ve CachyOS/Arch (.pkg.tar.zst).
 #
 #   agent/packaging/linux/build-packages.sh [çıktı-klasörü]
 #
@@ -45,12 +45,12 @@ cat > "$ctrl/control" <<EOF
 Package: gtts-agent
 Version: $version
 Architecture: $arch_deb
-Maintainer: GTTS <gtts@localhost>
+Maintainer: SyncHUB <gtts@localhost>
 Installed-Size: $installed_kb
 Depends: libc6, systemd, libwebkit2gtk-4.1-0, libgtk-3-0
 Section: utils
 Priority: optional
-Description: GTTS çalışma süresi ajanı
+Description: SyncHUB çalışma süresi ajanı
  Sistem servisi (oturum, kilit ve uyku olayları), tepsi uygulaması (boşta algılama)
  ve pencereler (mola, sabah planı, akşam raporu).
 EOF

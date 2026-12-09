@@ -1,9 +1,9 @@
-//! Bu bilgisayarda GTTS'in açık olduğu işletim sistemi hesapları (`hesaplar.json`, durum klasöründe).
+//! Bu bilgisayarda SyncHUB'ın açık olduğu işletim sistemi hesapları (`hesaplar.json`, durum klasöründe).
 //!
 //! Bilgisayar bir çalışana kayıtlıdır; aynı bilgisayara başka hesaplar da girebilir (BT yöneticisi, uzak
 //! masaüstü, ortak ofis bilgisayarı). Yalnızca buradaki hesaplarda tepsi çalışanın verisini gösterir ve
 //! o hesapların oturum, kilit ve boşta olayları çalışana yazılır. Başka bir hesapta tepsi "Bu hesapta
-//! GTTS'i aç"ı gösterir; bilgisayarın sahibi o hesapta CRM'e girerse hesap eklenir (`ipc_server`).
+//! SyncHUB'ı aç"ı gösterir; bilgisayarın sahibi o hesapta CRM'e girerse hesap eklenir (`ipc_server`).
 //!
 //! Hesap kimliği: Windows'ta kullanıcının SID'i (`S-1-5-21-…`), Linux'ta `uid:<sayı>`.
 //! Kayıtta kaydı yapan hesap eklenir (Linux: `sudo` ile çalıştıranın kullanıcısı; Windows: kayıt
@@ -57,7 +57,7 @@ impl Accounts {
         }
     }
 
-    /// Bu hesapta GTTS açık mı. Liste boşken (henüz bağlanmadı) bütün hesaplar açıktır.
+    /// Bu hesapta SyncHUB açık mı. Liste boşken (henüz bağlanmadı) bütün hesaplar açıktır.
     pub fn allows(&self, account: &str) -> bool {
         let list = self.list.lock().expect("hesap kilidi");
         list.is_empty() || list.iter().any(|a| a == account)
@@ -86,7 +86,7 @@ impl Accounts {
         *list = next;
         drop(list);
         self.changed.send_modify(|n| *n += 1);
-        tracing::info!(hesap = account, "GTTS bu hesapta açıldı");
+        tracing::info!(hesap = account, "SyncHUB bu hesapta açıldı");
         Ok(true)
     }
 

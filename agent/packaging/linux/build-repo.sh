@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# GTTS paket deposu: imzalı apt (Ubuntu) ve pacman (CachyOS/Arch) deposu.
+# SyncHUB paket deposu: imzalı apt (Ubuntu) ve pacman (CachyOS/Arch) deposu.
 #
 #   GTTS_REPO_KEY=<parmak izi> agent/packaging/linux/build-repo.sh <paket-klasörü> <depo-klasörü>
 #
@@ -75,7 +75,7 @@ if [ ${#debs[@]} -gt 0 ] || [ -d "$repo/apt/pool" ]; then
         echo "Date: $(LC_ALL=C date -Ru)"
         echo "Architectures: amd64"
         echo "Components: main"
-        echo "Description: GTTS ajan paketleri"
+        echo "Description: SyncHUB ajan paketleri"
         for algo in MD5Sum:md5sum SHA1:sha1sum SHA256:sha256sum; do
             echo "${algo%%:*}:"
             for f in main/binary-amd64/Packages main/binary-amd64/Packages.gz; do

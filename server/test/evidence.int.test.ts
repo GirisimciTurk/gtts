@@ -97,9 +97,9 @@ describe.skipIf(!url || !hasOpenssl())("günlük mühür", () => {
     // Damga kökün kendisini imzalar; kök sertifikayla zincir de doğrulanır.
     const d = await verifyTimestampToken(rows[1].zaman_damgasi, sealPreimage(rows[1].onceki_kok, rows[1].icerik), parseCertificates(tsa.caPem));
     expect(d.zincir).toBe(true);
-    expect(d.tsa).toContain("GTTS Test TSA");
+    expect(d.tsa).toContain("SyncHUB Test TSA");
     await expect(verifyTimestampToken(rows[1].zaman_damgasi, sealPreimage(rows[0].onceki_kok, rows[0].icerik))).rejects.toThrow(/özet/);
-    // Damga GTTS olmadan da doğrulanabilir (README: openssl ts -verify -digest <kök>).
+    // Damga SyncHUB olmadan da doğrulanabilir (README: openssl ts -verify -digest <kök>).
     const dir = mkdtempSync(join(tmpdir(), "gtts-muhur-"));
     try {
       writeFileSync(join(dir, "damga.tsr"), rows[1].zaman_damgasi);

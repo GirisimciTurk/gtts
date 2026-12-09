@@ -230,7 +230,7 @@ describe.skipIf(!url)("anlık bildirimler", () => {
     expect(await sendDigests(db, aksam("17:31"), mailer)).toEqual({ gonderilen: 1, hatali: 0 });
     expect(giden).toHaveLength(1);
     expect(giden[0]!.to).toBe("lider@sirket.test");
-    expect(giden[0]!.subject).toBe(`GTTS: ${okunmamis.length} okunmamış bildirim (3 Aralık 2026)`);
+    expect(giden[0]!.subject).toBe(`SyncHUB: ${okunmamis.length} okunmamış bildirim (3 Aralık 2026)`);
     for (const r of okunmamis) expect(giden[0]!.text).toContain(r.baslik);
     expect(giden[0]!.html).toContain("<li>");
 

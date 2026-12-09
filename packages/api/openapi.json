@@ -1,7 +1,7 @@
 {
   "openapi": "3.1.0",
   "info": {
-    "title": "GTTS Zaman Servisi",
+    "title": "SyncHUB Zaman Servisi",
     "version": "0.1.0"
   },
   "components": {
@@ -19428,7 +19428,7 @@
         "tags": [
           "benim günüm"
         ],
-        "description": "GTTS'in isteyen kişi hakkında tuttuğu bütün kayıtlar tek JSON dosyasında (indirme olarak). Başkaları hakkında yaptığı işlemler ve teknik sütunlar yoktur. Her indirme denetim kaydına yazılır.",
+        "description": "SyncHUB'ın isteyen kişi hakkında tuttuğu bütün kayıtlar tek JSON dosyasında (indirme olarak). Başkaları hakkında yaptığı işlemler ve teknik sütunlar yoktur. Her indirme denetim kaydına yazılır.",
         "security": [
           {
             "crmKullanici": []
@@ -66820,7 +66820,7 @@
         "tags": [
           "yönetim"
         ],
-        "description": "Sertifikası kalıcı olarak geçersiz olur. Ajan bir sonraki bağlantısında masaüstü uygulamalarını kapatır, bilgisayardaki GTTS kimliğini (anahtar, sertifika, oturum, gönderilmemiş olaylar) siler ve durur. Sunucudaki geçmiş kayıtlar silinmez. Bilgisayar yeniden kaydedilirse yeni bir cihaz olur.",
+        "description": "Sertifikası kalıcı olarak geçersiz olur. Ajan bir sonraki bağlantısında masaüstü uygulamalarını kapatır, bilgisayardaki SyncHUB kimliğini (anahtar, sertifika, oturum, gönderilmemiş olaylar) siler ve durur. Sunucudaki geçmiş kayıtlar silinmez. Bilgisayar yeniden kaydedilirse yeni bir cihaz olur.",
         "requestBody": {
           "required": true,
           "content": {

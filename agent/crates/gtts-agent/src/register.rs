@@ -24,7 +24,7 @@ fn rejection_text(durum: u16, hata: Option<&str>) -> String {
         (401, _) => "Giriş doğrulanamadı; yeniden giriş yap.".to_owned(),
         (403 | 409 | 422, Some(h)) => h.to_owned(),
         (400..=499, _) => "Bilgisayar kaydedilemedi; sürerse sistem yöneticisine haber ver.".to_owned(),
-        _ => "GTTS sunucusuna ulaşılamadı; birazdan yeniden dene.".to_owned(),
+        _ => "SyncHUB sunucusuna ulaşılamadı; birazdan yeniden dene.".to_owned(),
     }
 }
 
@@ -50,7 +50,7 @@ pub async fn run(config: &Config, sahiplik: Ownership) -> anyhow::Result<()> {
     let oidc = Oidc::discover(http::crm_client(config)?, &config.crm_issuer).await?;
     let auth = oidc.start_device_flow().await?;
     println!();
-    println!("GTTS girişi: tarayıcıda şu adresi açın ve şirket e-postanız ile CRM şifrenizle giriş yapın:");
+    println!("SyncHUB girişi: tarayıcıda şu adresi açın ve şirket e-postanız ile CRM şifrenizle giriş yapın:");
     println!();
     println!("    {}", auth.verification_uri_complete.as_deref().unwrap_or(&auth.verification_uri));
     println!();
@@ -107,7 +107,7 @@ pub async fn complete(config: &Config, state: &StateDir, sahiplik: Ownership, to
         sertifika_bitis: reg.gecerlilik_bitis.to_utc(),
         kayit_zamani: Utc::now(),
     };
-    // Önce GTTS'in açık olacağı hesaplar (önceki kayıttan kalan liste atılır); kayıt işareti en son yazılır.
+    // Önce SyncHUB'ın açık olacağı hesaplar (önceki kayıttan kalan liste atılır); kayıt işareti en son yazılır.
     crate::accounts::reset_for_registration(state);
     state.save_registration(&info, &key.serialize_pem(), &reg.sertifika, &tokens)?;
     Ok(info)
@@ -122,7 +122,7 @@ mod tests {
         assert_eq!(rejection_text(403, Some("Kullanıcı aktif bir çalışan değil")), "Kullanıcı aktif bir çalışan değil");
         assert_eq!(rejection_text(401, Some("Geçersiz ya da süresi dolmuş token")), "Giriş doğrulanamadı; yeniden giriş yap.");
         assert_eq!(rejection_text(400, Some("CSR okunamadı")), "Bilgisayar kaydedilemedi; sürerse sistem yöneticisine haber ver.");
-        assert_eq!(rejection_text(502, None), "GTTS sunucusuna ulaşılamadı; birazdan yeniden dene.");
+        assert_eq!(rejection_text(502, None), "SyncHUB sunucusuna ulaşılamadı; birazdan yeniden dene.");
     }
 
     #[test]

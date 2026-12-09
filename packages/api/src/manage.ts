@@ -2,7 +2,7 @@ import { z } from "zod";
 
 /**
  * Yönetim (/manage/...) — 2026-12-04 kararı: personel, mesai, birimler, mola kuralları ve yetkiler
- * GTTS'te yönetilir; CRM yalnızca giriş kimliği sağlar.
+ * SyncHUB'da yönetilir; CRM yalnızca giriş kimliği sağlar.
  *
  * Yetki modeli: rol şablonları + kişiye özel yetkiler. Her atamanın kapsamı bir birim (alt birimleri
  * dahil) ya da tüm şirkettir. Kişiden kaldırılan yetki şablondan gelse bile etkisizdir. Şirket

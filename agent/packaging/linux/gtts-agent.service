@@ -1,9 +1,9 @@
-# GTTS ajanı — sistem süreci (şartname v2 → Masaüstü ajanı → Süreç yapısı)
+# SyncHUB ajanı — sistem süreci (şartname v2 → Masaüstü ajanı → Süreç yapısı)
 # Kurulum: /usr/lib/systemd/system/gtts-agent.service, yapılandırma: /etc/gtts-agent/agent.env
 # Kayıt (bir kez): sudo gtts-agent register --sahiplik SIRKET   (ayarlar /etc/gtts-agent/agent.env'den)
 
 [Unit]
-Description=GTTS çalışma süresi ajanı
+Description=SyncHUB çalışma süresi ajanı
 Documentation=https://github.com/GirisimciTurk/gtts
 After=network-online.target systemd-logind.service
 Wants=network-online.target

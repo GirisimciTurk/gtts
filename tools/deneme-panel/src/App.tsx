@@ -230,7 +230,7 @@ function Logo() {
     <div className="flex items-center gap-2.5">
       <img src={isaret} alt="" className="h-8 w-8" />
       <div className="leading-tight">
-        <div className="text-sm font-semibold">GTTS</div>
+        <div className="text-sm font-semibold">SyncHUB</div>
         <div className="text-[11px] text-ink-2">Deneme paneli</div>
       </div>
     </div>
@@ -262,7 +262,7 @@ function LoginPage({ onDone }: { onDone: () => void }) {
     <div className="grid min-h-screen place-items-center px-4">
       <div className="w-full max-w-sm">
         <div className="mb-8 flex flex-col items-center gap-3">
-          <img src={logo} alt="GTTS" className="h-28 w-28 rounded-3xl shadow-sm ring-1 ring-black/10 dark:ring-white/10" />
+          <img src={logo} alt="SyncHUB" className="h-28 w-28 rounded-3xl shadow-sm ring-1 ring-black/10 dark:ring-white/10" />
           <div className="text-sm text-ink-2">Deneme paneli</div>
         </div>
         <form onSubmit={submit} className="space-y-4 rounded-2xl bg-surface p-7 ring-1 ring-black/5 shadow-sm dark:ring-white/10">
@@ -462,7 +462,7 @@ function Acilis() {
   }, []);
   return (
     <div className="acilis" role="status">
-      <img src={isaret} alt="GTTS" />
+      <img src={isaret} alt="SyncHUB" />
       <div className="cubuk">
         <span />
       </div>
@@ -475,7 +475,7 @@ function Acilis() {
 function Ulasilamadi({ hata, onRetry }: { hata: string; onRetry: () => void }) {
   return (
     <div className="acilis" role="alert">
-      <img src={isaret} alt="GTTS" style={{ animation: "none" }} />
+      <img src={isaret} alt="SyncHUB" style={{ animation: "none" }} />
       <p>{hata}</p>
       <Button onClick={onRetry}>Yeniden dene</Button>
     </div>

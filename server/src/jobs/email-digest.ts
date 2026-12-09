@@ -74,19 +74,19 @@ interface Item {
 
 export function digestMessage(to: string, ad: string, items: Item[], now: Date, tz: string): MailMessage {
   const gun = longDate(now, tz);
-  const subject = `GTTS: ${items.length} okunmamış bildirim (${gun})`;
+  const subject = `SyncHUB: ${items.length} okunmamış bildirim (${gun})`;
   const lines = items.map((i) => `${hhmm(i.olusturma, tz)}  ${i.baslik}${i.govde ? ` — ${i.govde}` : ""}`);
   const text = [
     `Merhaba ${ad},`,
     "",
-    `GTTS'te ${items.length} okunmamış bildiriminiz var:`,
+    `SyncHUB'da ${items.length} okunmamış bildiriminiz var:`,
     "",
     ...lines,
     "",
     "Bildirimlerin tamamı ve ayrıntıları CRM'deki bildirim listesindedir. Bu e-posta günde bir kez gönderilir.",
   ].join("\n");
   const html =
-    `<p>Merhaba ${esc(ad)},</p><p>GTTS'te ${items.length} okunmamış bildiriminiz var:</p><ul>` +
+    `<p>Merhaba ${esc(ad)},</p><p>SyncHUB'da ${items.length} okunmamış bildiriminiz var:</p><ul>` +
     items
       .map((i) => `<li><b>${esc(hhmm(i.olusturma, tz))}</b> ${esc(i.baslik)}${i.govde ? ` — ${esc(i.govde)}` : ""}</li>`)
       .join("") +

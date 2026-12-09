@@ -49,20 +49,20 @@ fn translate(english: bool, metin: &'static str) -> &'static str {
         return metin;
     }
     match metin {
-        "GTTS: servis çalışmıyor" => "GTTS: service is not running",
-        "GTTS: bağlanılıyor…" => "GTTS: connecting…",
-        "GTTS: şu an kayıt yapılmıyor" => "GTTS: not recording",
-        "GTTS: çevrimdışı" => "GTTS: offline",
-        "GTTS: çevrimdışı, {n} kayıt bekliyor" => "GTTS: offline, {n} records waiting",
-        "GTTS: kayıt yapılıyor" => "GTTS: recording",
-        "GTTS: yeniden giriş gerekli" => "GTTS: sign-in required",
-        "GTTS: kayıtlar gönderilemiyor" => "GTTS: records cannot be sent",
-        "GTTS: bilgisayarın saati {sure} ileri; saati düzelt" => "GTTS: this computer's clock is {sure} fast; fix the clock",
-        "GTTS: bilgisayarın saati {sure} geri; saati düzelt" => "GTTS: this computer's clock is {sure} slow; fix the clock",
+        "SyncHUB: servis çalışmıyor" => "SyncHUB: service is not running",
+        "SyncHUB: bağlanılıyor…" => "SyncHUB: connecting…",
+        "SyncHUB: şu an kayıt yapılmıyor" => "SyncHUB: not recording",
+        "SyncHUB: çevrimdışı" => "SyncHUB: offline",
+        "SyncHUB: çevrimdışı, {n} kayıt bekliyor" => "SyncHUB: offline, {n} records waiting",
+        "SyncHUB: kayıt yapılıyor" => "SyncHUB: recording",
+        "SyncHUB: yeniden giriş gerekli" => "SyncHUB: sign-in required",
+        "SyncHUB: kayıtlar gönderilemiyor" => "SyncHUB: records cannot be sent",
+        "SyncHUB: bilgisayarın saati {sure} ileri; saati düzelt" => "SyncHUB: this computer's clock is {sure} fast; fix the clock",
+        "SyncHUB: bilgisayarın saati {sure} geri; saati düzelt" => "SyncHUB: this computer's clock is {sure} slow; fix the clock",
         "{n} dk" => "{n} min",
         "{s} sa" => "{s} h",
         "{s} sa {n} dk" => "{s} h {n} min",
-        "GTTS: toplantıdasın ({saat}{ek} beri)" => "GTTS: in a meeting (since {saat})",
+        "SyncHUB: toplantıdasın ({saat}{ek} beri)" => "SyncHUB: in a meeting (since {saat})",
         "Bugünüm…" => "My day…",
         "Güne başla" => "Start the day",
         "Toplantıdan çıktım" => "I left the meeting",
@@ -72,40 +72,40 @@ fn translate(english: bool, metin: &'static str) -> &'static str {
         "Saha bildirimi…" => "Field report…",
         "İzin talebi…" => "Leave request…",
         "Hesabım…" => "My account…",
-        "GTTS: bu hesapta kapalı" => "GTTS: off for this account",
+        "SyncHUB: bu hesapta kapalı" => "SyncHUB: off for this account",
         "Bu bilgisayar başka bir hesapla kaydedildi. Bilgisayarın sahibiysen giriş yaparak bu hesapta da aç." => {
-            "This computer was registered from another account. If it is yours, sign in to turn GTTS on here too."
+            "This computer was registered from another account. If it is yours, sign in to turn SyncHUB on here too."
         }
         "Açılan sayfada bilgisayarın sahibi giriş yapmalı (kod {kod})." => "The computer's owner should sign in on the page that opened (code {kod}).",
-        "Bu hesapta GTTS'i aç…" => "Turn on GTTS for this account…",
+        "Bu hesapta SyncHUB'ı aç…" => "Turn on SyncHUB for this account…",
         "Giriş sayfasını aç… (kod {kod})" => "Open the sign-in page… (code {kod})",
-        "GTTS bu hesapta açıldı" => "GTTS is on for this account",
+        "SyncHUB bu hesapta açıldı" => "SyncHUB is on for this account",
         "Kayıtların artık bu hesapta da tutuluyor." => "Your time is now recorded in this account too.",
         "Sorun bildir…" => "Report a problem…",
-        "GTTS hakkında" => "About GTTS",
+        "SyncHUB hakkında" => "About SyncHUB",
         "Çıkış" => "Quit",
         "Yeniden giriş yap… (kod {kod})" => "Sign in again… (code {kod})",
-        "GTTS bu bilgisayarda durduruldu" => "GTTS has been stopped on this computer",
-        "Sistem yöneticisi bu bilgisayarda GTTS'i durdurdu; kayıt yapılmıyor. Yeniden açılırsa GTTS kendiliğinden devam eder; yanlışlık varsa sistem yöneticisine başvur." => {
-            "Your system administrator stopped GTTS on this computer; nothing is being recorded. GTTS resumes by itself if it is turned back on; if this is a mistake, contact your system administrator."
+        "SyncHUB bu bilgisayarda durduruldu" => "SyncHUB has been stopped on this computer",
+        "Sistem yöneticisi bu bilgisayarda SyncHUB'ı durdurdu; kayıt yapılmıyor. Yeniden açılırsa SyncHUB kendiliğinden devam eder; yanlışlık varsa sistem yöneticisine başvur." => {
+            "Your system administrator stopped SyncHUB on this computer; nothing is being recorded. SyncHUB resumes by itself if it is turned back on; if this is a mistake, contact your system administrator."
         }
-        "GTTS bu bilgisayardan kaldırıldı" => "GTTS has been removed from this computer",
-        "Sistem yöneticisi bu bilgisayarın GTTS kaydını sildi; kayıt durdu. Yanlışlık varsa sistem yöneticisine başvur." => {
-            "Your system administrator deleted this computer's GTTS registration; recording stopped. If this is a mistake, contact your system administrator."
+        "SyncHUB bu bilgisayardan kaldırıldı" => "SyncHUB has been removed from this computer",
+        "Sistem yöneticisi bu bilgisayarın SyncHUB kaydını sildi; kayıt durdu. Yanlışlık varsa sistem yöneticisine başvur." => {
+            "Your system administrator deleted this computer's SyncHUB registration; recording stopped. If this is a mistake, contact your system administrator."
         }
-        "GTTS: bu bilgisayar henüz kaydedilmedi" => "GTTS: this computer is not registered yet",
+        "SyncHUB: bu bilgisayar henüz kaydedilmedi" => "SyncHUB: this computer is not registered yet",
         "Bu bilgisayarı kaydet…" => "Register this computer…",
         "Bu bilgisayarı kaydet… (kod {kod})" => "Register this computer… (code {kod})",
-        "GTTS: bu bilgisayarı kaydet" => "GTTS: register this computer",
-        "Açılan sayfada şirket e-postan ve şifrenle giriş yap. Sayfa açılmadıysa saatin yanındaki GTTS simgesine sağ tıklayıp \"Bu bilgisayarı kaydet\"i seç." => {
-            "Sign in with your company e-mail and password on the page that opened. If no page opened, right-click the GTTS icon and choose \"Register this computer\"."
+        "SyncHUB: bu bilgisayarı kaydet" => "SyncHUB: register this computer",
+        "Açılan sayfada şirket e-postan ve şifrenle giriş yap. Sayfa açılmadıysa saatin yanındaki SyncHUB simgesine sağ tıklayıp \"Bu bilgisayarı kaydet\"i seç." => {
+            "Sign in with your company e-mail and password on the page that opened. If no page opened, right-click the SyncHUB icon and choose \"Register this computer\"."
         }
         "Bilgisayar kaydı tamamlanamadı" => "Computer registration could not be completed",
         "Bu bilgisayar kaydedildi" => "This computer has been registered",
-        "GTTS saatin yanındaki simgede çalışıyor." => "GTTS runs in the icon next to the clock.",
+        "SyncHUB saatin yanındaki simgede çalışıyor." => "SyncHUB runs in the icon next to the clock.",
         "Şimdi güncelle (sürüm {surum})" => "Update now (version {surum})",
-        "GTTS güncelleniyor" => "GTTS is updating",
-        "Birkaç dakika sürer; GTTS pencereleri kapanıp yeniden açılır." => "This takes a few minutes; GTTS windows will close and reopen.",
+        "SyncHUB güncelleniyor" => "SyncHUB is updating",
+        "Birkaç dakika sürer; SyncHUB pencereleri kapanıp yeniden açılır." => "This takes a few minutes; SyncHUB windows will close and reopen.",
         "Bugünün özeti" => "Today's summary",
         "Net çalışma {s}" => "Net work {s}",
         "beklenen {s}" => "expected {s}",
@@ -113,7 +113,7 @@ fn translate(english: bool, metin: &'static str) -> &'static str {
         "Açıklanmamış {s}; akşam raporunda açıklayabilirsin." => "Unexplained {s}; you can explain it in the evening report.",
         "Sunucuda geçici bir sorun var; biraz sonra yeniden dene." => "The server has a temporary problem; try again shortly.",
         "Toplantı kaydedilemedi; biraz sonra yeniden dene." => "The meeting could not be saved; try again shortly.",
-        "GTTS servisi çalışmıyor" => "The GTTS service is not running",
+        "SyncHUB servisi çalışmıyor" => "The SyncHUB service is not running",
         "Bilgisayarı yeniden başlat; sürerse sistem yöneticisine haber ver." => "Restart the computer; if it persists, tell your system administrator.",
         "Oturumun sona erdi. Açılan sayfada şirket e-postan ve şifrenle giriş yap (kod {kod}); kayıtların bu bilgisayarda bekliyor." => {
             "Your session has ended. Sign in with your company e-mail and password on the page that opened (code {kod}); your records are waiting on this computer."
@@ -133,12 +133,12 @@ fn translate(english: bool, metin: &'static str) -> &'static str {
         "Toplantı başlatılamadı" => "The meeting could not be started",
         "Toplantı bitirilemedi" => "The meeting could not be ended",
         "Sunucuya ulaşılamadı; bağlantını kontrol edip yeniden dene." => "The server could not be reached; check your connection and try again.",
-        "GTTS servisine ulaşılamadı; biraz sonra yeniden dene." => "The GTTS service could not be reached; try again shortly.",
-        "GTTS kapatıldı" => "GTTS has been closed",
+        "SyncHUB servisine ulaşılamadı; biraz sonra yeniden dene." => "The SyncHUB service could not be reached; try again shortly.",
+        "SyncHUB kapatıldı" => "SyncHUB has been closed",
         "Mesai başlayınca ({zaman}) kendiliğinden yeniden açılır." => "It reopens by itself when working hours start ({zaman}).",
-        "GTTS çalışıyor ama simgesi görünmüyor" => "GTTS is running but its icon is not visible",
-        "Bu masaüstünde tepsi alanı yok (GNOME'da AppIndicator eklentisi gerekir); GTTS arka planda çalışmaya devam ediyor. Ana pencere için: gtts-tray --durum" => {
-            "This desktop has no tray area (GNOME needs the AppIndicator extension); GTTS keeps working in the background. For the main window run: gtts-tray --durum"
+        "SyncHUB çalışıyor ama simgesi görünmüyor" => "SyncHUB is running but its icon is not visible",
+        "Bu masaüstünde tepsi alanı yok (GNOME'da AppIndicator eklentisi gerekir); SyncHUB arka planda çalışmaya devam ediyor. Ana pencere için: gtts-tray --durum" => {
+            "This desktop has no tray area (GNOME needs the AppIndicator extension); SyncHUB keeps working in the background. For the main window run: gtts-tray --durum"
         }
         "Aç" => "Open",
         _ => metin,
@@ -198,12 +198,12 @@ pub fn render(v: &View) -> Rendered {
 pub fn close_notice(neden: CloseReason) -> (&'static str, &'static str) {
     match neden {
         CloseReason::DevreDisi => (
-            tr("GTTS bu bilgisayarda durduruldu"),
-            tr("Sistem yöneticisi bu bilgisayarda GTTS'i durdurdu; kayıt yapılmıyor. Yeniden açılırsa GTTS kendiliğinden devam eder; yanlışlık varsa sistem yöneticisine başvur."),
+            tr("SyncHUB bu bilgisayarda durduruldu"),
+            tr("Sistem yöneticisi bu bilgisayarda SyncHUB'ı durdurdu; kayıt yapılmıyor. Yeniden açılırsa SyncHUB kendiliğinden devam eder; yanlışlık varsa sistem yöneticisine başvur."),
         ),
         CloseReason::Silindi => (
-            tr("GTTS bu bilgisayardan kaldırıldı"),
-            tr("Sistem yöneticisi bu bilgisayarın GTTS kaydını sildi; kayıt durdu. Yanlışlık varsa sistem yöneticisine başvur."),
+            tr("SyncHUB bu bilgisayardan kaldırıldı"),
+            tr("Sistem yöneticisi bu bilgisayarın SyncHUB kaydını sildi; kayıt durdu. Yanlışlık varsa sistem yöneticisine başvur."),
         ),
     }
 }
@@ -217,9 +217,9 @@ pub fn status_lines(v: &View) -> (String, Option<String>) {
     }
     let Some(s) = &v.status else {
         if let Some(k) = &v.kayit {
-            return (tr("GTTS: bu bilgisayar henüz kaydedilmedi").to_owned(), k.hata.clone());
+            return (tr("SyncHUB: bu bilgisayar henüz kaydedilmedi").to_owned(), k.hata.clone());
         }
-        return (tr(if v.servis_yok { "GTTS: servis çalışmıyor" } else { "GTTS: bağlanılıyor…" }).to_owned(), None);
+        return (tr(if v.servis_yok { "SyncHUB: servis çalışmıyor" } else { "SyncHUB: bağlanılıyor…" }).to_owned(), None);
     };
     if s.hesap_kapali {
         let ayrinti = match (&s.giris, s.sorun.as_deref().map(str::trim).filter(|t| !t.is_empty())) {
@@ -227,30 +227,30 @@ pub fn status_lines(v: &View) -> (String, Option<String>) {
             (None, Some(sorun)) => sorun.to_owned(),
             (None, None) => tr("Bu bilgisayar başka bir hesapla kaydedildi. Bilgisayarın sahibiysen giriş yaparak bu hesapta da aç.").to_owned(),
         };
-        return (tr("GTTS: bu hesapta kapalı").to_owned(), Some(ayrinti));
+        return (tr("SyncHUB: bu hesapta kapalı").to_owned(), Some(ayrinti));
     }
     if s.giris.is_some() {
-        return (tr("GTTS: yeniden giriş gerekli").to_owned(), None);
+        return (tr("SyncHUB: yeniden giriş gerekli").to_owned(), None);
     }
     if let Some(sorun) = s.sorun.as_deref().map(str::trim).filter(|t| !t.is_empty()) {
-        return (tr("GTTS: kayıtlar gönderilemiyor").to_owned(), Some(sorun.to_owned()));
+        return (tr("SyncHUB: kayıtlar gönderilemiyor").to_owned(), Some(sorun.to_owned()));
     }
     if !s.sunucuya_bagli {
         let metin = match s.bekleyen {
-            0 => tr("GTTS: çevrimdışı").to_owned(),
-            n => tr("GTTS: çevrimdışı, {n} kayıt bekliyor").replace("{n}", &count_text(n)),
+            0 => tr("SyncHUB: çevrimdışı").to_owned(),
+            n => tr("SyncHUB: çevrimdışı, {n} kayıt bekliyor").replace("{n}", &count_text(n)),
         };
         return (metin, None);
     }
     if let Some(sn) = s.saat_farki_sn.filter(|sn| sn.unsigned_abs() >= 60) {
-        let metin = tr(if sn > 0 { "GTTS: bilgisayarın saati {sure} ileri; saati düzelt" } else { "GTTS: bilgisayarın saati {sure} geri; saati düzelt" });
+        let metin = tr(if sn > 0 { "SyncHUB: bilgisayarın saati {sure} ileri; saati düzelt" } else { "SyncHUB: bilgisayarın saati {sure} geri; saati düzelt" });
         return (metin.replace("{sure}", &duration_text(sn.unsigned_abs())), None);
     }
     if let Some(bas) = v.toplanti {
         let (saat, ek) = since(bas);
-        return (tr("GTTS: toplantıdasın ({saat}{ek} beri)").replace("{saat}", &saat).replace("{ek}", ek), None);
+        return (tr("SyncHUB: toplantıdasın ({saat}{ek} beri)").replace("{saat}", &saat).replace("{ek}", ek), None);
     }
-    (tr(if s.toplaniyor { "GTTS: kayıt yapılıyor" } else { "GTTS: şu an kayıt yapılmıyor" }).to_owned(), None)
+    (tr(if s.toplaniyor { "SyncHUB: kayıt yapılıyor" } else { "SyncHUB: şu an kayıt yapılmıyor" }).to_owned(), None)
 }
 
 /// Bekleyen kayıt sayısı: 99'a kadar tam, sonra "100+" (her olayda değişip ipucunu yenilemesin).
@@ -348,17 +348,17 @@ pub fn menu_entries(v: &View, baslik: &str, ayrinti: Option<&str>) -> Vec<MenuEn
     if let Some(a) = ayrinti {
         m.push(item("ayrinti", clip(a, 90), false));
     }
-    // GTTS bu hesapta kapalı: çalışanın hiçbir verisi ve penceresi yok; yalnızca açma ve çıkış.
+    // SyncHUB bu hesapta kapalı: çalışanın hiçbir verisi ve penceresi yok; yalnızca açma ve çıkış.
     if let Some(s) = v.status.as_ref().filter(|s| s.hesap_kapali && v.kapaniyor.is_none()) {
         let ac = match &s.giris {
             Some(g) => tr("Giriş sayfasını aç… (kod {kod})").replace("{kod}", &g.kod),
-            None => tr("Bu hesapta GTTS'i aç…").to_owned(),
+            None => tr("Bu hesapta SyncHUB'ı aç…").to_owned(),
         };
         m.extend([
             MenuEntry::Separator,
             item("hesap_ac", ac, true),
             MenuEntry::Separator,
-            item("hakkinda", tr("GTTS hakkında").to_owned(), true),
+            item("hakkinda", tr("SyncHUB hakkında").to_owned(), true),
             item("cikis", tr("Çıkış").to_owned(), true),
         ]);
         return m;
@@ -391,7 +391,7 @@ pub fn menu_entries(v: &View, baslik: &str, ayrinti: Option<&str>) -> Vec<MenuEn
         item("hesap", tr("Hesabım…").to_owned(), true),
         // Ajana ulaşılamasa da açılır: gönderemezse pencere bunu açıkça söyler.
         item("sorun", tr("Sorun bildir…").to_owned(), true),
-        item("hakkinda", tr("GTTS hakkında").to_owned(), true),
+        item("hakkinda", tr("SyncHUB hakkında").to_owned(), true),
     ]);
     // Mesai penceresinde "Çıkış" yoktur.
     if can_quit(v.status.as_ref()) {
@@ -461,7 +461,7 @@ pub fn can_quit(status: Option<&Status>) -> bool {
 #[cfg_attr(windows, allow(dead_code))] // Windows tek boyut (32) kullanır.
 pub const ICON_SIZES: [u32; 3] = [22, 32, 48];
 
-/// GTTS işareti, RGBA (`assets/simgeler.sh` üretir). Kayıt yapılmıyorsa gri (şartname: toplama
+/// SyncHUB işareti, RGBA (`assets/simgeler.sh` üretir). Kayıt yapılmıyorsa gri (şartname: toplama
 /// durumu her zaman görünür). Yalnızca `ICON_SIZES` boyutları vardır.
 pub fn logo_rgba(size: u32, active: bool) -> &'static [u8] {
     match (size, active) {
@@ -527,7 +527,7 @@ mod tests {
     fn kapali_hesapta_yalnizca_acma_ve_cikis() {
         let kapali = Status { hesap_kapali: true, toplaniyor: false, mesaide: false, ..status() };
         let r = render(&view(kapali.clone()));
-        assert_eq!(r.baslik, "GTTS: bu hesapta kapalı");
+        assert_eq!(r.baslik, "SyncHUB: bu hesapta kapalı");
         assert!(r.ayrinti.as_deref().is_some_and(|a| a.starts_with("Bu bilgisayar başka bir hesapla kaydedildi")));
         assert!(!r.renkli);
         let ids: Vec<_> = r.menu.iter().filter_map(|m| if let MenuEntry::Item { id, .. } = m { Some(*id) } else { None }).collect();
@@ -550,17 +550,17 @@ mod tests {
     fn tepsi_cevirisi() {
         assert_eq!(translate(false, "Sabah planı…"), "Sabah planı…");
         assert_eq!(translate(true, "Sabah planı…"), "Morning plan…");
-        assert_eq!(translate(true, "GTTS: servis çalışmıyor"), "GTTS: service is not running");
+        assert_eq!(translate(true, "SyncHUB: servis çalışmıyor"), "SyncHUB: service is not running");
         assert_eq!(translate(true, "sözlükte yok"), "sözlükte yok");
     }
 
     #[test]
     fn baglanti_yokken_durum() {
         let v = View::default();
-        assert_eq!(status_lines(&v).0, "GTTS: bağlanılıyor…");
-        assert_eq!(status_lines(&View { servis_yok: true, ..View::default() }).0, "GTTS: servis çalışmıyor");
+        assert_eq!(status_lines(&v).0, "SyncHUB: bağlanılıyor…");
+        assert_eq!(status_lines(&View { servis_yok: true, ..View::default() }).0, "SyncHUB: servis çalışmıyor");
         let kayitsiz = View { kayit: Some(Registration { kod: None, hata: Some("Kayıt tamamlanamadı: x".into()) }), ..View::default() };
-        assert_eq!(status_lines(&kayitsiz), ("GTTS: bu bilgisayar henüz kaydedilmedi".into(), Some("Kayıt tamamlanamadı: x".into())));
+        assert_eq!(status_lines(&kayitsiz), ("SyncHUB: bu bilgisayar henüz kaydedilmedi".into(), Some("Kayıt tamamlanamadı: x".into())));
         // Kayıtsızken kod yoksa "kaydet" satırı yok; hata satırı var.
         let menu = render(&kayitsiz).menu;
         assert!(!menu.iter().any(|e| matches!(e, MenuEntry::Item { id: "kayit", .. })));
@@ -582,34 +582,34 @@ mod tests {
         };
         let menu = render(&view(s.clone())).menu;
         assert!(menu.contains(&MenuEntry::Item { id: "giris", label: "Yeniden giriş yap… (kod AB-CD)".into(), enabled: true }));
-        assert_eq!(status_lines(&view(s.clone())).0, "GTTS: yeniden giriş gerekli");
+        assert_eq!(status_lines(&view(s.clone())).0, "SyncHUB: yeniden giriş gerekli");
         s.giris = None;
-        assert_eq!(status_lines(&view(s.clone())), ("GTTS: kayıtlar gönderilemiyor".into(), Some("Token başka bir çalışana ait".into())));
+        assert_eq!(status_lines(&view(s.clone())), ("SyncHUB: kayıtlar gönderilemiyor".into(), Some("Token başka bir çalışana ait".into())));
         s.sorun = None;
-        assert_eq!(status_lines(&view(s.clone())).0, "GTTS: çevrimdışı, 12 kayıt bekliyor");
+        assert_eq!(status_lines(&view(s.clone())).0, "SyncHUB: çevrimdışı, 12 kayıt bekliyor");
         s.bekleyen = 250;
-        assert_eq!(status_lines(&view(s.clone())).0, "GTTS: çevrimdışı, 100+ kayıt bekliyor");
+        assert_eq!(status_lines(&view(s.clone())).0, "SyncHUB: çevrimdışı, 100+ kayıt bekliyor");
         s.bekleyen = 0;
-        assert_eq!(status_lines(&view(s.clone())).0, "GTTS: çevrimdışı");
+        assert_eq!(status_lines(&view(s.clone())).0, "SyncHUB: çevrimdışı");
         s.sunucuya_bagli = true;
-        assert_eq!(status_lines(&view(s.clone())).0, "GTTS: bilgisayarın saati 7 dk ileri; saati düzelt");
+        assert_eq!(status_lines(&view(s.clone())).0, "SyncHUB: bilgisayarın saati 7 dk ileri; saati düzelt");
         s.saat_farki_sn = Some(-3 * 3600 - 5 * 60);
-        assert_eq!(status_lines(&view(s.clone())).0, "GTTS: bilgisayarın saati 3 sa 5 dk geri; saati düzelt");
+        assert_eq!(status_lines(&view(s.clone())).0, "SyncHUB: bilgisayarın saati 3 sa 5 dk geri; saati düzelt");
         s.saat_farki_sn = None;
-        assert_eq!(status_lines(&view(s.clone())).0, "GTTS: kayıt yapılıyor");
+        assert_eq!(status_lines(&view(s.clone())).0, "SyncHUB: kayıt yapılıyor");
         s.toplaniyor = false;
-        assert_eq!(status_lines(&view(s.clone())).0, "GTTS: şu an kayıt yapılmıyor");
+        assert_eq!(status_lines(&view(s.clone())).0, "SyncHUB: şu an kayıt yapılmıyor");
         // Şirket bilgisayarında da mesai dışında "Güne başla" vardır.
         assert!(render(&view(s.clone())).menu.contains(&MenuEntry::Item { id: "basla", label: "Güne başla".into(), enabled: true }));
         let kapaniyor = View { kapaniyor: Some(CloseReason::DevreDisi), ..view(s) };
-        assert_eq!(status_lines(&kapaniyor).0, "GTTS bu bilgisayarda durduruldu");
+        assert_eq!(status_lines(&kapaniyor).0, "SyncHUB bu bilgisayarda durduruldu");
     }
 
     #[test]
     fn toplanti_ipucu_ve_menu() {
         let bas = Local::now().with_hour(10).and_then(|t| t.with_minute(5)).unwrap().with_timezone(&Utc);
         let v = View { toplanti: Some(bas), ..view(status()) };
-        assert_eq!(status_lines(&v).0, "GTTS: toplantıdasın (10:05'ten beri)");
+        assert_eq!(status_lines(&v).0, "SyncHUB: toplantıdasın (10:05'ten beri)");
         let r = render(&v);
         assert!(r.menu.contains(&MenuEntry::Item { id: "toplanti", label: "Toplantıdan çıktım".into(), enabled: true }));
         assert!(render(&view(status())).menu.contains(&MenuEntry::Item { id: "toplanti", label: "Toplantıya giriyorum…".into(), enabled: true }));

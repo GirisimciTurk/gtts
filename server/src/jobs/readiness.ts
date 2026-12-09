@@ -151,7 +151,7 @@ function cihazsizMaddesi(rows: { kod: string; kisi: number }[]): ReadinessItem {
     ? {
         kod: "CIHAZSIZ_CALISAN",
         durum: "UYARI",
-        mesaj: `${toplam} çalışanın kayıtlı bilgisayarı yok: çalışma süresi ölçülmez ve ofis sessizliği alarmında beklenmez. Bilgisayarlarına GTTS kurulup kaydedilmeli.`,
+        mesaj: `${toplam} çalışanın kayıtlı bilgisayarı yok: çalışma süresi ölçülmez ve ofis sessizliği alarmında beklenmez. Bilgisayarlarına SyncHUB kurulup kaydedilmeli.`,
         hedefler: rows.map((r) => ({ ad: r.kod, sayi: r.kisi })),
       }
     : { kod: "CIHAZSIZ_CALISAN", durum: "TAMAM", mesaj: "Bütün çalışanların kayıtlı bilgisayarı var.", hedefler: [] };

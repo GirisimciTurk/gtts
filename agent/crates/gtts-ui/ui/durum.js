@@ -1,4 +1,4 @@
-// GTTS uygulama penceresi: Bugün · Geçmiş · Toplantılar · İzinler · Ayarlar. Tepsi simgesine tıklayınca açılır.
+// SyncHUB uygulama penceresi: Bugün · Geçmiş · Toplantılar · İzinler · Ayarlar. Tepsi simgesine tıklayınca açılır.
 // Metinler Türkçe yazılır ve t() ile seçili dile çevrilir (ceviri.js).
 import {
   api, pencereVerisi, saatMetni, sure, tarihMetni, gunMetni, sonuc, el, ham, yerelAn, bugunYerel, kapat, escIslemi, isDuzenle,
@@ -76,13 +76,13 @@ function kayitDurumu(s) {
   };
   // Bilgisayar henüz kaydedilmedi: servis kayıt bitene kadar pencereye bağlanmaz; bu bir arıza değil.
   if (!s && veri.kayit_bekliyor) {
-    return yaz(t("Giriş bekleniyor"), "cevrimdisi", t("Bu bilgisayar henüz kaydedilmedi. Tarayıcıda açılan GTTS sayfasından şirket e-postan ve şifrenle giriş yap; sayfa açılmadıysa saatin yanındaki GTTS simgesine sağ tıklayıp \"Bu bilgisayarı kaydet\"i seç."));
+    return yaz(t("Giriş bekleniyor"), "cevrimdisi", t("Bu bilgisayar henüz kaydedilmedi. Tarayıcıda açılan SyncHUB sayfasından şirket e-postan ve şifrenle giriş yap; sayfa açılmadıysa saatin yanındaki SyncHUB simgesine sağ tıklayıp \"Bu bilgisayarı kaydet\"i seç."));
   }
-  if (!s) return yaz(t("GTTS servisi çalışmıyor"), null, t("GTTS servisine ulaşılamadı; bilgisayarı yeniden başlatmayı dene, sürerse sistem yöneticisine haber ver."));
-  if (s.hesap_kapali) return yaz(t("Bu hesapta GTTS kapalı"), "cevrimdisi", t("Saatin yanındaki GTTS simgesine sağ tıklayıp \"Bu hesapta GTTS'i aç\"ı seç."));
+  if (!s) return yaz(t("SyncHUB servisi çalışmıyor"), null, t("SyncHUB servisine ulaşılamadı; bilgisayarı yeniden başlatmayı dene, sürerse sistem yöneticisine haber ver."));
+  if (s.hesap_kapali) return yaz(t("Bu hesapta SyncHUB kapalı"), "cevrimdisi", t("Saatin yanındaki SyncHUB simgesine sağ tıklayıp \"Bu hesapta SyncHUB'ı aç\"ı seç."));
   const bekleyen = Number(s.bekleyen) || 0;
   const birikiyor = bekleyen ? t("{n} kayıt bilgisayarında bekliyor.", { n: bekleyen }) : t("Kayıtların bilgisayarında bekliyor.");
-  if (s.giris) return yaz(t("Yeniden giriş gerekiyor"), "cevrimdisi", `${t("GTTS oturumun sona erdi; saatin yanındaki GTTS simgesinden yeniden giriş yap.")} ${birikiyor}`);
+  if (s.giris) return yaz(t("Yeniden giriş gerekiyor"), "cevrimdisi", `${t("SyncHUB oturumun sona erdi; saatin yanındaki SyncHUB simgesinden yeniden giriş yap.")} ${birikiyor}`);
   if (s.sorun) return yaz(t(sorunBasligi(s)), "cevrimdisi", `${t(s.sorun)} ${birikiyor}`);
   // Giriş ve sorun önce: kayıt o yüzden durmuş olabilir. Mesai dışında kayıt yapılmaması olağandır.
   if (!s.toplaniyor) {
@@ -109,15 +109,15 @@ function kontroller(s, kayitBekliyor, surum) {
   const ekle = (ad, durum, metin, oneri = "", ac = null) => k.push({ ad, durum, metin, oneri, ac });
   if (!s) {
     if (kayitBekliyor) {
-      ekle("GTTS servisi", "uyari", "Bu bilgisayar henüz kaydedilmedi",
-        "Tarayıcıda açılan GTTS sayfasından şirket e-postan ve şifrenle giriş yap; sayfa açılmadıysa saatin yanındaki GTTS simgesine sağ tıklayıp \"Bu bilgisayarı kaydet\"i seç.");
+      ekle("SyncHUB servisi", "uyari", "Bu bilgisayar henüz kaydedilmedi",
+        "Tarayıcıda açılan SyncHUB sayfasından şirket e-postan ve şifrenle giriş yap; sayfa açılmadıysa saatin yanındaki SyncHUB simgesine sağ tıklayıp \"Bu bilgisayarı kaydet\"i seç.");
     } else {
-      ekle("GTTS servisi", "hata", "GTTS servisine ulaşılamadı", "Bilgisayarı yeniden başlat; sürerse sistem yöneticisine haber ver.");
+      ekle("SyncHUB servisi", "hata", "SyncHUB servisine ulaşılamadı", "Bilgisayarı yeniden başlat; sürerse sistem yöneticisine haber ver.");
     }
   } else {
-    ekle("GTTS servisi", "iyi", "Çalışıyor");
+    ekle("SyncHUB servisi", "iyi", "Çalışıyor");
     if (s.hesap_kapali) {
-      ekle("Giriş", "uyari", "Bu işletim sistemi hesabında GTTS kapalı", "Bu hesapta da çalışıyorsan GTTS'i aç.", { ac: "hesap-ac", etiket: "Bu hesapta GTTS'i aç" });
+      ekle("Giriş", "uyari", "Bu işletim sistemi hesabında SyncHUB kapalı", "Bu hesapta da çalışıyorsan SyncHUB'ı aç.", { ac: "hesap-ac", etiket: "Bu hesapta SyncHUB'ı aç" });
     } else if (s.giris) {
       ekle("Giriş", "hata", "Oturum sona erdi", "Kayıtların bilgisayarında birikiyor; yeniden giriş yapınca gönderilir.", { ac: "giris", etiket: "Yeniden giriş yap" });
     } else {
@@ -141,11 +141,11 @@ function kontroller(s, kayitBekliyor, surum) {
     }
   }
   if (s?.guncelleme) {
-    ekle("GTTS sürümü", "uyari", t("Yeni sürüm hazır: {v}", { v: s.guncelleme }),
-      "Bilgisayarın başında değilken kendiliğinden kurulur. Şimdi kurarsan GTTS pencereleri birkaç dakikalığına kapanır.",
+    ekle("SyncHUB sürümü", "uyari", t("Yeni sürüm hazır: {v}", { v: s.guncelleme }),
+      "Bilgisayarın başında değilken kendiliğinden kurulur. Şimdi kurarsan SyncHUB pencereleri birkaç dakikalığına kapanır.",
       { ac: "guncelle", etiket: "Şimdi güncelle" });
   } else if (surum) {
-    ekle("GTTS sürümü", "bilgi", surum);
+    ekle("SyncHUB sürümü", "bilgi", surum);
   }
   return k;
 }

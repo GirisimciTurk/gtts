@@ -17,7 +17,7 @@ if command -v apt-get >/dev/null; then
     export DEBIAN_FRONTEND=noninteractive
     keyring=/usr/share/keyrings/gtts-archive-keyring.gpg
     install -m644 "$depo/gtts-archive-keyring.gpg" "$keyring"
-    # Yalnızca GTTS deposunu güncelle (dağıtımın depolarına gitmeden).
+    # Yalnızca SyncHUB deposunu güncelle (dağıtımın depolarına gitmeden).
     aptopts() { echo -o "Dir::Etc::sourcelist=$1" -o Dir::Etc::sourceparts=- -o APT::Get::List-Cleanup=0; }
     # shellcheck disable=SC2046
     only() { apt-get $(aptopts "$1") "${@:2}"; }

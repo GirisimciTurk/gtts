@@ -24,7 +24,7 @@
 </style>
 </head>
 <body>
-  <div class="acilis" id="acilis" role="status"><img src="isaret.svg" alt="GTTS"><div class="acilis-cubuk"><span></span></div><p>Sunucuya bağlanılıyor…</p></div>
+  <div class="acilis" id="acilis" role="status"><img src="isaret.svg" alt="SyncHUB"><div class="acilis-cubuk"><span></span></div><p>Sunucuya bağlanılıyor…</p></div>
   <h1>Hesabım</h1>
   <p class="alt">Bu bilgisayar kimin adına kayıt yapıyor, hangi ağdasın. Destek isterken "Bilgileri kopyala" ile hepsini iletebilirsin.</p>
 
@@ -117,8 +117,8 @@
     const bu = h?.cihazlar.find((c) => c.id === h.bu_cihaz);
     // Yeni ajan oturum bitişini (giris), sunucunun reddini (sorun), bekleyen kayıt sayısını ve saat sapmasını
     // da verir; eski ajanda bu alanlar yoktur.
-    const kayit = !durum ? t(kayitBekliyor ? "Giriş bekleniyor (bilgisayar henüz kaydedilmedi)" : "GTTS servisi çalışmıyor")
-      : durum.hesap_kapali ? t("Bu hesapta GTTS kapalı")
+    const kayit = !durum ? t(kayitBekliyor ? "Giriş bekleniyor (bilgisayar henüz kaydedilmedi)" : "SyncHUB servisi çalışmıyor")
+      : durum.hesap_kapali ? t("Bu hesapta SyncHUB kapalı")
       : !durum.toplaniyor ? t("Kayıt yapılmıyor")
       : durum.giris ? t("Yeniden giriş gerekiyor")
       : durum.sorun ? `${t("Sunucu kayıtları kabul etmiyor")} (${t(durum.sorun)})`
@@ -134,7 +134,7 @@
         ? t(durum.saat_farki_sn > 0 ? "Sunucudan {n} dk ileride; saat ayarını kontrol et." : "Sunucudan {n} dk geride; saat ayarını kontrol et.",
           { n: Math.max(1, Math.round(Math.abs(durum.saat_farki_sn) / 60)) })
         : null],
-      ["GTTS sürümü", yerel.surum, true],
+      ["SyncHUB sürümü", yerel.surum, true],
       ["Cihaz kimliği", durum?.device_id ?? h?.bu_cihaz, true],
     ]);
 

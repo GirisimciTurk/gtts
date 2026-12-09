@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Logo dosyalarından ajanın simgelerini üretir (ImageMagick 7 + librsvg). Logo değişince çalıştırın:
 #   assets/simgeler.sh
-# Kaynaklar: assets/logo.jpeg (tam logo), assets/isaret.svg (işaret, saydam),
+# Kaynaklar: assets/logo.svg (tam logo; logo.jpeg ondan üretilir), assets/isaret.svg (işaret, saydam),
 # assets/simge.svg (koyu zeminli uygulama simgesi), assets/isaret-tepsi*.svg (tepsi için kalın çizgili işaret).
 # Çıktılar: ajan pencereleri ve tepsisi, Linux paketi, deneme paneli (tools/deneme-panel/src/assets).
 set -euo pipefail
@@ -10,6 +10,9 @@ ui=agent/crates/gtts-ui
 tray=agent/crates/gtts-tray/icons
 mkdir -p "$tray"
 svg() { magick -background none -density "$3" "$1" -resize "$2x$2" "PNG32:$4"; }
+
+# Tam logo (işaret ve SyncHUB yazısı): aşağıdaki küçük kopyaların kaynağı.
+magick -density 96 assets/logo.svg -resize 1024x1024 -strip -quality 92 assets/logo.jpeg
 
 # Pencere ve uygulama simgeleri (Tauri).
 svg assets/simge.svg 32 300 "$ui/icons/32x32.png"

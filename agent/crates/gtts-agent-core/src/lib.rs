@@ -1,4 +1,4 @@
-//! GTTS ajanının platformdan bağımsız çekirdeği: olay modeli, Zaman Servisi
+//! SyncHUB ajanının platformdan bağımsız çekirdeği: olay modeli, Zaman Servisi
 //! sözleşmesi (`packages/api` ile aynı alanlar) ve çevrimdışı olay kuyruğu.
 //!
 //! Ajan kural içermez; yalnızca olay türünü ve zamanını toplar ve gönderir.

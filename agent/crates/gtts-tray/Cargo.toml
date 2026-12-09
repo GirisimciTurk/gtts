@@ -1,6 +1,6 @@
 [package]
 name = "gtts-tray"
-description = "GTTS ajanı — kullanıcı süreci: tepsi simgesi, boşta algılama, ajan servisi bağlantısı"
+description = "SyncHUB ajanı — kullanıcı süreci: tepsi simgesi, boşta algılama, ajan servisi bağlantısı"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

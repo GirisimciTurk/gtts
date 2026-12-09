@@ -11,7 +11,7 @@ param(
     [string] $Password = $env:GTTS_SIGN_PASSWORD,
     [string] $Thumbprint,
     [string] $TimestampUrl,
-    [string] $Description = "GTTS Ajanı"
+    [string] $Description = "SyncHUB Ajanı"
 )
 $ErrorActionPreference = "Stop"
 

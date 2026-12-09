@@ -167,7 +167,7 @@ impl StateDir {
         write_atomic(&self.path("tokens.json"), &serde_json::to_vec(tokens)?, true)
     }
 
-    /// Uzaktan silme: bu bilgisayardaki GTTS kimliğini siler. Önce `device.json` (kayıt işareti) gider;
+    /// Uzaktan silme: bu bilgisayardaki SyncHUB kimliğini siler. Önce `device.json` (kayıt işareti) gider;
     /// silme yarıda kalsa bile ajan kayıtsız sayılır ve yeniden başlamaz. Sonra sertifika, token'lar,
     /// ayarlar, anahtarlar (düz dosya ya da DPAPI) ve gönderilmemiş olay kuyruğu. Linux'ta systemd kimlik
     /// bilgisi deposundaki şifreli anahtarlar (/etc/credstore.encrypted) sertleştirilmiş servisten
@@ -274,7 +274,7 @@ mod tests {
         assert_eq!(state.load_tokens().unwrap(), None);
         assert!(state.identity_pem().is_err());
         assert!(!dir.path().join("gtts/queue.db").exists());
-        assert!(dir.path().join("gtts/baska.txt").exists(), "yalnızca GTTS kimlik dosyaları silinir");
+        assert!(dir.path().join("gtts/baska.txt").exists(), "yalnızca SyncHUB kimlik dosyaları silinir");
     }
 
     #[test]

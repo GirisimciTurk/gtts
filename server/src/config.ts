@@ -72,7 +72,7 @@ const Env = z.object({
   SMTP_TLS: z.enum(["starttls", "tls", "yok"]).default("starttls"),
   SMTP_USER: z.string().min(1).optional(),
   SMTP_PASSWORD_FILE: z.string().min(1).optional(),
-  /** Gönderen, ör. "GTTS <gtts@sirket.com>". */
+  /** Gönderen, ör. "SyncHUB <gtts@sirket.com>". */
   SMTP_FROM: z.string().min(1).optional(),
   /** Ek deposuna ayrılan alan (GB); kullanım %80'i geçince sistem yöneticisine alarm gider. */
   ATTACHMENT_QUOTA_GB: z.coerce.number().positive().default(200),

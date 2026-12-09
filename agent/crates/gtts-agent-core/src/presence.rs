@@ -1,4 +1,4 @@
-//! Oturum izleyici: işletim sisteminin oturum ve güç bildirimlerini GTTS olaylarına çevirir ve
+//! Oturum izleyici: işletim sisteminin oturum ve güç bildirimlerini SyncHUB olaylarına çevirir ve
 //! kullanıcının bilgisayar başında olup olamayacağını (HEARTBEAT gönderilip gönderilmeyeceğini) tutar.
 //!
 //! Platform katmanı (Linux'ta logind, Windows'ta WTS) yalnızca bildirimleri `Signal` olarak verir;

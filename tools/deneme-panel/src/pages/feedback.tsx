@@ -79,7 +79,7 @@ export function FeedbackDrawer({ open, onClose, sayfa }: { open: boolean; onClos
 
 /** Tanılama alanlarının okunur adları; bilinmeyenler alan adıyla gösterilir. */
 const ALAN: Record<string, string> = {
-  surum: "GTTS sürümü",
+  surum: "SyncHUB sürümü",
   isletim_sistemi: "İşletim sistemi",
   mimari: "Mimari",
   cihaz: "Cihaz kimliği",

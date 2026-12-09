@@ -156,14 +156,14 @@ fn subkeys(hkey: HKEY) -> impl Iterator<Item = Vec<u16>> {
 
 /// Explorer her bildirim alanı simgesi için `HKCU\Control Panel\NotifyIconSettings` altında bir anahtar
 /// açar; `IsPromoted = 1` simgeyi görev çubuğunda gösterir, yoksa simge gizli alanda ("^") kalır ve kişi
-/// GTTS'in çalıştığını görmez. Değer hiç yoksa (kişi seçim yapmamış) 1 yazılır; kişi simgeyi sonradan
+/// SyncHUB'ın çalıştığını görmez. Değer hiç yoksa (kişi seçim yapmamış) 1 yazılır; kişi simgeyi sonradan
 /// gizlerse Windows 0 yazar ve ona dokunulmaz.
 ///
-/// Hangi anahtar GTTS'in: Explorer yeni simgenin anahtarını hemen açar ama içine yalnızca simgenin
+/// Hangi anahtar SyncHUB'ın: Explorer yeni simgenin anahtarını hemen açar ama içine yalnızca simgenin
 /// görüntüsünü yazar; yolu (`ExecutablePath`) ve ipucunu dakikalar, hatta oturum sonra yazar (Windows 11'de
 /// görüldü). Bu yüzden iki yol: `once` (simge eklenmeden önceki anahtar adları) verilirse sonradan beliren,
-/// yolu henüz yazılmamış ya da GTTS tepsisi olan anahtar bizimdir (simge eklendikten hemen sonra bakılır);
-/// her zaman da yolu `gtts-tray.exe` ve ipucu "GTTS" ile başlayan anahtar (önceki oturumlardan).
+/// yolu henüz yazılmamış ya da SyncHUB tepsisi olan anahtar bizimdir (simge eklendikten hemen sonra bakılır);
+/// her zaman da yolu `gtts-tray.exe` ve ipucu "SyncHUB" ile başlayan anahtar (önceki oturumlardan).
 /// Simge bulunduysa `Some(true)`, henüz yoksa `Some(false)`; anahtarın kendisi yoksa (Windows 10: simgeler
 /// zaten görünür) `None`.
 fn promote_icon(once: Option<&HashSet<Vec<u16>>>) -> Option<bool> {
@@ -179,7 +179,7 @@ fn promote_icon(once: Option<&HashSet<Vec<u16>>>) -> Option<bool> {
         let yol = read_sz(hkey, &alt, "ExecutablePath");
         let tepsi = yol.as_deref().is_some_and(|y| y.to_lowercase().ends_with("\\gtts-tray.exe"));
         let yeni = once.is_some_and(|o| !o.contains(&alt)) && (yol.is_none() || tepsi);
-        let bizim = yeni || (tepsi && read_sz(hkey, &alt, "InitialTooltip").is_some_and(|t| t.starts_with("GTTS")));
+        let bizim = yeni || (tepsi && read_sz(hkey, &alt, "InitialTooltip").is_some_and(|t| t.starts_with("SyncHUB")));
         if !bizim {
             continue;
         }
@@ -526,8 +526,8 @@ impl State {
                 open_registration();
                 if yeni_hata.is_none() {
                     balloon.show(
-                        tr("GTTS: bu bilgisayarı kaydet"),
-                        tr("Açılan sayfada şirket e-postan ve şifrenle giriş yap. Sayfa açılmadıysa saatin yanındaki GTTS simgesine sağ tıklayıp \"Bu bilgisayarı kaydet\"i seç."),
+                        tr("SyncHUB: bu bilgisayarı kaydet"),
+                        tr("Açılan sayfada şirket e-postan ve şifrenle giriş yap. Sayfa açılmadıysa saatin yanındaki SyncHUB simgesine sağ tıklayıp \"Bu bilgisayarı kaydet\"i seç."),
                         tikla(),
                     );
                 }
@@ -543,7 +543,7 @@ impl State {
         if baglandi {
             self.kayit = None;
             if std::mem::take(&mut self.kayit_beklendi) {
-                balloon.show(tr("Bu bilgisayar kaydedildi"), tr("GTTS saatin yanındaki simgede çalışıyor."), None);
+                balloon.show(tr("Bu bilgisayar kaydedildi"), tr("SyncHUB saatin yanındaki simgede çalışıyor."), None);
             }
         }
     }

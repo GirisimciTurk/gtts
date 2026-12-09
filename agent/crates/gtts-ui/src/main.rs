@@ -1,4 +1,4 @@
-//! GTTS ajanı — pencere süreci. Tepsi uygulaması bir pencere gerektiğinde bu süreci başlatır
+//! SyncHUB ajanı — pencere süreci. Tepsi uygulaması bir pencere gerektiğinde bu süreci başlatır
 //! (`gtts-ui <pencere> [json-veri]`); pencere kapanınca süreç biter. Böylece web motoru
 //! (WebKitGTK/WebView2) yalnızca pencere açıkken bellekte durur; bekleme halinde iki süreç toplamı
 //! 60 MB sınırının altında kalır (şartname v2 → Aşamalar → 1. aşama kabul kriterleri).
@@ -24,18 +24,18 @@ use tokio::sync::OnceCell;
 /// Açılabilecek pencereler: (ad, başlık, genişlik, yükseklik). Boyut istenen ilk boyuttur; ekranın
 /// çalışma alanına sığmazsa küçültülür (1366×768 dizüstünde %125–150 ölçekte bile tamamı görünsün).
 const WINDOWS: &[(&str, &str, f64, f64)] = &[
-    ("durum", "GTTS", 720.0, 720.0),
-    ("hakkinda", "GTTS hakkında", 520.0, 230.0),
-    ("hosgeldin", "GTTS'e hoş geldin", 600.0, 560.0),
-    ("hesap", "GTTS — Hesabım", 560.0, 660.0),
-    ("sorun", "GTTS — Sorun bildir", 480.0, 470.0),
-    ("mola", "GTTS — Bilgisayardan uzaktaydın", 420.0, 430.0),
-    ("plan", "GTTS — Sabah planı", 500.0, 640.0),
-    ("rapor", "GTTS — Akşam raporu", 580.0, 700.0),
-    ("saha", "GTTS — Saha bildirimi", 480.0, 620.0),
-    ("izin", "GTTS — İzin talebi", 500.0, 640.0),
-    ("toplanti", "GTTS — Toplantıya giriyorum", 440.0, 560.0),
-    ("oneri", "GTTS — Toplantı önerileri", 460.0, 440.0),
+    ("durum", "SyncHUB", 720.0, 720.0),
+    ("hakkinda", "SyncHUB hakkında", 520.0, 230.0),
+    ("hosgeldin", "SyncHUB'a hoş geldin", 600.0, 560.0),
+    ("hesap", "SyncHUB — Hesabım", 560.0, 660.0),
+    ("sorun", "SyncHUB — Sorun bildir", 480.0, 470.0),
+    ("mola", "SyncHUB — Bilgisayardan uzaktaydın", 420.0, 430.0),
+    ("plan", "SyncHUB — Sabah planı", 500.0, 640.0),
+    ("rapor", "SyncHUB — Akşam raporu", 580.0, 700.0),
+    ("saha", "SyncHUB — Saha bildirimi", 480.0, 620.0),
+    ("izin", "SyncHUB — İzin talebi", 500.0, 640.0),
+    ("toplanti", "SyncHUB — Toplantıya giriyorum", 440.0, 560.0),
+    ("oneri", "SyncHUB — Toplantı önerileri", 460.0, 440.0),
 ];
 
 /// "Ertele" ile kapanışın çıkış kodu; tepsi sabah planını 30 dk sonra yeniden açar.
@@ -119,7 +119,7 @@ struct Arayuz {
 #[derive(serde::Serialize)]
 struct YerelBilgiler {
     bilgisayar_adi: String,
-    /// GTTS'in bu bilgisayardaki sürümü (ajan, tepsi ve pencereler aynı paketten).
+    /// SyncHUB'ın bu bilgisayardaki sürümü (ajan, tepsi ve pencereler aynı paketten).
     surum: &'static str,
     arayuzler: Vec<Arayuz>,
 }

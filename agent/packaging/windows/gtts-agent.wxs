@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  GTTS ajanı — Windows Installer paketi (WiX 5). Derleme: build-msi.ps1. Deneme: test-msi.ps1.
+  SyncHUB ajanı — Windows Installer paketi (WiX 5). Derleme: build-msi.ps1. Deneme: test-msi.ps1.
 
   Kurulum (yönetici; grup ilkesi / Intune ile sessiz):
     msiexec /i gtts-agent.msi /qn SERVER_URL=https://gtts.example.com/api/v1 CRM_ISSUER=https://crm.example.com [SAHIPLIK=KISISEL]
@@ -11,17 +11,17 @@
   Kaldırınca C:\ProgramData\GTTS (cihaz kimliği, anahtarlar, gönderilmemiş olaylar) kalır.
 -->
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs" xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util">
-  <Package Name="GTTS Ajanı" Manufacturer="GirişimciTürk" Version="$(Version)" UpgradeCode="B5EC10B9-8E43-47BD-A433-C8C21FFA34D9"
+  <Package Name="SyncHUB Ajanı" Manufacturer="GirişimciTürk" Version="$(Version)" UpgradeCode="B5EC10B9-8E43-47BD-A433-C8C21FFA34D9"
            Language="1055" Codepage="1254" Scope="perMachine">
-    <SummaryInformation Description="GTTS çalışma süresi ajanı" Manufacturer="GirişimciTürk" />
+    <SummaryInformation Description="SyncHUB çalışma süresi ajanı" Manufacturer="GirişimciTürk" />
     <!-- Pilotta aynı sürüm numarasıyla birden çok derleme çıkar: aynı sürüm de yükseltme sayılır. -->
-    <MajorUpgrade AllowSameVersionUpgrades="yes" DowngradeErrorMessage="Bu bilgisayarda daha yeni bir GTTS ajanı kurulu." />
+    <MajorUpgrade AllowSameVersionUpgrades="yes" DowngradeErrorMessage="Bu bilgisayarda daha yeni bir SyncHUB ajanı kurulu." />
     <MediaTemplate EmbedCab="yes" />
     <!-- Kurulum yalnızca yönetici yetkisiyle: servis kurar, HKLM'ye ve ProgramData'ya yazar. Çift tıklayınca
          Windows yönetici onayı (UAC) ister; yetkisiz sessiz kurulum (yönetici olmayan msiexec /qn) yarıda
          kalmadan bu iletiyle durur. Ajanın kendi güncellemesi servis (LocalSystem) olarak çalışır. -->
     <Launch Condition="Privileged"
-            Message="GTTS kurulumu yönetici yetkisi ister. Kurulum dosyasına sağ tıklayıp &quot;Yönetici olarak çalıştır&quot;ı seçin ya da yönetici PowerShell'de kurun." />
+            Message="SyncHUB kurulumu yönetici yetkisi ister. Kurulum dosyasına sağ tıklayıp &quot;Yönetici olarak çalıştır&quot;ı seçin ya da yönetici PowerShell'de kurun." />
     <!-- Kullanıcı oturumlarındaki tepsi ve pencereler kapatılır. Restart Manager yalnızca servis
          oturumundakileri kapatır; kalırlarsa kaldırmada silinmiş ikiliden, yükseltmede eski sürümle
          çalışmayı sürdürürler (Windows 11'de görüldü). Yeni servis açılınca tepsiyi açık oturumlarda
@@ -32,7 +32,7 @@
     <util:CloseApplication Id="PencereleriKapat" Target="gtts-ui.exe" Condition="NOT Installed OR REMOVE=&quot;ALL&quot;" CloseMessage="yes" ElevatedCloseMessage="yes"
                            TerminateProcess="1" RebootPrompt="no" />
     <Property Id="ARPNOMODIFY" Value="1" />
-    <!-- "Programlar ve Özellikler"deki simge: GTTS logosu (assets/simgeler.sh üretir). -->
+    <!-- "Programlar ve Özellikler"deki simge: SyncHUB logosu (assets/simgeler.sh üretir). -->
     <Icon Id="gtts.ico" SourceFile="$(sys.SOURCEFILEDIR)..\..\crates\gtts-ui\icons\icon.ico" />
     <Property Id="ARPPRODUCTICON" Value="gtts.ico" />
 
@@ -82,12 +82,12 @@
       <Directory Id="STATEFOLDER" Name="GTTS" />
     </StandardDirectory>
 
-    <Feature Id="Ajan" Title="GTTS ajanı" Level="1" AllowAbsent="no">
+    <Feature Id="Ajan" Title="SyncHUB ajanı" Level="1" AllowAbsent="no">
       <!-- Sistem servisi (LocalSystem): oturum, kilit ve güç olayları. Çökerse ya da hata koduyla durursa
            (FailureActionsWhen) yeniden başlar; ajan açılamazsa kendisi de artan aralıklarla yeniden dener. -->
       <Component Id="AgentExe" Directory="INSTALLFOLDER">
         <File Id="AgentExe" Source="$(BinDir)\gtts-agent.exe" KeyPath="yes" />
-        <ServiceInstall Id="AgentService" Name="GttsAgent" DisplayName="GTTS çalışma süresi ajanı"
+        <ServiceInstall Id="AgentService" Name="GttsAgent" DisplayName="SyncHUB çalışma süresi ajanı"
                         Description="Oturum, kilit ve uyku olaylarını kaydeder; içerik toplamaz."
                         Type="ownProcess" Start="auto" ErrorControl="normal" Account="LocalSystem" Arguments="service" Vital="yes">
           <ServiceConfig DelayedAutoStart="yes" FailureActionsWhen="failedToStopOrReturnedError" OnInstall="yes" OnReinstall="yes" />

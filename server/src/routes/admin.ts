@@ -276,7 +276,7 @@ export const adminRoutes = (db: Db, auth: UserAuthOptions | null, health: AdminH
           summary: "Cihazı uzaktan siler (geri alınamaz)",
           description:
             "Sertifikası kalıcı olarak geçersiz olur. Ajan bir sonraki bağlantısında masaüstü uygulamalarını kapatır, " +
-            "bilgisayardaki GTTS kimliğini (anahtar, sertifika, oturum, gönderilmemiş olaylar) siler ve durur. " +
+            "bilgisayardaki SyncHUB kimliğini (anahtar, sertifika, oturum, gönderilmemiş olaylar) siler ve durur. " +
             "Sunucudaki geçmiş kayıtlar silinmez. Bilgisayar yeniden kaydedilirse yeni bir cihaz olur.",
           security,
           params: AdminDeviceParams,

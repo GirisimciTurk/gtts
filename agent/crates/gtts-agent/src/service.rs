@@ -111,8 +111,8 @@ fn run_service() -> anyhow::Result<()> {
         let state = crate::identity::StateDir::new(&config.state_dir);
         if !registered(&state) && crate::config::registry::read_hklm_string(SILINDI_ANAHTARI, "Zaman").is_some() {
             tracing::warn!(
-                "bu bilgisayarın GTTS kaydı yönetici tarafından silindi; yeniden kayıt için yönetici olarak \
-                 `gtts-agent register --sahiplik SIRKET` çalıştırın ya da GTTS'yi kaldırıp yeniden kurun"
+                "bu bilgisayarın SyncHUB kaydı yönetici tarafından silindi; yeniden kayıt için yönetici olarak \
+                 `gtts-agent register --sahiplik SIRKET` çalıştırın ya da SyncHUB'ı kaldırıp yeniden kurun"
             );
             return Ok(());
         }
@@ -265,7 +265,7 @@ async fn register_until_done(
                 registry::delete_hklm_key(KAYIT_ANAHTARI);
                 let neden = match e.downcast_ref::<crate::register::Rejected>() {
                     Some(r) => format!("Bilgisayar kaydı tamamlanamadı: {}", r.0),
-                    None => "Bilgisayar kaydı tamamlanamadı: GTTS sunucusuna ulaşılamadı; birazdan yeniden dene.".to_owned(),
+                    None => "Bilgisayar kaydı tamamlanamadı: SyncHUB sunucusuna ulaşılamadı; birazdan yeniden dene.".to_owned(),
                 };
                 if let Err(e) = registry::write_hklm_string(KAYIT_ANAHTARI, "Hata", &neden) {
                     tracing::warn!(error = %e, "kayıt hatası tepsiye bildirilemedi");

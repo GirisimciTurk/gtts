@@ -9,7 +9,7 @@
 //! (güvenlik tanımlayıcısı) ve bağlanan sürecin etkileşimli bir oturumda (session 0 değil) olduğu denetlenir.
 //! Tepsi yalnızca izinli `/agent/...` yollarını çağırabilir; kayıt ve olay gönderimi yapamaz.
 //!
-//! Bağlananın işletim sistemi hesabı (Linux uid, Windows SID) GTTS'in açık olduğu hesaplardan değilse
+//! Bağlananın işletim sistemi hesabı (Linux uid, Windows SID) SyncHUB'ın açık olduğu hesaplardan değilse
 //! (`crate::accounts`) bağlantı kilitlidir: durumda `hesap_kapali`, sunucu çağrıları ve ekler reddedilir,
 //! boşta bildirimleri yok sayılır, mola ve plan pencereleri gönderilmez. Tepsi `HesabiAc` isteyince CRM
 //! girişi başlar; giriş yapan bilgisayarın sahibiyse hesap eklenir ve bağlantı açılır.
@@ -114,7 +114,7 @@ pub struct IpcState {
     /// CRM oturumu bittiyse yeniden giriş.
     pub relogin: Arc<Relogin>,
     pub session_ended: tokio::sync::watch::Receiver<bool>,
-    /// GTTS'in açık olduğu işletim sistemi hesapları.
+    /// SyncHUB'ın açık olduğu işletim sistemi hesapları.
     pub accounts: Arc<crate::accounts::Accounts>,
     /// Hesap açma girişi için (CRM cihaz akışı; başarılıysa token'lar da yenilenir).
     pub tokens: Arc<crate::oauth::TokenManager>,
@@ -130,7 +130,7 @@ impl IpcState {
         let (sorun_turu, sorun) = match self.relogin.rejected() {
             Some(r) => (Some("HESAP"), Some(r)),
             None if ended && giris.is_none() => {
-                (Some("OTURUM"), Some("GTTS oturumun sona erdi; birazdan tarayıcıda giriş sayfası açılacak, oradan giriş yap.".to_owned()))
+                (Some("OTURUM"), Some("SyncHUB oturumun sona erdi; birazdan tarayıcıda giriş sayfası açılacak, oradan giriş yap.".to_owned()))
             }
             None => match self.sender.problem() {
                 Some(p) => (Some("SUNUCU"), Some(p)),
@@ -195,10 +195,10 @@ impl IpcState {
 fn error_body(e: &SendError) -> serde_json::Value {
     let (kod, hata) = match e {
         SendError::Token(TokenError::SessionEnded) => {
-            ("OTURUM_BITTI", "GTTS oturumun sona erdi; saatin yanındaki GTTS simgesinden yeniden giriş yap.")
+            ("OTURUM_BITTI", "SyncHUB oturumun sona erdi; saatin yanındaki SyncHUB simgesinden yeniden giriş yap.")
         }
-        SendError::Disabled(_) => ("CIHAZ_DEVRE_DISI", "Sistem yöneticisi bu bilgisayarda GTTS'i durdurdu; kayıt yapılmıyor."),
-        SendError::Deleted(_) => ("CIHAZ_SILINDI", "Sistem yöneticisi bu bilgisayarın GTTS kaydını sildi."),
+        SendError::Disabled(_) => ("CIHAZ_DEVRE_DISI", "Sistem yöneticisi bu bilgisayarda SyncHUB'ı durdurdu; kayıt yapılmıyor."),
+        SendError::Deleted(_) => ("CIHAZ_SILINDI", "Sistem yöneticisi bu bilgisayarın SyncHUB kaydını sildi."),
         SendError::Departed(_) => ("CALISAN_KAYDI_KAPALI", "Bu bilgisayarın kayıtlı olduğu çalışanın kaydı kapalı."),
         SendError::Rejected(..) => ("REDDEDILDI", "Sunucu bu bilgisayarın isteğini kabul etmedi."),
         SendError::Token(TokenError::Other(_)) | SendError::Other(_) => {
@@ -374,7 +374,7 @@ async fn send(w: &mut (impl AsyncWriteExt + Unpin), msg: &Message) -> std::io::R
 /// Kilitli bağlantının hesap açma girişi: kod ve son denemenin sonucu.
 type AccountLogin = (Option<Login>, Option<String>);
 
-/// GTTS'in kapalı olduğu hesaptan gelen bağlantı. Düşürülünce yarım kalan giriş durdurulur.
+/// SyncHUB'ın kapalı olduğu hesaptan gelen bağlantı. Düşürülünce yarım kalan giriş durdurulur.
 struct Locked {
     account: String,
     login: watch::Sender<AccountLogin>,
@@ -405,7 +405,7 @@ impl Locked {
     }
 }
 
-/// Bu hesapta GTTS'i açmak için CRM girişi. Giriş yapan bilgisayarın sahibiyse (sunucu denetler) hesap
+/// Bu hesapta SyncHUB'ı açmak için CRM girişi. Giriş yapan bilgisayarın sahibiyse (sunucu denetler) hesap
 /// eklenir ve yeni token'lar alınır; bağlantının açılması hesap listesinin değişmesiyle olur.
 async fn open_account(state: &IpcState, account: &str, out: &watch::Sender<AccountLogin>) {
     let oidc = state.tokens.oidc();
@@ -473,7 +473,7 @@ async fn serve<S: AsyncRead + AsyncWrite + Send + 'static>(stream: S, state: Arc
     let mut uploads = HashMap::<u64, Upload>::new();
     let mut accounts = state.accounts.subscribe();
     let mut locked = account.filter(|a| !state.accounts.allows(a)).map(|account| {
-        tracing::info!(hesap = %account, "GTTS bu hesapta kapalı; tepsi kilitli");
+        tracing::info!(hesap = %account, "SyncHUB bu hesapta kapalı; tepsi kilitli");
         Locked { account, login: watch::Sender::new((None, None)), task: None }
     });
     let mut login_rx = locked.as_ref().map(|l| l.login.subscribe());
@@ -551,7 +551,7 @@ fn locked_reply(req: Request, l: &mut Locked, state: &Arc<IpcState>) -> Option<M
     let kapali = |id| Message::ApiYanit {
         id,
         durum: 403,
-        govde: serde_json::json!({ "hata": "GTTS bu hesapta kapalı; tepsi menüsünden aç.", "kod": "HESAP_KAPALI" }),
+        govde: serde_json::json!({ "hata": "SyncHUB bu hesapta kapalı; tepsi menüsünden aç.", "kod": "HESAP_KAPALI" }),
     };
     match req {
         Request::Merhaba { surum } if surum != PROTOCOL_VERSION => {

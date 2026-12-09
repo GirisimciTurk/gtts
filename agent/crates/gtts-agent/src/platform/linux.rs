@@ -98,7 +98,7 @@ fn is_graphical(class: &str, kind: &str, remote: bool) -> bool {
 }
 
 async fn sleep_inhibitor(manager: &ManagerProxy<'_>) -> Option<OwnedFd> {
-    match manager.inhibit("sleep", "GTTS ajanı", "Uyku olayını kaydetmek için", "delay").await {
+    match manager.inhibit("sleep", "SyncHUB ajanı", "Uyku olayını kaydetmek için", "delay").await {
         Ok(fd) => Some(fd),
         Err(e) => {
             tracing::warn!(error = %e, "uyku kilidi alınamadı; SLEEP olayı kaybolabilir");
@@ -107,7 +107,7 @@ async fn sleep_inhibitor(manager: &ManagerProxy<'_>) -> Option<OwnedFd> {
     }
 }
 
-/// Bir oturumun özelliklerini okur ve kilit/ön plan değişikliklerini izler. GTTS'in kapalı olduğu hesabın
+/// Bir oturumun özelliklerini okur ve kilit/ön plan değişikliklerini izler. SyncHUB'ın kapalı olduğu hesabın
 /// oturumu, hesap açılana kadar izlenmez; açılınca açık oturum olarak eklenir (LOGON yazılmaz).
 fn watch_session(
     conn: Connection,
@@ -126,7 +126,7 @@ fn watch_session(
                 let account = unix_account(session.user().await?.0);
                 let mut changed = accounts.subscribe();
                 if !accounts.allows(&account) {
-                    tracing::info!(oturum = %id, hesap = %account, "GTTS bu hesapta kapalı; oturum izlenmiyor");
+                    tracing::info!(oturum = %id, hesap = %account, "SyncHUB bu hesapta kapalı; oturum izlenmiyor");
                     while !accounts.allows(&account) {
                         if changed.changed().await.is_err() {
                             return Ok(());

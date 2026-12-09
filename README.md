@@ -1,4 +1,9 @@
-# GTTS — Girişimci Türk Takip Sistemi
+# SyncHUB
+
+> Ürünün eski adı GTTS (Girişimci Türk Takip Sistemi); 9 Aralık 2026'da SyncHUB oldu. Kurulu bilgisayarlar ve
+> sunucular bozulmasın diye teknik adlar aynı kaldı: `GTTS_*` ortam değişkenleri, `X-GTTS-*` başlıkları,
+> `HKLM\SOFTWARE\GTTS` ve `C:\ProgramData\GTTS`, `gtts-agent` paket ve servis adları, `@gtts/*` paketleri,
+> `gtts` veritabanı ve rolleri, sertifika adları (`CN=GTTS`), apt deposunun Origin/Label değeri.
 
 Çalışma süresi ve görev takip sistemi. Ajan içerik kaydetmez; yalnızca olay türünü ve
 zamanını gönderir, bütün hesaplama Zaman Servisinde yapılır.
@@ -279,7 +284,7 @@ Geçiş: `.env`'de `DENEME_ORTAK_SIFRE_GECIS=1` (compose'da deneme-crm ortamına
 şifresiz olduğu günlüğe yazılır. Herkes kendi şifresini belirleyince satır silinir ve deneme CRM'i yeniden
 başlatılır.
 
-Yönetim modeli (2026-12-04 kararı): personel, mesai, birimler, mola kuralları ve yetkiler GTTS'te
+Yönetim modeli (2026-12-04 kararı): personel, mesai, birimler, mola kuralları ve yetkiler SyncHUB'da
 yönetilir (`/api/v1/manage/...`); CRM yalnızca giriş kimliği sağlar. Şirket biriminin yöneticisi (genel
 müdür) her yetkiye sahiptir ve başkalarına rol şablonu (Müdür yardımcısı, Ekip lideri, İnsan kaynakları,
 Muhasebe, Sistem yöneticisi ya da kendi şablonları) veya tek tek yetki verir; her atamanın kapsamı tüm
@@ -311,7 +316,7 @@ sed 's/__ALAN__/<alan>/' deneme/gtts-kur.cmd > depo/windows/gtts-kur.cmd
 sed 's/__ALAN__/<alan>/' deneme/gtts-sac-kapat-kur.cmd > depo/windows/gtts-sac-kapat-kur.cmd
 ```
 
-Windows 11'de Akıllı Uygulama Denetimi açıksa GTTS'in kendi sertifikasıyla imzalı paketi çalıştırılmaz:
+Windows 11'de Akıllı Uygulama Denetimi açıksa SyncHUB'ın kendi sertifikasıyla imzalı paketi çalıştırılmaz:
 kurulum `msiexec 1603` (Hata 1920, servis başlatılamadı) ile geri alınır, Sistem günlüğünde "Uygulama
 Denetimi ilkesi bu dosyayı engelledi" yazar. Deneme için `gtts-sac-kapat-kur.cmd` denetimi (onay
 istedikten sonra) kapatıp kurulumu yapar; çalışan bilgisayarları için kalıcı çözüm paketi tanınmış bir
@@ -328,7 +333,7 @@ Sayfa kapanırsa tepsi menüsünde "Bu bilgisayarı kaydet" durur. Sahiplik vars
 cihazıdır; kişisel bilgisayarda `msiexec /i gtts-agent.msi SAHIPLIK=KISISEL`.
 
 Organizasyon dosyası yalnızca ilk açılışta bir kez aktarılır (`/data/ilk-aktarim-tamam`); sonra personel
-panelden yönetilir ve deneme CRM'i giriş için kişi listesini GTTS'ten alır (`GET /sync/people`, 30 sn).
+panelden yönetilir ve deneme CRM'i giriş için kişi listesini SyncHUB'dan alır (`GET /sync/people`, 30 sn).
 Panelden işe alınan kişi verilen ilk şifreyle hemen giriş yapabilir; organizasyon dosyasından gelenlere
 şifreyi yönetici panelden ya da operatör `src/sifre.ts --sifresizler` ile verir. Ajan `GTTS_CRM_ISSUER=https://<alan>/deneme-crm` ile kurulur. Gerçek
 CRM bağlanınca: `.env`'den `COMPOSE_PROFILES` satırı silinir, `CRM_*` gerçek CRM'e çevrilir,
@@ -386,7 +391,7 @@ docker compose exec server node server/dist/tools/evidence-verify.js --from 2026
 
 Sistem sağlığı sayfası son 30 günü aynı yolla doğrular (`GET /admin/evidence-seals?from=&to=&dogrula=true`;
 kişi verisi yok, farklar türe ve duruma göre sayılır). Bir günün damgası
-`GET /admin/evidence-seals/{gun}/timestamp` ile indirilir ve GTTS olmadan doğrulanabilir:
+`GET /admin/evidence-seals/{gun}/timestamp` ile indirilir ve SyncHUB olmadan doğrulanabilir:
 `openssl ts -verify -digest <kok> -sha256 -in damga.tsr -token_in -CAfile tsa-kok.pem`.
 
 ### Aylık puantaj onayı
@@ -404,13 +409,13 @@ başlangıç, geliş, çıkış, net çalışma, geç gelme, erken çıkış, de
 - `DEGISTI`: puantaj karardan sonra değişti (onaylanan düzeltme, geç gelen kayıt); yeniden karar istenir.
 
 Satırlar değişmez; her karar yeni satırdır ve denetim kaydına (`PUANTAJ_ONAY`, `PUANTAJ_ITIRAZ`) yazılır,
-yani günlük mühürle zincirlenir. Ayın 3'ünden itibaren karar vermemiş, o ay bitmeden GTTS'i kurmuş
+yani günlük mühürle zincirlenir. Ayın 3'ünden itibaren karar vermemiş, o ay bitmeden SyncHUB'ı kurmuş
 çalışana bir kez `PUANTAJ` bildirimi gider. Kararları İK herkes için, yönetici yönettikleri için
 `GET /timesheets?ay=` (panelde "Puantaj onayları") ile görür.
 
 ### SynergyHub
 
-Serbest uzmanlar ve şehirler arası ekipler için GTTS modülü; aşama aşama eklenir.
+Serbest uzmanlar ve şehirler arası ekipler için SyncHUB modülü; aşama aşama eklenir.
 
 - **Çalışma türü** (`employees.calisma_turu`): `TAM_ZAMANLI` ya da `SERBEST`. Serbest uzmanın mesaisi,
   mola hakkı, vardiyası, izin hak edişi, günlük hesabı, istisnası ve puantajı olmaz; masaüstü ajanını
@@ -573,7 +578,7 @@ Sahte CRM'de servis token'ı: `curl localhost:9000/oauth/token -d grant_type=cli
      yeniden etkinleştirilmiş mi diye bakar. Etkinleşince kayda devam eder; Windows'ta tepsiyi açık
      oturumlarda yeniden başlatır, Linux'ta tepsi bir sonraki oturum açılışında gelir.
    - **Silme (geri alınamaz):** ajan tepsiyi kapatır, gönderilmemiş kuyruğu boşaltır, durum klasöründeki
-     GTTS kimliğini siler (önce `device.json`) ve durur. Linux'ta systemd servisi yeniden başlatır, ajan
+     SyncHUB kimliğini siler (önce `device.json`) ve durur. Linux'ta systemd servisi yeniden başlatır, ajan
      `sudo gtts-agent register …` ile yeniden kaydedilmeyi bekler; Windows'ta servis
      `HKLM\SOFTWARE\GTTS\Silindi` işaretini bırakır, açılışta kayda girmez ve tepsi açılmaz. Yeniden
      kullanmak için yönetici olarak
@@ -583,9 +588,9 @@ Sahte CRM'de servis token'ı: `curl localhost:9000/oauth/token -d grant_type=cli
    - **Çalışan ayrıldı:** işten çıkarılan (CRM'den ayrılışı gelen ya da panelden çıkarılan) kişinin
      cihazına sunucu, yine yalnızca sertifikaya bakarak, 403 + `kod: CALISAN_KAYDI_KAPALI` döner. Bilgisayar
      kilitlenmez: ajan gönderilmemiş kuyruğu (ayrılanın kayıtları; yeni kayıtla başkasının adına gitmemeli)
-     ve GTTS kimliğini siler, tepsiyi kapatmaz. Windows'ta servis süreci durum bildirmeden çıkar, kurtarma
+     ve SyncHUB kimliğini siler, tepsiyi kapatmaz. Windows'ta servis süreci durum bildirmeden çıkar, kurtarma
      eylemi 5 sn sonra yeniden başlatır (hata koduyla durmak kurtarma eylemini tetiklemez); kayıtsız açılan servis girişi başlatır, tepsi giriş sayfasını açar ve "Bu
-     bilgisayarı kaydet" gösterir. Bilgisayarı devralan ya da GTTS'i yeniden kuran kendi hesabıyla girer;
+     bilgisayarı kaydet" gösterir. Bilgisayarı devralan ya da SyncHUB'ı yeniden kuran kendi hesabıyla girer;
      ayrılanın geçmiş kayıtları sunucuda kalır. Linux'ta ajan durur, `gtts-agent register` ile yeniden
      kaydedilir.
 
@@ -654,15 +659,15 @@ süreci penceresiz bile ~51 MB tuttuğu için (WebKitGTK ve GTK yüklenir) tepsi
 grafik oturumu olmalıdır. Sunucu çağrıları yalnızca izinli `/agent/...` yollarıyla, sistem servisi
 üzerinden yapılır; cihaz anahtarı ve token'lar kullanıcı süreçlerine hiç verilmez.
 
-**Birden çok işletim sistemi hesabı:** bilgisayar bir çalışana kayıtlıdır; GTTS yalnızca açık olduğu
+**Birden çok işletim sistemi hesabı:** bilgisayar bir çalışana kayıtlıdır; SyncHUB yalnızca açık olduğu
 hesaplarda çalışır (`hesaplar.json`, durum klasöründe; Linux `uid:<sayı>`, Windows SID;
 `gtts-agent/src/accounts.rs`). Kayıtta kaydı yapan hesap eklenir (Linux: `sudo`/`pkexec` ile çalıştıranın
 kullanıcısı; Windows: kayıt tamamlandığında fiziksel konsoldaki oturumun kullanıcısı). Liste boşsa (bu
 özellikten önce kaydedilmiş bilgisayar) yerel konsoldan bağlanan ilk tepsinin hesabı eklenir. Başka bir
-hesapta (BT yöneticisi, uzak masaüstü, ortak ofis bilgisayarı) tepsi "GTTS: bu hesapta kapalı" der ve
-yalnızca "Bu hesapta GTTS'i aç…", "GTTS hakkında" ve "Çıkış"ı gösterir: çalışanın görevleri, bildirimleri
+hesapta (BT yöneticisi, uzak masaüstü, ortak ofis bilgisayarı) tepsi "SyncHUB: bu hesapta kapalı" der ve
+yalnızca "Bu hesapta SyncHUB'ı aç…", "SyncHUB hakkında" ve "Çıkış"ı gösterir: çalışanın görevleri, bildirimleri
 ve pencereleri gelmez, sunucu çağrıları `HESAP_KAPALI` (403) ile reddedilir, o hesabın oturum, kilit ve
-boşta olayları çalışana yazılmaz. "Bu hesapta GTTS'i aç…" CRM girişi başlatır; giriş yapan bilgisayarın
+boşta olayları çalışana yazılmaz. "Bu hesapta SyncHUB'ı aç…" CRM girişi başlatır; giriş yapan bilgisayarın
 sahibiyse (sunucu denetler) hesap eklenir, tepsi kendiliğinden açılır ve o hesabın açık oturumu o andan
 izlenir; başkası giriş yaparsa nedeni tepside görünür. Windows servisi kapalı hesabın oturumunda tepsiyi
 yeniden başlatmaz (orada tepsi yalnızca oturum açılışında gelir).
@@ -724,7 +729,7 @@ veritabanı reddedilir.
 CI depoyu her `main` gönderiminde üretip dener (Actions → `gtts-depo`). İmza anahtarı depo gizi
 `GTTS_DEPO_GPG_KEY` (ASCII zırhlı gizli anahtar; parolalıysa `GTTS_DEPO_GPG_PASSPHRASE`); giz yokken
 tek kullanımlık deneme anahtarıyla imzalanır ve `gtts-depo-deneme` adıyla yüklenir: bu çıktı
-yayınlanmaz. Anahtarı bir kez üretip (ör. `gpg --quick-gen-key "GTTS Paket Deposu" ed25519 sign 3y`)
+yayınlanmaz. Anahtarı bir kez üretip (ör. `gpg --quick-gen-key "SyncHUB Paket Deposu" ed25519 sign 3y`)
 gizli yarısını gize, yedeğini kasaya koyun.
 
 Yayın: `gtts-depo` çıktısının içeriği sunucuda `deploy/depo/`'ya konur; Caddy `https://<alan>/depo/`
@@ -1020,7 +1025,7 @@ Sonraya bırakılan (macOS; Mac olmadan denenemiyor):
 
 Copyright © 2026 GirişimciTürk.
 
-GTTS özgür yazılımdır: [GNU Affero Genel Kamu Lisansı sürüm 3](LICENSE) (AGPL-3.0-only) koşullarıyla
+SyncHUB özgür yazılımdır: [GNU Affero Genel Kamu Lisansı sürüm 3](LICENSE) (AGPL-3.0-only) koşullarıyla
 kullanılabilir, değiştirilebilir ve dağıtılabilir. Değiştirilmiş bir sürümü ağ üzerinden başkalarına hizmet
 olarak sunan, o sürümün kaynak kodunu da kullanıcılarına sunmak zorundadır. Yazılım hiçbir garanti
 olmadan sağlanır.

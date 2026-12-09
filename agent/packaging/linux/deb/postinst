@@ -7,7 +7,7 @@ if [ "$1" = "configure" ]; then
     if [ -f /var/lib/gtts-agent/device.json ]; then
         systemctl restart gtts-agent.service || true
     else
-        echo "GTTS: /etc/gtts-agent/agent.env dosyasını düzenleyin, sonra: sudo gtts-agent register --sahiplik SIRKET"
+        echo "SyncHUB: /etc/gtts-agent/agent.env dosyasını düzenleyin, sonra: sudo gtts-agent register --sahiplik SIRKET"
     fi
 fi
 exit 0

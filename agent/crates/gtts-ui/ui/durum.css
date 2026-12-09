@@ -1,4 +1,4 @@
-/* GTTS uygulama penceresi (tepsi simgesine tıklayınca). Renkler logodan: mavi #2468e5, yeşil #13b180. */
+/* SyncHUB uygulama penceresi (tepsi simgesine tıklayınca). Renkler logodan: mavi #2468e5, yeşil #13b180. */
 :root { --mavi: #2468e5; --yesil: #13b180; --sari: #d97706; --kirmizi: #dc2626;
         --cizgi: color-mix(in srgb, CanvasText 12%, transparent); --zemin2: color-mix(in srgb, CanvasText 4%, Canvas); }
 [hidden] { display: none !important; }
@@ -25,7 +25,7 @@ h2:first-child { margin-top: 0; }
 main { flex: 1; min-height: 0; overflow: auto; padding: 16px 18px; }
 footer { display: flex; justify-content: space-between; gap: 8px; padding: 6px 18px; border-top: 1px solid var(--cizgi); font-size: 11px; color: GrayText; }
 footer .hata { margin: 0; min-height: 0; }
-/* Sunucuya ya da GTTS servisine ulaşılamıyor: son alınan bilgiler gösteriliyor (hata değil, uyarı). */
+/* Sunucuya ya da SyncHUB servisine ulaşılamıyor: son alınan bilgiler gösteriliyor (hata değil, uyarı). */
 footer .hata.cevrimdisi { color: var(--sari); font-weight: 600; }
 footer .hata.cevrimdisi::before { content: "● "; }
 

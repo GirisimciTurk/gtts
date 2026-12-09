@@ -1,9 +1,9 @@
-# GTTS — uygulama menüsündeki giriş. Kurulum: /usr/share/applications/gtts.desktop.
+# SyncHUB — uygulama menüsündeki giriş. Kurulum: /usr/share/applications/gtts.desktop.
 # Ana pencereyi açar: tepsi çalışıyorsa ona iletir, çalışmıyorsa tepsiyi başlatır. Tepsi alanı olmayan
-# masaüstlerinde (eklentisiz GNOME) GTTS'e buradan ulaşılır. Simge: assets/simge.svg (assets/simgeler.sh).
+# masaüstlerinde (eklentisiz GNOME) SyncHUB'a buradan ulaşılır. Simge: assets/simge.svg (assets/simgeler.sh).
 [Desktop Entry]
 Type=Application
-Name=GTTS
+Name=SyncHUB
 GenericName=Çalışma süresi
 GenericName[en]=Working time
 Comment=Günlük işlerin, molaların, izinlerin ve mesai bilgilerin

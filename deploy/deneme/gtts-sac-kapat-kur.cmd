@@ -1,8 +1,8 @@
 @echo off
 chcp 65001 >nul
-rem GTTS denemesi: Akıllı Uygulama Denetimi'ni kapatır, sonra GTTS'i kurar. Çift tıklayın; Windows
+rem SyncHUB denemesi: Akıllı Uygulama Denetimi'ni kapatır, sonra SyncHUB'ı kurar. Çift tıklayın; Windows
 rem yönetici onayı ister. Kapatmadan önce EVET yazmanız istenir. Aşağıdaki PowerShell bölümü çalıştırılır.
-rem Yalnızca deneme içindir: GTTS'in kendi imzalı paketini Akıllı Uygulama Denetimi engeller (msiexec 1603,
+rem Yalnızca deneme içindir: SyncHUB'ın kendi imzalı paketini Akıllı Uygulama Denetimi engeller (msiexec 1603,
 rem olay günlüğünde "Uygulama Denetimi ilkesi bu dosyayı engelledi"). Kalıcı çözüm tanınmış kod imzalama sertifikasıdır.
 rem Sunucuda deploy/depo/windows/ altına kopyalanırken __ALAN__ gerçek alan adıyla değiştirilir (README → Deneme ortamı).
 net session >nul 2>&1
@@ -43,7 +43,7 @@ if ($durum -ne "Off" -and $deger -ne 0) {
 try {
     irm https://__ALAN__/depo/windows/kur.ps1 | iex
 } catch {
-    Write-Host "GTTS kurulum betiği indirilemedi; internet bağlantısını kontrol edip yeniden deneyin." -ForegroundColor Red
+    Write-Host "SyncHUB kurulum betiği indirilemedi; internet bağlantısını kontrol edip yeniden deneyin." -ForegroundColor Red
 }
 if ($global:GTTS_KURULUM_HATASI) {
     Write-Host "Kurulum yine başarısız olduysa bilgisayarı yeniden başlatıp bu dosyayı bir kez daha çalıştırın." -ForegroundColor Yellow

@@ -82,7 +82,7 @@ export interface AuthUser {
   employeeId: string;
   crmPersonelId: string;
   saatDilimi: string;
-  /** Token rolleri ve GTTS'te şirket genelinde verilmiş karşılıkları (IK, MUHASEBE, SISTEM_YONETIMI). */
+  /** Token rolleri ve SyncHUB'da şirket genelinde verilmiş karşılıkları (IK, MUHASEBE, SISTEM_YONETIMI). */
   roller: ReadonlySet<UserRole>;
   /** Etkin yetkiler (src/auth/permissions.ts). */
   yetki: Permissions;
@@ -154,7 +154,7 @@ export function requireUser(db: Db, opts: UserAuthOptions | null, secenek: { izs
       return;
     }
 
-    // GTTS'te verilen şirket geneli IK/MUHASEBE/SISTEM_YONETIMI yetkisi token rolüyle aynı etkiyi taşır.
+    // SyncHUB'da verilen şirket geneli IK/MUHASEBE/SISTEM_YONETIMI yetkisi token rolüyle aynı etkiyi taşır.
     const yetki = await loadPermissions(db, row.id, roller);
     const etkinRoller = new Set<UserRole>(
       USER_ROLES.filter((r) => yetki.yetkiler.get(ROLE_PERMISSION[r])?.sirket),

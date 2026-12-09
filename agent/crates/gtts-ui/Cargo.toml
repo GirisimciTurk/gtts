@@ -1,6 +1,6 @@
 [package]
 name = "gtts-ui"
-description = "GTTS ajanı — pencereler (mola, sabah planı, akşam raporu). Tepsi gerektiğinde başlatır; pencere kapanınca süreç biter."
+description = "SyncHUB ajanı — pencereler (mola, sabah planı, akşam raporu). Tepsi gerektiğinde başlatır; pencere kapanınca süreç biter."
 version.workspace = true
 edition.workspace = true
 license.workspace = true

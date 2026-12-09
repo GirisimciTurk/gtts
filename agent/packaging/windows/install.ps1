@@ -1,4 +1,4 @@
-# GTTS ajanı — MSI'sız geliştirme kurulumu (dağıtım için gtts-agent.msi; bkz. build-msi.ps1).
+# SyncHUB ajanı — MSI'sız geliştirme kurulumu (dağıtım için gtts-agent.msi; bkz. build-msi.ps1).
 # Yönetici PowerShell'de, ikililerle aynı klasörde çalıştırın:
 #   powershell -ExecutionPolicy Bypass -File install.ps1 -ServerUrl https://gtts.example.com/api/v1 -CrmIssuer https://crm.example.com
 param(
@@ -24,7 +24,7 @@ if (-not (Test-Path $envFile)) {
 
 # Sistem servisi (LocalSystem; oturum, kilit ve güç olaylarını alır). Çökerse yeniden başlar.
 if (-not (Get-Service $service -ErrorAction SilentlyContinue)) {
-    sc.exe create $service binPath= "`"$bin\gtts-agent.exe`" service" start= delayed-auto obj= LocalSystem DisplayName= "GTTS çalışma süresi ajanı" | Out-Null
+    sc.exe create $service binPath= "`"$bin\gtts-agent.exe`" service" start= delayed-auto obj= LocalSystem DisplayName= "SyncHUB çalışma süresi ajanı" | Out-Null
     sc.exe description $service "Oturum, kilit ve uyku olaylarını kaydeder; içerik toplamaz." | Out-Null
     sc.exe failure $service reset= 86400 actions= restart/5000/restart/5000/restart/30000 | Out-Null
 }

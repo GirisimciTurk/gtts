@@ -1,6 +1,6 @@
 /**
  * Yönetim ekranları (/manage/...) · 2026-12-04 kararı: personel, mesai, mola kuralları, birimler ve
- * yetkiler GTTS'te yönetilir. Yetki modeli ve kaynakları: src/auth/permissions.ts.
+ * yetkiler SyncHUB'da yönetilir. Yetki modeli ve kaynakları: src/auth/permissions.ts.
  *
  * Kurallar:
  * - Her işlem, hedef kişinin şu anki birimini (birim değişikliğinde yeni birimi de) kapsayan yetkiyle yapılır;
@@ -899,7 +899,7 @@ export const manageRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPlugi
         if (t.id !== u.employeeId && !covers(u.yetki, "YETKI_VER", t.birim_id) && !covers(u.yetki, "PERSONEL_GORUNTULE", t.birim_id)) {
           throw new HttpError(403, KAPSAM_DISI);
         }
-        // CRM token rolleri yalnızca kişinin kendi oturumunda bilinir; başkası için GTTS'teki kaynaklar gösterilir.
+        // CRM token rolleri yalnızca kişinin kendi oturumunda bilinir; başkası için SyncHUB'daki kaynaklar gösterilir.
         const p = t.id === u.employeeId ? u.yetki : await loadPermissions(db, t.id);
         return { employee_id: t.id, genel_mudur: p.genelMudur, yetkiler: toScopes(p) };
       },

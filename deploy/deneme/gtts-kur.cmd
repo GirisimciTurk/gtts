@@ -1,6 +1,6 @@
 @echo off
 chcp 65001 >nul
-rem GTTS ajanı kurulumu (deneme ortamı). Çift tıklayın; Windows yönetici onayı ister. Şirketin imza
+rem SyncHUB ajanı kurulumu (deneme ortamı). Çift tıklayın; Windows yönetici onayı ister. Şirketin imza
 rem sertifikasını ekler, paketi indirip denetler ve kurar: depo/windows/kur.ps1'i çalıştırır.
 rem Cihaz kaydını servis başlatır, tepsi giriş sayfasını açar.
 rem Sunucuda deploy/depo/windows/ altına kopyalanırken __ALAN__ gerçek alan adıyla değiştirilir (README → Deneme ortamı).
@@ -10,7 +10,7 @@ if errorlevel 1 (
   powershell -NoProfile -Command "try { Start-Process -Verb RunAs -FilePath '%~f0' -ErrorAction Stop } catch { exit 1 }"
   if errorlevel 1 (
     echo.
-    echo GTTS kurulumu yönetici yetkisi ister ve onay verilmedi; kurulum yapılmadı.
+    echo SyncHUB kurulumu yönetici yetkisi ister ve onay verilmedi; kurulum yapılmadı.
     echo Dosyaya sağ tıklayıp "Yönetici olarak çalıştır"ı seçin ya da sistem yöneticinize başvurun.
     echo.
     pause
@@ -28,8 +28,8 @@ if errorlevel 1 (
   exit /b 1
 )
 echo.
-echo Bu bilgisayar henüz kayıtlı değilse birkaç saniye içinde tarayıcıda GTTS giriş sayfası açılır:
-echo şirket e-postanız ve şifrenizle giriş yapın. Açılmazsa saatin yanındaki GTTS simgesine sağ
+echo Bu bilgisayar henüz kayıtlı değilse birkaç saniye içinde tarayıcıda SyncHUB giriş sayfası açılır:
+echo şirket e-postanız ve şifrenizle giriş yapın. Açılmazsa saatin yanındaki SyncHUB simgesine sağ
 echo tıklayıp "Bu bilgisayarı kaydet"i seçin.
 echo.
 pause

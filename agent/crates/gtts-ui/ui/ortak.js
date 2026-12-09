@@ -6,7 +6,7 @@ export const pencereVerisi = () => invoke("pencere_verisi");
 export const kapat = () => invoke("kapat");
 
 /**
- * Sunucu çağrısı; { durum, govde } döner. GTTS servisine (ajan) ulaşılamazsa durum 0; ajan sunucuya
+ * Sunucu çağrısı; { durum, govde } döner. SyncHUB servisine (ajan) ulaşılamazsa durum 0; ajan sunucuya
  * ulaşamazsa ya da çağrı ajanda kalırsa durum 502 ve govde.kod (CEVRIMDISI, OTURUM_BITTI …). Bu
  * durumlarda govde.hata kişinin anlayacağı metindir; ham teknik metin yalnızca hata kaydına gider.
  */
@@ -30,19 +30,19 @@ export function api(method, path, govde = null) {
 /** Ajanın bildirdiği bağlantı ve kimlik sorunları; metinler t() ile çevrilir. */
 const KOD_METNI = {
   CEVRIMDISI: "Sunucuya ulaşılamadı; bağlantı gelince yeniden dene.",
-  OTURUM_BITTI: "GTTS oturumun sona erdi; saatin yanındaki GTTS simgesinden yeniden giriş yap. Giriş seçeneği yoksa birazdan tarayıcıda giriş sayfası açılır.",
-  CIHAZ_DEVRE_DISI: "Bu bilgisayar sistem yöneticisi tarafından devre dışı bırakıldı; GTTS kayıt yapmıyor. Yanlışlık varsa sistem yöneticisine başvur.",
-  CIHAZ_SILINDI: "Bu bilgisayarın GTTS kaydı sistem yöneticisi tarafından silindi. Yanlışlık varsa sistem yöneticisine başvur.",
-  CALISAN_KAYDI_KAPALI: "Çalışan kaydın kapatıldığı için GTTS bu bilgisayarda kayıt yapmıyor. Yanlışlık varsa İK'ya başvur.",
+  OTURUM_BITTI: "SyncHUB oturumun sona erdi; saatin yanındaki SyncHUB simgesinden yeniden giriş yap. Giriş seçeneği yoksa birazdan tarayıcıda giriş sayfası açılır.",
+  CIHAZ_DEVRE_DISI: "Bu bilgisayar sistem yöneticisi tarafından devre dışı bırakıldı; SyncHUB kayıt yapmıyor. Yanlışlık varsa sistem yöneticisine başvur.",
+  CIHAZ_SILINDI: "Bu bilgisayarın SyncHUB kaydı sistem yöneticisi tarafından silindi. Yanlışlık varsa sistem yöneticisine başvur.",
+  CALISAN_KAYDI_KAPALI: "Çalışan kaydın kapatıldığı için SyncHUB bu bilgisayarda kayıt yapmıyor. Yanlışlık varsa İK'ya başvur.",
   REDDEDILDI: "Sunucu bu bilgisayarın isteğini kabul etmedi; sürerse Sorun bildir.",
-  HESAP_KAPALI: "GTTS bu Windows hesabında kapalı; saatin yanındaki GTTS simgesine sağ tıklayıp \"Bu hesapta GTTS'i aç\"ı seç.",
+  HESAP_KAPALI: "SyncHUB bu Windows hesabında kapalı; saatin yanındaki SyncHUB simgesine sağ tıklayıp \"Bu hesapta SyncHUB'ı aç\"ı seç.",
 };
 /** Gönderim (GET dışı) sunucuya ulaşamadıysa: gönderilen kaydedilmedi; ajan bu çağrıları kuyruğa almaz. */
 const GONDERILEMEDI = "Sunucuya ulaşılamadı; gönderdiğin kaydedilmedi. Bağlantı gelince yeniden dene.";
-let SERVIS_YOK = "GTTS servisine ulaşılamadı; bilgisayarı yeniden başlatmayı dene, sürerse sistem yöneticisine haber ver.";
+let SERVIS_YOK = "SyncHUB servisine ulaşılamadı; bilgisayarı yeniden başlatmayı dene, sürerse sistem yöneticisine haber ver.";
 /** Bilgisayar henüz kaydedilmedi (tepsi pencere verisinde bildirir): servis kayıt bitene kadar pencereye bağlanmaz. */
 export function kayitBekleniyor() {
-  SERVIS_YOK = "Bu bilgisayar henüz kaydedilmedi; önce tarayıcıda açılan GTTS sayfasından giriş yap.";
+  SERVIS_YOK = "Bu bilgisayar henüz kaydedilmedi; önce tarayıcıda açılan SyncHUB sayfasından giriş yap.";
 }
 const kodMetni = (k) => (typeof k === "string" && Object.prototype.hasOwnProperty.call(KOD_METNI, k) ? KOD_METNI[k] : null);
 
@@ -76,7 +76,7 @@ export const hataMetni = (r, varsayilan) =>
   r?.durum >= 500 && r?.durum !== 502 && !r?.govde?.kod
     ? `${t(varsayilan)} ${t("Sunucuda geçici bir sorun var; biraz sonra yeniden dene.")}`
     : t(r?.govde?.hata ?? varsayilan); // sunucu kendi metnini seçili dilde verir; ajanın Türkçe metinleri burada çevrilir
-/** Sunucuya ya da GTTS servisine ulaşılamadı (veri yenilenemedi; eldeki gösterilmeye devam eder). */
+/** Sunucuya ya da SyncHUB servisine ulaşılamadı (veri yenilenemedi; eldeki gösterilmeye devam eder). */
 export const ulasilamadi = (r) => r?.durum === 0 || r?.durum === 502;
 
 // ───────────── Hata kaydı ─────────────
@@ -200,13 +200,13 @@ export function cevir(kok = document.body) {
 }
 
 /**
- * Pencere başlığı sayfanın <title>'ından ("GTTS — Akşam raporu"), seçili dilde. Tepsinin verdiği
+ * Pencere başlığı sayfanın <title>'ından ("SyncHUB — Akşam raporu"), seçili dilde. Tepsinin verdiği
  * başlık yalnızca sayfa yüklenene kadar görünür; böylece başlık metni tek yerde (sayfada) durur.
  */
 function basligiYaz() {
   const b = sozluk(document.title);
   document.title = b;
-  invoke("baslik", { metin: b.includes("GTTS") ? b : `GTTS — ${b}` }).catch(() => {});
+  invoke("baslik", { metin: b.includes("SyncHUB") ? b : `SyncHUB — ${b}` }).catch(() => {});
 }
 
 /** Para tutarı, seçili bölge ve para birimiyle. */

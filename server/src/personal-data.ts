@@ -1,5 +1,5 @@
 /**
- * "Verilerimi indir" (KVKK m.11: kişinin hakkında işlenen verileri öğrenme hakkı). GTTS'in kişi hakkında
+ * "Verilerimi indir" (KVKK m.11: kişinin hakkında işlenen verileri öğrenme hakkı). SyncHUB'ın kişi hakkında
  * tuttuğu bütün satırlar tek bir JSON dosyasında: kişinin özne olduğu kayıtlar (olayları, günlük özetleri,
  * izinleri, cihazları, bildirimleri, kim verisini görüntüledi...). Kişinin başkaları hakkında yaptığı
  * işlemler (onayladığı izinler, atadığı görevler, görüntülediği kişiler) dahil değildir: onlar o
@@ -177,7 +177,7 @@ export async function personalData(db: Db, employeeId: string, now = new Date())
     bicim: "gtts-kisisel-veri/1",
     olusturma: now.toISOString(),
     aciklama:
-      "GTTS'in hakkınızda tuttuğu kayıtlar (KVKK m.11). Her bölüm bir veri türüdür; satırlar veritabanındaki " +
+      "SyncHUB'ın hakkınızda tuttuğu kayıtlar (KVKK m.11). Her bölüm bir veri türüdür; satırlar veritabanındaki " +
       "hâliyle. Başkaları hakkında yaptığınız işlemler (onaylar, atamalar) o kişilerin verisi olduğu için yoktur.",
     kisi: kisi?.satir ?? {},
     bolumler,

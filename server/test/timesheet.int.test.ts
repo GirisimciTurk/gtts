@@ -179,7 +179,7 @@ describe.skipIf(!url)("aylık puantaj onayı", () => {
     await generateNotifications(db, at("2026-12-03", "12:00"));
     await generateNotifications(db, at("2026-12-04", "12:00"));
     const list = await puantaj();
-    // Ali kararını verdi; GTTS'i Aralık'ta kuran ve Aralık'ta işe giren hatırlatılmaz.
+    // Ali kararını verdi; SyncHUB'ı Aralık'ta kuran ve Aralık'ta işe giren hatırlatılmaz.
     expect(list).toEqual([{ alici_id: id.ayse, anahtar: `puantaj:${AY}`, baglanti: { ekran: "gecmis", ay: AY } }]);
   });
 });

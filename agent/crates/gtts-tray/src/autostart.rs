@@ -1,6 +1,6 @@
 //! Linux: tepsi kullanıcının otomatik başlatma klasörüne (`~/.config/autostart/gtts-tray.desktop`)
 //! kendi girdisini koyar; masaüstünün "Başlangıç uygulamaları" ekranında (COSMIC, KDE, GNOME Tweaks)
-//! GTTS görünür. Bu ekranlar yalnızca kullanıcının klasörünü listeler; paket ise yalnızca
+//! SyncHUB görünür. Bu ekranlar yalnızca kullanıcının klasörünü listeler; paket ise yalnızca
 //! `/etc/xdg/autostart`'a yazabilir.
 //!
 //! Girdi paketteki sistem girdisinin aynısıdır ve aynı adı taşır (XDG'de kullanıcınınki sistemdekinin

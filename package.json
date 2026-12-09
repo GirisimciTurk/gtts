@@ -2,7 +2,7 @@
   "name": "gtts",
   "private": true,
   "license": "AGPL-3.0-only",
-  "description": "GTTS — Girişimci Türk Takip Sistemi (çalışma süresi ve görev takip)",
+  "description": "SyncHUB — çalışma süresi ve görev takip sistemi (eski adı GTTS)",
   "packageManager": "pnpm@11.25.0",
   "engines": {
     "node": ">=24"

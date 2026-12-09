@@ -1,5 +1,5 @@
 /**
- * Gerçek CRM'in GTTS'e sunacağı uçların sahte bir uygulaması. İki kipte çalışır:
+ * Gerçek CRM'in SyncHUB'a sunacağı uçların sahte bir uygulaması. İki kipte çalışır:
  *
  * Geliştirme (varsayılan): http://localhost:9000, kullanıcılar DEV_CRM_USERS'tan, yanında Caddy'nin
  * yerine geçen yerel bir mTLS vekili.
@@ -14,7 +14,7 @@
  * geçiş süresince DENEME_ORTAK_SIFRE_GECIS=1 ile kişiye özel şifresi olmayan hesaplar onunla girebilir
  * (açılışta ve kişi listesi ilk geldiğinde kaç hesabın şifresiz olduğu uyarı olarak yazılır).
  * DEV_CRM_API_URL verilirse ilk açılışta (bir kez) ofisleri, birimleri ve personeli Zaman Servisine
- * aktarır; sonra personel GTTS'te yönetilir ve giriş için kişi listesi GTTS'ten (GET /sync/people)
+ * aktarır; sonra personel SyncHUB'da yönetilir ve giriş için kişi listesi SyncHUB'dan (GET /sync/people)
  * alınır. /panel altında deneme panelini sunar (Bugünüm, Ekip, Yönetim…).
  * Gerçek CRM bağlanınca kaldırılır.
  *
@@ -103,7 +103,7 @@ const USERS = new Map<string, { sub: string; roller: string[] }>(
 );
 /** personel numarası → ad (deneme paneli) */
 const NAMES = new Map<string, string>((DATA?.personel ?? []).map((p) => [p.crm_personel_id, p.ad_soyad]));
-/** Dosyadaki token rolleri (IK, MUHASEBE, SISTEM_YONETICISI); GTTS'te işe alınanlarda yok. */
+/** Dosyadaki token rolleri (IK, MUHASEBE, SISTEM_YONETICISI); SyncHUB'da işe alınanlarda yok. */
 const FILE_ROLES = new Map<string, string[]>((DATA?.personel ?? []).map((p) => [p.crm_personel_id, p.roller ?? []]));
 
 const file = (name: string) => path.join(DEV_DIR, name);
@@ -328,7 +328,7 @@ function deviceHandler(findUser: FindUser) {
       }
       const grant = grants.get(a.deviceCode);
       if (!grant || grant.expires < Date.now() || grant.sub || grant.denied) {
-        return sayfa(res, SAYFA, sonucSayfasi.hata("Kodun süresi dolmuş ya da kod kullanılmış. GTTS kurulumunda yeni kod al.", yeniden()), {}, 400);
+        return sayfa(res, SAYFA, sonucSayfasi.hata("Kodun süresi dolmuş ya da kod kullanılmış. SyncHUB kurulumunda yeni kod al.", yeniden()), {}, 400);
       }
       const karar = form.get("karar");
       if (karar === "reddet") {
@@ -353,7 +353,7 @@ function deviceHandler(findUser: FindUser) {
     const kayit = [...grants.entries()].find(([, g]) => g.userCode === kod);
     if (!kayit || kayit[1].expires < Date.now() || kayit[1].sub || kayit[1].denied) {
       siniri.hata(null, ip);
-      return tekrar("Kod geçersiz ya da süresi dolmuş. GTTS kurulumunun gösterdiği kodu gir; süresi dolduysa kurulumda yeni kod al.", 400);
+      return tekrar("Kod geçersiz ya da süresi dolmuş. SyncHUB kurulumunun gösterdiği kodu gir; süresi dolduysa kurulumda yeni kod al.", 400);
     }
     // Bilinmeyen e-postada da şifre denetimi kadar beklenir (hesabın varlığı süreden anlaşılmasın).
     const sonuc: GirisSonucu = user ? await checkPassword(user.sub, form.get("password")) : (await passwords.check("", ""), "yanlis");
@@ -392,8 +392,8 @@ async function main() {
     };
   };
 
-  // Deneme kipinde personel GTTS'te yönetilir (2026-12-04 kararı): dosya yalnızca ilk kurulumda bir kez
-  // aktarılır; giriş için kişi listesi GTTS'ten (GET /sync/people) 30 sn'de bir ve bilinmeyen e-postada yenilenir.
+  // Deneme kipinde personel SyncHUB'da yönetilir (2026-12-04 kararı): dosya yalnızca ilk kurulumda bir kez
+  // aktarılır; giriş için kişi listesi SyncHUB'dan (GET /sync/people) 30 sn'de bir ve bilinmeyen e-postada yenilenir.
   const serviceToken = () => issue(SYNC_CLIENT, { azp: SYNC_CLIENT }, "10m");
   let lastRefresh = 0;
   const refreshUsers = async () => {
@@ -523,15 +523,15 @@ async function main() {
     }
   });
 
-  // İlk aktarımdan sonra personel GTTS'te yönetilir: organizasyon dosyasındaki eski liste (silinen ya da
-  // e-postası değişen kişiler) GTTS'ten ilk liste gelene kadar bile giriş yapamasın.
+  // İlk aktarımdan sonra personel SyncHUB'da yönetilir: organizasyon dosyasındaki eski liste (silinen ya da
+  // e-postası değişen kişiler) SyncHUB'dan ilk liste gelene kadar bile giriş yapamasın.
   if (API_URL && DATA && existsSync(file("ilk-aktarim-tamam"))) USERS.clear();
   crm.listen(CRM_PORT, CRM_HOST);
   console.log(
     `sahte CRM:  ${ISSUER}  (${USERS.size} kullanıcı${SHARED_PASSWORD_ENABLED ? `: ${[...USERS.keys()].join(", ")}, ortak şifre: ${PASSWORD}` : ""})`,
   );
   if (ORTAK_SIFRE_GECIS && !PASSWORD) console.warn("UYARI: DENEME_ORTAK_SIFRE_GECIS=1 ama ortak şifre (DEV_CRM_PASSWORD_FILE) okunamadı; geçiş kipi etkisiz");
-  // Kişi listesi GTTS'ten gelecekse sayı ilk listeden sonra yazılır (dosyadaki eski liste yanıltmasın).
+  // Kişi listesi SyncHUB'dan gelecekse sayı ilk listeden sonra yazılır (dosyadaki eski liste yanıltmasın).
   if (!(API_URL && DATA && USERS.size === 0)) sifresizUyarisi("açılış");
 
   if (API_URL && DATA) {
@@ -544,13 +544,13 @@ async function main() {
         await pushToTimeService(API_URL, data, serviceToken, adminToken);
         await writeFile(marker, new Date().toISOString());
       } else {
-        console.log("ilk aktarım daha önce yapıldı; personel GTTS'te yönetiliyor");
+        console.log("ilk aktarım daha önce yapıldı; personel SyncHUB'da yönetiliyor");
       }
       let ilkListe = true;
       for (;;) {
         try {
           await refreshUsers();
-          if (ilkListe) sifresizUyarisi("GTTS kişi listesi");
+          if (ilkListe) sifresizUyarisi("SyncHUB kişi listesi");
           ilkListe = false;
         } catch (err) {
           console.error("kişi listesi alınamadı:", err instanceof Error ? err.message : err);

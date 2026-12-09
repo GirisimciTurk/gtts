@@ -89,9 +89,9 @@ pub enum Remote {
     Normal,
     /// Devre dışı: olay toplanmaz, masaüstü uygulamaları kapanır; ajan yeniden etkinleştirilmeyi bekler.
     Disabled(String),
-    /// Silindi: ajan bu bilgisayardaki GTTS kimliğini siler ve durur.
+    /// Silindi: ajan bu bilgisayardaki SyncHUB kimliğini siler ve durur.
     Deleted(String),
-    /// Çalışan ayrıldı: ajan bu bilgisayardaki GTTS kimliğini siler; bilgisayar yeniden kayda açılır
+    /// Çalışan ayrıldı: ajan bu bilgisayardaki SyncHUB kimliğini siler; bilgisayar yeniden kayda açılır
     /// (bilgisayarı devralan kendi hesabıyla girer). Devre dışı bırakmanın aksine beklemez.
     Departed(String),
 }

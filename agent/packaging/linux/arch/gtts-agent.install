@@ -2,7 +2,7 @@ post_install() {
     systemctl daemon-reload
     systemctl enable gtts-agent.service
     systemctl --global enable gtts-tray.service
-    echo "GTTS: /etc/gtts-agent/agent.env dosyasını düzenleyin, sonra: sudo gtts-agent register --sahiplik SIRKET"
+    echo "SyncHUB: /etc/gtts-agent/agent.env dosyasını düzenleyin, sonra: sudo gtts-agent register --sahiplik SIRKET"
 }
 
 post_upgrade() {

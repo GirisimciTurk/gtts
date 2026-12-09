@@ -1,4 +1,4 @@
-# GTTS ajanı MSI paketini derler (Windows; WiX 5 .NET aracı).
+# SyncHUB ajanı MSI paketini derler (Windows; WiX 5 .NET aracı).
 #   dotnet tool install --global wix --version 5.0.2
 #   wix extension add -g WixToolset.Util.wixext/5.0.2
 #   cargo build --release -p gtts-agent -p gtts-tray -p gtts-ui      (agent klasöründe)

@@ -219,7 +219,7 @@ function DeviceManage({ c, onChanged }: { c: Device; onChanged: () => void }) {
           {c.durum === "ETKIN" && mod !== "devre" && (
             <ActionRow
               title="Devre dışı bırak"
-              text="Kayıt durur; çalışanın bilgisayarındaki GTTS tepsisi ve pencereleri kapanır. İstediğiniz zaman yeniden etkinleştirebilirsiniz."
+              text="Kayıt durur; çalışanın bilgisayarındaki SyncHUB tepsisi ve pencereleri kapanır. İstediğiniz zaman yeniden etkinleştirebilirsiniz."
               button={<Button onClick={() => (a.clear(), setMod("devre"))}><PauseCircle size={14} /> Devre dışı bırak</Button>}
             />
           )}
@@ -254,7 +254,7 @@ function DeviceManage({ c, onChanged }: { c: Device; onChanged: () => void }) {
           {mod !== "sil" ? (
             <ActionRow
               title="Cihazı sil"
-              text="Geri alınamaz. Cihazın bilgisayarındaki GTTS kimliği (anahtar, oturum, gönderilmemiş kayıtlar) silinir ve uygulama kapanır. Sunucudaki geçmiş kayıtlar silinmez."
+              text="Geri alınamaz. Cihazın bilgisayarındaki SyncHUB kimliği (anahtar, oturum, gönderilmemiş kayıtlar) silinir ve uygulama kapanır. Sunucudaki geçmiş kayıtlar silinmez."
               button={<Button variant="danger" onClick={() => (a.clear(), setMod("sil"))}><Trash2 size={14} /> Sil</Button>}
             />
           ) : (
@@ -332,13 +332,13 @@ function NetworkHelper({ kod, mevcut, onAdd }: { kod: string | null; mevcut: str
       <div className="text-sm font-medium">Ağ adresini bulmanın kolay yolu</div>
       <ul className="space-y-2">
         {benim && yeni(benim.mac)
-          ? satir(benim.mac, `Şu an bağlı olduğunuz ağ (bilgisayarınızdaki GTTS ajanı ${goreli(benim.zaman)} bildirdi). Ofisteyseniz ekleyin.`)
+          ? satir(benim.mac, `Şu an bağlı olduğunuz ağ (bilgisayarınızdaki SyncHUB ajanı ${goreli(benim.zaman)} bildirdi). Ofisteyseniz ekleyin.`)
           : null}
         {oneriler.map((o) => satir(o.mac, `${o.kisi_sayisi} çalışan ${o.gun_sayisi} gün bu ağa bağlandı · son ${o.son_gun}`))}
       </ul>
       {!(benim && yeni(benim.mac)) && oneriler.length === 0 && (
         <p className="text-xs text-ink-2">
-          Öneri yok. Ofis ağındayken bu bilgisayarda GTTS ajanı çalışıyorsa "şu an bağlı olduğunuz ağ" burada çıkar (birkaç dakika
+          Öneri yok. Ofis ağındayken bu bilgisayarda SyncHUB ajanı çalışıyorsa "şu an bağlı olduğunuz ağ" burada çıkar (birkaç dakika
           sürebilir). {kod ? `Ayrıca ofisin en az ${sug.data?.esik ?? 3} çalışanının son 30 günde ortak bağlandığı ağlar önerilir.` : "Ofis kaydedildikten sonra çalışanların ortak bağlandığı ağlar da önerilir."}
         </p>
       )}

@@ -41,7 +41,7 @@ a{color:var(--accent)}
 `;
 
 export interface SayfaOptions {
-  /** GTTS logosu (img src: panelin derlenmiş logosu ya da veri adresi). */
+  /** SyncHUB logosu (img src: panelin derlenmiş logosu ya da veri adresi). */
   logo: string;
   favicon: string;
 }
@@ -58,16 +58,16 @@ export function sayfa(res: http.ServerResponse, o: SayfaOptions, govde: string, 
     })
     .end(
       `<!doctype html><html lang="tr"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">` +
-        `<title>GTTS · Bilgisayar kaydı</title>${o.favicon}<style>${STIL}</style>` +
-        `<main><div class="ust">${o.logo ? `<img src="${esc(o.logo)}" alt="GTTS">` : "<strong>GTTS</strong>"}<span>Bilgisayar kaydı</span></div>` +
+        `<title>SyncHUB · Bilgisayar kaydı</title>${o.favicon}<style>${STIL}</style>` +
+        `<main><div class="ust">${o.logo ? `<img src="${esc(o.logo)}" alt="SyncHUB">` : "<strong>SyncHUB</strong>"}<span>Bilgisayar kaydı</span></div>` +
         `<div class="kart">${govde}</div>` +
-        `<p class="alt">GTTS saati çalışma süreni ve görevlerini kaydeder.</p></main></html>`,
+        `<p class="alt">SyncHUB saati çalışma süreni ve görevlerini kaydeder.</p></main></html>`,
     );
 }
 
 export function girisFormu(o: { csrf: string; kod: string; eposta?: string; uyari?: string; gelistirme?: string }): string {
   return `<div><h1>Bilgisayarını kaydet</h1>
-    <p class="ikincil">GTTS kurulumunun gösterdiği kodu, şirket e-postanı ve şifreni gir. Sonraki adımda kaydı onaylarsın.</p></div>
+    <p class="ikincil">SyncHUB kurulumunun gösterdiği kodu, şirket e-postanı ve şifreni gir. Sonraki adımda kaydı onaylarsın.</p></div>
     ${o.gelistirme ? `<p class="bilgi">${esc(o.gelistirme)}</p>` : ""}
     ${o.uyari ? `<p class="uyari" role="alert">${esc(o.uyari)}</p>` : ""}
     <form method="post" class="form">
@@ -85,7 +85,7 @@ export function onayFormu(o: { csrf: string; onay: string; adSoyad: string; epos
   const platform = o.platform ? (PLATFORM[o.platform.toLowerCase()] ?? o.platform) : "";
   const kaynak = o.cihazAdi
     ? `Bu kod <strong>${esc(o.cihazAdi)}</strong>${platform ? ` (${esc(platform)})` : ""} bilgisayarından istendi; senin bilgisayarın değilse onaylama.`
-    : `Bu kod${platform ? ` bir ${esc(platform)} bilgisayarından` : ""} istendi. Kodu kendi bilgisayarındaki GTTS kurulumundan almadıysan onaylama.`;
+    : `Bu kod${platform ? ` bir ${esc(platform)} bilgisayarından` : ""} istendi. Kodu kendi bilgisayarındaki SyncHUB kurulumundan almadıysan onaylama.`;
   return `<div><h1>Kaydı onayla</h1><p class="ikincil">${esc(o.adSoyad)} · ${esc(o.eposta)}</p></div>
     <p class="bilgi">${kaynak}</p>
     <form method="post" class="dugmeler">
@@ -98,7 +98,7 @@ export function onayFormu(o: { csrf: string; onay: string; adSoyad: string; epos
 export const sonucSayfasi = {
   onaylandi: (adSoyad: string) =>
     `<div><h1 class="tamam">Cihaz onaylandı</h1></div>
-     <p>Bu bilgisayar <strong>${esc(adSoyad)}</strong> adına kaydedildi. Bu sekmeyi kapatabilirsin; GTTS saatin yanındaki simgede çalışıyor.</p>`,
+     <p>Bu bilgisayar <strong>${esc(adSoyad)}</strong> adına kaydedildi. Bu sekmeyi kapatabilirsin; SyncHUB saatin yanındaki simgede çalışıyor.</p>`,
   reddedildi: () =>
     `<div><h1>Kayıt reddedildi</h1></div>
      <p>Bu kodu isteyen bilgisayar kaydedilmedi. Kodu sana başkası verdiyse yöneticine haber ver.</p>`,

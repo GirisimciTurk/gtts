@@ -1,10 +1,10 @@
-# GTTS ajanı — CachyOS/Arch paketi. Önceden derlenmiş ikilileri paketler:
+# SyncHUB ajanı — CachyOS/Arch paketi. Önceden derlenmiş ikilileri paketler:
 #   cd agent && cargo build --release -p gtts-agent -p gtts-tray -p gtts-ui
 #   packaging/linux/build-packages.sh   (ya da bu klasörde: GTTS_BIN=../../../target/release makepkg -f)
 pkgname=gtts-agent
 pkgver=0.1.0
 pkgrel=1
-pkgdesc="GTTS çalışma süresi ajanı (sistem servisi, tepsi, pencereler)"
+pkgdesc="SyncHUB çalışma süresi ajanı (sistem servisi, tepsi, pencereler)"
 arch=('x86_64')
 license=('AGPL-3.0-only')
 depends=('systemd' 'webkit2gtk-4.1' 'gtk3')

@@ -1,4 +1,4 @@
-# GTTS — tek sunucu kurulumu (şartname v2 → Operasyon)
+# SyncHUB — tek sunucu kurulumu (şartname v2 → Operasyon)
 # Pilot: AB'deki 4 GB RAM'li VPS. Sürekli çalışan servislerin bellek sınırları toplamı ~3,6 GB; 2 GB swap açık olmalı.
 # 4. aşamadan önce sunucu 8 GB'a yükseltilince sınırlar gevşetilir.
 #

@@ -10,7 +10,7 @@ const host = process.env.TEST_SMTP_HOST;
 
 describe.skipIf(!host)("SMTP ile özet e-postası", () => {
   it("Mailpit'e Türkçe karakterlerle ulaşır", async () => {
-    const mailer = await SmtpMailer.create({ host: host!, port: Number(process.env.TEST_SMTP_PORT ?? 1025), tls: "yok", from: "GTTS <gtts@sirket.test>" });
+    const mailer = await SmtpMailer.create({ host: host!, port: Number(process.env.TEST_SMTP_PORT ?? 1025), tls: "yok", from: "SyncHUB <gtts@sirket.test>" });
     const now = new Date("2026-12-02T17:30:00+03:00");
     const konu = `deneme-${Date.now()}`;
     const m = digestMessage("lider@sirket.test", "Şükrü Öztürk", [
@@ -24,7 +24,7 @@ describe.skipIf(!host)("SMTP ile özet e-postası", () => {
     };
     expect(list.messages).toHaveLength(1);
     const msg = list.messages[0]!;
-    expect(msg.Subject).toBe(`GTTS: 1 okunmamış bildirim (2 Aralık 2026) ${konu}`);
+    expect(msg.Subject).toBe(`SyncHUB: 1 okunmamış bildirim (2 Aralık 2026) ${konu}`);
     expect(msg.To[0]!.Address).toBe("lider@sirket.test");
     expect(msg.From.Address).toBe("gtts@sirket.test");
     const body = (await (await fetch(`${api}/api/v1/message/${msg.ID}`)).json()) as { Text: string; HTML: string };

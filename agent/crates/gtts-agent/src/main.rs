@@ -1,4 +1,4 @@
-//! GTTS ajanı — sistem süreci.
+//! SyncHUB ajanı — sistem süreci.
 //!
 //! Olayları platform toplayıcılarından alır, yerel kuyruğa yazar ve Zaman Servisine
 //! toplu olarak gönderir. Tepsi simgesi ve pencereler ayrı bir kullanıcı sürecinde
@@ -53,9 +53,9 @@ const UPDATE_MAX_DEFER: std::time::Duration = std::time::Duration::from_secs(2 *
 pub enum RunEnd {
     /// Servis durduruldu (SIGTERM, servis yöneticisi).
     Stopped,
-    /// Yönetici cihazı uzaktan sildi; bu bilgisayardaki GTTS kimliği silindi.
+    /// Yönetici cihazı uzaktan sildi; bu bilgisayardaki SyncHUB kimliği silindi.
     Deleted,
-    /// Cihazın çalışanı ayrıldı; GTTS kimliği silindi, bilgisayar yeniden kayda açılır.
+    /// Cihazın çalışanı ayrıldı; SyncHUB kimliği silindi, bilgisayar yeniden kayda açılır.
     Departed,
 }
 
@@ -292,7 +292,7 @@ pub async fn run(config: config::Config) -> anyhow::Result<RunEnd> {
 
     // Toplayıcılar ve tepsi kanalı ağdan önce: çevrimdışı açılışta da olaylar kuyruğa yazılır, tepsi bağlanır.
     let (tx, mut rx) = mpsc::channel::<AgentEvent>(256);
-    // GTTS'in açık olduğu işletim sistemi hesapları: yalnızca onların oturum olayları toplanır.
+    // SyncHUB'ın açık olduğu işletim sistemi hesapları: yalnızca onların oturum olayları toplanır.
     let accounts = Arc::new(accounts::Accounts::load(&state));
     let present = platform::spawn_collectors(tx.clone(), accounts.clone());
     // Tepsilerin bildirdiği boşta durumu: boştayken HEARTBEAT gönderilmez.
@@ -544,7 +544,7 @@ pub async fn run(config: config::Config) -> anyhow::Result<RunEnd> {
                         platform::tray_launch::ensure_tray_in_sessions(Some(&accounts));
                     }
                     sender::Remote::Deleted(mesaj) => {
-                        tracing::warn!(mesaj, "cihaz yönetici tarafından silindi; masaüstü uygulamaları kapatılıyor ve GTTS kimliği siliniyor");
+                        tracing::warn!(mesaj, "cihaz yönetici tarafından silindi; masaüstü uygulamaları kapatılıyor ve SyncHUB kimliği siliniyor");
                         gate.set_disabled(true);
                         let _ = notify.send(Message::Kapat { neden: CloseReason::Silindi, mesaj });
                         tokio::time::sleep(CLOSE_DELIVERY).await;
@@ -554,17 +554,17 @@ pub async fn run(config: config::Config) -> anyhow::Result<RunEnd> {
                         }
                         let kalan = state.wipe();
                         if kalan.is_empty() {
-                            tracing::warn!("bu bilgisayardaki GTTS kimliği ve gönderilmemiş kayıtlar silindi; ajan duruyor");
+                            tracing::warn!("bu bilgisayardaki SyncHUB kimliği ve gönderilmemiş kayıtlar silindi; ajan duruyor");
                         } else {
                             tracing::error!(?kalan, "bazı dosyalar silinemedi; cihaz yine de kayıtsız sayılır");
                         }
                         return Ok(RunEnd::Deleted);
                     }
                     sender::Remote::Departed(mesaj) => {
-                        // İşten ayrılanın bilgisayarı başkasına verilebilir ya da GTTS yeniden kurulabilir: eski
+                        // İşten ayrılanın bilgisayarı başkasına verilebilir ya da SyncHUB yeniden kurulabilir: eski
                         // kimlik kalırsa her açılışta aynı ret gelir. Gönderilmemiş olaylar ayrılan kişinindir
                         // (sunucu zaten reddeder) ve yeni kayıtla başkasının adına gitmemeli: silinir.
-                        tracing::warn!(mesaj, "bu bilgisayarın kayıtlı olduğu çalışanın kaydı kapalı; GTTS kimliği siliniyor, bilgisayar yeniden kayda açılıyor");
+                        tracing::warn!(mesaj, "bu bilgisayarın kayıtlı olduğu çalışanın kaydı kapalı; SyncHUB kimliği siliniyor, bilgisayar yeniden kayda açılıyor");
                         gate.set_disabled(true);
                         match queue.lock().expect("kuyruk kilidi").clear() {
                             Ok(n) => tracing::info!(silinen = n, "gönderilmemiş olaylar silindi"),

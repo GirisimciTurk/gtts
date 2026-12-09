@@ -106,7 +106,7 @@ const SEHIR_SECENEK = SEHIRLER.map((x) => ({ value: x.ad, label: `${x.ad} (${x.s
 function SerbestNotu() {
   return (
     <Notice tone="info">
-      Serbest uzmanın mesaisi, mola hakkı, vardiyası, izni ve puantajı yoktur; GTTS masaüstü uygulamasını kurmaz, izlenmez. Çalışmasını web
+      Serbest uzmanın mesaisi, mola hakkı, vardiyası, izni ve puantajı yoktur; SyncHUB masaüstü uygulamasını kurmaz, izlenmez. Çalışmasını web
       panelinden kendisi bildirir, Pod Lideri onaylar. Saat zorunluluğu ve izleme serbest çalışanı hukuken işçi yapar (SGK; Almanya'da
       Scheinselbstständigkeit; ABD'de IRS/DOL ölçütleri).
     </Notice>

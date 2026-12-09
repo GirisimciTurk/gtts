@@ -78,8 +78,8 @@ export const SyncResponse = z.object({
 export type SyncResponse = z.infer<typeof SyncResponse>;
 
 /**
- * GET /sync/people — giriş kimliği sağlayıcısının (CRM) GTTS'teki personeli öğrenmesi (servis hesabı).
- * 2026-12-04 kararıyla personel GTTS'te yönetilir; CRM girişte e-postayı personel numarasına bu
+ * GET /sync/people — giriş kimliği sağlayıcısının (CRM) SyncHUB'daki personeli öğrenmesi (servis hesabı).
+ * 2026-12-04 kararıyla personel SyncHUB'da yönetilir; CRM girişte e-postayı personel numarasına bu
  * listeyle eşler. Yalnızca giriş için gereken alanlar döner.
  */
 export const SyncPeopleResponse = z.object({

@@ -56,7 +56,7 @@ pub fn gateway_mac() -> Option<String> {
 /// Toplayıcıları başlatır. Dönen bayrak, kullanıcının bilgisayar başında olabileceğini
 /// (ön planda, kilidi açık bir oturum var ve uykuda değil) gösterir; HEARTBEAT yalnızca
 /// bu bayrak açıkken gönderilir.
-/// Yalnızca GTTS'in açık olduğu hesapların (`accounts`) oturumları izlenir; başka hesabın oturumu, kilidi
+/// Yalnızca SyncHUB'ın açık olduğu hesapların (`accounts`) oturumları izlenir; başka hesabın oturumu, kilidi
 /// ve açılışı çalışana yazılmaz. Bir hesap sonradan açılırsa açık oturumu o andan izlenir.
 pub fn spawn_collectors(tx: Sender<AgentEvent>, accounts: Arc<Accounts>) -> Arc<AtomicBool> {
     #[cfg(target_os = "linux")]

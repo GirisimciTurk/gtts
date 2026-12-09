@@ -6,7 +6,7 @@ import { z } from "zod";
  * gönderilmez; uç yalnızca yetkiyi denetler, denetim kaydına SIFRE_SIFIRLAMA yazar ve kişiye bildirir.
  *
  * Kurallar: yapan, hedefin birimini kapsayan PERSONEL_DUZENLE'ye sahip; hedef etkin, yapanın kendisi değil,
- * genel müdür değil, yapanın yöneticisi (vekalet dahil) değil ve yapanda olmayan bir yetkisi yok (GTTS'teki
+ * genel müdür değil, yapanın yöneticisi (vekalet dahil) değil ve yapanda olmayan bir yetkisi yok (SyncHUB'daki
  * yetkileri, yöneticiliği ve CRM token rolleri yapanın aynı yetkisinin kapsamında).
  */
 export const PasswordResetRequest = z.object({

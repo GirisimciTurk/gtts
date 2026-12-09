@@ -292,33 +292,33 @@ export function alarmMail(tur: AlarmType, hedef: string, ayrinti: Detail, acildi
   if (tur === "OFIS_SESSIZ") {
     return acildi
       ? {
-          subject: `GTTS alarmı: ${hedef} ofisinden 15 dakikadır olay gelmiyor`,
+          subject: `SyncHUB alarmı: ${hedef} ofisinden 15 dakikadır olay gelmiyor`,
           text: `${hedef} ofisinde mesai içinde ${ayrinti.beklenen_calisan ?? "?"} çalışan bekleniyor, ancak 15 dakikadır hiçbir ajandan olay gelmedi.\nSon olay: ${ayrinti.son_olay ?? "son 24 saatte yok"}\nOfisin ağ bağlantısını ve Zaman Servisine erişimi kontrol edin.\n\nAlarm zamanı: ${zaman}`,
         }
-      : { subject: `GTTS alarmı kapandı: ${hedef} ofisi`, text: `${hedef} ofisi için açılan sessizlik alarmı kapandı.\n\nZaman: ${zaman}` };
+      : { subject: `SyncHUB alarmı kapandı: ${hedef} ofisi`, text: `${hedef} ofisi için açılan sessizlik alarmı kapandı.\n\nZaman: ${zaman}` };
   }
   if (tur === "VIRUS_TARAYICI") {
     return acildi
       ? {
-          subject: "GTTS alarmı: virüs tarayıcısı (ClamAV) yanıt vermiyor",
+          subject: "SyncHUB alarmı: virüs tarayıcısı (ClamAV) yanıt vermiyor",
           text: `Virüs tarayıcısı ${ayrinti.son_yanit ?? "?"} zamanından beri yanıt vermiyor; bu sürede ek yüklemeleri reddedilir.${ayrinti.hata ? `\nHata: ${ayrinti.hata}` : ""}\nGünlüğe bakın ve yeniden başlatın: docker compose logs clamav; docker compose restart clamav\n\nAlarm zamanı: ${zaman}`,
         }
-      : { subject: "GTTS alarmı kapandı: virüs tarayıcısı", text: `Virüs tarayıcısı yeniden yanıt veriyor; ek yüklemeleri taranıyor.\n\nZaman: ${zaman}` };
+      : { subject: "SyncHUB alarmı kapandı: virüs tarayıcısı", text: `Virüs tarayıcısı yeniden yanıt veriyor; ek yüklemeleri taranıyor.\n\nZaman: ${zaman}` };
   }
   if (tur === "YEDEK") {
     return acildi
       ? {
-          subject: "GTTS alarmı: günlük yedek alınamıyor",
+          subject: "SyncHUB alarmı: günlük yedek alınamıyor",
           text: `Son başarılı yedek: ${ayrinti.son_basarili ?? "yok"}.${ayrinti.hata ? `\nSon denemenin hatası: ${ayrinti.hata}` : ""}\nYedek servisinin günlüğüne bakın: docker compose logs backup\n\nAlarm zamanı: ${zaman}`,
         }
-      : { subject: "GTTS alarmı kapandı: günlük yedek", text: `Günlük yedek yeniden alındı.\n\nZaman: ${zaman}` };
+      : { subject: "SyncHUB alarmı kapandı: günlük yedek", text: `Günlük yedek yeniden alındı.\n\nZaman: ${zaman}` };
   }
   return acildi
     ? {
-        subject: "GTTS alarmı: ek deposu %80'i geçti",
+        subject: "SyncHUB alarmı: ek deposu %80'i geçti",
         text: `Ek deposunun kullanımı ayrılan alanın %${Math.round(Number(ayrinti.oran ?? 0) * 100)}'ine ulaştı (${ayrinti.kullanilan_bayt} / ${ayrinti.kota_bayt} bayt).\nDepoya alan eklenmeli.\n\nAlarm zamanı: ${zaman}`,
       }
-    : { subject: "GTTS alarmı kapandı: ek deposu", text: `Ek deposunun kullanımı %75'in altına indi.\n\nZaman: ${zaman}` };
+    : { subject: "SyncHUB alarmı kapandı: ek deposu", text: `Ek deposunun kullanımı %75'in altına indi.\n\nZaman: ${zaman}` };
 }
 
 /** İşi belirli aralıklarla çalıştırır; döndürülen fonksiyon zamanlayıcıyı durdurur. */

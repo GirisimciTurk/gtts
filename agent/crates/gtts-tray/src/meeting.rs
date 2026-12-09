@@ -53,7 +53,7 @@ fn parse_open(body: &serde_json::Value) -> Option<Option<Meeting>> {
 /// Başarısız başlat/bitir isteğinin kişiye açıklaması.
 fn failure_text(result: &anyhow::Result<(u16, serde_json::Value)>) -> String {
     match result {
-        Err(_) => tr("GTTS servisine ulaşılamadı; biraz sonra yeniden dene.").to_owned(),
+        Err(_) => tr("SyncHUB servisine ulaşılamadı; biraz sonra yeniden dene.").to_owned(),
         // Ajan servisi 502 verir: sunucuya ulaşamadı (CEVRIMDISI) ya da oturum, cihaz gibi bir neden (kod +
         // kişiye yazılmış metin).
         Ok((502, govde)) if govde["kod"].as_str().is_some_and(|k| k != "CEVRIMDISI") && govde["hata"].is_string() => {
@@ -215,13 +215,13 @@ mod tests {
 
     #[test]
     fn basarisizlik_metni() {
-        assert_eq!(failure_text(&Err(anyhow::anyhow!("x"))), "GTTS servisine ulaşılamadı; biraz sonra yeniden dene.");
+        assert_eq!(failure_text(&Err(anyhow::anyhow!("x"))), "SyncHUB servisine ulaşılamadı; biraz sonra yeniden dene.");
         assert_eq!(failure_text(&Ok((502, serde_json::json!({ "hata": "bağlantı reddedildi" })))), "Sunucuya ulaşılamadı; bağlantını kontrol edip yeniden dene.");
         assert_eq!(failure_text(&Ok((400, serde_json::json!({ "hata": "Zaman gelecekte olamaz" })))), "Zaman gelecekte olamaz");
         assert_eq!(failure_text(&Ok((409, serde_json::json!({})))), "Toplantı kaydedilemedi; biraz sonra yeniden dene.");
         assert_eq!(failure_text(&Ok((500, serde_json::json!({ "hata": "Sunucu hatası" })))), "Sunucuda geçici bir sorun var; biraz sonra yeniden dene.");
-        let oturum = serde_json::json!({ "kod": "OTURUM_BITTI", "hata": "GTTS oturumun sona erdi; yeniden giriş yap." });
-        assert_eq!(failure_text(&Ok((502, oturum))), "GTTS oturumun sona erdi; yeniden giriş yap.");
+        let oturum = serde_json::json!({ "kod": "OTURUM_BITTI", "hata": "SyncHUB oturumun sona erdi; yeniden giriş yap." });
+        assert_eq!(failure_text(&Ok((502, oturum))), "SyncHUB oturumun sona erdi; yeniden giriş yap.");
     }
 
     #[test]

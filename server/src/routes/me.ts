@@ -503,7 +503,7 @@ export const meRoutes = (db: Db, auth: UserAuthOptions | null, webPanel: string 
           tags: ["benim günüm"],
           summary: "Verilerimi indir (KVKK m.11)",
           description:
-            "GTTS'in isteyen kişi hakkında tuttuğu bütün kayıtlar tek JSON dosyasında (indirme olarak). Başkaları " +
+            "SyncHUB'ın isteyen kişi hakkında tuttuğu bütün kayıtlar tek JSON dosyasında (indirme olarak). Başkaları " +
             "hakkında yaptığı işlemler ve teknik sütunlar yoktur. Her indirme denetim kaydına yazılır.",
           security: [{ crmKullanici: [] }],
           response: { 200: PersonalDataExport, 401: ErrorResponse, 403: ErrorResponse, 503: ErrorResponse },

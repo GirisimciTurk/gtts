@@ -1,4 +1,4 @@
-# GTTS ters vekili · TLS (Let's Encrypt) ve ajan mTLS doğrulaması
+# SyncHUB ters vekili · TLS (Let's Encrypt) ve ajan mTLS doğrulaması
 #
 # İstemci sertifikası isteğe bağlıdır (verify_if_given): CRM, mobil uygulama ve /agent/register
 # sertifikasız gelir. Sertifika gönderilirse cihaz CA'sına göre doğrulanır ve Zaman Servisine

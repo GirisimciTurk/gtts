@@ -368,7 +368,7 @@ jobs:
             echo "DEPO_ADI=gtts-depo" >> "$GITHUB_ENV"
           else
             echo "::notice::GTTS_DEPO_GPG_KEY gizi yok: depo tek kullanımlık deneme anahtarıyla imzalanır"
-            gpg --batch --passphrase '' --quick-gen-key "GTTS Paket Deposu (CI denemesi) <gtts@localhost>" ed25519 sign 1d
+            gpg --batch --passphrase '' --quick-gen-key "SyncHUB Paket Deposu (CI denemesi) <gtts@localhost>" ed25519 sign 1d
             echo "DEPO_ADI=gtts-depo-deneme" >> "$GITHUB_ENV"
           fi
           echo "GTTS_REPO_KEY=$(gpg --batch --with-colons --list-secret-keys | awk -F: '/^fpr/ { print $10; exit }')" >> "$GITHUB_ENV"
@@ -464,8 +464,8 @@ jobs:
           set -euo pipefail
           if gh release view "$ETIKET" >/dev/null 2>&1; then
             gh api -X PATCH "repos/$GH_REPO/git/refs/tags/$ETIKET" -f sha="$GITHUB_SHA" -F force=true >/dev/null
-            gh release edit "$ETIKET" --title "GTTS ajanı (son sürüm)" --notes-file notlar.md --latest
+            gh release edit "$ETIKET" --title "SyncHUB ajanı (son sürüm)" --notes-file notlar.md --latest
           else
-            gh release create "$ETIKET" --target "$GITHUB_SHA" --title "GTTS ajanı (son sürüm)" --notes-file notlar.md --latest
+            gh release create "$ETIKET" --target "$GITHUB_SHA" --title "SyncHUB ajanı (son sürüm)" --notes-file notlar.md --latest
           fi
           gh release upload "$ETIKET" surum/* --clobber

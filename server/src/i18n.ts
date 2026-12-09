@@ -294,8 +294,8 @@ export const EN: Record<string, string> = {
   "Yeni birim yetkinin kapsamında değil": "The new unit is outside the scope of your permission",
   "Bu e-posta adresiyle kayıtlı başka bir personel var": "Another employee with this email address already exists",
   // Serbest uzman (SynergyHub, 0047_calisma_turu.sql)
-  "Serbest uzmanlar GTTS masaüstü uygulamasını kullanmaz; çalışmalarını web panelinden bildirir":
-    "Freelance specialists do not use the GTTS desktop app; they report their work in the web panel",
+  "Serbest uzmanlar SyncHUB masaüstü uygulamasını kullanmaz; çalışmalarını web panelinden bildirir":
+    "Freelance specialists do not use the SyncHUB desktop app; they report their work in the web panel",
   "Serbest uzmanlar izin talebi girmez; çalışmadığın günleri Pod Liderine bildirmen yeterli":
     "Freelance specialists do not request leave; just tell your Pod Lead which days you will not work",
   "Serbest uzmanın mesaisi olmaz: çalışma saati zorunluluğu gizli işçilik sayılır":
@@ -333,8 +333,8 @@ export const EN: Record<string, string> = {
   // Dış pazarlamacı (0056_pazarlama.sql)
   "Pazarlamacı hesabı yalnızca kendi satış alanına, hakedişine ve hesabına girer":
     "A marketer account can only open its own sales area, earnings and account",
-  "Pazarlamacılar GTTS masaüstü uygulamasını kullanmaz; satışlarını web panelinden bildirir":
-    "Marketers do not use the GTTS desktop app; they report their sales in the web panel",
+  "Pazarlamacılar SyncHUB masaüstü uygulamasını kullanmaz; satışlarını web panelinden bildirir":
+    "Marketers do not use the SyncHUB desktop app; they report their sales in the web panel",
   "Pazarlamacının mesaisi olmaz: şirket dışından, kendi saatinde çalışır": "A marketer has no working hours: they work externally, on their own time",
   "Pazarlamacıya mola hakkı tanımlanmaz": "A marketer has no break allowance",
   "Pazarlamacıya görev kartı atanmaz: önce kişinin açık kartlarını kapat ya da başkasına ata":

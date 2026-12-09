@@ -180,7 +180,7 @@ export async function buildApp(db: Db, opts: FastifyServerOptions = {}, deps: Ap
   await app.register(swagger, {
     openapi: {
       openapi: "3.1.0",
-      info: { title: "GTTS Zaman Servisi", version: SERVICE_VERSION },
+      info: { title: "SyncHUB Zaman Servisi", version: SERVICE_VERSION },
       servers: [{ url: "/api/v1" }],
       components: {
         securitySchemes: {

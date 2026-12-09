@@ -213,7 +213,7 @@ function KupaKarti({ k, ik, onHidden }: { k: Recognition; ik: boolean; onHidden:
   const [gizle, setGizle] = useState(false);
   const [gerekce, setGerekce] = useState("");
   const a = useAction();
-  const veren = k.veren ? (k.veren.ad_soyad ?? "—") : "GTTS";
+  const veren = k.veren ? (k.veren.ad_soyad ?? "—") : "SyncHUB";
   const alan = k.alan.ad_soyad ?? "—";
   const submit = async (e: FormEvent) => {
     e.preventDefault();

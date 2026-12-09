@@ -1,4 +1,4 @@
-//! Windows: bir sürecin ya da oturumun kullanıcı hesabı (SID dizesi, `S-1-5-21-…`). GTTS'in hangi
+//! Windows: bir sürecin ya da oturumun kullanıcı hesabı (SID dizesi, `S-1-5-21-…`). SyncHUB'ın hangi
 //! hesaplarda açık olduğu bununla denetlenir (`crate::accounts`).
 
 use windows_sys::Win32::{

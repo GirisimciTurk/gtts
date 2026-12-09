@@ -1,4 +1,4 @@
-//! GTTS ajanı — kullanıcı süreci (tepsi). Şartname v2 → Masaüstü ajanı → Süreç yapısı.
+//! SyncHUB ajanı — kullanıcı süreci (tepsi). Şartname v2 → Masaüstü ajanı → Süreç yapısı.
 //!
 //! Kullanıcı oturumunda sürekli çalışır: tepsi simgesi ve menüsü, boşta algılama ve ajan servisiyle
 //! (sistem süreci) yerel soket bağlantısı. Sunucuya doğrudan bağlanmaz. Web motoru içermez: bekleme
@@ -148,7 +148,7 @@ pub enum TrayCommand {
     FieldDay,
     /// "Yeniden giriş yap…": oturum sona erdi; giriş sayfası tarayıcıda açılır.
     Relogin,
-    /// "Bu hesapta GTTS'i aç…": bu işletim sistemi hesabında GTTS kapalı; ajandan giriş kodu istenir,
+    /// "Bu hesapta SyncHUB'ı aç…": bu işletim sistemi hesabında SyncHUB kapalı; ajandan giriş kodu istenir,
     /// kod gelince sayfa tarayıcıda açılır. Kod zaten varsa sayfa yeniden açılır.
     OpenAccount,
     /// "Web hesabım": kişinin web hesabının adresi sunucudan (/agent/account → web_panel) alınır ve
@@ -411,7 +411,7 @@ impl Relogin {
         };
         tracing::info!("yeniden giriş gerekli; kişiye bildirildi");
         self.last_notice = Some(Instant::now());
-        tray::notify(tray, tr("GTTS: yeniden giriş gerekli"), &govde.replace("{kod}", &g.kod), Some(TrayCommand::Relogin)).await;
+        tray::notify(tray, tr("SyncHUB: yeniden giriş gerekli"), &govde.replace("{kod}", &g.kod), Some(TrayCommand::Relogin)).await;
     }
 }
 
@@ -434,7 +434,7 @@ async fn watch_status(
     let mut down_since = Some(Instant::now());
     let mut warned = false;
     let mut relogin = Relogin { kod: None, last_notice: None };
-    // GTTS bu hesapta kapalıyken: son açılan giriş kodu ve kilidin kalkışını görmek için.
+    // SyncHUB bu hesapta kapalıyken: son açılan giriş kodu ve kilidin kalkışını görmek için.
     let mut account_code: Option<String> = None;
     let mut was_locked = false;
     loop {
@@ -455,9 +455,9 @@ async fn watch_status(
                     was_locked = true;
                 } else {
                     if std::mem::take(&mut was_locked) {
-                        tracing::info!("GTTS bu hesapta açıldı");
+                        tracing::info!("SyncHUB bu hesapta açıldı");
                         pace.poke();
-                        tray::notify(tray.as_ref(), tr("GTTS bu hesapta açıldı"), tr("Kayıtların artık bu hesapta da tutuluyor."), None).await;
+                        tray::notify(tray.as_ref(), tr("SyncHUB bu hesapta açıldı"), tr("Kayıtların artık bu hesapta da tutuluyor."), None).await;
                     }
                     relogin.on_status(s.giris.as_ref(), tray.as_ref()).await;
                     if s.giris.is_none() && !std::mem::replace(&mut welcomed, true) {
@@ -496,7 +496,7 @@ async fn watch_status(
                 view.send_modify(|v| v.servis_yok = true);
                 if !warned && !tray::registration_pending() {
                     warned = true;
-                    tray::notify(tray.as_ref(), tr("GTTS servisi çalışmıyor"), tr("Bilgisayarı yeniden başlat; sürerse sistem yöneticisine haber ver."), None).await;
+                    tray::notify(tray.as_ref(), tr("SyncHUB servisi çalışmıyor"), tr("Bilgisayarı yeniden başlat; sürerse sistem yöneticisine haber ver."), None).await;
                 }
             }
         }
@@ -629,7 +629,7 @@ async fn main() {
             if instance::request_panel() {
                 return;
             }
-            eprintln!("GTTS tepsisine ulaşılamadı");
+            eprintln!("SyncHUB tepsisine ulaşılamadı");
             std::process::exit(1);
         }
         tracing::info!("bu oturumda tepsi zaten çalışıyor; çıkılıyor");
@@ -644,7 +644,7 @@ async fn main() {
     // Cihaz uzaktan silindiyse (ajan servisi işaret bıraktı) tepsi açılmaz.
     #[cfg(windows)]
     if tray_windows::device_removed() {
-        tracing::info!("bu bilgisayarın GTTS kaydı yönetici tarafından silindi; tepsi açılmıyor");
+        tracing::info!("bu bilgisayarın SyncHUB kaydı yönetici tarafından silindi; tepsi açılmıyor");
         return;
     }
 
@@ -802,7 +802,7 @@ async fn main() {
             }
             TrayCommand::UpdateNow => {
                 client.update_now();
-                tray::notify(tray.as_ref(), tr("GTTS güncelleniyor"), tr("Birkaç dakika sürer; GTTS pencereleri kapanıp yeniden açılır."), None).await;
+                tray::notify(tray.as_ref(), tr("SyncHUB güncelleniyor"), tr("Birkaç dakika sürer; SyncHUB pencereleri kapanıp yeniden açılır."), None).await;
             }
             TrayCommand::OpenWebPanel => {
                 let c = client.clone();
@@ -843,7 +843,7 @@ async fn main() {
                 }
                 tracing::info!(donus = ?donus, "çıkış: tepsi kapanıyor; ajan servisi arka planda çalışmayı sürdürüyor");
                 let govde = donus.map(return_notice);
-                close_app(tray.as_ref(), govde.as_deref().map(|g| (tr("GTTS kapatıldı"), g))).await;
+                close_app(tray.as_ref(), govde.as_deref().map(|g| (tr("SyncHUB kapatıldı"), g))).await;
             }
             TrayCommand::StartDay => {
                 let c = client.clone();

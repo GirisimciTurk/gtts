@@ -83,13 +83,13 @@ export function requireAgentUser(db: Db, opts: AgentAuthOptions | null) {
     // satışını web panelinden kendisi bildirir. Ajan ikisinde de aynı kodu görür.
     if (emp.tur === "SERBEST") {
       return reply.code(403).send({
-        hata: "Serbest uzmanlar GTTS masaüstü uygulamasını kullanmaz; çalışmalarını web panelinden bildirir",
+        hata: "Serbest uzmanlar SyncHUB masaüstü uygulamasını kullanmaz; çalışmalarını web panelinden bildirir",
         kod: SERBEST_UZMAN_CODE,
       });
     }
     if (emp.tur === "PAZARLAMACI") {
       return reply.code(403).send({
-        hata: "Pazarlamacılar GTTS masaüstü uygulamasını kullanmaz; satışlarını web panelinden bildirir",
+        hata: "Pazarlamacılar SyncHUB masaüstü uygulamasını kullanmaz; satışlarını web panelinden bildirir",
         kod: SERBEST_UZMAN_CODE,
       });
     }

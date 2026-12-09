@@ -118,14 +118,14 @@ export function AccountPage({ sifreGecici, onPasswordChanged }: { sifreGecici?: 
               />
               <p className="border-t border-hairline px-5 py-3 text-xs text-ink-2">
                 Dış IP, bu sayfayı açtığın cihazın internete çıktığı adrestir (ev, ofis ya da mobil operatör). Son bildirilen ağ, bilgisayarındaki
-                GTTS'nin bağlı olduğu modemin MAC adresidir. Bilgisayarının kendi MAC ve yerel IP adresleri tarayıcıdan okunamaz; onları
-                bilgisayarda GTTS simgesine sağ tıklayıp <strong>Hesabım…</strong> ile görebilirsin.
+                SyncHUB'ın bağlı olduğu modemin MAC adresidir. Bilgisayarının kendi MAC ve yerel IP adresleri tarayıcıdan okunamaz; onları
+                bilgisayarda SyncHUB simgesine sağ tıklayıp <strong>Hesabım…</strong> ile görebilirsin.
               </p>
             </Card>
 
             <Card title="Cihazlarım" className="lg:col-span-2">
               {a.cihazlar.length === 0 ? (
-                <Empty title="Kayıtlı cihaz yok">Bilgisayarına GTTS kurulup kaydedildiğinde burada görünür.</Empty>
+                <Empty title="Kayıtlı cihaz yok">Bilgisayarına SyncHUB kurulup kaydedildiğinde burada görünür.</Empty>
               ) : (
                 <ul className="divide-y divide-hairline">
                   {a.cihazlar.map((c) => (
@@ -202,7 +202,7 @@ function Sifre({ gecici, onChanged }: { gecici?: boolean; onChanged?: () => void
   );
 }
 
-/** KVKK m.11: GTTS'in kişi hakkında tuttuğu bütün kayıtlar tek dosyada. */
+/** KVKK m.11: SyncHUB'ın kişi hakkında tuttuğu bütün kayıtlar tek dosyada. */
 function Verilerim() {
   const [durum, setDurum] = useState<"bos" | "iniyor" | "hata">("bos");
   const [hata, setHata] = useState("");
@@ -220,7 +220,7 @@ function Verilerim() {
     <Card title="Verilerim" className="lg:col-span-2">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="max-w-2xl text-sm text-ink-2">
-          GTTS'in hakkında tuttuğu bütün kayıtlar tek dosyada: olayların, günlük özetlerin, izinlerin, görevlerin,
+          SyncHUB'ın hakkında tuttuğu bütün kayıtlar tek dosyada: olayların, günlük özetlerin, izinlerin, görevlerin,
           cihazların, bildirimlerin ve verini kimin görüntülediği (KVKK madde 11). Başkaları hakkında yaptığın
           işlemler o kişilerin verisi olduğu için dosyada yok. Her indirme kayda geçer.
         </p>

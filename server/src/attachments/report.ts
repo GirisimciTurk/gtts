@@ -42,7 +42,7 @@ export async function verificationPdf(r: VerificationReport, tz = "Europe/Istanb
   const font = await doc.embedFont(regular, { subset: true });
   const fontB = await doc.embedFont(bold, { subset: true });
   doc.setTitle(`Ek doğrulama raporu — ${r.dosya_adi}`);
-  doc.setCreator("GTTS Zaman Servisi");
+  doc.setCreator("SyncHUB Zaman Servisi");
   doc.setCreationDate(r.olusturma_zamani);
 
   const W = 595.28;
@@ -129,7 +129,7 @@ export async function verificationPdf(r: VerificationReport, tz = "Europe/Istanb
   y -= 12;
 
   text(
-    `Bu rapor ${zaman(r.olusturma_zamani, tz)} tarihinde ${r.olusturan} için GTTS Zaman Servisi tarafından, dosya depodan okunup ` +
+    `Bu rapor ${zaman(r.olusturma_zamani, tz)} tarihinde ${r.olusturan} için SyncHUB Zaman Servisi tarafından, dosya depodan okunup ` +
       "özeti yeniden hesaplanarak üretilmiştir. Özet, dosyanın sıkıştırılmadan ve şifrelenmeden önceki ham hali üzerinden hesaplanır.",
     { size: 8, color: rgb(0.35, 0.35, 0.35) },
   );

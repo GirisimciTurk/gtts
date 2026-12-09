@@ -20,7 +20,7 @@ export const AdminDevice = z.object({
   kayit_zamani: Timestamp,
   sertifika_bitis: Timestamp.nullable(),
   aktif: z.boolean(),
-  /** ETKIN | DEVRE_DISI (yeniden etkinleştirilebilir) | SILINDI (kalıcı; cihazdaki GTTS kimliği silinir). */
+  /** ETKIN | DEVRE_DISI (yeniden etkinleştirilebilir) | SILINDI (kalıcı; cihazdaki SyncHUB kimliği silinir). */
   durum: z.enum(["ETKIN", "DEVRE_DISI", "SILINDI"]),
   devre_disi_zamani: Timestamp.nullable(),
   devre_disi_gerekce: z.string().nullable(),

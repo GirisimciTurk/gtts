@@ -213,7 +213,7 @@ export const REMINDER_DAY = 3;
 
 /**
  * Önceki ayın puantajını hiç karara bağlamamış aktif çalışanlar (ayın REMINDER_DAY'inden itibaren). Karar
- * masaüstünden verilir: yalnızca o ay bitmeden GTTS'i kurmuş (cihazı kayıtlı) ve o ay işte olan çalışanlar.
+ * masaüstünden verilir: yalnızca o ay bitmeden SyncHUB'ı kurmuş (cihazı kayıtlı) ve o ay işte olan çalışanlar.
  * Bildirim anahtarı (puantaj:AY) kişi ve ay başına bir kez gönderilmesini sağlar.
  */
 export async function pendingTimesheetReminders(db: Db, now: Date): Promise<{ id: string; ay: string; dil: "tr" | "en" }[]> {

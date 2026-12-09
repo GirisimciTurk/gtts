@@ -11,7 +11,7 @@ describe("yapılandırma", () => {
 
   it("SMTP_HOST verildiyse SMTP_FROM gerekir", () => {
     expect(() => loadConfig({ DATABASE_URL: "postgres://u@h/db", SMTP_HOST: "smtp.sirket.com" })).toThrow(/SMTP_FROM/);
-    const c = loadConfig({ DATABASE_URL: "postgres://u@h/db", SMTP_HOST: "smtp.sirket.com", SMTP_FROM: "GTTS <gtts@sirket.com>", SMTP_TLS: "tls", SMTP_PORT: "465" });
+    const c = loadConfig({ DATABASE_URL: "postgres://u@h/db", SMTP_HOST: "smtp.sirket.com", SMTP_FROM: "SyncHUB <gtts@sirket.com>", SMTP_TLS: "tls", SMTP_PORT: "465" });
     expect(c).toMatchObject({ SMTP_TLS: "tls", SMTP_PORT: 465 });
   });
 

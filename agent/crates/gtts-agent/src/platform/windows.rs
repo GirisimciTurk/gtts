@@ -7,7 +7,7 @@
 //! | SLEEP / WAKE   | SERVICE_CONTROL_POWEREVENT: PBT_APMSUSPEND / PBT_APMRESUME*            |
 //!
 //! Servis (session 0) bu iletileri servis denetim işleyicisinden alır (bkz. `service.rs`);
-//! başlangıçta açık oturumlar WTS ile listelenir. Uzak masaüstü (RDP) oturumları ve GTTS'in kapalı olduğu
+//! başlangıçta açık oturumlar WTS ile listelenir. Uzak masaüstü (RDP) oturumları ve SyncHUB'ın kapalı olduğu
 //! hesapların oturumları (`crate::accounts`) sayılmaz; hesap sonradan açılırsa açık oturumu eklenir.
 //! Olay eşlemesi Linux'la aynı izleyicidedir (`gtts_agent_core::presence`).
 
@@ -73,7 +73,7 @@ fn is_locked(session_id: u32) -> bool {
     }
 }
 
-/// Yerel konsol oturumu ve GTTS bu oturumun hesabında açık mı. Hesap listesi henüz boşken (eski kayıt)
+/// Yerel konsol oturumu ve SyncHUB bu oturumun hesabında açık mı. Hesap listesi henüz boşken (eski kayıt)
 /// bütün yerel oturumlar sayılır; hesabı okunamayan oturum sayılmaz.
 fn counted(session_id: u32, accounts: &Accounts) -> bool {
     is_console(session_id)

@@ -37,7 +37,7 @@ pub enum Request {
     /// sonucu aynı `id` ile `ApiYanit` olarak döner. Sistem süreci dosya yolu okumaz: içerik yalnızca
     /// kullanıcının seçip pencerenin okuduğu baytlardır.
     Ek { id: u64, sorgu: String, dosya_adi: String, parca: u32, son: bool, veri: String },
-    /// Bu işletim sistemi hesabında GTTS kapalı (`Status.hesap_kapali`) ve kişi açmak istiyor: sistem süreci
+    /// Bu işletim sistemi hesabında SyncHUB kapalı (`Status.hesap_kapali`) ve kişi açmak istiyor: sistem süreci
     /// CRM girişi başlatır, kodu bu bağlantının `Status.giris`ine koyar. Giriş yapan bilgisayarın sahibiyse
     /// hesap eklenir ve bağlantı normal durumuna geçer; değilse nedeni `Status.sorun`dadır.
     HesabiAc,
@@ -83,7 +83,7 @@ pub enum Message {
 pub enum CloseReason {
     /// Cihaz devre dışı: kayıt durdu; yeniden etkinleştirilince ajan devam eder.
     DevreDisi,
-    /// Cihaz silindi: bu bilgisayardaki GTTS kimliği silindi, ajan durdu.
+    /// Cihaz silindi: bu bilgisayardaki SyncHUB kimliği silindi, ajan durdu.
     Silindi,
 }
 
@@ -118,12 +118,12 @@ pub struct Status {
     /// Bilgisayarda gönderilmeyi bekleyen kayıt sayısı.
     #[serde(default)]
     pub bekleyen: u64,
-    /// Bağlanan işletim sistemi hesabında GTTS kapalı: bilgisayar başka bir hesapla kaydedildi ve bu hesap
-    /// henüz açılmadı. Tepsi yalnızca "Bu hesapta GTTS'i aç"ı gösterir; sunucu çağrıları reddedilir, bu
+    /// Bağlanan işletim sistemi hesabında SyncHUB kapalı: bilgisayar başka bir hesapla kaydedildi ve bu hesap
+    /// henüz açılmadı. Tepsi yalnızca "Bu hesapta SyncHUB'ı aç"ı gösterir; sunucu çağrıları reddedilir, bu
     /// hesabın oturum ve boşta olayları çalışana yazılmaz. `giris` hesap açma girişinin kodudur.
     #[serde(default)]
     pub hesap_kapali: bool,
-    /// Windows'ta indirilip kurulmayı bekleyen yeni GTTS sürümü (kişi başından kalkınca, en geç iki gün
+    /// Windows'ta indirilip kurulmayı bekleyen yeni SyncHUB sürümü (kişi başından kalkınca, en geç iki gün
     /// içinde kurulur); tepsi ve pencere "Şimdi güncelle" gösterir.
     #[serde(default)]
     pub guncelleme: Option<String>,

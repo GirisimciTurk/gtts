@@ -102,7 +102,7 @@ impl Notifier {
         // "default": bildirimin kendisine tıklama.
         let actions: Vec<&str> = if click.is_some() { vec!["default", tr("Aç")] } else { Vec::new() };
         let hints: HashMap<&str, Value<'_>> = HashMap::new();
-        let id: u32 = self.proxy.call("Notify", &("GTTS", 0u32, "dialog-information", baslik, govde.as_str(), actions, hints, -1i32)).await?;
+        let id: u32 = self.proxy.call("Notify", &("SyncHUB", 0u32, "dialog-information", baslik, govde.as_str(), actions, hints, -1i32)).await?;
         if let Some(c) = click {
             let mut clicks = self.clicks.lock().expect("kilit");
             if clicks.len() >= CLICKS_MAX {
@@ -182,7 +182,7 @@ async fn notify_plain(baslik: &str, govde: &str) -> zbus::Result<()> {
         "/org/freedesktop/Notifications",
         Some("org.freedesktop.Notifications"),
         "Notify",
-        &("GTTS", 0u32, "dialog-information", baslik, govde, Vec::<&str>::new(), hints, -1i32),
+        &("SyncHUB", 0u32, "dialog-information", baslik, govde, Vec::<&str>::new(), hints, -1i32),
     )
     .await?;
     Ok(())
@@ -241,8 +241,8 @@ pub async fn spawn(cmd: mpsc::UnboundedSender<TrayCommand>) -> Option<Tray> {
                 tracing::warn!("tepsi alanı (StatusNotifierWatcher) yok; simge görünmüyor");
                 notify(
                     Some(&t),
-                    tr("GTTS çalışıyor ama simgesi görünmüyor"),
-                    tr("Bu masaüstünde tepsi alanı yok (GNOME'da AppIndicator eklentisi gerekir); GTTS arka planda çalışmaya devam ediyor. Ana pencere için: gtts-tray --durum"),
+                    tr("SyncHUB çalışıyor ama simgesi görünmüyor"),
+                    tr("Bu masaüstünde tepsi alanı yok (GNOME'da AppIndicator eklentisi gerekir); SyncHUB arka planda çalışmaya devam ediyor. Ana pencere için: gtts-tray --durum"),
                     Some(TrayCommand::Panel(None)),
                 )
                 .await;
@@ -270,7 +270,7 @@ impl ksni::Tray for GttsTray {
     }
 
     fn title(&self) -> String {
-        "GTTS".into()
+        "SyncHUB".into()
     }
 
     fn icon_pixmap(&self) -> Vec<Icon> {
