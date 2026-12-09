@@ -2,7 +2,7 @@
  * Ajan uygulamasının (tepsi penceresi) geçmiş ve toplantı sekmeleri.
  *
  * Geçmiş: bir ayın her günü için geliş, çıkış, net çalışma, geç gelme, erken çıkma ve devamsızlık;
- * kurallar istisna ekranıyla aynıdır (10 dk tolerans, compute/exceptions.ts). Gün kapanmamışsa o ana
+ * kurallar istisna ekranıyla aynıdır (geç gelmede 10, erken çıkmada 20 dk tolerans, compute/exceptions.ts). Gün kapanmamışsa o ana
  * kadar hesaplanır (src/timesheet.ts). Ay bitince çalışan puantajını onaylar ya da itiraz eder.
  *
  * Mesai düzeltmesi: geçmişte bir günün geliş/çıkışı yanlışsa çalışan düzeltme ister; talep yöneticiye
@@ -213,7 +213,7 @@ export const agentAppRoutes = (db: Db, auth: AgentAuthOptions | null, webPanel: 
         schema: {
           tags: ["ajan"],
           summary: "Geçmiş: bir ayın günleri (geliş, çıkış, net çalışma, geç gelme, erken çıkma, devamsızlık) ve ay toplamı",
-          description: "Kurallar istisna ekranıyla aynıdır (10 dk tolerans). Bugün o ana kadar hesaplanır; gelecek günler gelmez.",
+          description: "Kurallar istisna ekranıyla aynıdır (geç gelmede 10, erken çıkmada 20 dk tolerans). Bugün o ana kadar hesaplanır; gelecek günler gelmez.",
           security,
           querystring: AgentHistoryQuery,
           response: { 200: AgentHistoryResponse, ...errors },

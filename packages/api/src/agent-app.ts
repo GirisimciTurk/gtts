@@ -26,7 +26,7 @@ export const HistoryDay = z.object({
   beklenen_sn: z.number().int(),
   /** Geç gelme (10 dk toleransı aşınca): beklenen başlangıçtan bu yana dakika; geç değilse null. */
   gec_dk: z.number().int().nullable(),
-  /** Erken çıkma (10 dk toleransı aşınca): beklenen bitişe kalan dakika; değilse null. */
+  /** Erken çıkma (20 dk toleransı aşınca): beklenen bitişe kalan dakika; değilse null. */
   erken_dk: z.number().int().nullable(),
   /** Çalışma beklenen, kapanmış ve hiç gelinmemiş gün. */
   devamsiz: z.boolean(),

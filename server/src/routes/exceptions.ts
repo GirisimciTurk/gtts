@@ -35,7 +35,7 @@ export const exceptionRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPl
           tags: ["ekip"],
           summary: "Günlük istisnalar",
           description:
-            "Geç gelme ve erken çıkma (10 dk tolerans, yalnızca çalışma beklenen saatlerde), tahmini çıkış, 60 dk'yı aşan " +
+            "Geç gelme (10 dk tolerans) ve erken çıkma (20 dk tolerans; yalnızca çalışma beklenen saatlerde), tahmini çıkış, 60 dk'yı aşan " +
             "açıklanmamış süre, plan yok, farklı ağ, ajan durdurma, günlük 11 saat ve yıllık fazla çalışma (220/270 saat, TR). " +
             "Yönetici zinciri bütün türleri, İK yalnızca geç gelme, erken çıkma ve yasal sınırları görür.",
           security: [{ crmKullanici: [] }],

@@ -16,7 +16,7 @@ export const ExceptionsQuery = z.object({
 export const EXCEPTION_TYPES = [
   /** Beklenen başlangıçtan 10 dakikadan fazla sonra geldi (bugün henüz gelmediyse gerceklesen null). */
   "GEC_GELME",
-  /** Beklenen bitişten 10 dakikadan fazla önce çıktı. */
+  /** Beklenen bitişten 20 dakikadan fazla önce çıktı (son işlemi son 20 dakikadaysa zamanında sayılır). */
   "ERKEN_CIKMA",
   /** Çıkış tahmini (son olay HEARTBEAT; çıkış unutuldu). */
   "CIKIS_TAHMINI",

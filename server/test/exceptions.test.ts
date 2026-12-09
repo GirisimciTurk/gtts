@@ -31,6 +31,13 @@ describe("günlük istisnalar", () => {
     expect(turler({ gelis: t("09:10"), cikis: t("17:50") })).toEqual([]);
   });
 
+  it("son işlemi mesai bitiminden en fazla 20 dakika önce olan zamanında çıkmış sayılır", () => {
+    expect(turler({ cikis: t("17:40") })).toEqual([]);
+    expect(turler({ cikis: t("17:39") })).toEqual(["ERKEN_CIKMA"]);
+    // Geç gelme toleransı 10 dakika kalır.
+    expect(turler({ gelis: t("09:11") })).toEqual(["GEC_GELME"]);
+  });
+
   it("geç gelme ve erken çıkma beklenen aralığa göre", () => {
     const [gec, erken] = dayExceptions(base({ gelis: t("09:11"), cikis: t("17:00") }));
     expect(gec).toMatchObject({ tur: "GEC_GELME", beklenen: t("09:00"), gerceklesen: t("09:11") });

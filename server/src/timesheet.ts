@@ -16,7 +16,7 @@ import type { AgentHistoryResponse, AgentTimesheetResponse, HistoryDay } from "@
 import { queryRows, type Db } from "./db/client.js";
 import { computeEmployeeDay, type EmployeeRow } from "./compute/recompute.js";
 import { subtract } from "./compute/intervals.js";
-import { LATE_TOLERANCE_MS } from "./compute/exceptions.js";
+import { EARLY_LEAVE_TOLERANCE_MS, LATE_TOLERANCE_MS } from "./compute/exceptions.js";
 import { addDays, businessDayOf } from "./compute/tz.js";
 import { HttpError } from "./http-error.js";
 import { mapLimit } from "./map-limit.js";
@@ -37,7 +37,7 @@ async function historyDay(db: Db, emp: EmployeeRow, tarih: string, now: Date, du
   const late = first && t.gelis && t.gelis.getTime() > first.baslangic.getTime() + LATE_TOLERANCE_MS;
   const dayOver = closed || !t.devamEdiyor;
   const early =
-    last && t.cikis && dayOver && !t.tahminiCikis && t.cikis.getTime() < last.bitis.getTime() - LATE_TOLERANCE_MS;
+    last && t.cikis && dayOver && !t.tahminiCikis && t.cikis.getTime() < last.bitis.getTime() - EARLY_LEAVE_TOLERANCE_MS;
   return {
     tarih,
     gun_durumu: t.gunDurumu,

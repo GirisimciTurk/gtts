@@ -1,12 +1,14 @@
 /**
  * Günlük istisna kuralları (saf). Şartname v2 → Günlük istisnalar; Fazla çalışma ve yasal sınırlar.
- * Geç gelme / erken çıkma toleransı 10 dakikadır. Uyarılar yalnızca çalışma beklenen aralıklar için
+ * Geç gelme toleransı 10 dakika, erken çıkma toleransı 20 dakikadır: son işlemini mesai bitiminden en fazla 20
+ * dakika önce yapıp sonra işlem yapmayan zamanında çıkmış sayılır (kullanıcı kararı, 9 Aralık 2026). Uyarılar yalnızca çalışma beklenen aralıklar için
  * üretilir: beklenen aralıklar mesai saatlerinden tatil, izin ve rapor çıkarılarak bulunur.
  */
 import type { ExceptionType } from "@gtts/api";
 import type { Interval } from "./intervals.js";
 
 export const LATE_TOLERANCE_MS = 10 * 60 * 1000;
+export const EARLY_LEAVE_TOLERANCE_MS = 20 * 60 * 1000;
 export const UNEXPLAINED_LIMIT_SN = 60 * 60;
 export const WEEKLY_LIMIT_SN = 45 * 3600;
 export const YEARLY_WARN_SN = 220 * 3600;
@@ -71,7 +73,7 @@ export function dayExceptions(i: ExceptionInput): DayException[] {
     }
   }
   const dayOver = i.closed || !i.devamEdiyor;
-  if (last && !i.esnek && i.cikis && dayOver && !i.tahminiCikis && i.cikis.getTime() < last.bitis.getTime() - LATE_TOLERANCE_MS) {
+  if (last && !i.esnek && i.cikis && dayOver && !i.tahminiCikis && i.cikis.getTime() < last.bitis.getTime() - EARLY_LEAVE_TOLERANCE_MS) {
     out.push(ex("ERKEN_CIKMA", { beklenen: last.bitis, gerceklesen: i.cikis }));
   }
   if (i.closed && i.tahminiCikis && i.cikis) out.push(ex("CIKIS_TAHMINI", { gerceklesen: i.cikis }));
