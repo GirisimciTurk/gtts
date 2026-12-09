@@ -192,6 +192,7 @@ const ETIKET = {
       BASARI_ODULU: "Başarı ödülü",
       SABIT_UCRET: "Sabit ücretli iş",
       KOMISYON: "Satış komisyonu",
+      ILAN_PRIMI: "Satış ilanı primi",
     },
     belge: {
       E_SMM: "e-Serbest Meslek Makbuzu",
@@ -224,6 +225,7 @@ const ETIKET = {
       BASARI_ODULU: "Achievement award",
       SABIT_UCRET: "Fixed-price work",
       KOMISYON: "Sales commission",
+      ILAN_PRIMI: "Sales listing bonus",
     },
     belge: {
       E_SMM: "e-Freelance receipt (e-SMM)",

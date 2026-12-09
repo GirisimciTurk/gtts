@@ -35,6 +35,7 @@ import multipart from "@fastify/multipart";
 import { agentRegisterRoutes } from "./routes/agent-register.js";
 import { marketingRoutes } from "./routes/marketing.js";
 import { marketingSalesRoutes } from "./routes/marketing-sales.js";
+import { marketingListingRoutes } from "./routes/marketing-listings.js";
 import { agentNotificationRoutes, notificationRoutes } from "./routes/notifications.js";
 import { agentConfigRoutes } from "./routes/agent-config.js";
 import { agentInputRoutes } from "./routes/agent-inputs.js";
@@ -257,6 +258,7 @@ export async function buildApp(db: Db, opts: FastifyServerOptions = {}, deps: Ap
       await v1.register(payoutRoutes(db, deps.userAuth ?? null));
       await v1.register(marketingRoutes(db, deps.userAuth ?? null));
       await v1.register(marketingSalesRoutes(db, deps.userAuth ?? null));
+      await v1.register(marketingListingRoutes(db, deps.userAuth ?? null));
       await v1.register(coffeeRoutes(db, deps.userAuth ?? null, deps.saat ?? (() => new Date())));
       await v1.register(demoDayRoutes(db, deps.userAuth ?? null, deps.saat ?? (() => new Date())));
       await v1.register(leaveRoutes(db, deps.userAuth ?? null));

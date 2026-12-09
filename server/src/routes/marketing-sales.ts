@@ -49,13 +49,13 @@ const tags = ["pazarlama"];
 const MUSTERI_YOK = "Müşteri bulunamadı";
 const SATIS_YOK = "Satış bulunamadı";
 const ZATEN_KAYITLI = "Bu müşteriyi zaten kaydettin";
-const KORUMADA = "Bu müşteri başka bir pazarlamacının 90 günlük korumasında";
+export const KORUMADA = "Bu müşteri başka bir pazarlamacının 90 günlük korumasında";
 const KORUMA_GECTI = "Bu müşterinin koruması sona erdi ve başka bir pazarlamacıya geçti";
 const ESLESMEMIS = "Bu işi satmak için eşlenmemişsin";
 const PASIF_IS = "Pasif bir işe satış bildirilmez";
 const SONUCLANDI = "Satış zaten sonuçlandı";
 const YALNIZ_ONAYLI_IPTAL = "Yalnızca onaylanmış satış iptal edilir";
-const UNVAN_GECERSIZ = "Ünvan harf ya da rakam içermeli";
+export const UNVAN_GECERSIZ = "Ünvan harf ya da rakam içermeli";
 const VERGI_GECERSIZ = "Vergi numarası 5–20 harf ve rakamdan oluşmalı";
 const ALAN_GECERSIZ = "Alan adı anlaşılmadı (ör. ornek.com.tr)";
 const SATIS_GORME = "Satışları PAZARLAMA yetkisi olan ve satışın bağlandığı birimde görev atayan görür";
@@ -67,6 +67,9 @@ const TAHSILAT_ILERI = "Tahsil tarihi ileri bir gün olamaz";
 const TAHSILAT_YOK = "Tahsilat bulunamadı";
 const TAHSILAT_ODENDI = "Hakedişte ödenen tahsilat silinmez";
 const TAHSILATLI_IPTAL = "Tahsilatı olan satış iptal edilmez";
+const ILAN_SENDE_DEGIL = "Bu ilan sende değil";
+const ILAN_BASKA_IS = "İlan başka bir iş için";
+const ILAN_BASKA_MUSTERI = "İlan başka bir müşteri için";
 export const KART_BAGLI = "Satışa zaten bir görev kartı bağlı";
 export const KART_ONAYLI = "Yalnızca onaylanmış satışa görev kartı bağlanır";
 export const KART_YETKI = "Bu satışa görev kartı bağlama yetkin yok";
@@ -120,7 +123,7 @@ const eslesir = (a: Anahtarlar) =>
   sql`(c.ad_anahtar = ${a.ad} OR (${a.vergi}::text IS NOT NULL AND c.vergi_no = ${a.vergi}) OR (${a.alan}::text IS NOT NULL AND c.alan_adi = ${a.alan}))`;
 
 /** Başka bir pazarlamacının koruması süren aynı müşteri var mı. */
-async function rakipKorumada(w: Exec, kisi: string, a: Anahtarlar): Promise<boolean> {
+export async function rakipKorumada(w: Exec, kisi: string, a: Anahtarlar): Promise<boolean> {
   const r = await rowsOf<{ x: number }>(
     w,
     sql`SELECT 1 AS x FROM marketing_customers c WHERE ${eslesir(a)} AND c.pazarlamaci_id <> ${kisi} AND c.koruma_bitis > now() LIMIT 1`,
@@ -132,7 +135,7 @@ async function rakipKorumada(w: Exec, kisi: string, a: Anahtarlar): Promise<bool
 const satisKilidi = (w: Exec, id: string) => w.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`pazarlama-satis:${id}`}))`);
 
 /** Müşteri kaydı ve korumanın tek sırayla değişmesi (aynı müşteriyi iki pazarlamacı aynı anda kaydedemez). */
-const musteriKilidi = (w: Exec) => w.execute(sql`SELECT pg_advisory_xact_lock(hashtext('pazarlama-musteri'))`);
+export const musteriKilidi = (w: Exec) => w.execute(sql`SELECT pg_advisory_xact_lock(hashtext('pazarlama-musteri'))`);
 
 // ───────────── Satırlar ─────────────
 
@@ -209,6 +212,8 @@ interface SaleRow {
   karar_zamani: Date | null;
   karar_notu: string;
   tahsilatlar: { id: string; tutar: number; para_birimi: "USD" | "EUR" | "TRY"; tahsil_tarihi: string; aciklama: string; komisyon: number; odendi: boolean }[];
+  ilan_id: string | null;
+  ilan_baslik: string | null;
   zaman: Date;
 }
 
@@ -226,8 +231,10 @@ const saleSelect = sql`
                      'aciklama', c.aciklama, 'komisyon', round(c.tutar * coalesce(s.komisyon_orani, 0) / 100, 2)::float8,
                      'odendi', EXISTS (SELECT 1 FROM payout_lines l WHERE l.kalem = 'KOMISYON' AND l.kaynak_id = c.id AND NOT l.bekletildi))
                    ORDER BY c.tahsil_tarihi, c.zaman)
-                   FROM marketing_collections c WHERE c.satis_id = s.id), '[]'::json) AS tahsilatlar
+                   FROM marketing_collections c WHERE c.satis_id = s.id), '[]'::json) AS tahsilatlar,
+         s.ilan_id, il.baslik AS ilan_baslik
   FROM marketing_sales s
+  LEFT JOIN marketing_listings il ON il.id = s.ilan_id
   JOIN employees p ON p.id = s.pazarlamaci_id
   JOIN marketing_customers c ON c.id = s.musteri_id
   JOIN sales_offerings o ON o.id = s.offering_id
@@ -263,6 +270,7 @@ const toSale = (r: SaleRow): MarketingSale => ({
       : null,
   ...toplamlar(r),
   tahsilatlar: r.tahsilatlar,
+  ilan: r.ilan_id ? { id: r.ilan_id, baslik: r.ilan_baslik ?? "" } : null,
   zaman: r.zaman.toISOString(),
 });
 
@@ -281,6 +289,7 @@ const toMySale = (r: SaleRow): MySale => ({
   karar_notu: r.karar_notu,
   ...toplamlar(r),
   tahsilatlar: r.tahsilatlar.map(({ aciklama: _, ...c }) => c),
+  ilan: r.ilan_id ? { id: r.ilan_id, baslik: r.ilan_baslik ?? "" } : null,
   zaman: r.zaman.toISOString(),
 });
 
@@ -293,7 +302,7 @@ async function loadSale(db: Db, id: string): Promise<SaleRow | null> {
 
 type Metin = { tr: [string, string]; en: [string, string] };
 
-async function bildir(w: Exec, alicilar: string[], anahtar: string, metin: Metin, baglanti: Record<string, string>): Promise<void> {
+export async function bildir(w: Exec, alicilar: string[], anahtar: string, metin: Metin, baglanti: Record<string, string>): Promise<void> {
   const tercih = await loadPreferences(w, alicilar);
   for (const a of alicilar) {
     const [baslik, govde] = tercih.get(a)?.dil === "en" ? metin.en : metin.tr;
@@ -305,7 +314,7 @@ async function bildir(w: Exec, alicilar: string[], anahtar: string, metin: Metin
 }
 
 /** Şirket genelinde PAZARLAMA yetkisi olanlar: genel müdür ve kişiye ya da şablonla verilenler (kaldırılan hariç). */
-async function pazarlamaYoneticileri(w: Exec): Promise<string[]> {
+export async function pazarlamaYoneticileri(w: Exec): Promise<string[]> {
   const r = await rowsOf<{ id: string }>(
     w,
     sql`SELECT e.id FROM employees e
@@ -319,7 +328,7 @@ async function pazarlamaYoneticileri(w: Exec): Promise<string[]> {
   return r.map((x) => x.id);
 }
 
-const tutarMetni = (n: number, pb: string, en: boolean) => `${n.toLocaleString(en ? "en-US" : "tr-TR", { maximumFractionDigits: 2 })} ${pb}`;
+export const tutarMetni = (n: number, pb: string, en: boolean) => `${n.toLocaleString(en ? "en-US" : "tr-TR", { maximumFractionDigits: 2 })} ${pb}`;
 const oranMetni = (n: number, en: boolean) => (en ? `${n.toLocaleString("en-US")}%` : `%${n.toLocaleString("tr-TR")}`);
 
 // ───────────── Görev kartı bağlama (src/routes/tasks.ts) ─────────────
@@ -494,14 +503,23 @@ export const marketingSalesRoutes = (db: Db, auth: UserAuthOptions | null): Fast
         );
         if (!o || !o.eslesik) throw new HttpError(409, ESLESMEMIS);
         if (!o.aktif) throw new HttpError(409, PASIF_IS);
+        if (b.ilan_id) {
+          const [l] = await queryRows<{ alan_id: string | null; durum: string; offering_id: string | null; musteri_id: string | null }>(
+            db,
+            sql`SELECT alan_id, durum, offering_id, musteri_id FROM marketing_listings WHERE id = ${b.ilan_id}`,
+          );
+          if (!l || l.alan_id !== u.employeeId || l.durum !== "ALINDI") throw new HttpError(409, ILAN_SENDE_DEGIL);
+          if (l.offering_id && l.offering_id !== b.is_id) throw new HttpError(409, ILAN_BASKA_IS);
+          if (l.musteri_id && l.musteri_id !== c.id) throw new HttpError(409, ILAN_BASKA_MUSTERI);
+        }
         const id = randomUUID();
         const [ben] = await queryRows<{ ad: string | null }>(db, sql`SELECT ad_soyad AS ad FROM employees WHERE id = ${u.employeeId}`);
         await db.transaction(async (tx) => {
           await musteriKilidi(tx);
           if (await rakipKorumada(tx, u.employeeId, { ad: c.ad_anahtar, vergi: c.vergi_no, alan: c.alan_adi })) throw new HttpError(409, KORUMA_GECTI);
           await tx.execute(sql`
-            INSERT INTO marketing_sales (id, pazarlamaci_id, musteri_id, offering_id, tutar, para_birimi, aciklama)
-            VALUES (${id}, ${u.employeeId}, ${c.id}, ${b.is_id}, ${b.tutar}, ${b.para_birimi}, ${b.aciklama})`);
+            INSERT INTO marketing_sales (id, pazarlamaci_id, musteri_id, offering_id, tutar, para_birimi, aciklama, ilan_id)
+            VALUES (${id}, ${u.employeeId}, ${c.id}, ${b.is_id}, ${b.tutar}, ${b.para_birimi}, ${b.aciklama}, ${b.ilan_id})`);
           await audit(tx, u.employeeId, "PAZARLAMA_SATIS", `marketing_sale:${id}`, { karar: "BILDIRIM", musteri: c.id, is: b.is_id, tutar: b.tutar, para_birimi: b.para_birimi });
           const kim = ben?.ad ?? "Pazarlamacı";
           await bildir(
@@ -632,6 +650,12 @@ export const marketingSalesRoutes = (db: Db, auth: UserAuthOptions | null): Fast
           await tx.execute(sql`
             UPDATE marketing_customers SET koruma_bitis = greatest(koruma_bitis, now() + make_interval(days => ${MUSTERI_KORUMA_GUN}))
             WHERE id = ${s.musteri_id}`);
+          // İlana bağlı satış: ilan satılır (ilan primi ilk tahsilatla hakedişe girer).
+          if (s.ilan_id) {
+            await tx.execute(sql`
+              UPDATE marketing_listings SET durum = 'SATILDI', satis_id = ${s.id}
+              WHERE id = ${s.ilan_id} AND durum = 'ALINDI' AND alan_id = ${s.pazarlamaci_id}`);
+          }
           await audit(tx, u.employeeId, "PAZARLAMA_SATIS", `marketing_sale:${s.id}`, { karar: "ONAYLANDI", komisyon_orani: s.katalog_orani, birim_id: birim });
           await bildir(
             tx,
@@ -720,6 +744,8 @@ export const marketingSalesRoutes = (db: Db, auth: UserAuthOptions | null): Fast
           await satisKilidi(tx, s.id);
           const t = await rowsOf<{ x: number }>(tx, sql`SELECT 1 AS x FROM marketing_collections WHERE satis_id = ${s.id} LIMIT 1`);
           if (t.length) throw new HttpError(409, TAHSILATLI_IPTAL);
+          // Satılan ilan üstlenende kalır: yeniden satış bildirebilir.
+          await tx.execute(sql`UPDATE marketing_listings SET durum = 'ALINDI', satis_id = NULL WHERE satis_id = ${s.id}`);
           const r = await tx.execute(sql`
             UPDATE marketing_sales SET durum = 'IPTAL', karar_veren_id = ${u.employeeId}, karar_zamani = now(), karar_notu = ${req.body.not}
             WHERE id = ${s.id} AND durum = 'ONAYLANDI'`);

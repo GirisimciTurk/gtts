@@ -179,6 +179,8 @@ export const MarketingSale = z.object({
   tahsil_edilen: z.number(),
   komisyon: z.number(),
   tahsilatlar: z.array(Collection),
+  /** Satışın bağlandığı satış ilanı. */
+  ilan: z.object({ id: z.uuid(), baslik: z.string() }).nullable(),
   zaman: Timestamp,
 });
 export type MarketingSale = z.infer<typeof MarketingSale>;
@@ -210,6 +212,7 @@ export const MySale = z.object({
   /** Doğan komisyon (satışın para biriminde); ay sonunda hakedişe girer. */
   komisyon: z.number(),
   tahsilatlar: z.array(Collection.omit({ aciklama: true })),
+  ilan: z.object({ id: z.uuid(), baslik: z.string() }).nullable(),
   zaman: Timestamp,
 });
 export type MySale = z.infer<typeof MySale>;
@@ -221,8 +224,56 @@ export const SaleCreate = z.object({
   tutar: z.number().positive().max(1e11).multipleOf(0.01),
   para_birimi: ParaBirimi,
   aciklama: z.string().trim().max(2000).default(""),
+  /** Üstlenilen satış ilanı (4. aşama): iş ve müşteri ilanınkiyle aynı olmalı; onayda ilan satılır. */
+  ilan_id: z.uuid().nullable().default(null),
 });
 export type SaleCreate = z.infer<typeof SaleCreate>;
 /** Onay: birim verilmezse katalogdaki birim; oran katalogdan kilitlenir. */
 export const SaleApprove = z.object({ birim_id: z.uuid().nullable().optional(), not: z.string().trim().max(1000).default("") });
 export const SaleReject = z.object({ not: z.string().trim().min(3).max(1000) });
+
+// ───────────── 4. aşama: satış ilanları ─────────────
+
+export const LISTING_STATES = ["ACIK", "ALINDI", "SATILDI", "KAPANDI"] as const;
+export const ListingState = z.enum(LISTING_STATES);
+const IlanPrimi = z.object({ tutar: z.number().positive().max(1e9).multipleOf(0.01), para_birimi: ParaBirimi });
+
+export const MarketingListing = z.object({
+  id: z.uuid(),
+  baslik: z.string(),
+  aciklama: z.string(),
+  /** İlan bir işe bağlıysa yalnızca o işe eşlenmiş pazarlamacılar görür. */
+  is: z.object({ id: z.uuid(), ad: z.string(), komisyon_orani: z.number() }).nullable(),
+  /** Satışın ilk tahsilatıyla hakedişe girer. */
+  prim: IlanPrimi.nullable(),
+  son_tarih: z.iso.date().nullable(),
+  /** Son tarihi geçen açık ilan üstlenilemez. */
+  suresi_gecti: z.boolean(),
+  durum: ListingState,
+  /** Müşteri adayı var mı; bilgileri yalnızca üstlenen ve PAZARLAMA görür. */
+  aday_var: z.boolean(),
+  aday: z.object({ unvan: z.string(), yetkili: z.string(), iletisim: z.string() }).nullable(),
+  /** Üstlenen: pazarlamacıya yalnızca kendisiyse görünür. */
+  alan: Kisi.nullable(),
+  benim: z.boolean(),
+  /** Üstlenince adaydan oluşan müşteri (satış bildiriminde seçilir). */
+  musteri_id: z.uuid().nullable(),
+  satis: z.object({ id: z.uuid(), durum: SaleState }).nullable(),
+  zaman: Timestamp,
+});
+export type MarketingListing = z.infer<typeof MarketingListing>;
+export const ListingsResponse = z.object({ ilanlar: z.array(MarketingListing) });
+export const ListingParams = z.object({ id: z.uuid() });
+
+export const ListingCreate = z.object({
+  baslik: z.string().trim().min(3).max(200),
+  aciklama: z.string().trim().max(4000).default(""),
+  is_id: z.uuid().nullable().default(null),
+  aday: z
+    .object({ unvan: z.string().trim().min(2).max(200), yetkili: z.string().trim().max(120).default(""), iletisim: z.string().trim().max(200).default("") })
+    .nullable()
+    .default(null),
+  prim: IlanPrimi.nullable().default(null),
+  son_tarih: z.iso.date().nullable().default(null),
+});
+export type ListingCreate = z.infer<typeof ListingCreate>;

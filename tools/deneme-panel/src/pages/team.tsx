@@ -658,6 +658,7 @@ function hedefEkran(b: Notification, yetki: Yetkim): { ekran: string; params?: R
     case "hesap":
       return { ekran: "hesap" };
     case "satis-islerim":
+    case "ilanlar":
     case "musterilerim":
     case "satislarim":
       return { ekran: l.ekran };

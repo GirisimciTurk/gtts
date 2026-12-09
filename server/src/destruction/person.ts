@@ -213,6 +213,8 @@ export const KEPT: Record<string, string> = {
   "marketing_sales.pazarlamaci_id": "pazarlamacının bildirdiği satış: komisyonun dayanağı mali kayıt, kişi satırı anonimleşir",
   "marketing_sales.karar_veren_id": "satış kararı: pazarlamacının kaydı",
   "marketing_collections.giren_id": "muhasebenin girdiği tahsilat: şirketin mali kaydı",
+  "marketing_listings.alan_id": "üstlendiği satış ilanı: şirket kaydı, ilan primi ödemesinin dayanağı",
+  "marketing_listings.yayimlayan_id": "yayımladığı satış ilanı: şirket kaydı",
   "demo_days.guncelleyen": "Demo Day oturum bağlantısını güncelleyen İK: şirket kaydı",
   "error_resolutions.cozen": "hatayı çözüldü işaretlemesi: sistem kaydı",
 };

@@ -98,6 +98,12 @@ export async function payoutSources(db: Executor, kesim: string, kisi: string | 
       JOIN marketing_sales s ON s.id = c.satis_id
       JOIN marketing_customers m ON m.id = s.musteri_id
       JOIN sales_offerings o ON o.id = s.offering_id
+      UNION ALL
+      -- Satış ilanı primi: ilana bağlı satışın ilk tahsilat günüyle (0059).
+      SELECT l.alan_id, 'PAZARLAMACI', 'ILAN_PRIMI', l.id, ilk.gun, l.baslik, 1, l.prim, l.prim, l.prim_para_birimi
+      FROM marketing_listings l
+      JOIN LATERAL (SELECT min(c.tahsil_tarihi) AS gun FROM marketing_collections c WHERE c.satis_id = l.satis_id) ilk ON ilk.gun IS NOT NULL
+      WHERE l.durum = 'SATILDI' AND l.prim IS NOT NULL
     ) x
     WHERE x.gun <= ${kesim}::date ${k}
       AND NOT EXISTS (SELECT 1 FROM payout_lines l WHERE l.kalem = x.kalem AND l.kaynak_id = x.kaynak_id AND NOT l.bekletildi)
