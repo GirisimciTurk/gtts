@@ -1,12 +1,25 @@
-import type { MarketersResponse, MyOfferingsResponse, SalesOffering, SalesOfferingsResponse } from "@gtts/api";
+import type {
+  CustomersResponse,
+  MarketersResponse,
+  MarketingCustomer,
+  MarketingSale,
+  MyCustomersResponse,
+  MyOfferingsResponse,
+  MySalesResponse,
+  SalesOffering,
+  SalesOfferingsResponse,
+  SalesResponse,
+} from "@gtts/api";
+import { MUSTERI_KORUMA_GUN, PARA_BIRIMLERI } from "@gtts/api";
 import type { z } from "zod";
 import { Pencil } from "lucide-react";
 import { Fragment, useState, type FormEvent } from "react";
 import { send, useApi, type Loaded } from "../api";
-import { Async, Badge, Button, Card, ChipToggle, Empty, Field, Input, Notice, PageHeader, RefreshButton, Select, Table, Tabs, Td, Textarea } from "../components/ui";
+import { Async, Badge, Button, Card, ChipToggle, Empty, Field, Input, Notice, PageHeader, RefreshButton, Segmented, Select, Table, Tabs, Td, Textarea, type Tone } from "../components/ui";
 import { Feedback, useAction } from "../components/action";
 import { tarihKisa } from "../format";
 import { hashParam } from "../nav";
+import { para } from "./is";
 
 /**
  * Dış pazarlamacı (kullanıcı kararı, 9 Aralık 2026). Pazarlamacı şirket dışından satış getirir, tahsilatın yüzdesi kadar
@@ -16,6 +29,24 @@ import { hashParam } from "../nav";
 type Katalog = z.infer<typeof SalesOfferingsResponse>;
 type Pazarlamacilar = z.infer<typeof MarketersResponse>;
 type Islerim = z.infer<typeof MyOfferingsResponse>;
+type Musterilerim = z.infer<typeof MyCustomersResponse>;
+type Satislarim = z.infer<typeof MySalesResponse>;
+type Satislar = z.infer<typeof SalesResponse>;
+type Musteriler = z.infer<typeof CustomersResponse>;
+
+const SATIS_DURUMU: Record<MarketingSale["durum"], { ad: string; tone: Tone }> = {
+  BEKLIYOR: { ad: "Onay bekliyor", tone: "warning" },
+  ONAYLANDI: { ad: "Onaylandı", tone: "good" },
+  REDDEDILDI: { ad: "Reddedildi", tone: "critical" },
+  IPTAL: { ad: "İptal", tone: "neutral" },
+};
+const IS_DURUMU = { ACIK: "İş sürüyor", TAMAMLANDI: "İş tamamlandı", IPTAL: "İş iptal edildi" } as const;
+const tarih = (iso: string) => new Date(iso).toLocaleDateString("tr-TR", { day: "numeric", month: "short", year: "numeric" });
+const PARA_SECENEK = PARA_BIRIMLERI.map((p) => ({ value: p, label: p }));
+
+function KorumaRozeti({ m }: { m: Pick<MarketingCustomer, "korunuyor" | "koruma_bitis"> }) {
+  return m.korunuyor ? <Badge tone="good">{tarih(m.koruma_bitis)} tarihine kadar</Badge> : <Badge tone="neutral">Koruma bitti</Badge>;
+}
 
 /** Komisyon oranı Türkçe yazımla: %12,5. */
 export const oranMetni = (n: number) => `%${n.toLocaleString("tr-TR", { maximumFractionDigits: 2 })}`;
@@ -63,12 +94,259 @@ export function SatisIslerimPage() {
   );
 }
 
+// ───────────── Pazarlamacı: Müşterilerim ─────────────
+
+export function MusterilerimPage() {
+  const state = useApi<Musterilerim>("marketing/me/customers");
+  const [duzenlenen, setDuzenlenen] = useState<string | null>(null);
+  return (
+    <>
+      <PageHeader
+        title="Müşterilerim"
+        description={`Müşteriyi ilk kaydeden pazarlamacı ${MUSTERI_KORUMA_GUN} gün korunur: bu sürede başka pazarlamacı aynı müşteriyi (ünvan, vergi numarası ya da alan adıyla) kaydedemez. Onaylanan her satış korumayı onaydan itibaren ${MUSTERI_KORUMA_GUN} gün uzatır.`}
+      >
+        <RefreshButton onClick={state.reload} loading={state.loading} />
+      </PageHeader>
+      <Card className="mb-6" title="Müşteri kaydet">
+        <MusteriFormu onDone={state.reload} />
+      </Card>
+      <Async state={state}>
+        {(d) => (
+          <Card>
+            {d.musteriler.length === 0 ? (
+              <Empty title="Henüz müşteri kaydetmedin">Görüştüğün firmayı yukarıdan kaydet; koruma kayıt anında başlar.</Empty>
+            ) : (
+              <Table stack head={["Müşteri", "Yetkili ve iletişim", "Koruma", "Satış", ""]}>
+                {d.musteriler.map((m) => (
+                  <Fragment key={m.id}>
+                    <tr>
+                      <Td className="font-medium">
+                        {m.unvan}
+                        <div className="text-xs font-normal text-ink-2">{[m.vergi_no && `VKN ${m.vergi_no}`, m.alan_adi].filter(Boolean).join(" · ")}</div>
+                      </Td>
+                      <Td label="Yetkili ve iletişim">
+                        {[m.yetkili, m.iletisim].filter(Boolean).join(" · ") || <span className="text-ink-2">—</span>}
+                        {m.notlar && <div className="line-clamp-2 max-w-sm text-xs text-ink-2">{m.notlar}</div>}
+                      </Td>
+                      <Td label="Koruma"><KorumaRozeti m={m} /></Td>
+                      <Td label="Satış" className="tabular-nums">{m.satis_sayisi}</Td>
+                      <Td className="w-8">
+                        <button type="button" aria-label={`${m.unvan} düzenle`} className="text-ink-2 hover:text-ink" onClick={() => setDuzenlenen(duzenlenen === m.id ? null : m.id)}>
+                          <Pencil size={14} />
+                        </button>
+                      </Td>
+                    </tr>
+                    {duzenlenen === m.id && (
+                      <tr>
+                        <td colSpan={5} className="bg-ink/3 px-4 py-4">
+                          <MusteriFormu
+                            m={m}
+                            onDone={() => {
+                              setDuzenlenen(null);
+                              state.reload();
+                            }}
+                          />
+                        </td>
+                      </tr>
+                    )}
+                  </Fragment>
+                ))}
+              </Table>
+            )}
+          </Card>
+        )}
+      </Async>
+    </>
+  );
+}
+
+/** Yeni müşteri (m yoksa) ya da iletişim bilgilerinin düzenlenmesi (ünvan, vergi no ve alan adı korumanın dayanağıdır, değişmez). */
+function MusteriFormu({ m, onDone }: { m?: MarketingCustomer; onDone: () => void }) {
+  const bos = { unvan: "", vergi_no: "", alan_adi: "", yetkili: "", iletisim: "", notlar: "" };
+  const [f, setF] = useState(m ? { ...bos, yetkili: m.yetkili, iletisim: m.iletisim, notlar: m.notlar } : bos);
+  const set = (p: Partial<typeof f>) => setF((x) => ({ ...x, ...p }));
+  const a = useAction();
+  const kaydet = async (e: FormEvent) => {
+    e.preventDefault();
+    if (m) {
+      if (await a.run(() => send("PATCH", `marketing/me/customers/${m.id}`, { yetkili: f.yetkili, iletisim: f.iletisim, notlar: f.notlar }))) onDone();
+      return;
+    }
+    const ok = await a.run(
+      () => send("POST", "marketing/me/customers", { ...f, vergi_no: f.vergi_no || null, alan_adi: f.alan_adi || null }),
+      `Müşteri kaydedildi; ${MUSTERI_KORUMA_GUN} günlük koruma başladı`,
+    );
+    if (ok) {
+      setF(bos);
+      onDone();
+    }
+  };
+  return (
+    <form onSubmit={kaydet} className="space-y-4">
+      {!m && (
+        <div className="grid gap-3 md:grid-cols-3">
+          <Field label="Ünvan">
+            <Input required minLength={2} maxLength={200} placeholder="Ör. ABC Yazılım Ltd. Şti." value={f.unvan} onChange={(e) => set({ unvan: e.target.value })} />
+          </Field>
+          <Field label="Vergi numarası" hint="İsteğe bağlı; korumayı güçlendirir.">
+            <Input maxLength={30} value={f.vergi_no} onChange={(e) => set({ vergi_no: e.target.value })} />
+          </Field>
+          <Field label="Web sitesi ya da alan adı" hint="İsteğe bağlı.">
+            <Input maxLength={200} placeholder="ornek.com.tr" value={f.alan_adi} onChange={(e) => set({ alan_adi: e.target.value })} />
+          </Field>
+        </div>
+      )}
+      <div className="grid gap-3 md:grid-cols-2">
+        <Field label="Yetkili">
+          <Input maxLength={120} value={f.yetkili} onChange={(e) => set({ yetkili: e.target.value })} />
+        </Field>
+        <Field label="İletişim" hint="Telefon ya da e-posta.">
+          <Input maxLength={200} value={f.iletisim} onChange={(e) => set({ iletisim: e.target.value })} />
+        </Field>
+      </div>
+      <Field label="Notlar">
+        <Textarea rows={2} maxLength={2000} value={f.notlar} onChange={(e) => set({ notlar: e.target.value })} />
+      </Field>
+      <div className="flex items-center gap-3">
+        <Button type="submit" variant="primary" disabled={a.busy}>
+          {m ? "Kaydet" : "Müşteriyi kaydet"}
+        </Button>
+        <Feedback a={a} />
+      </div>
+    </form>
+  );
+}
+
+// ───────────── Pazarlamacı: Satışlarım ─────────────
+
+export function SatislarimPage() {
+  const state = useApi<Satislarim>("marketing/me/sales");
+  return (
+    <>
+      <PageHeader
+        title="Satışlarım"
+        description="Kendi müşterine, satabileceğin bir iş için satış bildir. Pazarlama yöneticisi onaylayınca komisyon oranı satışa kilitlenir ve iş, yapacak ekibe bağlanır; işin durumunu buradan izlersin. Komisyon müşteri ödedikçe doğar."
+      >
+        <RefreshButton onClick={state.reload} loading={state.loading} />
+      </PageHeader>
+      <Card className="mb-6" title="Satış bildir">
+        <SatisFormu onDone={state.reload} />
+      </Card>
+      <Async state={state}>
+        {(d) => (
+          <Card>
+            {d.satislar.length === 0 ? (
+              <Empty title="Henüz satış bildirmedin" />
+            ) : (
+              <Table stack head={["Müşteri ve iş", "Bedel", "Komisyon", "Durum", "İşi yapan", ""]}>
+                {d.satislar.map((s) => (
+                  <tr key={s.id}>
+                    <Td className="font-medium">
+                      {s.musteri.unvan}
+                      <div className="text-xs font-normal text-ink-2">
+                        {s.is.ad} · {tarih(s.zaman)}
+                      </div>
+                    </Td>
+                    <Td label="Bedel" className="tabular-nums">{para(s.tutar, s.para_birimi)}</Td>
+                    <Td label="Komisyon" className="tabular-nums">
+                      {oranMetni(s.komisyon_orani)}
+                      {s.durum === "BEKLIYOR" && <div className="text-xs text-ink-2">onayda kilitlenir</div>}
+                    </Td>
+                    <Td label="Durum">
+                      <Badge tone={SATIS_DURUMU[s.durum].tone}>{SATIS_DURUMU[s.durum].ad}</Badge>
+                      {s.karar_notu && <div className="mt-1 max-w-xs text-xs text-ink-2">{s.karar_notu}</div>}
+                    </Td>
+                    <Td label="İşi yapan">
+                      {s.birim ?? <span className="text-ink-2">—</span>}
+                      {s.is_durumu && <div className="text-xs text-ink-2">{IS_DURUMU[s.is_durumu]}</div>}
+                      {s.durum === "ONAYLANDI" && !s.is_durumu && <div className="text-xs text-ink-2">Ekip planlıyor</div>}
+                    </Td>
+                    <Td className="whitespace-nowrap">{s.durum === "BEKLIYOR" && <GeriCek id={s.id} onDone={state.reload} />}</Td>
+                  </tr>
+                ))}
+              </Table>
+            )}
+          </Card>
+        )}
+      </Async>
+    </>
+  );
+}
+
+function GeriCek({ id, onDone }: { id: string; onDone: () => void }) {
+  const a = useAction();
+  return (
+    <>
+      <Button disabled={a.busy} onClick={() => void a.run(() => send("POST", `marketing/me/sales/${id}/withdraw`)).then((ok) => ok && onDone())}>
+        Geri çek
+      </Button>
+      {a.error && <div className="mt-1 text-xs text-critical-ink">{a.error}</div>}
+    </>
+  );
+}
+
+function SatisFormu({ onDone }: { onDone: () => void }) {
+  const musteriler = useApi<Musterilerim>("marketing/me/customers");
+  const isler = useApi<Islerim>("marketing/me/offerings");
+  const bos = { musteri_id: "", is_id: "", tutar: "", para_birimi: "TRY", aciklama: "" };
+  const [f, setF] = useState(bos);
+  const set = (p: Partial<typeof f>) => setF((x) => ({ ...x, ...p }));
+  const a = useAction();
+  const kaydet = async (e: FormEvent) => {
+    e.preventDefault();
+    const ok = await a.run(
+      () => send("POST", "marketing/me/sales", { musteri_id: f.musteri_id, is_id: f.is_id, tutar: sayi(f.tutar), para_birimi: f.para_birimi, aciklama: f.aciklama }),
+      "Satış bildirildi; pazarlama yöneticisinin onayını bekliyor",
+    );
+    if (ok) {
+      setF(bos);
+      onDone();
+      musteriler.reload();
+    }
+  };
+  const m = musteriler.data?.musteriler ?? [];
+  const i = isler.data?.isler ?? [];
+  if (musteriler.data && !m.length) return <Notice tone="info">Satış bildirmek için önce Müşterilerim'den müşterini kaydet.</Notice>;
+  if (isler.data && !i.length) return <Notice tone="info">Henüz satabileceğin iş yok: pazarlama yöneticin seni bir işle eşleyince bildirebilirsin.</Notice>;
+  return (
+    <form onSubmit={kaydet} className="space-y-4">
+      <div className="grid gap-3 md:grid-cols-[1fr_1fr_14rem]">
+        <Field label="Müşteri">
+          <Select value={f.musteri_id} onChange={(v) => set({ musteri_id: v })} placeholder="Seç" options={m.map((x) => ({ value: x.id, label: x.korunuyor ? x.unvan : `${x.unvan} (koruma bitti)` }))} />
+        </Field>
+        <Field label="İş">
+          <Select value={f.is_id} onChange={(v) => set({ is_id: v })} placeholder="Seç" options={i.map((x) => ({ value: x.id, label: `${x.ad} · ${oranMetni(x.komisyon_orani)}` }))} />
+        </Field>
+        <Field label="Anlaşılan bedel">
+          <div className="flex gap-1.5">
+            <Input required inputMode="decimal" placeholder="Ör. 120000" value={f.tutar} onChange={(e) => set({ tutar: e.target.value })} />
+            <div className="w-24 shrink-0">
+              <Select value={f.para_birimi} onChange={(v) => set({ para_birimi: v })} options={PARA_SECENEK} />
+            </div>
+          </div>
+        </Field>
+      </div>
+      <Field label="Açıklama" hint="Kapsam, teslim beklentisi, ödeme planı.">
+        <Textarea rows={2} maxLength={2000} value={f.aciklama} onChange={(e) => set({ aciklama: e.target.value })} />
+      </Field>
+      <div className="flex items-center gap-3">
+        <Button type="submit" variant="primary" disabled={a.busy || !f.musteri_id || !f.is_id || !(sayi(f.tutar) > 0)}>
+          Satışı bildir
+        </Button>
+        <Feedback a={a} />
+      </div>
+    </form>
+  );
+}
+
 // ───────────── Yönetim → Pazarlama (PAZARLAMA yetkisi) ─────────────
 
-type Sekme = "katalog" | "pazarlamacilar";
+type Sekme = "satislar" | "katalog" | "pazarlamacilar" | "musteriler";
+const SEKMELER: Sekme[] = ["satislar", "katalog", "pazarlamacilar", "musteriler"];
 
 export function PazarlamaPage() {
-  const [sekme, setSekme] = useState<Sekme>(hashParam("sekme") === "pazarlamacilar" ? "pazarlamacilar" : "katalog");
+  const ilk = hashParam("sekme") as Sekme | null;
+  const [sekme, setSekme] = useState<Sekme>(ilk && SEKMELER.includes(ilk) ? ilk : "satislar");
   const katalog = useApi<Katalog>("marketing/offerings");
   return (
     <>
@@ -82,11 +360,16 @@ export function PazarlamaPage() {
         value={sekme}
         onChange={setSekme}
         tabs={[
+          { value: "satislar", label: "Satışlar" },
           { value: "katalog", label: "İş kataloğu" },
           { value: "pazarlamacilar", label: "Pazarlamacılar" },
+          { value: "musteriler", label: "Müşteriler" },
         ]}
       />
-      {sekme === "katalog" ? <KatalogSekmesi state={katalog} /> : <PazarlamacilarSekmesi katalog={katalog} />}
+      {sekme === "satislar" && <SatislarSekmesi birimler={katalog.data?.birimler ?? []} />}
+      {sekme === "katalog" && <KatalogSekmesi state={katalog} />}
+      {sekme === "pazarlamacilar" && <PazarlamacilarSekmesi katalog={katalog} />}
+      {sekme === "musteriler" && <MusterilerSekmesi />}
     </>
   );
 }
@@ -259,5 +542,155 @@ function Eslestirme({ m, isler, onDone }: { m: Pazarlamacilar["pazarlamacilar"][
         <Feedback a={a} />
       </div>
     </Card>
+  );
+}
+
+function SatislarSekmesi({ birimler }: { birimler: Katalog["birimler"] }) {
+  const [filtre, setFiltre] = useState<"BEKLIYOR" | "HEPSI">("BEKLIYOR");
+  const state = useApi<Satislar>(filtre === "BEKLIYOR" ? "marketing/sales?durum=BEKLIYOR" : "marketing/sales");
+  return (
+    <>
+      <div className="mb-4">
+        <Segmented
+          value={filtre}
+          onChange={setFiltre}
+          options={[
+            { value: "BEKLIYOR", label: "Onay bekleyenler" },
+            { value: "HEPSI", label: "Tümü" },
+          ]}
+        />
+      </div>
+      <Async state={state}>
+        {(d) =>
+          d.satislar.length === 0 ? (
+            <Card>
+              <Empty title={filtre === "BEKLIYOR" ? "Onay bekleyen satış yok" : "Henüz satış yok"} />
+            </Card>
+          ) : (
+            <div className="space-y-4">
+              {d.satislar.map((s) => (
+                <SatisKarti key={s.id} s={s} birimler={birimler} onDone={state.reload} />
+              ))}
+            </div>
+          )
+        }
+      </Async>
+    </>
+  );
+}
+
+function SatisKarti({ s, birimler, onDone }: { s: MarketingSale; birimler: Katalog["birimler"]; onDone: () => void }) {
+  const [mod, setMod] = useState<null | "onay" | "red" | "iptal">(null);
+  const [birim, setBirim] = useState("");
+  const [not, setNot] = useState("");
+  const a = useAction();
+  const gonder = async (e: FormEvent) => {
+    e.preventDefault();
+    const yol = mod === "onay" ? "approve" : mod === "red" ? "reject" : "cancel";
+    const govde = mod === "onay" ? { ...(birim ? { birim_id: birim } : {}), not } : { not };
+    if (await a.run(() => send("POST", `marketing/sales/${s.id}/${yol}`, govde))) {
+      setMod(null);
+      setNot("");
+      onDone();
+    }
+  };
+  const durum = SATIS_DURUMU[s.durum];
+  return (
+    <Card>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
+          <div className="font-semibold">
+            {s.musteri.unvan} — {s.is.ad}
+          </div>
+          <div className="mt-0.5 text-xs text-ink-2">
+            {s.pazarlamaci.ad_soyad ?? "?"} · {tarih(s.zaman)} · {[s.musteri.yetkili, s.musteri.iletisim].filter(Boolean).join(" · ")}
+          </div>
+        </div>
+        <Badge tone={durum.tone}>{durum.ad}</Badge>
+      </div>
+      <div className="mt-3 flex flex-wrap items-center gap-2 text-sm">
+        <Badge tone="neutral">{para(s.tutar, s.para_birimi)}</Badge>
+        <Badge tone="info">
+          {oranMetni(s.komisyon_orani)} komisyon{s.durum === "BEKLIYOR" ? " (güncel oran)" : ""}
+        </Badge>
+        {s.birim && <span className="text-xs text-ink-2">Birim: {s.birim.ad}</span>}
+        {s.gorev && (
+          <span className="text-xs text-ink-2">
+            Kart: {s.gorev.baslik} · {s.gorev.atanan.ad_soyad} · {IS_DURUMU[s.gorev.durum]}
+          </span>
+        )}
+        {s.durum === "ONAYLANDI" && !s.gorev && <span className="text-xs text-ink-2">Görev kartı henüz bağlanmadı</span>}
+      </div>
+      {s.aciklama && <p className="mt-3 text-sm whitespace-pre-line text-ink-2">{s.aciklama}</p>}
+      {s.karar && (
+        <p className="mt-2 text-xs text-ink-2">
+          Karar: {s.karar.veren.ad_soyad} · {tarih(s.karar.zaman)}
+          {s.karar.not && ` · ${s.karar.not}`}
+        </p>
+      )}
+      {mod === null ? (
+        <div className="mt-4 flex gap-2">
+          {s.durum === "BEKLIYOR" && (
+            <>
+              <Button variant="primary" onClick={() => setMod("onay")}>
+                Onayla
+              </Button>
+              <Button onClick={() => setMod("red")}>Reddet</Button>
+            </>
+          )}
+          {s.durum === "ONAYLANDI" && <Button onClick={() => setMod("iptal")}>İptal et</Button>}
+        </div>
+      ) : (
+        <form onSubmit={gonder} className="mt-4 grid items-end gap-3 md:grid-cols-[16rem_1fr_auto_auto]">
+          {mod === "onay" ? (
+            <Field label="İşi yapacak birim">
+              <Select value={birim} onChange={setBirim} placeholder="Katalogdaki birim" options={birimler.map((b) => ({ value: b.id, label: b.ad }))} />
+            </Field>
+          ) : (
+            <div />
+          )}
+          <Field label={mod === "onay" ? "Not (isteğe bağlı)" : "Gerekçe"}>
+            <Input required={mod !== "onay"} minLength={mod === "onay" ? undefined : 3} maxLength={1000} value={not} onChange={(e) => setNot(e.target.value)} />
+          </Field>
+          <Button type="submit" variant="primary" disabled={a.busy}>
+            {mod === "onay" ? "Onayla" : mod === "red" ? "Reddet" : "İptal et"}
+          </Button>
+          <Button onClick={() => (setMod(null), a.clear())}>Vazgeç</Button>
+        </form>
+      )}
+      <div className="mt-2">
+        <Feedback a={a} />
+      </div>
+    </Card>
+  );
+}
+
+function MusterilerSekmesi() {
+  const state = useApi<Musteriler>("marketing/customers");
+  return (
+    <Async state={state}>
+      {(d) => (
+        <Card>
+          {d.musteriler.length === 0 ? (
+            <Empty title="Pazarlamacılar henüz müşteri kaydetmedi" />
+          ) : (
+            <Table stack head={["Müşteri", "Pazarlamacı", "Yetkili ve iletişim", "Koruma", "Satış"]}>
+              {d.musteriler.map((m) => (
+                <tr key={m.id}>
+                  <Td className="font-medium">
+                    {m.unvan}
+                    <div className="text-xs font-normal text-ink-2">{[m.vergi_no && `VKN ${m.vergi_no}`, m.alan_adi, `kayıt ${tarih(m.zaman)}`].filter(Boolean).join(" · ")}</div>
+                  </Td>
+                  <Td label="Pazarlamacı">{m.pazarlamaci.ad_soyad ?? "?"}</Td>
+                  <Td label="Yetkili ve iletişim">{[m.yetkili, m.iletisim].filter(Boolean).join(" · ") || <span className="text-ink-2">—</span>}</Td>
+                  <Td label="Koruma"><KorumaRozeti m={m} /></Td>
+                  <Td label="Satış" className="tabular-nums">{m.satis_sayisi}</Td>
+                </tr>
+              ))}
+            </Table>
+          )}
+        </Card>
+      )}
+    </Async>
   );
 }

@@ -156,6 +156,7 @@ export const PERSON_PLAN: Step[] = [
         AND NOT EXISTS (SELECT 1 FROM daily_plan_items x WHERE x.task_id = t.id)
         AND NOT EXISTS (SELECT 1 FROM work_declarations x WHERE x.task_id = t.id)
         AND NOT EXISTS (SELECT 1 FROM bounties x WHERE x.task_id = t.id)
+        AND NOT EXISTS (SELECT 1 FROM marketing_sales x WHERE x.task_id = t.id)
         AND NOT EXISTS (SELECT 1 FROM attachments x WHERE x.kayit_turu = 'GOREV' AND x.kayit_id = t.id)`,
     kolonlar: ["tasks.atanan_id"],
   },
@@ -208,6 +209,9 @@ export const KEPT: Record<string, string> = {
   "payout_runs.kesinlestiren_id": "ayın hakedişini kesinleştiren muhasebeci: şirketin ödeme kaydı",
   "sales_offerings.olusturan_id": "satılan işler kataloğuna eklediği iş: şirket kaydı",
   "marketer_offerings.atayan_id": "pazarlamacıyı bir işe eşlemesi: pazarlamacının kaydı",
+  "marketing_customers.pazarlamaci_id": "pazarlamacının kaydettiği müşteri: şirketin ticari kaydı, kişi satırı anonimleşir",
+  "marketing_sales.pazarlamaci_id": "pazarlamacının bildirdiği satış: komisyonun dayanağı mali kayıt, kişi satırı anonimleşir",
+  "marketing_sales.karar_veren_id": "satış kararı: pazarlamacının kaydı",
   "demo_days.guncelleyen": "Demo Day oturum bağlantısını güncelleyen İK: şirket kaydı",
   "error_resolutions.cozen": "hatayı çözüldü işaretlemesi: sistem kaydı",
 };

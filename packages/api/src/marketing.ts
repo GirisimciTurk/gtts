@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { ParaBirimi } from "./tasks.js";
 
 /**
  * Dış pazarlamacı (kullanıcı kararı, 9 Aralık 2026). Şirket dışından çalışan pazarlamacı, şirkete getirdiği satışın
@@ -82,3 +83,119 @@ export const MyOffering = z.object({
 });
 export type MyOffering = z.infer<typeof MyOffering>;
 export const MyOfferingsResponse = z.object({ isler: z.array(MyOffering) });
+
+// ───────────── 2. aşama: müşteri kaydı, satış bildirimi ve onayı ─────────────
+
+/** Müşteriyi ilk kaydeden pazarlamacının koruma süresi (gün); onaylanan satış korumayı onaydan itibaren uzatır. */
+export const MUSTERI_KORUMA_GUN = 90;
+
+export const MarketingCustomer = z.object({
+  id: z.uuid(),
+  unvan: z.string(),
+  vergi_no: z.string().nullable(),
+  alan_adi: z.string().nullable(),
+  yetkili: z.string(),
+  iletisim: z.string(),
+  notlar: z.string(),
+  /** Bu ana kadar başka pazarlamacı aynı müşteriyi kaydedemez. */
+  koruma_bitis: Timestamp,
+  korunuyor: z.boolean(),
+  /** Onaylanmış satış sayısı. */
+  satis_sayisi: z.number().int(),
+  zaman: Timestamp,
+});
+export type MarketingCustomer = z.infer<typeof MarketingCustomer>;
+export const MyCustomersResponse = z.object({ musteriler: z.array(MarketingCustomer) });
+/** PAZARLAMA görünümü: kaydeden pazarlamacıyla. */
+export const CustomersResponse = z.object({ musteriler: z.array(MarketingCustomer.extend({ pazarlamaci: Kisi })) });
+export const CustomerParams = z.object({ id: z.uuid() });
+
+const Yetkili = z.string().trim().max(120);
+const Iletisim = z.string().trim().max(200);
+const Notlar = z.string().trim().max(2000);
+
+/**
+ * Müşteri kaydı. Aynı müşteri ad (şirket eki ve noktalama olmadan), vergi numarası ya da alan adıyla tanınır; başka
+ * pazarlamacının koruması süren müşteri kaydedilemez.
+ */
+export const CustomerCreate = z.object({
+  unvan: z.string().trim().min(2).max(200),
+  /** Harf ve rakam dışındaki karakterler atılır; 5–20 karakter. */
+  vergi_no: z.string().trim().max(30).nullable().default(null),
+  /** Web adresi ya da alan adı (ör. https://www.ornek.com.tr → ornek.com.tr). */
+  alan_adi: z.string().trim().max(200).nullable().default(null),
+  yetkili: Yetkili.default(""),
+  iletisim: Iletisim.default(""),
+  notlar: Notlar.default(""),
+});
+export type CustomerCreate = z.infer<typeof CustomerCreate>;
+/** Ünvan, vergi numarası ve alan adı korumanın dayanağıdır, değişmez; iletişim bilgileri ve notlar değişir. */
+export const CustomerUpdate = z
+  .object({ yetkili: Yetkili, iletisim: Iletisim, notlar: Notlar })
+  .partial()
+  .refine((o) => Object.keys(o).length > 0, "En az bir alan verilmeli");
+
+export const SALE_STATES = ["BEKLIYOR", "ONAYLANDI", "REDDEDILDI", "IPTAL"] as const;
+export const SaleState = z.enum(SALE_STATES);
+
+const Gorev = z.object({ id: z.uuid(), baslik: z.string(), durum: z.enum(["ACIK", "TAMAMLANDI", "IPTAL"]), atanan: Kisi });
+
+/** Şirket içi görünüm (PAZARLAMA ya da satışın bağlandığı birimde GOREV_ATA). */
+export const MarketingSale = z.object({
+  id: z.uuid(),
+  pazarlamaci: Kisi,
+  musteri: z.object({ id: z.uuid(), unvan: z.string(), yetkili: z.string(), iletisim: z.string() }),
+  is: z.object({ id: z.uuid(), ad: z.string() }),
+  /** Müşteriyle anlaşılan bedel. */
+  tutar: z.number(),
+  para_birimi: ParaBirimi,
+  aciklama: z.string(),
+  durum: SaleState,
+  /** Onaylı satışta kilitli oran; beklemede katalogdaki güncel oran. */
+  komisyon_orani: z.number(),
+  birim: Birim.nullable(),
+  gorev: Gorev.nullable(),
+  karar: z.object({ veren: Kisi, zaman: Timestamp, not: z.string() }).nullable(),
+  zaman: Timestamp,
+});
+export type MarketingSale = z.infer<typeof MarketingSale>;
+export const SalesResponse = z.object({ satislar: z.array(MarketingSale) });
+export const SalesQuery = z.object({
+  durum: SaleState.optional(),
+  /** Yalnızca görev kartı bağlanmamış onaylı satışlar (Görevler ekranındaki seçici). */
+  gorevsiz: z.enum(["true", "false"]).transform((v) => v === "true").optional(),
+});
+export const SaleParams = z.object({ id: z.uuid() });
+
+/** Pazarlamacının kendi satışı: karar verenin ve kartı yapanın adı görünmez. */
+export const MySale = z.object({
+  id: z.uuid(),
+  musteri: z.object({ id: z.uuid(), unvan: z.string() }),
+  is: z.object({ id: z.uuid(), ad: z.string() }),
+  tutar: z.number(),
+  para_birimi: ParaBirimi,
+  aciklama: z.string(),
+  durum: SaleState,
+  komisyon_orani: z.number(),
+  /** İşi yapan birimin adı (onaydan sonra). */
+  birim: z.string().nullable(),
+  /** Görev kartının durumu (birim kartı bağlayınca). */
+  is_durumu: z.enum(["ACIK", "TAMAMLANDI", "IPTAL"]).nullable(),
+  karar_zamani: Timestamp.nullable(),
+  karar_notu: z.string(),
+  zaman: Timestamp,
+});
+export type MySale = z.infer<typeof MySale>;
+export const MySalesResponse = z.object({ satislar: z.array(MySale) });
+
+export const SaleCreate = z.object({
+  musteri_id: z.uuid(),
+  is_id: z.uuid(),
+  tutar: z.number().positive().max(1e11).multipleOf(0.01),
+  para_birimi: ParaBirimi,
+  aciklama: z.string().trim().max(2000).default(""),
+});
+export type SaleCreate = z.infer<typeof SaleCreate>;
+/** Onay: birim verilmezse katalogdaki birim; oran katalogdan kilitlenir. */
+export const SaleApprove = z.object({ birim_id: z.uuid().nullable().optional(), not: z.string().trim().max(1000).default("") });
+export const SaleReject = z.object({ not: z.string().trim().min(3).max(1000) });

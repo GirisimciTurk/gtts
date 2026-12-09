@@ -638,7 +638,7 @@ function hedefEkran(b: Notification, yetki: Yetkim): { ekran: string; params?: R
       if (l.employee_id === yetki.employee_id || !yonetirYaDaIk(yetki)) return { ekran: "bugun", params: tarih ? { tarih } : {} };
       return { ekran: "istisnalar", params: tarih ? { tarih } : {} };
     case "gorevler":
-      return { ekran: "gorevler" };
+      return { ekran: "gorevler", params: typeof l.satis === "string" ? { satis: l.satis } : {} };
     case "takdir":
       return { ekran: "takdir" };
     case "soru-sor":
@@ -658,7 +658,11 @@ function hedefEkran(b: Notification, yetki: Yetkim): { ekran: string; params?: R
     case "hesap":
       return { ekran: "hesap" };
     case "satis-islerim":
-      return { ekran: "satis-islerim" };
+    case "musterilerim":
+    case "satislarim":
+      return { ekran: l.ekran };
+    case "pazarlama":
+      return can(yetki, "PAZARLAMA") ? { ekran: "pazarlama", params: typeof l.sekme === "string" ? { sekme: l.sekme } : {} } : null;
     case "tatil-takvimi":
       return showCalendar(yetki) ? { ekran: "tatiller" } : null;
     default:

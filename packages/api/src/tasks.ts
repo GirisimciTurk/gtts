@@ -104,6 +104,11 @@ export const TaskCreate = z.object({
   story_point: StoryPoint.optional(),
   /** Yalnızca serbest uzmana açılan görevde. */
   sabit_ucret: SabitUcret.optional(),
+  /**
+   * Kartı dış pazarlamacının onaylı satışına bağlar (iç ekibe bağlama): açan PAZARLAMA yetkisi ya da satışın bağlandığı
+   * birimde GOREV_ATA ister; satışa tek kart bağlanır, pazarlamacı işin durumunu görür.
+   */
+  satis_id: z.uuid().optional(),
 });
 
 /** PATCH /tasks/{id} — verilen alanlar değişir; null proje, müşteri ve iş türünü kaldırır. */

@@ -12,6 +12,7 @@ import {
   CircleUserRound,
   ClipboardList,
   Coffee,
+  Contact,
   Eye,
   FileCheck,
   FileClock,
@@ -29,6 +30,7 @@ import {
   Network,
   Palmtree,
   Presentation,
+  Receipt,
   ScrollText,
   Sparkles,
   Store,
@@ -65,7 +67,7 @@ import { ShiftsPage, showShifts } from "./pages/shifts";
 import { ExceptionsPage, NotificationsPage, PlansPage, PresencePage, SummariesPage, TimesheetsPage } from "./pages/team";
 import { TakdirPage } from "./pages/takdir";
 import { SoruPage } from "./pages/soru";
-import { PazarlamaPage, SatisIslerimPage } from "./pages/pazarlama";
+import { MusterilerimPage, PazarlamaPage, SatisIslerimPage, SatislarimPage } from "./pages/pazarlama";
 
 interface Route {
   id: string;
@@ -86,7 +88,7 @@ const tamZamanli = tamZamanliMi;
  * Pazarlamacının göreceği ekranlar (dış pazarlamacı, 9 Aralık 2026): kendi satış alanı, Hakedişim, Hesabım, Verimi kim
  * gördü ve Bildirimler. Sunucu da diğer uç noktaları reddeder (PAZARLAMACI_ROTALARI).
  */
-const PAZARLAMACI_EKRANLARI = new Set(["satis-islerim", "hakedisim", "hesap", "erisim", "bildirimler"]);
+const PAZARLAMACI_EKRANLARI = new Set(["satis-islerim", "musterilerim", "satislarim", "hakedisim", "hesap", "erisim", "bildirimler"]);
 
 const ROUTES: Route[] = [
   { id: "bugun", ad: "Bugünüm", icon: <Sun size={16} />, grup: "Ben", goster: tamZamanli, render: (_m, y) => <MyDayPage yetki={y} /> },
@@ -96,6 +98,8 @@ const ROUTES: Route[] = [
   { id: "beyan", ad: "İş beyanım", icon: <FileClock size={16} />, grup: "Ben", goster: serbestMi, render: () => <BeyanPage /> },
   { id: "basari", ad: "Başarı Puanı", icon: <Sparkles size={16} />, grup: "Ben", render: () => <BasariPage /> },
   { id: "satis-islerim", ad: "Satabileceğim işler", icon: <Handshake size={16} />, grup: "Satış", goster: pazarlamaciMi, render: () => <SatisIslerimPage /> },
+  { id: "musterilerim", ad: "Müşterilerim", icon: <Contact size={16} />, grup: "Satış", goster: pazarlamaciMi, render: () => <MusterilerimPage /> },
+  { id: "satislarim", ad: "Satışlarım", icon: <Receipt size={16} />, grup: "Satış", goster: pazarlamaciMi, render: () => <SatislarimPage /> },
   { id: "hakedisim", ad: "Hakedişim", icon: <Wallet size={16} />, grup: "Ben", render: () => <HakedisimPage /> },
   { id: "erisim", ad: "Verimi kim gördü", icon: <Eye size={16} />, grup: "Ben", render: () => <AccessLogPage /> },
   { id: "takdir", ad: "Kupa ve alkış", icon: <Trophy size={16} />, grup: "Topluluk", render: (_m, y) => <TakdirPage yetki={y} /> },

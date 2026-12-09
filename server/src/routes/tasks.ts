@@ -42,6 +42,7 @@ import {
 } from "@gtts/api";
 import { queryRows, rowsOf, withViewer, type Db } from "../db/client.js";
 import { requireUser, type AuthUser, type UserAuthOptions } from "../auth/user-token.js";
+import { satisaKartBagla, satisKartaUygun } from "./marketing-sales.js";
 import { HttpError } from "../http-error.js";
 import { audit } from "../audit.js";
 import { businessDayOf } from "../compute/tz.js";
@@ -346,6 +347,7 @@ export const taskRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPluginA
           if (!(await isSerbest(db, atanan))) throw new HttpError(409, UCRET_SERBESTE);
         }
         if (b.proje_id && !(await projectInTeam(db, b.proje_id, atanan, gun))) throw new HttpError(400, PROJE_EKIPTE_DEGIL);
+        if (b.satis_id) await satisKartaUygun(db, user, b.satis_id);
 
         const now = new Date();
         const created = await db.transaction(async (tx) => {
@@ -356,6 +358,7 @@ export const taskRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPluginA
                     ${b.story_point ?? null}, ${now.toISOString()}, ${b.sabit_ucret?.tutar ?? null}, ${b.sabit_ucret?.para_birimi ?? null})
             ON CONFLICT (id) DO NOTHING`);
           if (!r.rowCount) return false;
+          if (b.satis_id) await satisaKartBagla(tx, b.satis_id, b.id);
           if (atanan !== me) {
             await audit(tx, me, "GOREV_ATAMA", b.id, { atanan, onceki: null, baslik: b.baslik });
             await notifyAssigned(tx, { id: b.id, baslik: b.baslik }, atanan, me, now);

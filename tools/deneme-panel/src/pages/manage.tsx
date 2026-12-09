@@ -8,6 +8,7 @@ import type {
   Permission,
   PermissionsResponse,
   PermissionTemplate,
+  SalesResponse,
   TasksResponse,
 } from "@gtts/api";
 import type { z } from "zod";
@@ -75,6 +76,7 @@ import {
 } from "../manage";
 import { saatDilimde, sehirBul, SEHIRLER } from "../sehirler";
 import { SehirSeridi } from "../components/cities";
+import { hashParam } from "../nav";
 
 type Employees = z.infer<typeof ManagedEmployeesResponse>;
 type Units = z.infer<typeof ManagedUnitsResponse>;
@@ -1474,7 +1476,17 @@ export function TasksPage({ yetki }: { yetki: Yetkim }) {
     () => (people.data ? new Set(people.data.personel.filter((p) => p.calisma_turu === "SERBEST").map((p) => p.id)) : null),
     [people.data],
   );
-  const [f, setF] = useState({ baslik: "", atanan_id: "", story_point: "", ucret: "", para_birimi: "USD" });
+  // Dış pazarlamacının onaylı satışları (iç ekibe bağlama): kart açılırken satışa bağlanabilir.
+  const satislar = useApi<z.infer<typeof SalesResponse>>(canAny(yetki, "GOREV_ATA") || can(yetki, "PAZARLAMA") ? "marketing/sales?gorevsiz=true" : null);
+  const satisSecenek = (satislar.data?.satislar ?? []).map((s) => ({
+    value: s.id,
+    label: `${s.musteri.unvan} — ${s.is.ad}${s.birim?.ad ? ` (${s.birim.ad})` : ""}`,
+  }));
+  const [f, setF] = useState({ baslik: "", atanan_id: "", story_point: "", ucret: "", para_birimi: "USD", satis_id: hashParam("satis") ?? "" });
+  const secSatis = (v: string) => {
+    const s = satislar.data?.satislar.find((x) => x.id === v);
+    setF({ ...f, satis_id: v, baslik: f.baslik || (s ? `${s.musteri.unvan} — ${s.is.ad}` : "") });
+  };
   const ucretli = Boolean(f.atanan_id) && (serbestler?.has(f.atanan_id) ?? false);
   const tutar = Number(f.ucret.replace(",", "."));
   const a = useAction();
@@ -1488,12 +1500,14 @@ export function TasksPage({ yetki }: { yetki: Yetkim }) {
           ...(f.atanan_id ? { atanan_id: f.atanan_id } : {}),
           ...(f.atanan_id && f.story_point ? { story_point: Number(f.story_point) } : {}),
           ...(ucretli && f.ucret ? { sabit_ucret: { tutar, para_birimi: f.para_birimi } } : {}),
+          ...(f.satis_id ? { satis_id: f.satis_id } : {}),
         }),
       "Görev atandı; kişiye bildirim gitti",
     );
     if (ok) {
-      setF({ ...f, baslik: "", story_point: "", ucret: "" });
+      setF({ ...f, baslik: "", story_point: "", ucret: "", satis_id: "" });
       state.reload();
+      if (f.satis_id) satislar.reload();
     }
   };
   return (
@@ -1527,6 +1541,13 @@ export function TasksPage({ yetki }: { yetki: Yetkim }) {
             <Plus size={15} /> Ata
           </Button>
         </form>
+        {satisSecenek.length > 0 && (
+          <div className="mt-3 max-w-xl">
+            <Field label="Pazarlamacının satışı (isteğe bağlı)" hint="Kart satışa bağlanır; pazarlamacı işin durumunu görür. Her satışa bir kart.">
+              <Select value={f.satis_id} onChange={secSatis} options={satisSecenek} placeholder="Satışa bağlama" />
+            </Field>
+          </div>
+        )}
         <div className="mt-3">
           <Feedback a={a} />
         </div>
