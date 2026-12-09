@@ -9,6 +9,7 @@ import { buildApp } from "../src/app.js";
 import { createDb } from "../src/db/client.js";
 import { migrate } from "../src/db/migrate.js";
 import { createTestAuth, registerDevice, type RegisteredDevice, type TestAuth } from "./helpers/auth.js";
+import { openCollection } from "./helpers/toplama.js";
 
 const url = process.env.TEST_DATABASE_URL;
 
@@ -45,6 +46,7 @@ describe.skipIf(!url)("hesabım", () => {
     );
     auth = await createTestAuth();
     app = await buildApp(createDb(pool), { logger: false }, { userAuth: auth.userAuth, agentAuth: auth.agentAuth, webPanelUrl: "https://crm.ornek.com/hesabim" });
+    await openCollection(pool);
     eski = await registerDevice(app, auth, "P-0001", { cihaz_adi: "eski-masa", platform: "windows" });
     laptop = await registerDevice(app, auth, "P-0001", { cihaz_adi: "dizustu" });
     baskasi = await registerDevice(app, auth, "P-0002", { cihaz_adi: "mehmet-pc" });

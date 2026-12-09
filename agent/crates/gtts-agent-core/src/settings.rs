@@ -1,9 +1,10 @@
 //! `GET /agent/config` sözleşmesi (`packages/api/src/agent.ts` → AgentConfigResponse) ve
-//! kişisel cihazda "şu an olay toplanabilir mi" kuralı.
+//! "şu an olay toplanabilir mi" kuralı.
 //!
 //! Toplama pencerelerini sunucu hesaplar (mesai ± süre, tatil ve izin günleri hariç); ajan saat
-//! dilimi ya da tatil bilmez, yalnızca anları karşılaştırır. Kişisel cihazda ayar hiç alınamadıysa
-//! ya da süresi geçtiyse (uzun süre çevrimdışı) olay toplanmaz: mahremiyet tarafında kalınır.
+//! dilimi ya da tatil bilmez, yalnızca anları karşılaştırır. 9 Aralık 2026'dan beri şirket cihazı da
+//! mesai dışında izlenmez: sunucu ona da pencere gönderir. Ayar süresi geçtiyse (uzun süre çevrimdışı)
+//! olay toplanmaz: mahremiyet tarafında kalınır.
 
 use chrono::{DateTime, FixedOffset, Utc};
 use serde::{Deserialize, Serialize};
@@ -22,7 +23,7 @@ pub struct AgentSettings {
     pub heartbeat_sn: u32,
     pub saat_dilimi: String,
     pub sahiplik: Ownership,
-    /// Kişisel cihazda toplama aralıkları; şirket cihazında `None` (sınır yok).
+    /// Toplama aralıkları (her cihazda); `None` yalnızca eski sunucuda şirket cihazı için: sınır yok.
     pub toplama_pencereleri: Option<Vec<Window>>,
     /// Mesai pencereleri (her cihazda): bu aralıklarda tepside "Çıkış" yoktur ve kapatılan tepsi yeniden
     /// açılır. Eski sunucu göndermezse boştur: Çıkış her zaman serbest kalır.
@@ -41,20 +42,14 @@ pub fn next_work_window(settings: Option<&AgentSettings>, now: DateTime<Utc>) ->
     settings?.mesai_pencereleri.iter().map(|w| w.baslangic.to_utc()).filter(|b| *b > now).min()
 }
 
-/// Şu an olay toplanabilir mi. `registered` kayıttaki sahipliktir; sunucudan gelen ayar varsa o geçerlidir
-/// (yönetici sahipliği değiştirmiş olabilir).
+/// Şu an olay toplanabilir mi. Sunucudan ayar hiç alınamadıysa kayıttaki sahiplik (`registered`) karar
+/// verir: şirket cihazı toplar (sunucu pencere dışını zaten kaydetmez), kişisel cihaz toplamaz.
 pub fn collecting(registered: Ownership, settings: Option<&AgentSettings>, now: DateTime<Utc>) -> bool {
-    let ownership = settings.map_or(registered, |s| s.sahiplik);
-    if ownership == Ownership::Sirket {
-        return true;
-    }
-    let Some(s) = settings else { return false };
-    if now > s.gecerlilik_bitis {
-        return false;
-    }
+    let Some(s) = settings else { return registered == Ownership::Sirket };
     match &s.toplama_pencereleri {
-        None => true,
-        Some(windows) => windows.iter().any(|w| w.baslangic <= now && now < w.bitis),
+        // Eski sunucu şirket cihazına pencere göndermez: sınır yoktur.
+        None => s.sahiplik == Ownership::Sirket || now <= s.gecerlilik_bitis,
+        Some(windows) => now <= s.gecerlilik_bitis && windows.iter().any(|w| w.baslangic <= now && now < w.bitis),
     }
 }
 
@@ -86,8 +81,16 @@ mod tests {
     }
 
     #[test]
-    fn sirket_cihazi_her_zaman_toplar() {
+    fn sirket_cihazi_da_yalnizca_pencerede_toplar() {
+        let mut s = personal(Some(vec![window()]));
+        s.sahiplik = Ownership::Sirket;
+        assert!(collecting(Ownership::Sirket, Some(&s), at(10, 0)));
+        assert!(!collecting(Ownership::Sirket, Some(&s), at(3, 0)));
+        assert!(!collecting(Ownership::Sirket, Some(&s), at(20, 0)));
+        // Ayar henüz alınmadıysa toplar (sunucu pencere dışını kaydetmez); eski sunucu pencere göndermez.
         assert!(collecting(Ownership::Sirket, None, at(3, 0)));
+        s.toplama_pencereleri = None;
+        assert!(collecting(Ownership::Sirket, Some(&s), at(3, 0)));
     }
 
     #[test]
@@ -111,6 +114,7 @@ mod tests {
     fn sunucudaki_sahiplik_kayittakini_gecer() {
         let mut s = personal(None);
         s.sahiplik = Ownership::Sirket;
+        s.gecerlilik_bitis = at(1, 0).fixed_offset();
         assert!(collecting(Ownership::Kisisel, Some(&s), at(3, 0)));
     }
 

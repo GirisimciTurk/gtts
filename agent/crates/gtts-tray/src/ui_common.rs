@@ -445,9 +445,10 @@ pub fn tab_for(ekran: Option<&str>, tur: Option<&str>) -> &'static str {
     }
 }
 
-/// Kişisel cihazda kayıt yapılmıyorken (mesai dışı, günü kapattıktan sonra) "Güne başla" gösterilir.
+/// Kayıt yapılmıyorken (mesai dışı, günü kapattıktan sonra) "Güne başla" gösterilir; şirket ve kişisel
+/// cihazda aynı (9 Aralık 2026).
 pub fn can_start_day(status: Option<&Status>) -> bool {
-    status.is_some_and(|s| s.sahiplik == "KISISEL" && !s.toplaniyor)
+    status.is_some_and(|s| !s.hesap_kapali && !s.toplaniyor)
 }
 
 /// "Çıkış" yalnızca mesai penceresi dışında vardır: mesai içinde tepsi kapatılamaz, kapatılırsa
@@ -598,6 +599,8 @@ mod tests {
         assert_eq!(status_lines(&view(s.clone())).0, "GTTS: kayıt yapılıyor");
         s.toplaniyor = false;
         assert_eq!(status_lines(&view(s.clone())).0, "GTTS: şu an kayıt yapılmıyor");
+        // Şirket bilgisayarında da mesai dışında "Güne başla" vardır.
+        assert!(render(&view(s.clone())).menu.contains(&MenuEntry::Item { id: "basla", label: "Güne başla".into(), enabled: true }));
         let kapaniyor = View { kapaniyor: Some(CloseReason::DevreDisi), ..view(s) };
         assert_eq!(status_lines(&kapaniyor).0, "GTTS bu bilgisayarda durduruldu");
     }

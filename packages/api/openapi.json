@@ -6448,11 +6448,11 @@
     },
     "/agent/day/{tarih}/start": {
       "post": {
-        "summary": "Güne başla: kişisel cihazda olay toplama bu andan gün sonuna açılır",
+        "summary": "Güne başla: olay toplama bu andan gün sonuna açılır",
         "tags": [
           "ajan"
         ],
-        "description": "Mesai dışında ya da \"Günü kapat\"tan sonra çalışan kişisel cihaz için. Şirket cihazında etkisi yoktur.",
+        "description": "Mesai penceresi dışında ya da \"Günü kapat\"tan sonra çalışan için (şirket ve kişisel cihaz).",
         "parameters": [
           {
             "schema": {
@@ -7352,7 +7352,7 @@
         "tags": [
           "ajan"
         ],
-        "description": "Kurallar istisna ekranıyla aynıdır (10 dk tolerans). Bugün o ana kadar hesaplanır; gelecek günler gelmez.",
+        "description": "Kurallar istisna ekranıyla aynıdır (geç gelmede 10, erken çıkmada 20 dk tolerans). Bugün o ana kadar hesaplanır; gelecek günler gelmez.",
         "parameters": [
           {
             "schema": {
@@ -29100,7 +29100,7 @@
         "tags": [
           "ekip"
         ],
-        "description": "Geç gelme ve erken çıkma (10 dk tolerans, yalnızca çalışma beklenen saatlerde), tahmini çıkış, 60 dk'yı aşan açıklanmamış süre, plan yok, farklı ağ, ajan durdurma, günlük 11 saat ve yıllık fazla çalışma (220/270 saat, TR). Yönetici zinciri bütün türleri, İK yalnızca geç gelme, erken çıkma ve yasal sınırları görür.",
+        "description": "Geç gelme (10 dk tolerans) ve erken çıkma (20 dk tolerans; yalnızca çalışma beklenen saatlerde), tahmini çıkış, 60 dk'yı aşan açıklanmamış süre, plan yok, farklı ağ, ajan durdurma, günlük 11 saat ve yıllık fazla çalışma (220/270 saat, TR). Yönetici zinciri bütün türleri, İK yalnızca geç gelme, erken çıkma ve yasal sınırları görür.",
         "parameters": [
           {
             "schema": {

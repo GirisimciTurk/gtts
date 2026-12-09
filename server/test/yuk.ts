@@ -16,6 +16,7 @@ import { migrate } from "../src/db/migrate.js";
 import { runDailyCompute } from "../src/jobs/daily-compute.js";
 import { runHealthChecks } from "../src/jobs/system-health.js";
 import { createTestAuth, registerDevice, type RegisteredDevice } from "./helpers/auth.js";
+import { openCollection } from "./helpers/toplama.js";
 
 const url = process.env.YUK_DATABASE_URL;
 if (!url) {
@@ -101,6 +102,7 @@ async function main() {
   const app = await buildApp(createDb(pool), { logger: false }, { userAuth: auth.userAuth, agentAuth: auth.agentAuth });
   const cihazlar: RegisteredDevice[] = [];
   for (let i = 0; i < KISI; i++) cihazlar.push(await registerDevice(app, auth, `Y-${String(i + 1).padStart(4, "0")}`));
+  await openCollection(pool, null, 1, 1); // olaylar "şimdi": ölçümün günün saatine bağlı kalmaması için
   console.log(`kurulum: ${KISI} kişi ve cihaz (${((performance.now() - t) / 1000).toFixed(1)} sn)`);
 
   // Hafta içi her gün 09:00–18:00: oturum, öğle kilidi, boşta kalma ve 5 dakikada bir HEARTBEAT.

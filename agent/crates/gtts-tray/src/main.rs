@@ -142,7 +142,7 @@ pub enum TrayCommand {
     Plan,
     /// Akşam raporu / günü kapat (bugün).
     Report,
-    /// Kişisel cihazda "Güne başla".
+    /// Mesai dışında "Güne başla".
     StartDay,
     /// Saha bildirimi penceresi.
     FieldDay,
@@ -504,7 +504,7 @@ async fn watch_status(
 }
 
 /// Dil tercihi ve bildirimler. Sunucu imleçle yalnızca yenileri verir; ilk çağrı yalnızca imleci alır
-/// (açılışta eski bildirimler gösterilmez). Kişisel cihazda toplama penceresi dışında gösterilmez.
+/// (açılışta eski bildirimler gösterilmez). Toplama penceresi dışında (mesai dışı) gösterilmez.
 async fn poll_notifications(client: Arc<AgentClient>, view: watch::Sender<View>, tray: Option<tray::Tray>, pace: poll::Pace) {
     let mut imlec: Option<u64> = None;
     loop {
@@ -519,7 +519,7 @@ async fn poll_notifications(client: Arc<AgentClient>, view: watch::Sender<View>,
                     view.send_modify(|_| {});
                 }
             }
-            let goster = client.status.borrow().as_ref().is_some_and(|s| !s.hesap_kapali && (s.sahiplik != "KISISEL" || s.toplaniyor));
+            let goster = client.status.borrow().as_ref().is_some_and(|s| !s.hesap_kapali && s.toplaniyor);
             let path = imlec.map_or_else(|| "/agent/notifications".to_owned(), |i| format!("/agent/notifications?sonra={i}"));
             if goster && let Ok((200, body)) = client.api("GET", &path, None).await {
                 for b in body["bildirimler"].as_array().into_iter().flatten() {
@@ -538,9 +538,9 @@ async fn poll_notifications(client: Arc<AgentClient>, view: watch::Sender<View>,
     }
 }
 
-/// Planlı toplantı hatırlatmasının toplantıları çekilsin mi: kişisel cihazda toplama penceresi dışında hayır.
+/// Planlı toplantı hatırlatmasının toplantıları çekilsin mi: toplama penceresi dışında (mesai dışı) hayır.
 fn reminders_wanted(client: &AgentClient) -> bool {
-    client.status.borrow().as_ref().is_some_and(|s| !s.hesap_kapali && (s.sahiplik != "KISISEL" || s.toplaniyor))
+    client.status.borrow().as_ref().is_some_and(|s| !s.hesap_kapali && s.toplaniyor)
 }
 
 /// Açık toplantı ve günün toplantıları (hatırlatmalar için) çekilir; hatırlatmalar yerelde, yarım

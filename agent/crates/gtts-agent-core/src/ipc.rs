@@ -92,7 +92,7 @@ pub struct Status {
     pub surum: u32,
     pub device_id: Uuid,
     pub sahiplik: String,
-    /// Olay toplanıyor mu (kişisel cihazda pencere dışında false: tepsi simgesi gri).
+    /// Olay toplanıyor mu (mesai penceresi dışında false: tepsi simgesi gri, "Güne başla" görünür).
     pub toplaniyor: bool,
     /// Boşta eşiği (sn); tepsi IDLE_START'ı buna göre bildirir.
     pub bosta_esigi_sn: u32,

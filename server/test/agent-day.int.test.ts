@@ -11,6 +11,7 @@ import { createDb } from "../src/db/client.js";
 import { migrate } from "../src/db/migrate.js";
 import { addDays, businessDayOf, isoWeekday, zonedToUtc } from "../src/compute/tz.js";
 import { createTestAuth, registerDevice, type RegisteredDevice } from "./helpers/auth.js";
+import { openCollection } from "./helpers/toplama.js";
 
 const url = process.env.TEST_DATABASE_URL;
 const TZ = "Europe/Istanbul";
@@ -62,6 +63,7 @@ describe.skipIf(!url)("plan, rapor ve saha", () => {
     );
     auth = await createTestAuth();
     app = await buildApp(createDb(pool), { logger: false }, { userAuth: auth.userAuth, agentAuth: auth.agentAuth });
+    await openCollection(pool);
     ali = await registerDevice(app, auth, "CRM-1");
     ayse = await registerDevice(app, auth, "CRM-2");
   });
@@ -617,8 +619,9 @@ describe.skipIf(!url)("plan, rapor ve saha", () => {
       expect(son.rows).toEqual([{ task_id: null, device_id: null }]);
       const work = (await call(ali, "GET", "/agent/day/bugun/work")).json();
       expect(work).toMatchObject({ gun_kapali: true, calisan_gorev_id: null });
-      // Panelden kapatmada kişisel cihaz kuralı uygulanmaz (cihaz yok).
-      expect((await pool.query(`SELECT count(*)::int AS n FROM collection_overrides WHERE employee_id = $1`, [id.ali])).rows[0].n).toBe(0);
+      // Panelden kapatmak da bugün bu andan sonra toplamayı kapatır (bütün cihazlarında; cihaz yok).
+      const kapat = await pool.query(`SELECT device_id FROM collection_overrides WHERE employee_id = $1 AND tur = 'KAPAT'`, [id.ali]);
+      expect(kapat.rows).toEqual([{ device_id: null }]);
 
       expect((await panel("POST", "/me/day/bugun/close", { durumlar: [] })).statusCode).toBe(409);
       expect((await call(ali, "POST", "/agent/day/bugun/close", { durumlar: [] })).statusCode).toBe(409);

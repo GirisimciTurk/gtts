@@ -8,6 +8,7 @@ import { buildApp } from "../src/app.js";
 import { createDb } from "../src/db/client.js";
 import { migrate } from "../src/db/migrate.js";
 import { CERT_HEADER, certHeaderValue, createTestAuth, makeCsr, registerDevice, type RegisteredDevice, type TestAuth } from "./helpers/auth.js";
+import { openCollection } from "./helpers/toplama.js";
 
 const url = process.env.TEST_DATABASE_URL;
 
@@ -38,6 +39,7 @@ describe.skipIf(!url)("yenileme ve yönetim", () => {
     await pool.query(`INSERT INTO employees (id, crm_personel_id, ad_soyad) VALUES ($1, 'CRM-1', 'Ali Kaya'), ($2, 'CRM-ADMIN', 'Sistem Yöneticisi')`, [randomUUID(), admin]);
     auth = await createTestAuth();
     app = await buildApp(createDb(pool), { logger: false }, { userAuth: auth.userAuth, agentAuth: auth.agentAuth });
+    await openCollection(pool);
     dev = await registerDevice(app, auth, "CRM-1", { cihaz_adi: "masa-01" });
   });
 

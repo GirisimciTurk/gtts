@@ -67,7 +67,6 @@ export const agentConfigRoutes = (db: Db, auth: AgentAuthOptions | null, updates
         const emp = (await loadEmployee(db, device.employeeId))!;
         const now = new Date();
         const bugun = businessDayOf(now, emp.saatDilimi);
-        const kisisel = device.sahiplik === "KISISEL";
         const gunluk = await employeeForDay(db, emp, bugun); // bugünün vardiyası varsa onun saatleri
         const pencereler = await personalWindows(db, emp, addDays(bugun, -1), addDays(bugun, WINDOW_DAYS_AHEAD));
         // Akşam raporu onaylandıysa (günü kapattı) mesai penceresi o anda biter: tepside "Çıkış" serbesttir.
@@ -88,7 +87,8 @@ export const agentConfigRoutes = (db: Db, auth: AgentAuthOptions | null, updates
           calisma_gunleri: gunluk.calismaGunleri,
           ogle_arasi: emp.ogleBaslangic && emp.ogleBitis ? { baslangic: hhmm(emp.ogleBaslangic)!, bitis: hhmm(emp.ogleBitis)! } : null,
           sahiplik: device.sahiplik,
-          toplama_pencereleri: kisisel ? iso(pencereler) : null,
+          // 9 Aralık 2026'dan beri şirket cihazında da: mesai dışında izlenmez (kişisel cihazla aynı pencere).
+          toplama_pencereleri: iso(pencereler),
           mesai_pencereleri: iso(mesaiPencereleri),
           gecerlilik_bitis: new Date(now.getTime() + WINDOW_DAYS_AHEAD * 86_400_000).toISOString(),
           guncelleme: device.platform === "windows" && updates ? await updates.windows() : null,

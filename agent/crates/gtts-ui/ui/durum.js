@@ -84,11 +84,9 @@ function kayitDurumu(s) {
   const birikiyor = bekleyen ? t("{n} kayıt bilgisayarında bekliyor.", { n: bekleyen }) : t("Kayıtların bilgisayarında bekliyor.");
   if (s.giris) return yaz(t("Yeniden giriş gerekiyor"), "cevrimdisi", `${t("GTTS oturumun sona erdi; saatin yanındaki GTTS simgesinden yeniden giriş yap.")} ${birikiyor}`);
   if (s.sorun) return yaz(t(sorunBasligi(s)), "cevrimdisi", `${t(s.sorun)} ${birikiyor}`);
-  // Giriş ve sorun önce: kayıt o yüzden durmuş olabilir. Kişisel bilgisayarda mesai dışı olağandır.
+  // Giriş ve sorun önce: kayıt o yüzden durmuş olabilir. Mesai dışında kayıt yapılmaması olağandır.
   if (!s.toplaniyor) {
-    return yaz(t("Kayıt yapılmıyor"), null, s.sahiplik === "KISISEL"
-      ? t("Kişisel bilgisayarda kayıt yalnızca mesai saatlerinde yapılır; şimdi başlatmak için Güne başla'ya bas.")
-      : t("Ayrıntı için kayıt durumuna tıkla."));
+    return yaz(t("Kayıt yapılmıyor"), null, t("Kayıt yalnızca mesai saatlerinde yapılır; şimdi başlatmak için Güne başla'ya bas."));
   }
   if (!s.sunucuya_bagli) return yaz(t("Çevrimdışı — kayıtlar bilgisayarında bekliyor"), "cevrimdisi", birikiyor);
   if (s.saat_farki_sn) {
@@ -129,8 +127,7 @@ function kontroller(s, kayitBekliyor, surum) {
     else if (!s.sunucuya_bagli) ekle("Sunucu bağlantısı", "uyari", "Sunucuya ulaşılamıyor", "İnternet bağlantını kontrol et; sorun sunucudaysa kendiliğinden düzelir. Kayıtların bilgisayarında bekler, bağlantı gelince gönderilir.");
     else ekle("Sunucu bağlantısı", "iyi", "Bağlı");
     if (s.toplaniyor) ekle("Kayıt", "iyi", "Kayıt yapılıyor");
-    else if (s.sahiplik === "KISISEL") ekle("Kayıt", "bilgi", "Kayıt yapılmıyor (kişisel cihaz)", "Kişisel cihazda kayıt mesai saatlerinde ya da \"Güne başla\" dedikten sonra yapılır.", { ac: "basla", etiket: "Güne başla" });
-    else ekle("Kayıt", "uyari", "Kayıt yapılmıyor", "Bu bilgisayar yönetici tarafından durdurulmuş olabilir; Sorun bildir ile sor.");
+    else ekle("Kayıt", "bilgi", "Kayıt yapılmıyor (mesai dışı)", "Kayıt mesai saatlerinde (mesaiden 1 saat önce – 2 saat sonrasına kadar) ya da \"Güne başla\" dedikten sonra yapılır.", { ac: "basla", etiket: "Güne başla" });
     const n = Number(s.bekleyen) || 0;
     if (!n) ekle("Bekleyen kayıtlar", "iyi", "Hepsi gönderildi");
     else if (s.sunucuya_bagli && !s.sorun && !s.giris) ekle("Bekleyen kayıtlar", "bilgi", t("{n} kayıt gönderiliyor", { n }));
@@ -189,7 +186,7 @@ async function yenileBugun() {
   sonAjanDurumu = s;
   kayitDurumu(s);
   if (!kontrolPaneli.hidden) kontrolCiz();
-  $("basla").hidden = !(s && s.sahiplik === "KISISEL" && !s.toplaniyor);
+  $("basla").hidden = !(s && !s.hesap_kapali && !s.toplaniyor);
 
   const toplantiDurumu = toplantiDugmesiniYenile();
   const r = await api("GET", "/agent/day/bugun/summary");

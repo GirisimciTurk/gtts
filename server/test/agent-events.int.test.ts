@@ -11,6 +11,7 @@ import { issueDeviceCertificate } from "../src/auth/device-ca.js";
 import { createDb } from "../src/db/client.js";
 import { migrate } from "../src/db/migrate.js";
 import { addDays } from "../src/compute/tz.js";
+import { openCollection } from "./helpers/toplama.js";
 import {
   CERT_HEADER,
   certHeaderValue,
@@ -168,7 +169,7 @@ describe.skipIf(!url)("ajan uç noktaları", () => {
     const config = (headers: Record<string, string>) =>
       app.inject({ method: "GET", url: "/api/v1/agent/config", headers });
 
-    it("şirket cihazında toplama sınırı yoktur; boşta eşiği birimden ve üst birimden okunur", async () => {
+    it("şirket cihazına da toplama penceresi verilir; boşta eşiği birimden ve üst birimden okunur", async () => {
       const res = await config(device.headers);
       expect(res.statusCode).toBe(200);
       expect(res.json()).toMatchObject({
@@ -176,8 +177,8 @@ describe.skipIf(!url)("ajan uç noktaları", () => {
         heartbeat_sn: 300,
         saat_dilimi: "Europe/Istanbul",
         sahiplik: "SIRKET",
-        toplama_pencereleri: null,
       });
+      expect(res.json().toplama_pencereleri).toEqual(expect.any(Array));
 
       const dept = randomUUID();
       const team = randomUUID();
@@ -260,6 +261,10 @@ describe.skipIf(!url)("ajan uç noktaları", () => {
   });
 
   describe("POST /agent/events", () => {
+    // Bu testler toplama penceresiyle ilgili değil: olaylar günün her saatinde kabul edilsin.
+    beforeAll(() => openCollection(pool, [employeeId]));
+    afterAll(() => pool.query(`DELETE FROM collection_overrides WHERE employee_id = $1 AND tur = 'BASLAT' AND device_id IS NULL`, [employeeId]));
+
     it("olayları kabul eder ve tekrar gönderimde çift kayıt oluşturmaz", async () => {
       const events = [
         { event_uuid: randomUUID(), tip: "UNLOCK", cihaz_zamani: minutesAgo(40) },
@@ -392,7 +397,7 @@ describe.skipIf(!url)("ajan uç noktaları", () => {
 
   describe("mesai pencereleri ve bu bilgisayarın sahipliği", () => {
     const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Istanbul" }).format(new Date());
-    const local = (hhmm: string) => new Date(`${today}T${hhmm}:00+03:00`).toISOString();
+    const local = (hhmm: string, gun = today) => new Date(`${gun}T${hhmm}:00+03:00`).toISOString();
     const config = async () => (await app.inject({ method: "GET", url: "/api/v1/agent/config", headers: device.headers })).json();
     const sahiplik = (body: unknown) =>
       app.inject({ method: "PUT", url: "/api/v1/agent/device/ownership", headers: device.headers, payload: body as object });
@@ -406,10 +411,20 @@ describe.skipIf(!url)("ajan uç noktaları", () => {
       await pool.query(`DELETE FROM holidays WHERE ad = 'Test tatili'`);
     });
 
-    it("şirket cihazına da mesai penceresi verilir (mesaiden 1 saat önce – 2 saat sonra)", async () => {
+    it("şirket cihazına da toplama ve mesai penceresi verilir (mesaiden 1 saat önce – 2 saat sonra)", async () => {
       const cfg = await config();
-      expect(cfg.toplama_pencereleri).toBeNull();
+      expect(cfg.toplama_pencereleri).toContainEqual({ baslangic: local("08:00"), bitis: local("20:00") });
       expect(cfg.mesai_pencereleri).toContainEqual({ baslangic: local("08:00"), bitis: local("20:00") });
+    });
+
+    it("şirket cihazında da pencere dışındaki olaylar kaydedilmez (9 Aralık 2026: mesai dışında izlenmez)", async () => {
+      const dun = addDays(today, -1);
+      const res = await post({
+        device_id: device.deviceId,
+        gonderim_zamani: now(),
+        events: ["10:00", "21:30", "07:59"].map((t) => ({ event_uuid: randomUUID(), tip: "HEARTBEAT", cihaz_zamani: local(t, dun) })),
+      });
+      expect(res.json()).toMatchObject({ kabul: 1, yok_sayilan: 2, tekrar: 0 });
     });
 
     it("çalışan sahipliği masaüstünden değiştirir; denetim kaydına yazılır", async () => {
@@ -427,7 +442,8 @@ describe.skipIf(!url)("ajan uç noktaları", () => {
       expect((await sahiplik({ sahiplik: "KISISEL" })).json()).toEqual({ sahiplik: "KISISEL", degisti: false });
       expect((await sahiplik({ sahiplik: "BASKA" })).statusCode).toBe(400);
       expect((await sahiplik({ sahiplik: "SIRKET" })).json()).toEqual({ sahiplik: "SIRKET", degisti: true });
-      expect((await config()).toplama_pencereleri).toBeNull();
+      // Sahiplik toplama kuralını değiştirmez: pencere aynı kalır.
+      expect((await config()).toplama_pencereleri).toContainEqual({ baslangic: local("08:00"), bitis: local("20:00") });
       const kayit = await pool.query(`SELECT count(*)::int AS n FROM audit_log WHERE islem = 'CIHAZ_SAHIPLIK'`);
       expect(kayit.rows[0].n).toBe(2);
     });

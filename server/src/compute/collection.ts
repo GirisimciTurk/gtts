@@ -1,6 +1,7 @@
 /**
- * Kişisel cihazda olay toplama penceresi. Şartname v2 → Masaüstü ajanı → Kişisel cihaz modu:
- * ajan yalnızca mesai başlangıcından 1 saat önce ile bitişinden 2 saat sonra arasında olay toplar.
+ * Olay toplama penceresi. Şartname v2 → Masaüstü ajanı → Kişisel cihaz modu: ajan yalnızca mesai başlangıcından
+ * 1 saat önce ile bitişinden 2 saat sonra arasında olay toplar. 9 Aralık 2026'dan beri şirket cihazında da
+ * (kullanıcı kararı: mesai dışında izlenmez).
  *
  * Kararlar (1 Aralık 2026): resmi tatil, tam gün izin, raporlu gün ve hafta tatilinde pencere
  * açılmaz (o günlerde çalışan tepsiden "Güne başla" der). Personel kartında mesai saati yoksa

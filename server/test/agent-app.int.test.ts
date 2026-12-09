@@ -10,6 +10,7 @@ import { createDb } from "../src/db/client.js";
 import { migrate } from "../src/db/migrate.js";
 import { addDays, businessDayOf, zonedToUtc } from "../src/compute/tz.js";
 import { createTestAuth, registerDevice, type RegisteredDevice } from "./helpers/auth.js";
+import { openCollection } from "./helpers/toplama.js";
 
 const url = process.env.TEST_DATABASE_URL;
 const TZ = "Europe/Istanbul";
@@ -60,6 +61,7 @@ describe.skipIf(!url)("ajan uygulaması", () => {
     await gun("2026-11-03", "08:55", "18:05");
     const auth = await createTestAuth();
     app = await buildApp(createDb(pool), { logger: false }, { userAuth: auth.userAuth, agentAuth: auth.agentAuth });
+    await openCollection(pool);
     ali = await registerDevice(app, auth, "CRM-1");
     ayse = await registerDevice(app, auth, "CRM-2");
     mehmet = await registerDevice(app, auth, "CRM-3");

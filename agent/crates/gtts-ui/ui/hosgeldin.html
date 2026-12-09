@@ -29,7 +29,7 @@
     </div>
   </div>
 
-  <p class="kisisel" id="kisisel" hidden>Bu bilgisayar kişisel cihaz olarak kaydedildi: kayıt yalnızca mesai saatlerinde ya da "Güne başla" dedikten sonra yapılır.</p>
+  <p class="kisisel">Kayıt yalnızca mesai saatlerinde ya da "Güne başla" dedikten sonra yapılır.</p>
 
   <div class="iki">
     <div class="kutu evet">
@@ -71,9 +71,7 @@
   <script type="module">
     import { pencereVerisi, kapat, sonuc, escIslemi } from "./ortak.js";
 
-    // Pencere verisi (tepsi verir): { sahiplik }. Bilgisayar kaydından sonra bir kez açılır.
-    const veri = (await pencereVerisi()) ?? {};
-    document.getElementById("kisisel").hidden = veri.sahiplik !== "KISISEL";
+    // Bilgisayar kaydından sonra bir kez açılır (pencere verisi: { sahiplik }; mesai notu her cihazda aynı).
     // Genel kısayol yalnızca Windows tepsisinde var.
     document.getElementById("kisayol").hidden = !navigator.userAgent.includes("Windows");
     document.getElementById("tamam").addEventListener("click", kapat);

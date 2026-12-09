@@ -150,14 +150,17 @@ export const agentEventsRoutes = (db: Db, auth: AgentAuthOptions | null, opts: A
         // Aynı gönderimde tekrarlanan event_uuid'leri bir kez say.
         let unique = [...new Map(gecerli.map((e) => [e.event_uuid, e])).values()];
 
-        // Kişisel cihaz: toplama penceresi dışındaki olaylar kaydedilmez (ajan zaten göndermemeli).
+        // Toplama penceresi dışındaki olaylar kaydedilmez (ajan zaten göndermemeli). 9 Aralık 2026'dan beri şirket
+        // cihazında da: eski ajan şirket cihazında pencere bilmeden gönderir, kural burada uygulanır.
         let yokSayilan = 0;
-        if (authDevice.sahiplik === "KISISEL") {
+        {
           const inWindow = await personalFilter(db, device.employeeId, unique.map((e) => new Date(e.cihaz_zamani)));
           const kept = unique.filter((_, i) => inWindow[i]);
           yokSayilan = unique.length - kept.length;
           unique = kept;
-          if (yokSayilan > 0) req.log.warn({ device_id: authDevice.id, yok_sayilan: yokSayilan }, "kişisel cihazdan pencere dışı olay");
+          if (yokSayilan > 0 && authDevice.sahiplik === "KISISEL") {
+            req.log.warn({ device_id: authDevice.id, yok_sayilan: yokSayilan }, "kişisel cihazdan pencere dışı olay");
+          }
         }
         if (unique.length === 0) {
           return reply.code(202).send({ kabul: 0, tekrar: gecerli.length - yokSayilan, saat_sapmasi: saatSapmasi, siniflandir: [], yok_sayilan: yokSayilan, pencereler: [], ...ek });

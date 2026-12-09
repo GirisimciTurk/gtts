@@ -215,8 +215,8 @@ export const agentDayRoutes = (db: Db, auth: AgentAuthOptions | null): FastifyPl
       {
         schema: {
           tags: ["ajan"],
-          summary: "Güne başla: kişisel cihazda olay toplama bu andan gün sonuna açılır",
-          description: "Mesai dışında ya da \"Günü kapat\"tan sonra çalışan kişisel cihaz için. Şirket cihazında etkisi yoktur.",
+          summary: "Güne başla: olay toplama bu andan gün sonuna açılır",
+          description: "Mesai penceresi dışında ya da \"Günü kapat\"tan sonra çalışan için (şirket ve kişisel cihaz).",
           security,
           params: DayParams,
           response: { 200: StartResponse, ...errors },

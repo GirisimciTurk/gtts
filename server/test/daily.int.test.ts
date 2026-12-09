@@ -13,6 +13,7 @@ import { runDailyCompute } from "../src/jobs/daily-compute.js";
 import { zonedToUtc } from "../src/compute/tz.js";
 import { enqueueDays } from "../src/compute/queue.js";
 import { createTestAuth, registerDevice, type RegisteredDevice, type TestAuth } from "./helpers/auth.js";
+import { openCollection } from "./helpers/toplama.js";
 
 const url = process.env.TEST_DATABASE_URL;
 const TZ = "Europe/Istanbul";
@@ -94,6 +95,7 @@ describe.skipIf(!url)("günlük hesaplama, Benim günüm, Canlı durum", () => {
         [pid, crm, office],
       );
     }
+    await openCollection(pool, people.map(([pid]) => pid));
     await q(`UPDATE offices SET mudur_id = $1 WHERE id = 1`, [id.ofisMuduru]);
     await q(
       `INSERT INTO org_units (id, ad, tur, ust_birim_id, yonetici_id) VALUES

@@ -10,6 +10,7 @@ import { createDb } from "../src/db/client.js";
 import { migrate } from "../src/db/migrate.js";
 import { NOT_EXPORTED, SECTIONS } from "../src/personal-data.js";
 import { createTestAuth, registerDevice, type RegisteredDevice, type TestAuth } from "./helpers/auth.js";
+import { openCollection } from "./helpers/toplama.js";
 
 const url = process.env.TEST_DATABASE_URL;
 
@@ -36,6 +37,7 @@ describe.skipIf(!url)("verilerimi indir", () => {
     );
     auth = await createTestAuth();
     app = await buildApp(createDb(pool), { logger: false }, { userAuth: auth.userAuth, agentAuth: auth.agentAuth });
+    await openCollection(pool);
     laptop = await registerDevice(app, auth, "P-0001", { cihaz_adi: "dizustu" });
     await registerDevice(app, auth, "P-0002", { cihaz_adi: "ali-pc" });
 

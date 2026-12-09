@@ -154,15 +154,16 @@ export const AgentConfigResponse = z.object({
   ogle_arasi: LocalRange.nullable(),
   sahiplik: z.enum(DEVICE_OWNERSHIP),
   /**
-   * Kişisel cihazda olay toplanabilecek aralıklar (dün – 3 gün sonrası). Şirket cihazında null:
-   * sınır yoktur. Ajan bu aralıkların dışında olay toplamaz ve ağ geçidi MAC adresini okumaz.
+   * Olay toplanabilecek aralıklar (dün – 3 gün sonrası), her cihaz için: mesai dışında izlenmez. Ajan bu
+   * aralıkların dışında olay toplamaz ve ağ geçidi MAC adresini okumaz; sunucu dışarıda kalan olayı kaydetmez.
+   * null yalnızca eski sunucularda (9 Aralık 2026 öncesi şirket cihazı: sınır yok).
    */
   toplama_pencereleri: z.array(ClassifyInterval).nullable(),
   /**
    * Mesai pencereleri (dün – 3 gün sonrası), her cihaz için: iş günlerinde mesai başlangıcından 1 saat önce
    * ile bitişinden 2 saat sonrası; "Güne başla" ve "Günü kapat" dahil, akşam raporu onaylanınca o anda biter.
    * Bu aralıklarda tepsi menüsünde "Çıkış" yoktur ve kapatılan tepsi yeniden açılır (Windows'ta ajan
-   * servisi açar). Kişisel cihazda toplama pencereleriyle aynıdır.
+   * servisi açar). Toplama pencereleriyle aynıdır.
    */
   mesai_pencereleri: z.array(ClassifyInterval),
   /** Bu ana kadar yeniden çekilmezse kişisel cihaz toplamayı durdurur. */

@@ -333,11 +333,9 @@ export async function closeDay(
         WHERE id = ${row.id} RETURNING rapor_zamani`)
     ).rows[0] as { rapor_zamani: string };
     if (tarih === bugun) {
-      // Kişisel cihazda "Günü kapat": bugün bu andan sonra olay toplanmaz.
-      if (device?.sahiplik === "KISISEL") {
-        await tx.execute(sql`
-          INSERT INTO collection_overrides (employee_id, is_gunu, tur, device_id) VALUES (${emp.id}, ${tarih}::date, 'KAPAT', ${device.id})`);
-      }
+      // "Günü kapat": bugün bu andan sonra olay toplanmaz (bütün cihazlarında; "Güne başla" yeniden açar).
+      await tx.execute(sql`
+        INSERT INTO collection_overrides (employee_id, is_gunu, tur, device_id) VALUES (${emp.id}, ${tarih}::date, 'KAPAT', ${device?.id ?? null})`);
       // Gün kapanınca zamanlayıcı durur; sonraki çalışma kapatılmış güne görev olarak yazılmaz.
       await stopTimer(tx, emp, now, device?.id ?? null);
     }

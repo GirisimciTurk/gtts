@@ -1,5 +1,5 @@
-//! Olay toplama kapısı: kişisel cihazda yalnızca sunucunun verdiği toplama pencerelerinde olay
-//! toplanır, HEARTBEAT gönderilir ve ağ geçidi MAC adresi okunur. Şirket cihazında kapı hep açıktır.
+//! Olay toplama kapısı: yalnızca sunucunun verdiği toplama pencerelerinde olay toplanır, HEARTBEAT
+//! gönderilir ve ağ geçidi MAC adresi okunur (9 Aralık 2026'dan beri şirket cihazında da).
 //! Ayarlar diske de yazılır; ajan çevrimdışı başlasa bile son bilinen pencereler geçerlidir.
 
 use std::sync::{
