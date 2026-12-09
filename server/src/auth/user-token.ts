@@ -86,6 +86,24 @@ export interface AuthUser {
   roller: ReadonlySet<UserRole>;
   /** Etkin yetkiler (src/auth/permissions.ts). */
   yetki: Permissions;
+  /** Dış pazarlamacı (çalışma türü PAZARLAMACI): yalnızca kendi alanına girer, şirket içi yetkisi yoktur. */
+  pazarlamaci: boolean;
+}
+
+/**
+ * Pazarlamacının girebildiği rotalar (2026-12-09 kararı, migrations/0056_pazarlama.sql): kendi alanı (/marketing/...),
+ * Hakedişim, Hesabım, verilerini indirme, erişim kaydı, bildirimler ve sorun bildirme. Diğer bütün CRM rotaları
+ * şirket içidir; pazarlamacıya 403 döner. Yönetim rotaları (/marketing/offerings vb.) PAZARLAMA yetkisi ister ve
+ * pazarlamacının yetkisi her zaman boştur.
+ */
+const PAZARLAMACI_ROTALARI: ReadonlySet<string> = new Set(
+  ["/manage/me", "/me/account", "/me/export", "/me/access-log", "/me/payouts", "/me/errors", "/me/feedback", "/notifications", "/notifications/read"]
+    .map((r) => `/api/v1${r}`),
+);
+export const PAZARLAMACI_GIREMEZ = "Pazarlamacı hesabı yalnızca kendi satış alanına, hakedişine ve hesabına girer";
+
+export function pazarlamaciGirebilir(url: string | undefined): boolean {
+  return url !== undefined && (PAZARLAMACI_ROTALARI.has(url) || url.startsWith("/api/v1/marketing/"));
 }
 
 declare module "fastify" {
@@ -122,10 +140,19 @@ export function requireUser(db: Db, opts: UserAuthOptions | null, secenek: { izs
     }
 
     const res = await db.execute(
-      sql`SELECT id, saat_dilimi FROM employees WHERE crm_personel_id = ${sub} AND aktif`,
+      sql`SELECT id, saat_dilimi, calisma_turu = 'PAZARLAMACI' AS pazarlamaci FROM employees WHERE crm_personel_id = ${sub} AND aktif`,
     );
-    const row = res.rows[0] as { id: string; saat_dilimi: string } | undefined;
+    const row = res.rows[0] as { id: string; saat_dilimi: string; pazarlamaci: boolean } | undefined;
     if (!row) return reply.code(403).send({ hata: "Kullanıcı aktif bir çalışan değil" });
+    if (row.pazarlamaci) {
+      if (!pazarlamaciGirebilir(req.routeOptions?.url)) return reply.code(403).send({ hata: PAZARLAMACI_GIREMEZ });
+      // Şirket içi yetki ve roller (token rolleri dahil) pazarlamacıda etkisizdir.
+      req.authUser = {
+        employeeId: row.id, crmPersonelId: sub, saatDilimi: row.saat_dilimi, roller: new Set(),
+        yetki: { genelMudur: false, yetkiler: new Map() }, pazarlamaci: true,
+      };
+      return;
+    }
 
     // GTTS'te verilen şirket geneli IK/MUHASEBE/SISTEM_YONETIMI yetkisi token rolüyle aynı etkiyi taşır.
     const yetki = await loadPermissions(db, row.id, roller);
@@ -139,6 +166,6 @@ export function requireUser(db: Db, opts: UserAuthOptions | null, secenek: { izs
       UPDATE employees SET ik_rolu_goruldu = CASE WHEN ${ik} THEN now() END
       WHERE id = ${row.id} AND CASE WHEN ${ik} THEN ik_rolu_goruldu IS NULL OR ik_rolu_goruldu < now() - interval '1 hour'
                                     ELSE ik_rolu_goruldu IS NOT NULL END`);
-    req.authUser = { employeeId: row.id, crmPersonelId: sub, saatDilimi: row.saat_dilimi, roller: etkinRoller, yetki };
+    req.authUser = { employeeId: row.id, crmPersonelId: sub, saatDilimi: row.saat_dilimi, roller: etkinRoller, yetki, pazarlamaci: false };
   };
 }

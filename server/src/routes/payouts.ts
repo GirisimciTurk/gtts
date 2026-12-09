@@ -9,6 +9,7 @@ import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
 import {
   ErrorResponse,
   MyPayoutsResponse,
+  type CalismaTuru,
   PaymentProfile,
   PaymentProfileParams,
   PaymentProfilesResponse,
@@ -179,7 +180,7 @@ const ETIKET = {
     kalemler: ["Ay", "Personel no", "Ad soyad", "Şehir", "Çalışma türü", "Ödeme türü", "Ülke", "Belge türü", "Durum", "Kalem", "Gün", "Açıklama", "Miktar", "Birim tutar", "Para birimi", "Tutar", "Ödeme para birimi", "Ödeme tutarı"],
     toplu: ["Personel no", "Ad soyad", "Şehir", "Ülke", "Belge türü", "Belge notu", "Para birimi", "Tutar", "Açıklama"],
     aciklama: (ay: string) => `SynergyHub hakedişi ${ay}`,
-    calisma: { TAM_ZAMANLI: "Tam zamanlı", SERBEST: "Serbest uzman" },
+    calisma: { TAM_ZAMANLI: "Tam zamanlı", SERBEST: "Serbest uzman", PAZARLAMACI: "Pazarlamacı" },
     odeme: { PERFORMANS_PRIMI: "Performans primi (bordro)", HIZMET_BEDELI: "Hizmet bedeli (fatura)" },
     durum: { ODENECEK: "Ödenecek", BORDRO: "Bordroya", BEKLETILDI: "Bekletildi" },
     neden: { ODEME_PROFILI_YOK: "ödeme profili yok", VERGI_KAYDI_YOK: "vergi kaydı doğrulanmadı", SAATLIK_UCRET_YOK: "saatlik ücret yok" },
@@ -210,7 +211,7 @@ const ETIKET = {
     kalemler: ["Month", "Employee no", "Name", "City", "Work type", "Payment type", "Country", "Document", "Status", "Item", "Day", "Description", "Quantity", "Unit amount", "Currency", "Amount", "Payment currency", "Payment amount"],
     toplu: ["Employee no", "Name", "City", "Country", "Document", "Document note", "Currency", "Amount", "Description"],
     aciklama: (ay: string) => `SynergyHub earnings ${ay}`,
-    calisma: { TAM_ZAMANLI: "Full-time", SERBEST: "Freelancer" },
+    calisma: { TAM_ZAMANLI: "Full-time", SERBEST: "Freelancer", PAZARLAMACI: "Marketer" },
     odeme: { PERFORMANS_PRIMI: "Performance bonus (payroll)", HIZMET_BEDELI: "Service fee (invoice)" },
     durum: { ODENECEK: "To pay", BORDRO: "To payroll", BEKLETILDI: "On hold" },
     neden: { ODEME_PROFILI_YOK: "no payment profile", VERGI_KAYDI_YOK: "tax registration not verified", SAATLIK_UCRET_YOK: "no hourly rate" },
@@ -313,7 +314,7 @@ export const payoutRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPlugi
       },
       async (req) => {
         if (!goruntuler(req.authUser!)) throw new HttpError(403, YALNIZ_GORUR);
-        const kisiler = await queryRows<{ id: string; crm_personel_id: string; ad_soyad: string | null; sehir: string | null; calisma_turu: "TAM_ZAMANLI" | "SERBEST"; aktif: boolean }>(db, sql`
+        const kisiler = await queryRows<{ id: string; crm_personel_id: string; ad_soyad: string | null; sehir: string | null; calisma_turu: CalismaTuru; aktif: boolean }>(db, sql`
           SELECT e.id, e.crm_personel_id, e.ad_soyad, e.sehir, e.calisma_turu, e.aktif FROM employees e
           WHERE e.imha_zamani IS NULL AND (e.aktif OR EXISTS (SELECT 1 FROM payment_profiles p WHERE p.employee_id = e.id))
           ORDER BY e.calisma_turu DESC, e.ad_soyad, e.crm_personel_id`);
@@ -353,9 +354,11 @@ export const payoutRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPlugi
         const b = req.body;
         const [kisi] = await queryRows<{ calisma_turu: string }>(db, sql`SELECT calisma_turu FROM employees WHERE id = ${id} AND imha_zamani IS NULL`);
         if (!kisi) throw new HttpError(404, "Çalışan bulunamadı");
-        if (kisi.calisma_turu !== "SERBEST" && (b.saatlik_ucret !== null || b.belge_turu !== null)) {
+        if (kisi.calisma_turu === "TAM_ZAMANLI" && (b.saatlik_ucret !== null || b.belge_turu !== null)) {
           throw new HttpError(400, "Saatlik ücret ve belge türü serbest uzman içindir; tam zamanlının ödemesi bordrodan");
         }
+        // Pazarlamacı komisyonunu faturalar (belge türü), saatle çalışmaz.
+        if (kisi.calisma_turu === "PAZARLAMACI" && b.saatlik_ucret !== null) throw new HttpError(400, "Pazarlamacının saatlik ücreti olmaz; komisyon alır");
         if (b.belge_turu && !ULKE_BELGELERI[b.ulke].includes(b.belge_turu)) throw new HttpError(400, "Belge türü ülkeye uygun değil");
         const me = user.employeeId;
         await db.transaction(async (tx) => {
@@ -392,7 +395,7 @@ export const payoutRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPlugi
       async (req) => {
         const user = req.authUser!;
         const me = user.employeeId;
-        const [k] = await queryRows<{ calisma_turu: "TAM_ZAMANLI" | "SERBEST" }>(db, sql`SELECT calisma_turu FROM employees WHERE id = ${me}`);
+        const [k] = await queryRows<{ calisma_turu: CalismaTuru }>(db, sql`SELECT calisma_turu FROM employees WHERE id = ${me}`);
         const [p] = await queryRows<ProfilRow>(db, profilSelect(sql`p.employee_id = ${me}`));
         const varsayilan: ParaBirimi = p?.para_birimi ?? "USD";
         const kalemler: PayoutLine[] = (await payoutSources(db, yerelTarih(new Date(), user.saatDilimi), me)).map((s) => ({

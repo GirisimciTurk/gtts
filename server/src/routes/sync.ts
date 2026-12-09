@@ -155,9 +155,9 @@ export const syncRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPluginA
               ON CONFLICT (crm_personel_id) DO UPDATE SET
                 ad_soyad = EXCLUDED.ad_soyad, eposta = EXCLUDED.eposta, office_id = EXCLUDED.office_id,
                 ulke = EXCLUDED.ulke, saat_dilimi = EXCLUDED.saat_dilimi,
-                -- Serbest uzmanın mesaisi olmaz (GTTS'te belirlenir); CRM'deki mesai ona yazılmaz.
-                mesai_baslangic = CASE WHEN employees.calisma_turu = 'SERBEST' THEN NULL ELSE EXCLUDED.mesai_baslangic END,
-                mesai_bitis = CASE WHEN employees.calisma_turu = 'SERBEST' THEN NULL ELSE EXCLUDED.mesai_bitis END,
+                -- Serbest uzmanın ve pazarlamacının mesaisi olmaz (GTTS'te belirlenir); CRM'deki mesai onlara yazılmaz.
+                mesai_baslangic = CASE WHEN employees.calisma_turu <> 'TAM_ZAMANLI' THEN NULL ELSE EXCLUDED.mesai_baslangic END,
+                mesai_bitis = CASE WHEN employees.calisma_turu <> 'TAM_ZAMANLI' THEN NULL ELSE EXCLUDED.mesai_bitis END,
                 calisma_gunleri = EXCLUDED.calisma_gunleri,
                 ise_giris = EXCLUDED.ise_giris, dogum_tarihi = EXCLUDED.dogum_tarihi, ayrilis = EXCLUDED.ayrilis,
                 aktif = EXCLUDED.aktif

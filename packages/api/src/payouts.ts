@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { ParaBirimi } from "./tasks.js";
+import { CalismaTuru } from "./manage.js";
 
 /**
  * Hakediş ve muhasebe aktarımı (SynergyHub). Muhasebe kişinin ödeme profilini tutar (ülke, ödeme para birimi;
@@ -52,7 +53,7 @@ export const PaymentProfilesResponse = z.object({
     z.object({
       calisan: Kisi,
       crm_personel_id: z.string(),
-      calisma_turu: z.enum(["TAM_ZAMANLI", "SERBEST"]),
+      calisma_turu: CalismaTuru,
       aktif: z.boolean(),
       profil: PaymentProfile.nullable(),
     }),
@@ -66,7 +67,7 @@ export const PaymentProfileUpdate = z.object({
   para_birimi: ParaBirimi,
   /** Yalnızca serbest uzman (sözleşme para biriminde). */
   saatlik_ucret: z.number().positive().max(10000).multipleOf(0.01).nullable().default(null),
-  /** Yalnızca serbest uzman; ülkeye uygun olmalı (ULKE_BELGELERI). */
+  /** Serbest uzman ve pazarlamacı; ülkeye uygun olmalı (ULKE_BELGELERI). */
   belge_turu: BelgeTuru.nullable().default(null),
   vergi_kaydi_dogrulandi: z.boolean().default(false),
 });
@@ -93,7 +94,7 @@ export const Payout = z.object({
   ay: Ay,
   calisan: Kisi,
   crm_personel_id: z.string(),
-  calisma_turu: z.enum(["TAM_ZAMANLI", "SERBEST"]),
+  calisma_turu: CalismaTuru,
   odeme_turu: z.enum(["PERFORMANS_PRIMI", "HIZMET_BEDELI"]),
   ulke: Ulke.nullable(),
   belge_turu: BelgeTuru.nullable(),
@@ -148,7 +149,7 @@ export const PayoutExportQuery = z.object({
 
 /** GET /me/payouts — kişinin profili, kesinleşen hakedişleri ve henüz hakedişe girmemiş kalemleri. */
 export const MyPayoutsResponse = z.object({
-  calisma_turu: z.enum(["TAM_ZAMANLI", "SERBEST"]),
+  calisma_turu: CalismaTuru,
   profil: PaymentProfile.nullable(),
   bekleyen: z.object({
     kalemler: z.array(PayoutLine),

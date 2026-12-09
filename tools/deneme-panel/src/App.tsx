@@ -16,9 +16,11 @@ import {
   FileCheck,
   FileClock,
   FileSpreadsheet,
+  Handshake,
   HeartPulse,
   Inbox,
   KeyRound,
+  Megaphone,
   LogOut,
   Menu,
   MessageCircleQuestion,
@@ -42,7 +44,7 @@ import { Fragment, useEffect, useState, type FormEvent, type ReactNode } from "r
 import isaret from "./assets/isaret.svg";
 import logo from "./assets/logo.jpg";
 import { api, ApiError, cikisNedeni, getMe, login, logout, ULASILAMADI, useApi, type Me } from "./api";
-import { can, canAny, serbestMi, yonetirYaDaIk, type Yetkim } from "./manage";
+import { can, canAny, pazarlamaciMi, serbestMi, tamZamanliMi, yonetirYaDaIk, type Yetkim } from "./manage";
 import { hashParcalari, rozetDinle } from "./nav";
 import { PermissionsPage, PersonnelPage, TasksPage, UnitsPage } from "./pages/manage";
 import { BeyanPage, PazarPage } from "./pages/is";
@@ -63,12 +65,13 @@ import { ShiftsPage, showShifts } from "./pages/shifts";
 import { ExceptionsPage, NotificationsPage, PlansPage, PresencePage, SummariesPage, TimesheetsPage } from "./pages/team";
 import { TakdirPage } from "./pages/takdir";
 import { SoruPage } from "./pages/soru";
+import { PazarlamaPage, SatisIslerimPage } from "./pages/pazarlama";
 
 interface Route {
   id: string;
   ad: string;
   icon: ReactNode;
-  grup: "Ben" | "Topluluk" | "Ekip" | "Yönetim" | "Sistem";
+  grup: "Ben" | "Satış" | "Topluluk" | "Ekip" | "Yönetim" | "Sistem";
   /** Menüde görünme koşulu (etkin yetkiler); yoksa herkese. */
   goster?: (y: Yetkim) => boolean;
   /** Menüdeki sayı rozeti. */
@@ -77,8 +80,13 @@ interface Route {
 }
 
 const sistem = (y: Yetkim) => can(y, "SISTEM_YONETIMI");
-/** Mesai, izin ve devam ekranları: serbest uzmanın mesaisi ve izni yoktur, ekibin devam verisini de görmez. */
-const tamZamanli = (y: Yetkim) => !serbestMi(y);
+/** Mesai, izin ve devam ekranları: serbest uzmanın ve pazarlamacının mesaisi ve izni yoktur, ekibin devam verisini de görmez. */
+const tamZamanli = tamZamanliMi;
+/**
+ * Pazarlamacının göreceği ekranlar (dış pazarlamacı, 9 Aralık 2026): kendi satış alanı, Hakedişim, Hesabım, Verimi kim
+ * gördü ve Bildirimler. Sunucu da diğer uç noktaları reddeder (PAZARLAMACI_ROTALARI).
+ */
+const PAZARLAMACI_EKRANLARI = new Set(["satis-islerim", "hakedisim", "hesap", "erisim", "bildirimler"]);
 
 const ROUTES: Route[] = [
   { id: "bugun", ad: "Bugünüm", icon: <Sun size={16} />, grup: "Ben", goster: tamZamanli, render: (_m, y) => <MyDayPage yetki={y} /> },
@@ -87,6 +95,7 @@ const ROUTES: Route[] = [
   { id: "hesap", ad: "Hesabım", icon: <CircleUserRound size={16} />, grup: "Ben", render: (me, _y, reloadMe) => <AccountPage sifreGecici={me.sifre_gecici} onPasswordChanged={reloadMe} /> },
   { id: "beyan", ad: "İş beyanım", icon: <FileClock size={16} />, grup: "Ben", goster: serbestMi, render: () => <BeyanPage /> },
   { id: "basari", ad: "Başarı Puanı", icon: <Sparkles size={16} />, grup: "Ben", render: () => <BasariPage /> },
+  { id: "satis-islerim", ad: "Satabileceğim işler", icon: <Handshake size={16} />, grup: "Satış", goster: pazarlamaciMi, render: () => <SatisIslerimPage /> },
   { id: "hakedisim", ad: "Hakedişim", icon: <Wallet size={16} />, grup: "Ben", render: () => <HakedisimPage /> },
   { id: "erisim", ad: "Verimi kim gördü", icon: <Eye size={16} />, grup: "Ben", render: () => <AccessLogPage /> },
   { id: "takdir", ad: "Kupa ve alkış", icon: <Trophy size={16} />, grup: "Topluluk", render: (_m, y) => <TakdirPage yetki={y} /> },
@@ -136,6 +145,7 @@ const ROUTES: Route[] = [
     goster: (y) => can(y, "IK") || can(y, "MUHASEBE"),
     render: () => <OdullerPage />,
   },
+  { id: "pazarlama", ad: "Pazarlama", icon: <Megaphone size={16} />, grup: "Yönetim", goster: (y) => can(y, "PAZARLAMA"), render: () => <PazarlamaPage /> },
   { id: "yetkiler", ad: "Yetkiler", icon: <KeyRound size={16} />, grup: "Yönetim", goster: (y) => canAny(y, "YETKI_VER"), render: (_m, y) => <PermissionsPage yetki={y} /> },
   { id: "vardiyalar", ad: "Vardiyalar", icon: <CalendarClock size={16} />, grup: "Yönetim", goster: showShifts, render: (_m, y) => <ShiftsPage yetki={y} /> },
   { id: "tatiller", ad: "Tatiller ve izin türleri", icon: <CalendarRange size={16} />, grup: "Yönetim", goster: showCalendar, render: () => <CalendarPage /> },
@@ -150,7 +160,9 @@ const ROUTES: Route[] = [
 function unvan(y: Yetkim | null): string {
   if (!y) return "";
   if (y.genel_mudur) return "Genel müdür";
-  const r = [can(y, "IK") && "İK", can(y, "MUHASEBE") && "Muhasebe", can(y, "SISTEM_YONETIMI") && "Sistem yöneticisi"].filter(Boolean);
+  if (pazarlamaciMi(y)) return "Pazarlamacı";
+  if (serbestMi(y)) return "Serbest uzman";
+  const r = [can(y, "IK") && "İK", can(y, "MUHASEBE") && "Muhasebe", can(y, "SISTEM_YONETIMI") && "Sistem yöneticisi", can(y, "PAZARLAMA") && "Pazarlama"].filter(Boolean);
   if (r.length) return r.join(" · ");
   if (y.yetkiler.some((s) => s.kaynaklar.includes("YONETICI"))) return "Yönetici";
   return y.yetkiler.length ? "Yetkili" : "Çalışan";
@@ -296,13 +308,18 @@ function LoginPage({ onDone }: { onDone: () => void }) {
 function Shell({ me, reloadMe }: { me: Me; reloadMe: () => void }) {
   const yetkiState = useApi<Yetkim>("manage/me");
   const yetki: Yetkim = yetkiState.data ?? { employee_id: "", genel_mudur: false, calisma_turu: "TAM_ZAMANLI", yetkiler: [] };
-  const routes = ROUTES.filter((r) => !r.goster || r.goster(yetki));
+  const routes = ROUTES.filter((r) => (pazarlamaciMi(yetki) ? PAZARLAMACI_EKRANLARI.has(r.id) : true) && (!r.goster || r.goster(yetki)));
   const [ekran, adres, go] = useHash();
-  // Açılış ekranı: Bugünüm; serbest uzmanda (Bugünüm'ü yok) Kupa ve alkış.
-  const route = routes.find((r) => r.id === ekran) ?? routes.find((r) => r.id === "bugun") ?? routes.find((r) => r.id === "takdir") ?? routes[0]!;
+  // Açılış ekranı: Bugünüm; serbest uzmanda (Bugünüm'ü yok) Kupa ve alkış; pazarlamacıda Satabileceğim işler.
+  const route =
+    routes.find((r) => r.id === ekran) ??
+    routes.find((r) => r.id === "bugun") ??
+    routes.find((r) => r.id === "takdir") ??
+    routes.find((r) => r.id === "satis-islerim") ??
+    routes[0]!;
   const [menu, setMenu] = useState(false);
   const [sorun, setSorun] = useState(false);
-  const gruplar = ["Ben", "Topluluk", "Ekip", "Yönetim", "Sistem"] as const;
+  const gruplar = ["Ben", "Satış", "Topluluk", "Ekip", "Yönetim", "Sistem"] as const;
   const rozet = useRozetler(yetkiState.data !== null && showApprovals(yetkiState.data), route.id);
   const rozetAdi = { bildirim: "okunmamış", onay: "karar bekliyor" } as const;
 

@@ -302,9 +302,9 @@ export const EN: Record<string, string> = {
     "A freelance specialist has no working hours: mandatory hours would make them a disguised employee",
   "Serbest uzmana mola hakkı tanımlanmaz": "A freelance specialist has no break allowance",
   "Serbest uzmanın mesaisi olmaz": "A freelance specialist has no working hours",
-  "Bu kişinin kayıtlı {n} cihazı var: serbest uzman masaüstü uygulamasını kullanmaz. Önce Sistem → Cihazlar'dan cihazı silin.":
-    "This person has {n} registered devices: freelance specialists do not use the desktop app. First delete the device under System → Devices.",
-  "Serbest uzmana vardiya atanmaz: {kisiler}": "Shifts cannot be assigned to freelance specialists: {kisiler}",
+  "Bu kişinin kayıtlı {n} cihazı var: serbest uzman ve pazarlamacı masaüstü uygulamasını kullanmaz. Önce Sistem → Cihazlar'dan cihazı silin.":
+    "This person has {n} registered devices: freelance specialists and marketers do not use the desktop app. First delete the device under System → Devices.",
+  "Serbest uzmana ve pazarlamacıya vardiya atanmaz: {kisiler}": "Shifts cannot be assigned to freelance specialists or marketers: {kisiler}",
   // Takdir kupaları (0048_takdir.sql)
   "Kendine kupa veremezsin": "You cannot give yourself a cup",
   "Ayrılmış bir çalışana kupa verilmez": "Cups cannot be given to a former employee",
@@ -330,6 +330,25 @@ export const EN: Record<string, string> = {
   // Story point, iş beyanı ve Açık Görev Pazarı (0050_is_beyani.sql)
   "Kartın story point'ini atanan kişi belirlemez": "The assignee cannot set the card's story points",
   "Kartın sabit ücretini atanan kişi belirlemez": "The assignee cannot set the card's fixed price",
+  // Dış pazarlamacı (0056_pazarlama.sql)
+  "Pazarlamacı hesabı yalnızca kendi satış alanına, hakedişine ve hesabına girer":
+    "A marketer account can only open its own sales area, earnings and account",
+  "Pazarlamacılar GTTS masaüstü uygulamasını kullanmaz; satışlarını web panelinden bildirir":
+    "Marketers do not use the GTTS desktop app; they report their sales in the web panel",
+  "Pazarlamacının mesaisi olmaz: şirket dışından, kendi saatinde çalışır": "A marketer has no working hours: they work externally, on their own time",
+  "Pazarlamacıya mola hakkı tanımlanmaz": "A marketer has no break allowance",
+  "Pazarlamacıya görev kartı atanmaz: önce kişinin açık kartlarını kapat ya da başkasına ata":
+    "Task cards cannot be assigned to a marketer: first close the person's open cards or assign them to someone else",
+  "Kişinin taslakta ya da onay bekleyen iş beyanı var: önce sonuçlansın": "The person has draft or pending work declarations: settle them first",
+  "Pazarlamacıya görev kartı atanmaz": "Task cards cannot be assigned to a marketer",
+  "Pazarlamacıya kupa verilmez": "Cups cannot be given to a marketer",
+  "Pazarlamayı yalnızca PAZARLAMA yetkisi olan yönetir": "Only people with the MARKETING permission manage marketing",
+  "Bu alan pazarlamacılar içindir": "This area is for marketers",
+  "Katalogda bu adla bir iş var": "The catalog already has a job with this name",
+  "İş bulunamadı": "Job not found",
+  "Pazarlamacı bulunamadı": "Marketer not found",
+  "Pasif bir iş pazarlamacıya eşlenmez": "An inactive job cannot be assigned to a marketer",
+  "Pazarlamacının saatlik ücreti olmaz; komisyon alır": "A marketer has no hourly rate; they earn commission",
   "Sabit ücret yalnızca serbest uzmanın kartına konur": "A fixed price can only be set on a freelancer's card",
   "Sabit ücret yalnızca serbest uzmanın kartına konur; başkasına atamadan önce ücreti kaldır":
     "A fixed price can only be set on a freelancer's card; remove the price before assigning it to someone else",

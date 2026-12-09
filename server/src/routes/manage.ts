@@ -203,11 +203,11 @@ async function checkHire(db: Db, u: AuthUser, b: EmployeeCreate): Promise<void> 
 }
 
 /**
- * Serbest uzmanın mesaisi, mola hakkı ve esnek mesaisi yoktur: işe alırken bu alanlar (varsayılanları dahil)
- * yok sayılır. Toplu işe almada tek bir dosya iki türü birlikte taşıyabilsin diye hata verilmez.
+ * Serbest uzmanın ve pazarlamacının mesaisi, mola hakkı ve esnek mesaisi yoktur: işe alırken bu alanlar
+ * (varsayılanları dahil) yok sayılır. Toplu işe almada tek bir dosya türleri birlikte taşıyabilsin diye hata verilmez.
  */
 function hireFields(b: EmployeeCreate): EmployeeCreate {
-  return b.calisma_turu === "SERBEST" ? { ...b, mesai_baslangic: null, mesai_bitis: null, esnek_mesai: false, gunluk_mola_dk: null } : b;
+  return b.calisma_turu !== "TAM_ZAMANLI" ? { ...b, mesai_baslangic: null, mesai_bitis: null, esnek_mesai: false, gunluk_mola_dk: null } : b;
 }
 
 /** Personeli ekler: P-0001 numarası, birim üyeliği (işe giriş gününden), denetim kaydı. */
@@ -471,8 +471,10 @@ export const manageRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPlugi
           description:
             "Ad, e-posta, birim, ofis, şehir: PERSONEL_DUZENLE (birim değişirse yeni birim de kapsamda olmalı). Çalışma türü, " +
             "mesai saatleri, çalışma günleri, ülke, saat dilimi: MESAI_DUZENLE. Günlük mola hakkı: MOLA_DUZENLE. Birim " +
-            "değişikliği bugünden geçerlidir. Serbest uzmana mesai ya da mola hakkı verilemez (400). SERBEST'e geçişte mesai, " +
-            "mola hakkı ve bugünden sonraki vardiya atamaları silinir; etkin cihazı olan kişi önce cihazını sildirmelidir (409).",
+            "değişikliği bugünden geçerlidir. Serbest uzmana ve pazarlamacıya mesai ya da mola hakkı verilemez (400). SERBEST'e " +
+            "ya da PAZARLAMACI'ya geçişte mesai, mola hakkı ve bugünden sonraki vardiya atamaları silinir; etkin cihazı olan kişi " +
+            "önce cihazını sildirmelidir (409). Pazarlamacıya geçişte kişinin görev kartı, onay bekleyen iş beyanı ya da " +
+            "üstlendiği Açık Görevi olmamalıdır (409).",
           security,
           params: ManagedEmployeeParams,
           body: EmployeeUpdate,
@@ -502,15 +504,30 @@ export const manageRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPlugi
         const tz = b.saat_dilimi ?? t.saat_dilimi;
         if (b.saat_dilimi !== undefined && !validTimeZone(tz)) throw new HttpError(400, `Geçersiz saat dilimi: ${tz}`);
         const tur = b.calisma_turu ?? t.calisma_turu;
-        const serbestlesir = tur === "SERBEST" && t.calisma_turu !== "SERBEST";
+        // Serbest uzman ve pazarlamacı izlenmez: mesaisi, mola hakkı ve vardiyası olmaz.
+        const serbestlesir = tur !== "TAM_ZAMANLI" && t.calisma_turu === "TAM_ZAMANLI";
         if (tur === "SERBEST") {
           if ((b.mesai_baslangic ?? null) !== null || (b.mesai_bitis ?? null) !== null) {
             throw new HttpError(400, "Serbest uzmanın mesaisi olmaz: çalışma saati zorunluluğu gizli işçilik sayılır");
           }
           if ((b.gunluk_mola_dk ?? null) !== null) throw new HttpError(400, "Serbest uzmana mola hakkı tanımlanmaz");
           if (b.esnek_mesai === true) throw new HttpError(400, "Serbest uzmanın mesaisi olmaz");
+        } else if (tur === "PAZARLAMACI") {
+          if ((b.mesai_baslangic ?? null) !== null || (b.mesai_bitis ?? null) !== null || b.esnek_mesai === true) {
+            throw new HttpError(400, "Pazarlamacının mesaisi olmaz: şirket dışından, kendi saatinde çalışır");
+          }
+          if ((b.gunluk_mola_dk ?? null) !== null) throw new HttpError(400, "Pazarlamacıya mola hakkı tanımlanmaz");
         } else {
           checkHours(b.mesai_baslangic !== undefined ? b.mesai_baslangic : t.mesai_baslangic, b.mesai_bitis !== undefined ? b.mesai_bitis : t.mesai_bitis);
+        }
+        if (tur === "PAZARLAMACI" && t.calisma_turu !== "PAZARLAMACI") {
+          const acik = await one<{ kart: number; beyan: number }>(db, sql`
+            SELECT (SELECT count(*)::int FROM tasks WHERE atanan_id = ${t.id} AND durum = 'ACIK') AS kart,
+                   (SELECT count(*)::int FROM work_declarations WHERE employee_id = ${t.id} AND durum IN ('TASLAK', 'BEKLIYOR')) AS beyan`);
+          if (acik && acik.kart > 0) {
+            throw new HttpError(409, "Pazarlamacıya görev kartı atanmaz: önce kişinin açık kartlarını kapat ya da başkasına ata");
+          }
+          if (acik && acik.beyan > 0) throw new HttpError(409, "Kişinin taslakta ya da onay bekleyen iş beyanı var: önce sonuçlansın");
         }
         if (serbestlesir) {
           const cihaz = await one<{ n: number }>(
@@ -520,7 +537,7 @@ export const manageRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPlugi
           if (cihaz && cihaz.n > 0) {
             throw new HttpError(
               409,
-              `Bu kişinin kayıtlı ${cihaz.n} cihazı var: serbest uzman masaüstü uygulamasını kullanmaz. Önce Sistem → Cihazlar'dan cihazı silin.`,
+              `Bu kişinin kayıtlı ${cihaz.n} cihazı var: serbest uzman ve pazarlamacı masaüstü uygulamasını kullanmaz. Önce Sistem → Cihazlar'dan cihazı silin.`,
             );
           }
         }
@@ -560,7 +577,7 @@ export const manageRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPlugi
             // Serbest uzmanlık iş sözleşmesi değildir: tam zamanlıya dönenin izin kıdemi bugünden sayılır; daha önceki tam
             // zamanlı döneminden dolmuş kıdem yılları korunur (İş Kanunu m.54), yarım kalan yıl sayılmaz.
             let kidem: string | null = null;
-            if (t.calisma_turu === "SERBEST" && tur === "TAM_ZAMANLI") {
+            if (t.calisma_turu !== "TAM_ZAMANLI" && tur === "TAM_ZAMANLI") {
               const [k] = await rowsOf<{ k: string }>(tx, sql`
                 UPDATE employees e SET izin_kidem_baslangic = (${bugunOf(tz)}::date - make_interval(years => coalesce(
                   (SELECT max(l.hak_edis_yili) FROM leave_balances l WHERE l.employee_id = e.id AND l.hareket = 'HAK_EDIS'), 0)::int))::date

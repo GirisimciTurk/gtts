@@ -156,7 +156,7 @@ describe.skipIf(!url)("Serbest uzman (SynergyHub 1. aşama)", () => {
     expect(liste.kisiler.map((k: { employee_id: string }) => k.employee_id)).toContain(id.tam);
     const atama = await call("P-GM", "PUT", "/manage/shifts", { employee_ids: [id.serbest], tarihler: [bugun], islem: "IZIN" });
     expect(atama.statusCode).toBe(400);
-    expect(atama.json().hata).toContain("Serbest uzmana vardiya atanmaz");
+    expect(atama.json().hata).toContain("Serbest uzmana ve pazarlamacıya vardiya atanmaz");
 
     const izin = submitLeave(db, id.serbest, { id: randomUUID(), leave_type_id: 1, aralik: { kapsam: "GUN", baslangic: bugun, bitis: bugun } } as never);
     await expect(izin).rejects.toBeInstanceOf(HttpError);

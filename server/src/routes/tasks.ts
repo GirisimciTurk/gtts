@@ -63,6 +63,8 @@ const UCRET_SERBESTE = "Sabit ücret yalnızca serbest uzmanın kartına konur";
 const UCRET_DEVIR = "Sabit ücret yalnızca serbest uzmanın kartına konur; başkasına atamadan önce ücreti kaldır";
 const UCRET_KILITLI = "Kartta onay bekleyen ya da onaylanan beyan var: sabit ücret iş başlamadan anlaşılır, artık değişmez";
 const UCRET_ACIK_GOREV = "Açık Görev kartının ücreti ilandaki ödüldür; karta sabit ücret konmaz";
+/** Pazarlamacı şirket içi işe atanmaz (0056_pazarlama.sql): satışın işini iç ekip yapar. */
+const PAZARLAMACIYA_KART = "Pazarlamacıya görev kartı atanmaz";
 const ucretMetni = (u: SabitUcret | null, en: boolean) =>
   u ? `${u.tutar.toLocaleString(en ? "en-US" : "tr-TR", { minimumFractionDigits: 0, maximumFractionDigits: 2 })} ${u.para_birimi}` : en ? "none" : "yok";
 
@@ -331,8 +333,12 @@ export const taskRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPluginA
           if (existing.olusturan_id !== me) throw new HttpError(409, "Bu görev kimliği başka bir kayıtta kullanılmış");
           return reply.code(200).send(toTask(existing));
         }
-        const [emp] = await queryRows<{ id: string }>(db, sql`SELECT id FROM employees WHERE id = ${atanan} AND aktif`);
+        const [emp] = await queryRows<{ id: string; pazarlamaci: boolean }>(
+          db,
+          sql`SELECT id, calisma_turu = 'PAZARLAMACI' AS pazarlamaci FROM employees WHERE id = ${atanan} AND aktif`,
+        );
         if (!emp) throw new HttpError(404, "Çalışan bulunamadı");
+        if (emp.pazarlamaci) throw new HttpError(409, PAZARLAMACIYA_KART);
         if (atanan !== me && !(await canAssign(db, user, atanan, gun))) throw new HttpError(403, ATAMA_YETKISI);
         if (b.story_point !== undefined && atanan === me) throw new HttpError(403, PUAN_ATANANDA_DEGIL);
         if (b.sabit_ucret !== undefined) {
@@ -401,6 +407,10 @@ export const taskRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPluginA
         const reassigned = atanan !== task.atanan_id;
         if (reassigned && task.acik_gorev_id) {
           throw new HttpError(409, "Açık Görev kartı başkasına atanmaz; üstlenen vazgeçince ilan yeniden açılır");
+        }
+        if (reassigned) {
+          const [k] = await queryRows<{ p: boolean }>(db, sql`SELECT calisma_turu = 'PAZARLAMACI' AS p FROM employees WHERE id = ${atanan}`);
+          if (k?.p) throw new HttpError(409, PAZARLAMACIYA_KART);
         }
         const puanDegisir = b.story_point !== undefined && b.story_point !== task.story_point;
         if (puanDegisir) {

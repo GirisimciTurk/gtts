@@ -170,7 +170,8 @@ export const demoDayRoutes = (db: Db, auth: UserAuthOptions | null, saat: () => 
         const user = req.authUser!;
         const b = req.body;
         const hafta = buHaftaOneri("Demo Day oturumu başladı; aday gösterme kapandı");
-        const [s] = await queryRows<{ id: string }>(db, sql`SELECT id FROM employees WHERE id = ${b.sahip_id} AND aktif AND imha_zamani IS NULL`);
+        const [s] = await queryRows<{ id: string }>(db, sql`SELECT id FROM employees WHERE id = ${b.sahip_id} AND aktif AND imha_zamani IS NULL
+                                                                    AND calisma_turu <> 'PAZARLAMACI'`);
         if (!s) throw new HttpError(404, "Çalışan bulunamadı");
         await db.transaction(async (tx) => {
           await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`demo-oneri:${user.employeeId}`}))`);

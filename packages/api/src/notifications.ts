@@ -11,7 +11,7 @@ import { z } from "zod";
  * bekletme nedeni), Kahve Ruleti eşleşmesi (katılana) ve Demo Day sahnesi (sahneye alınan işin sahibine).
  * Kayıtlar 90 gün tutulur.
  */
-export const NOTIFICATION_TYPES = ["ISTISNA", "TATIL_TAKVIMI", "TOPLANTI", "GOREV", "SORUN_BILDIRIMI", "PUANTAJ", "TAKDIR", "SORU", "BEYAN", "BASARI", "HAKEDIS", "KAHVE", "DEMO_DAY"] as const;
+export const NOTIFICATION_TYPES = ["ISTISNA", "TATIL_TAKVIMI", "TOPLANTI", "GOREV", "SORUN_BILDIRIMI", "PUANTAJ", "TAKDIR", "SORU", "BEYAN", "BASARI", "HAKEDIS", "KAHVE", "DEMO_DAY", "PAZARLAMA"] as const;
 export const NotificationType = z.enum(NOTIFICATION_TYPES);
 
 export const Notification = z.object({

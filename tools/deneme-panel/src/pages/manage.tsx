@@ -111,6 +111,21 @@ function SerbestNotu() {
   );
 }
 
+/** Pazarlamacının neden mesaisi olmadığını ve neleri göremediğini anlatan not. */
+function PazarlamaciNotu() {
+  return (
+    <Notice tone="info">
+      Pazarlamacı şirket dışından satış getirir: mesaisi, mola hakkı, vardiyası, izni ve puantajı yoktur, izlenmez, görev kartı ve kupa
+      almaz. Panelde yalnızca kendi satış alanını, hakedişini ve hesabını görür; şirket içi ekranlara ve yetkilere erişemez. Satabileceği
+      işleri Yönetim → Pazarlama'dan eşle.
+    </Notice>
+  );
+}
+
+function TurNotu({ tur }: { tur: CalismaTuruT }) {
+  return tur === "SERBEST" ? <SerbestNotu /> : tur === "PAZARLAMACI" ? <PazarlamaciNotu /> : null;
+}
+
 function TurSecimi({ value, onChange, disabled }: { value: CalismaTuruT; onChange: (v: CalismaTuruT) => void; disabled?: boolean }) {
   return (
     <FieldGroup label="Çalışma türü">
@@ -123,6 +138,7 @@ function TurSecimi({ value, onChange, disabled }: { value: CalismaTuruT; onChang
           options={[
             { value: "TAM_ZAMANLI", label: CALISMA_TURU.TAM_ZAMANLI },
             { value: "SERBEST", label: CALISMA_TURU.SERBEST },
+            { value: "PAZARLAMACI", label: CALISMA_TURU.PAZARLAMACI },
           ]}
         />
       )}
@@ -227,9 +243,9 @@ export function PersonnelPage({ yetki }: { yetki: Yetkim }) {
                         )}
                       </Td>
                       <Td className="whitespace-nowrap">
-                        {p.calisma_turu === "SERBEST" ? (
+                        {p.calisma_turu !== "TAM_ZAMANLI" ? (
                           <>
-                            <Badge tone="info">Serbest uzman</Badge>
+                            <Badge tone="info">{CALISMA_TURU[p.calisma_turu]}</Badge>
                             <div className="mt-0.5 text-xs text-ink-2">Mesai yok</div>
                           </>
                         ) : p.mesai_baslangic ? (
@@ -245,7 +261,7 @@ export function PersonnelPage({ yetki }: { yetki: Yetkim }) {
                         )}
                       </Td>
                       <Td className="whitespace-nowrap">
-                        {p.calisma_turu === "SERBEST" ? (
+                        {p.calisma_turu !== "TAM_ZAMANLI" ? (
                           <span className="text-ink-2">—</span>
                         ) : p.etkin_mola_dk === null ? (
                           <span className="text-ink-2">Sınır yok</span>
@@ -356,7 +372,7 @@ function HireDrawer({ yetki, units, offices, onClose, onDone }: {
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     let k: ManagedEmployee | null = null;
-    const serbest = f.calisma_turu === "SERBEST";
+    const serbest = f.calisma_turu !== "TAM_ZAMANLI";
     const yer = sehirBul(f.sehir);
     await a.run(async () => {
       k = await send<ManagedEmployee>("POST", "manage/employees", {
@@ -383,7 +399,7 @@ function HireDrawer({ yetki, units, offices, onClose, onDone }: {
       open
       onClose={onClose}
       title="İşe al"
-      subtitle={`Kişi kaydedildiği anda ${f.calisma_turu === "SERBEST" ? "web paneline" : "panele ve ajana"} bu e-posta ve şifreyle giriş yapabilir.`}
+      subtitle={`Kişi kaydedildiği anda ${f.calisma_turu === "TAM_ZAMANLI" ? "panele ve ajana" : "web paneline"} bu e-posta ve şifreyle giriş yapabilir.`}
     >
       <form onSubmit={submit} className="space-y-4">
         <TurSecimi value={f.calisma_turu} onChange={(v) => set({ calisma_turu: v })} />
@@ -408,12 +424,12 @@ function HireDrawer({ yetki, units, offices, onClose, onDone }: {
           <Field label="Şehir" hint="Saat dilimi ve ülke şehirden gelir.">
             <Select value={f.sehir} onChange={(v) => set({ sehir: v })} options={SEHIR_SECENEK} placeholder="Belirtilmedi" />
           </Field>
-          <Field label={f.calisma_turu === "SERBEST" ? "Başlangıç tarihi" : "İşe giriş tarihi"}>
+          <Field label={f.calisma_turu === "TAM_ZAMANLI" ? "İşe giriş tarihi" : "Başlangıç tarihi"}>
             <Input type="date" required value={f.ise_giris} onChange={(e) => set({ ise_giris: e.target.value })} />
           </Field>
         </div>
-        {f.calisma_turu === "SERBEST" ? (
-          <SerbestNotu />
+        {f.calisma_turu !== "TAM_ZAMANLI" ? (
+          <TurNotu tur={f.calisma_turu} />
         ) : (
           <>
             <HoursFields v={f} set={set} />
@@ -492,7 +508,7 @@ function PersonDrawer({ kisi, yetki, units, offices, ilkSifre, onClose, onChange
         onChange={setTab}
         tabs={[
           { value: "kart", label: "Kart" },
-          { value: "mesai", label: kisi.calisma_turu === "SERBEST" ? "Çalışma türü" : "Mesai ve mola" },
+          { value: "mesai", label: kisi.calisma_turu === "TAM_ZAMANLI" ? "Mesai ve mola" : "Çalışma türü" },
           { value: "yetki", label: "Yetkiler" },
           { value: "cikis", label: planli ? "Çıkış planı" : "İşten çıkar", hidden: !cikar },
         ]}
@@ -585,7 +601,7 @@ function CardTab({ kisi, units, offices, yetki, edit, onChanged }: {
         <dd className="font-mono text-xs leading-5">{kisi.crm_personel_id}</dd>
         <dt className="text-ink-2">Çalışma türü</dt>
         <dd>{CALISMA_TURU[kisi.calisma_turu]}</dd>
-        <dt className="text-ink-2">{kisi.calisma_turu === "SERBEST" ? "Başlangıç" : "İşe giriş"}</dt>
+        <dt className="text-ink-2">{kisi.calisma_turu === "TAM_ZAMANLI" ? "İşe giriş" : "Başlangıç"}</dt>
         <dd>{tarihKisa(kisi.ise_giris ?? "") || "—"}</dd>
         {kisi.yonettigi.length > 0 && (
           <>
@@ -621,7 +637,7 @@ function HoursTab({ kisi, mesai, mola, onChanged }: { kisi: ManagedEmployee; mes
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     const body: Record<string, unknown> = {};
-    const serbest = f.calisma_turu === "SERBEST";
+    const serbest = f.calisma_turu !== "TAM_ZAMANLI";
     if (mesai && f.calisma_turu !== kisi.calisma_turu) body.calisma_turu = f.calisma_turu;
     if (mesai && serbest) {
       // Serbest uzmanın yalnızca saat dilimi kalır; mesai ve mola sunucuda boşaltılır.
@@ -645,12 +661,13 @@ function HoursTab({ kisi, mesai, mola, onChanged }: { kisi: ManagedEmployee; mes
     <form onSubmit={submit} className="space-y-5">
       <ReadOnlyNote show={!mesai} />
       <TurSecimi value={f.calisma_turu} disabled={!mesai} onChange={(v) => set({ calisma_turu: v })} />
-      {f.calisma_turu === "SERBEST" && kisi.calisma_turu !== "SERBEST" && (
+      {f.calisma_turu !== "TAM_ZAMANLI" && kisi.calisma_turu === "TAM_ZAMANLI" && (
         <p className="-mt-2 text-xs text-ink-2">
           Kaydedince mesaisi, mola hakkı ve bugünden sonraki vardiyaları silinir. Kayıtlı bilgisayarı varsa önce Sistem → Cihazlar'dan silinmelidir.
+          {f.calisma_turu === "PAZARLAMACI" && " Açık görev kartı ya da sonuçlanmamış iş beyanı varsa önce kapatılmalıdır."}
         </p>
       )}
-      {f.calisma_turu === "SERBEST" && <SerbestNotu />}
+      <TurNotu tur={f.calisma_turu} />
       <SaatDilimi kisi={kisi} value={f.saat_dilimi} disabled={!mesai} onChange={(v) => set({ saat_dilimi: v })} />
       {f.calisma_turu === "TAM_ZAMANLI" && (
         <>
@@ -1447,7 +1464,8 @@ export function TasksPage({ yetki }: { yetki: Yetkim }) {
   const kisiler = useMemo(
     () =>
       (people.data?.personel ?? [])
-        .filter((p) => p.id === yetki.employee_id || can(yetki, "GOREV_ATA", p.birim?.id))
+        // Pazarlamacıya görev kartı atanmaz (sunucu da reddeder).
+        .filter((p) => p.calisma_turu !== "PAZARLAMACI" && (p.id === yetki.employee_id || can(yetki, "GOREV_ATA", p.birim?.id)))
         .map((p) => ({ value: p.id, label: p.id === yetki.employee_id ? `${p.ad_soyad} (ben)` : (p.ad_soyad ?? p.crm_personel_id) })),
     [people.data, yetki],
   );

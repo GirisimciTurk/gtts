@@ -241,9 +241,9 @@ export const shiftRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPlugin
           const serbest = await queryRows<{ ad: string }>(
             db,
             sql`SELECT coalesce(ad_soyad, crm_personel_id) AS ad FROM employees
-                WHERE id = ANY(${sql.param(ids)}::uuid[]) AND calisma_turu = 'SERBEST'`,
+                WHERE id = ANY(${sql.param(ids)}::uuid[]) AND calisma_turu <> 'TAM_ZAMANLI'`,
           );
-          if (serbest.length) throw new HttpError(400, `Serbest uzmana vardiya atanmaz: ${serbest.map((k) => k.ad).join(", ")}`);
+          if (serbest.length) throw new HttpError(400, `Serbest uzmana ve pazarlamacıya vardiya atanmaz: ${serbest.map((k) => k.ad).join(", ")}`);
           throw new HttpError(404, "Çalışan bulunamadı");
         }
         for (const p of kisiler) if (!canEdit(u, p)) throw new HttpError(403, `${p.ad_soyad ?? p.crm_personel_id}: vardiyasını değiştirme yetkin yok`);

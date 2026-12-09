@@ -137,7 +137,7 @@ async function runLocked(
     SELECT e.id, d::date
     FROM employees e
     CROSS JOIN LATERAL generate_series(${closed} - ${BACKFILL_DAYS - 1}::int, ${closed}, interval '1 day') AS d
-    WHERE (e.aktif OR e.ayrilis IS NOT NULL) AND e.imha_zamani IS NULL AND e.calisma_turu <> 'SERBEST'
+    WHERE (e.aktif OR e.ayrilis IS NOT NULL) AND e.imha_zamani IS NULL AND e.calisma_turu = 'TAM_ZAMANLI'
       AND (e.ise_giris IS NULL OR d::date >= e.ise_giris)
       AND (e.ayrilis IS NULL OR d::date <= e.ayrilis)
       AND NOT EXISTS (SELECT 1 FROM daily_summaries s WHERE s.employee_id = e.id AND s.is_gunu = d::date)

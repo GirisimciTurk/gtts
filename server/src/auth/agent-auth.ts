@@ -73,21 +73,27 @@ export function requireAgentUser(db: Db, opts: AgentAuthOptions | null) {
     if (!opts) return unavailable(reply);
     const sub = await agentToken(opts, req);
     if (!sub) return reply.code(401).send({ hata: "Geçerli bir ajan token'ı gerekli" });
-    const [emp] = await queryRows<AgentUser & { serbest: boolean }>(
+    const [emp] = await queryRows<AgentUser & { tur: string }>(
       db,
-      sql`SELECT id AS "employeeId", crm_personel_id AS "crmPersonelId", office_id AS "officeId",
-                 calisma_turu = 'SERBEST' AS serbest
+      sql`SELECT id AS "employeeId", crm_personel_id AS "crmPersonelId", office_id AS "officeId", calisma_turu AS tur
           FROM employees WHERE crm_personel_id = ${sub} AND aktif`,
     );
     if (!emp) return reply.code(403).send({ hata: "Kullanıcı aktif bir çalışan değil" });
-    // Serbest uzman izlenmez (0047_calisma_turu.sql): çalışmasını web panelinden kendisi bildirir.
-    if (emp.serbest) {
+    // Serbest uzman (0047_calisma_turu.sql) ve pazarlamacı (0056_pazarlama.sql) izlenmez: çalışmasını ya da
+    // satışını web panelinden kendisi bildirir. Ajan ikisinde de aynı kodu görür.
+    if (emp.tur === "SERBEST") {
       return reply.code(403).send({
         hata: "Serbest uzmanlar GTTS masaüstü uygulamasını kullanmaz; çalışmalarını web panelinden bildirir",
         kod: SERBEST_UZMAN_CODE,
       });
     }
-    const { serbest: _, ...user } = emp;
+    if (emp.tur === "PAZARLAMACI") {
+      return reply.code(403).send({
+        hata: "Pazarlamacılar GTTS masaüstü uygulamasını kullanmaz; satışlarını web panelinden bildirir",
+        kod: SERBEST_UZMAN_CODE,
+      });
+    }
+    const { tur: _, ...user } = emp;
     req.agentUser = user;
   };
 }

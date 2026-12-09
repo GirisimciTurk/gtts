@@ -17,10 +17,11 @@ export const YETKI = {
   IK: { ad: "İnsan kaynakları", aciklama: "İzin, rapor ve yasal sınır ekranları (şirket geneli)" },
   MUHASEBE: { ad: "Muhasebe", aciklama: "Bordro ve muhasebe raporları (şirket geneli)" },
   SISTEM_YONETIMI: { ad: "Sistem yönetimi", aciklama: "Ofisler, cihazlar, sistem sağlığı (şirket geneli)" },
+  PAZARLAMA: { ad: "Pazarlama", aciklama: "İş kataloğu, pazarlamacı eşleştirme, satış onayı ve satış ilanları (şirket geneli)" },
 } satisfies Record<Permission, { ad: string; aciklama: string }>;
 
 export const YETKILER = Object.keys(YETKI) as Permission[];
-export const YALNIZ_SIRKET: Permission[] = ["IK", "MUHASEBE", "SISTEM_YONETIMI"];
+export const YALNIZ_SIRKET: Permission[] = ["IK", "MUHASEBE", "SISTEM_YONETIMI", "PAZARLAMA"];
 
 export const KAYNAK: Record<PermissionScope["kaynaklar"][number], string> = {
   GENEL_MUDUR: "Genel müdür",
@@ -84,7 +85,11 @@ export function gunlerKisa(g: number[]): string {
 
 // ───────────── SynergyHub: çalışma türü (şehirler ve saat dilimleri sehirler.ts) ─────────────
 
-export const CALISMA_TURU = { TAM_ZAMANLI: "Tam zamanlı", SERBEST: "Serbest uzman" } as const;
+export const CALISMA_TURU = { TAM_ZAMANLI: "Tam zamanlı", SERBEST: "Serbest uzman", PAZARLAMACI: "Pazarlamacı" } as const;
 
-/** Oturumdaki kişi serbest uzman mı: mesai, izin ve puantaj ekranları ona gösterilmez. */
+/** Oturumdaki kişi serbest uzman mı: iş beyanı ekranı yalnızca ona gösterilir. */
 export const serbestMi = (y: Yetkim | null) => y?.calisma_turu === "SERBEST";
+/** Oturumdaki kişi tam zamanlı mı: mesai, izin, puantaj ve ekip devam ekranları yalnızca ona gösterilir. */
+export const tamZamanliMi = (y: Yetkim | null) => (y?.calisma_turu ?? "TAM_ZAMANLI") === "TAM_ZAMANLI";
+/** Dış pazarlamacı: yalnızca kendi satış alanı, Hakedişim, Hesabım ve bildirimler (sunucu da diğerlerini reddeder). */
+export const pazarlamaciMi = (y: Yetkim | null) => y?.calisma_turu === "PAZARLAMACI";

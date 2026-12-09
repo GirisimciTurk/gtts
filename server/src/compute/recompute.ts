@@ -48,7 +48,7 @@ const EMPLOYEE_SELECT = sql`
          e.mesai_baslangic::text AS "mesaiBaslangic", e.mesai_bitis::text AS "mesaiBitis",
          e.calisma_gunleri AS "calismaGunleri", e.ulke, e.office_id AS "officeId",
          o.ogle_baslangic::text AS "ogleBaslangic", o.ogle_bitis::text AS "ogleBitis",
-         o.saat_dilimi AS "ofisSaatDilimi", e.esnek_mesai AS esnek, e.calisma_turu = 'SERBEST' AS serbest
+         o.saat_dilimi AS "ofisSaatDilimi", e.esnek_mesai AS esnek, e.calisma_turu <> 'TAM_ZAMANLI' AS serbest
   FROM employees e LEFT JOIN offices o ON o.id = e.office_id`;
 
 export async function loadEmployee(db: Db, employeeId: string): Promise<EmployeeRow | null> {

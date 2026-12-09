@@ -24,12 +24,13 @@ export const PERMISSIONS = [
   "IK",
   "MUHASEBE",
   "SISTEM_YONETIMI",
+  "PAZARLAMA",
 ] as const;
 export const Permission = z.enum(PERMISSIONS);
 export type Permission = z.infer<typeof Permission>;
 
 /** Yalnızca şirket genelinde verilebilen yetkiler (birim kapsamı anlamsız). */
-export const COMPANY_ONLY_PERMISSIONS: readonly Permission[] = ["IK", "MUHASEBE", "SISTEM_YONETIMI"];
+export const COMPANY_ONLY_PERMISSIONS: readonly Permission[] = ["IK", "MUHASEBE", "SISTEM_YONETIMI", "PAZARLAMA"];
 
 /** Ekranlarda gösterilen ad ve açıklama. */
 export const PERMISSION_INFO: Record<Permission, { ad: string; aciklama: string }> = {
@@ -45,6 +46,7 @@ export const PERMISSION_INFO: Record<Permission, { ad: string; aciklama: string 
   IK: { ad: "İnsan kaynakları", aciklama: "İzin, rapor ve yasal sınır ekranları (şirket geneli)" },
   MUHASEBE: { ad: "Muhasebe", aciklama: "Bordro ve muhasebe raporları (şirket geneli)" },
   SISTEM_YONETIMI: { ad: "Sistem yönetimi", aciklama: "Ofisler, cihazlar, sistem sağlığı (şirket geneli)" },
+  PAZARLAMA: { ad: "Pazarlama", aciklama: "İş kataloğu, pazarlamacı eşleştirme, satış onayı ve satış ilanları (şirket geneli)" },
 };
 
 const LocalTime = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "SS:DD biçiminde olmalı");
@@ -64,8 +66,10 @@ export type PermissionScope = z.infer<typeof PermissionScope>;
  * Çalışma türü (SynergyHub, 2026-12-08). SERBEST: serbest uzman (freelancer). Masaüstü ajanını kaydedemez;
  * mesaisi, mola hakkı, vardiyası, izin hak edişi, günlük hesabı, istisnası ve puantajı yoktur. Saat zorunluluğu
  * ve izleme serbest çalışanı gizli işçi yapar (TR: SGK, DE: Scheinselbstständigkeit, ABD: IRS/DOL).
+ * PAZARLAMACI (2026-12-09): şirket dışından satış getiren pazarlamacı; serbest uzman gibi izlenmez, tahsilattan
+ * komisyon alır ve yalnızca kendi alanına girer (şirket içi ekranlar, yetkiler ve topluluk özellikleri kapalı).
  */
-export const CALISMA_TURLERI = ["TAM_ZAMANLI", "SERBEST"] as const;
+export const CALISMA_TURLERI = ["TAM_ZAMANLI", "SERBEST", "PAZARLAMACI"] as const;
 export const CalismaTuru = z.enum(CALISMA_TURLERI);
 export type CalismaTuru = z.infer<typeof CalismaTuru>;
 
@@ -125,7 +129,7 @@ export const EmployeeCreate = z.object({
   eposta: z.email().max(200),
   birim_id: z.uuid(),
   ofis_kodu: z.string().min(1).max(50).nullable().default(null),
-  /** SERBEST'te mesai ve mola hakkı verilmez (verilirse 400); masaüstü ajanı kaydedilemez. */
+  /** SERBEST ve PAZARLAMACI'da mesai ve mola hakkı verilmez (verilirse 400); masaüstü ajanı kaydedilemez. */
   calisma_turu: CalismaTuru.default("TAM_ZAMANLI"),
   sehir: Sehir.nullable().default(null),
   ulke: z.string().regex(/^[A-Z]{2}$/, "ISO 3166-1 alfa-2 (ör. TR)").default("TR"),
@@ -172,7 +176,7 @@ export const EmployeeUpdate = z
     ofis_kodu: z.string().min(1).max(50).nullable(),
     sehir: Sehir.nullable(),
     /**
-     * Çalışma türü (MESAI_DUZENLE). SERBEST'e geçişte mesai ve mola hakkı silinir, vardiya atamaları
+     * Çalışma türü (MESAI_DUZENLE). SERBEST'e ya da PAZARLAMACI'ya geçişte mesai ve mola hakkı silinir, vardiya atamaları
      * kalkar; kayıtlı etkin cihazı olan kişi önce cihazını sildirmelidir (409).
      */
     calisma_turu: CalismaTuru,

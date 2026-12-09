@@ -125,6 +125,8 @@ export const PERSON_PLAN: Step[] = [
   mine("achievement_awards"),
   // İş beyanı ve Açık Görev Pazarı: beyanları silinir; üstlendiği ilan şirket kaydı olarak kalır, üstlenen
   // boşalır (ilanın kartı da kalır).
+  // Pazarlamacı: satabileceği işlere eşleşmeleri silinir (katalog şirket kaydıdır).
+  mine("marketer_offerings"),
   mine("work_declarations"),
   {
     tablo: "bounties",
@@ -204,6 +206,8 @@ export const KEPT: Record<string, string> = {
   "payment_profiles.guncelleyen": "başkasının ödeme profilini güncelleyen muhasebeci: o kişinin kaydı",
   "payment_profiles.vergi_kaydi_dogrulayan": "başkasının vergi kaydını doğrulayan muhasebeci: o kişinin ödeme kaydı",
   "payout_runs.kesinlestiren_id": "ayın hakedişini kesinleştiren muhasebeci: şirketin ödeme kaydı",
+  "sales_offerings.olusturan_id": "satılan işler kataloğuna eklediği iş: şirket kaydı",
+  "marketer_offerings.atayan_id": "pazarlamacıyı bir işe eşlemesi: pazarlamacının kaydı",
   "demo_days.guncelleyen": "Demo Day oturum bağlantısını güncelleyen İK: şirket kaydı",
   "error_resolutions.cozen": "hatayı çözüldü işaretlemesi: sistem kaydı",
 };

@@ -7,7 +7,7 @@ import { download, send, useApi } from "../api";
 import { Async, Badge, Button, Card, Empty, Field, Input, Notice, PageHeader, RefreshButton, Segmented, Select, Stat, Table, Td, type Tone } from "../components/ui";
 import { Feedback, useAction } from "../components/action";
 import { tarihKisa, zamanDamgasi } from "../format";
-import { can, type Yetkim } from "../manage";
+import { CALISMA_TURU, can, type Yetkim } from "../manage";
 import { hashParam } from "../nav";
 import { para, saatMetni } from "./is";
 
@@ -92,8 +92,8 @@ function HakedisTablosu({ hakedisler }: { hakedisler: Payout[] }) {
                 </span>{" "}
                 <span className="text-xs font-normal text-ink-2">{h.calisan.sehir}</span>
               </Td>
-              <Td>{h.calisma_turu === "SERBEST" ? "Serbest uzman" : "Tam zamanlı"}</Td>
-              <Td className="text-ink-2">{h.belge_turu ? BELGE[h.belge_turu] : h.calisma_turu === "SERBEST" ? "—" : "Bordro"}</Td>
+              <Td>{CALISMA_TURU[h.calisma_turu]}</Td>
+              <Td className="text-ink-2">{h.belge_turu ? BELGE[h.belge_turu] : h.calisma_turu === "TAM_ZAMANLI" ? "Bordro" : "—"}</Td>
               <Td><DurumRozeti h={h} /></Td>
               <Td>{h.kalemler.length}</Td>
               <Td className="font-semibold tabular-nums">{para(h.toplam, h.para_birimi)}</Td>
@@ -321,7 +321,8 @@ function Profiller({ muhasebe, benim }: { muhasebe: boolean; benim: string }) {
           <Table stack head={["Kişi", "Tür", "Ülke", "Para birimi", "Saatlik ücret", "Belge", "Vergi kaydı", ""]}>
             {d.kisiler.map((k) => {
               const p = k.profil;
-              const serbest = k.calisma_turu === "SERBEST";
+              // Serbest uzman ve pazarlamacı fatura keser (belge türü, vergi kaydı); saatlik ücret yalnızca serbest uzmanda.
+              const serbest = k.calisma_turu !== "TAM_ZAMANLI";
               return (
                 <Fragment key={k.calisan.employee_id}>
                   <tr>
@@ -329,7 +330,7 @@ function Profiller({ muhasebe, benim }: { muhasebe: boolean; benim: string }) {
                       {k.calisan.ad_soyad ?? k.crm_personel_id} <span className="text-xs font-normal text-ink-2">{k.calisan.sehir}</span>
                       {!k.aktif && <Badge tone="neutral">Ayrıldı</Badge>}
                     </Td>
-                    <Td label="Tür">{serbest ? "Serbest uzman" : "Tam zamanlı"}</Td>
+                    <Td label="Tür">{CALISMA_TURU[k.calisma_turu]}</Td>
                     <Td label="Ülke">{p ? ULKE[p.ulke] : "—"}</Td>
                     <Td label="Para birimi">{p?.para_birimi ?? "—"}</Td>
                     <Td label="Saatlik ücret" className="tabular-nums">{p?.saatlik_ucret ? para(p.saatlik_ucret, p.para_birimi) : "—"}</Td>
@@ -357,6 +358,7 @@ function Profiller({ muhasebe, benim }: { muhasebe: boolean; benim: string }) {
                         <ProfilFormu
                           id={k.calisan.employee_id}
                           serbest={serbest}
+                          saatlik={k.calisma_turu === "SERBEST"}
                           profil={p}
                           onDone={() => {
                             setDuzenlenen(null);
@@ -376,7 +378,7 @@ function Profiller({ muhasebe, benim }: { muhasebe: boolean; benim: string }) {
   );
 }
 
-function ProfilFormu({ id, serbest, profil, onDone }: { id: string; serbest: boolean; profil: PaymentProfile | null; onDone: () => void }) {
+function ProfilFormu({ id, serbest, saatlik, profil, onDone }: { id: string; serbest: boolean; saatlik: boolean; profil: PaymentProfile | null; onDone: () => void }) {
   const [f, setF] = useState({
     ulke: profil?.ulke ?? ("TR" as Ulke),
     para_birimi: profil?.para_birimi ?? "USD",
@@ -394,7 +396,7 @@ function ProfilFormu({ id, serbest, profil, onDone }: { id: string; serbest: boo
         send("PUT", `payment-profiles/${id}`, {
           ulke: f.ulke,
           para_birimi: f.para_birimi,
-          saatlik_ucret: serbest ? ucret : null,
+          saatlik_ucret: saatlik ? ucret : null,
           belge_turu: serbest && f.belge_turu ? f.belge_turu : null,
           vergi_kaydi_dogrulandi: serbest && f.vergi,
         }),
@@ -416,9 +418,11 @@ function ProfilFormu({ id, serbest, profil, onDone }: { id: string; serbest: boo
       </Field>
       {serbest && (
         <>
-          <Field label={`Saatlik ücret (${f.para_birimi})`}>
-            <Input inputMode="decimal" placeholder="Ör. 40" value={f.saatlik_ucret} onChange={(e) => setF({ ...f, saatlik_ucret: e.target.value })} />
-          </Field>
+          {saatlik && (
+            <Field label={`Saatlik ücret (${f.para_birimi})`}>
+              <Input inputMode="decimal" placeholder="Ör. 40" value={f.saatlik_ucret} onChange={(e) => setF({ ...f, saatlik_ucret: e.target.value })} />
+            </Field>
+          )}
           <Field label="Belge türü">
             <Select value={f.belge_turu} onChange={(v) => setF({ ...f, belge_turu: v as typeof f.belge_turu })} placeholder="Seç" options={belgeler.map((b) => ({ value: b, label: BELGE[b] }))} />
           </Field>
@@ -446,13 +450,14 @@ export function HakedisimPage() {
     <>
       <PageHeader
         title="Hakedişim"
-        description="Ödeme profilin, henüz hakedişe girmemiş kalemlerin ve kesinleşen aylık hakedişlerin. Ay bitince muhasebe hakedişi kesinleştirir; serbest uzmansan belgeni (fatura, makbuz) kesinleşen tutarla düzenlersin."
+        description="Ödeme profilin, henüz hakedişe girmemiş kalemlerin ve kesinleşen aylık hakedişlerin. Ay bitince muhasebe hakedişi kesinleştirir; serbest uzman ya da pazarlamacıysan belgeni (fatura, makbuz) kesinleşen tutarla düzenlersin."
       >
         <RefreshButton onClick={state.reload} loading={state.loading} />
       </PageHeader>
       <Async state={state}>
         {(d) => {
-          const serbest = d.calisma_turu === "SERBEST";
+          const serbest = d.calisma_turu !== "TAM_ZAMANLI";
+          const pazarlamaci = d.calisma_turu === "PAZARLAMACI";
           const p = d.profil;
           return (
             <>
@@ -465,7 +470,11 @@ export function HakedisimPage() {
               )}
               <div className="mb-6 grid gap-4 sm:grid-cols-3">
                 <Stat label="Ödeme" value={p ? `${ULKE[p.ulke]} · ${p.para_birimi}` : "—"} hint={serbest ? (p?.belge_turu ? BELGE[p.belge_turu] : "Belge türü yok") : "Bordro (performans primi)"} />
-                <Stat label="Saatlik ücret" value={serbest && p?.saatlik_ucret ? para(p.saatlik_ucret, p.para_birimi) : "—"} hint={serbest ? "Onaylanan beyan saatine uygulanır" : "Tam zamanlı: maaş bordrodan"} />
+                {pazarlamaci ? (
+                  <Stat label="Komisyon" value="Tahsilatın yüzdesi" hint="Oranlar Satabileceğim işler'de; para gelmeden komisyon doğmaz" />
+                ) : (
+                  <Stat label="Saatlik ücret" value={serbest && p?.saatlik_ucret ? para(p.saatlik_ucret, p.para_birimi) : "—"} hint={serbest ? "Onaylanan beyan saatine uygulanır" : "Tam zamanlı: maaş bordrodan"} />
+                )}
                 <Stat
                   label="Henüz hakedişe girmedi"
                   value={d.bekleyen.toplamlar.map((t) => para(t.tutar, t.para_birimi)).join(" + ") || "—"}

@@ -47,11 +47,15 @@ const SUTUN: Record<string, string> = {
   "sehir": "sehir",
 };
 
-/** "Serbest", "serbest uzman", "freelancer" → SERBEST; "Tam zamanlı", "tam" ya da boş → TAM_ZAMANLI. */
-function parseTur(v: string): "TAM_ZAMANLI" | "SERBEST" | null {
+/**
+ * "Serbest", "serbest uzman", "freelancer" → SERBEST; "Pazarlamacı", "marketer" → PAZARLAMACI; "Tam zamanlı", "tam"
+ * ya da boş → TAM_ZAMANLI.
+ */
+function parseTur(v: string): "TAM_ZAMANLI" | "SERBEST" | "PAZARLAMACI" | null {
   const t = norm(v).replace(/ı/g, "i");
   if (t === "" || /^tam( zamanli)?$/.test(t)) return "TAM_ZAMANLI";
   if (/^(serbest( uzman)?|freelancer?)$/.test(t)) return "SERBEST";
+  if (/^(pazarlamaci|marketer)$/.test(t)) return "PAZARLAMACI";
   return null;
 }
 
@@ -225,9 +229,11 @@ export function toRows(tablo: string[][], units: ManagedUnit[], offices: Managed
       kisi.gunluk_mola_dk = n;
     }
     const tur = parseTur(ham.calisma_turu ?? "");
-    if (!tur) return hata(`Çalışma türü anlaşılmadı: ${ham.calisma_turu} (Tam zamanlı ya da Serbest)`);
-    if (tur === "SERBEST") {
-      if (ham.mesai_baslangic || ham.mesai_bitis || ham.gunluk_mola_dk) return hata("Serbest uzmana mesai ve mola yazılmaz");
+    if (!tur) return hata(`Çalışma türü anlaşılmadı: ${ham.calisma_turu} (Tam zamanlı, Serbest ya da Pazarlamacı)`);
+    if (tur !== "TAM_ZAMANLI") {
+      if (ham.mesai_baslangic || ham.mesai_bitis || ham.gunluk_mola_dk) {
+        return hata(tur === "SERBEST" ? "Serbest uzmana mesai ve mola yazılmaz" : "Pazarlamacıya mesai ve mola yazılmaz");
+      }
       Object.assign(kisi, { calisma_turu: tur, mesai_baslangic: null, mesai_bitis: null });
     }
     if (ham.sehir) {

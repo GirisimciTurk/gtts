@@ -73,7 +73,7 @@ describe.skipIf(!url)("Yönetim: personel, birimler, yetkiler", () => {
   it("genel müdür her yetkiye şirket genelinde sahip; birim yöneticisi kendi biriminde görür ve görev atar", async () => {
     const gm = (await call("gm", "GET", "/manage/me")).json();
     expect(gm.genel_mudur).toBe(true);
-    expect(gm.yetkiler).toHaveLength(12);
+    expect(gm.yetkiler).toHaveLength(13);
     expect(gm.yetkiler.every((y: { sirket: boolean }) => y.sirket)).toBe(true);
 
     const lider = (await call("lider", "GET", "/manage/me")).json();

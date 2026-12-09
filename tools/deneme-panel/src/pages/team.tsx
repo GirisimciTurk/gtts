@@ -657,6 +657,8 @@ function hedefEkran(b: Notification, yetki: Yetkim): { ekran: string; params?: R
       return { ekran: "demo-day", params: typeof l.hafta === "string" ? { hafta: l.hafta } : {} };
     case "hesap":
       return { ekran: "hesap" };
+    case "satis-islerim":
+      return { ekran: "satis-islerim" };
     case "tatil-takvimi":
       return showCalendar(yetki) ? { ekran: "tatiller" } : null;
     default:

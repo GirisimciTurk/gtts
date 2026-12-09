@@ -232,6 +232,7 @@ export const recognitionRoutes = (db: Db, auth: UserAuthOptions | null): Fastify
                 ORDER BY m.baslangic DESC LIMIT 1
               ) u ON true
               WHERE e.aktif AND e.imha_zamani IS NULL AND e.id <> ${user.employeeId} AND e.ad_soyad IS NOT NULL
+                AND e.calisma_turu <> 'PAZARLAMACI'
               ORDER BY e.ad_soyad`,
         );
         return { kisiler: rows };
@@ -257,12 +258,14 @@ export const recognitionRoutes = (db: Db, auth: UserAuthOptions | null): Fastify
         const user = req.authUser!;
         const b = req.body;
         if (b.alan_id === user.employeeId) throw new HttpError(400, "Kendine kupa veremezsin");
-        const [alan] = await queryRows<{ aktif: boolean; imha: boolean }>(
+        const [alan] = await queryRows<{ aktif: boolean; imha: boolean; pazarlamaci: boolean }>(
           db,
-          sql`SELECT aktif, imha_zamani IS NOT NULL AS imha FROM employees WHERE id = ${b.alan_id}`,
+          sql`SELECT aktif, imha_zamani IS NOT NULL AS imha, calisma_turu = 'PAZARLAMACI' AS pazarlamaci FROM employees WHERE id = ${b.alan_id}`,
         );
         if (!alan || alan.imha) throw new HttpError(404, "Çalışan bulunamadı");
         if (!alan.aktif) throw new HttpError(400, "Ayrılmış bir çalışana kupa verilmez");
+        // Pazarlamacı şirket dışındandır, topluluk özelliklerine katılmaz (0056_pazarlama.sql).
+        if (alan.pazarlamaci) throw new HttpError(400, "Pazarlamacıya kupa verilmez");
         const id = randomUUID();
         await db.transaction(async (tx) => {
           // Aynı kişinin eşzamanlı istekleri haftalık hakkı birlikte aşamasın.

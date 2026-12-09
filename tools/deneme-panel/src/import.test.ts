@@ -96,6 +96,8 @@ test("çalışma türü ve şehir: serbest uzmana mesai yazılmaz, şehir saat d
       "Jan;jan@x.com;Yazılım Pod;;freelancer;Münih",
       "Ali;ali@x.com;Yazılım Pod;09:00;Serbest uzman;Ankara",
       "Can;can@x.com;Yazılım Pod;;yarı zamanlı;",
+      "Mert;mert@x.com;Yazılım Pod;;Pazarlamacı;İzmir",
+      "Sena;sena@x.com;Yazılım Pod;10:00;pazarlamacı;",
     ].join("\n"),
   );
   const { satirlar } = toRows(tablo, units, []);
@@ -115,4 +117,7 @@ test("çalışma türü ve şehir: serbest uzmana mesai yazılmaz, şehir saat d
   assert.equal(satirlar[2]!.kisi?.saat_dilimi, undefined);
   assert.equal(satirlar[3]!.hata, "Serbest uzmana mesai ve mola yazılmaz");
   assert.match(satirlar[4]!.hata ?? "", /Çalışma türü anlaşılmadı/);
+  assert.equal(satirlar[5]!.kisi?.calisma_turu, "PAZARLAMACI");
+  assert.equal(satirlar[5]!.kisi?.mesai_baslangic, null);
+  assert.equal(satirlar[6]!.hata, "Pazarlamacıya mesai ve mola yazılmaz");
 });
