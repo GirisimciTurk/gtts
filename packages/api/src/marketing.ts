@@ -138,6 +138,25 @@ export const CustomerUpdate = z
 export const SALE_STATES = ["BEKLIYOR", "ONAYLANDI", "REDDEDILDI", "IPTAL"] as const;
 export const SaleState = z.enum(SALE_STATES);
 
+/** Muhasebenin girdiği tahsilat; komisyon = tutar × satışın kilitli oranı. Ödenen (hakedişe giren) tahsilat silinmez. */
+export const Collection = z.object({
+  id: z.uuid(),
+  tutar: z.number(),
+  para_birimi: ParaBirimi,
+  tahsil_tarihi: z.iso.date(),
+  aciklama: z.string(),
+  komisyon: z.number(),
+  /** Komisyonu kesinleşen bir hakedişte ödendi (bekletilen hakediş ödenmiş sayılmaz). */
+  odendi: z.boolean(),
+});
+export type Collection = z.infer<typeof Collection>;
+export const CollectionCreate = z.object({
+  tutar: z.number().positive().max(1e11).multipleOf(0.01),
+  tahsil_tarihi: z.iso.date(),
+  aciklama: z.string().trim().max(500).default(""),
+});
+export const CollectionParams = z.object({ id: z.uuid() });
+
 const Gorev = z.object({ id: z.uuid(), baslik: z.string(), durum: z.enum(["ACIK", "TAMAMLANDI", "IPTAL"]), atanan: Kisi });
 
 /** Şirket içi görünüm (PAZARLAMA ya da satışın bağlandığı birimde GOREV_ATA). */
@@ -156,6 +175,10 @@ export const MarketingSale = z.object({
   birim: Birim.nullable(),
   gorev: Gorev.nullable(),
   karar: z.object({ veren: Kisi, zaman: Timestamp, not: z.string() }).nullable(),
+  /** Tahsil edilen toplam ve doğan komisyon (satışın para biriminde). */
+  tahsil_edilen: z.number(),
+  komisyon: z.number(),
+  tahsilatlar: z.array(Collection),
   zaman: Timestamp,
 });
 export type MarketingSale = z.infer<typeof MarketingSale>;
@@ -183,6 +206,10 @@ export const MySale = z.object({
   is_durumu: z.enum(["ACIK", "TAMAMLANDI", "IPTAL"]).nullable(),
   karar_zamani: Timestamp.nullable(),
   karar_notu: z.string(),
+  tahsil_edilen: z.number(),
+  /** Doğan komisyon (satışın para biriminde); ay sonunda hakedişe girer. */
+  komisyon: z.number(),
+  tahsilatlar: z.array(Collection.omit({ aciklama: true })),
   zaman: Timestamp,
 });
 export type MySale = z.infer<typeof MySale>;

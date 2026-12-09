@@ -12,13 +12,15 @@ import type {
 } from "@gtts/api";
 import { MUSTERI_KORUMA_GUN, PARA_BIRIMLERI } from "@gtts/api";
 import type { z } from "zod";
-import { Pencil } from "lucide-react";
+import { Pencil, Trash2 } from "lucide-react";
 import { Fragment, useState, type FormEvent } from "react";
 import { send, useApi, type Loaded } from "../api";
 import { Async, Badge, Button, Card, ChipToggle, Empty, Field, Input, Notice, PageHeader, RefreshButton, Segmented, Select, Table, Tabs, Td, Textarea, type Tone } from "../components/ui";
 import { Feedback, useAction } from "../components/action";
 import { tarihKisa } from "../format";
 import { hashParam } from "../nav";
+import { bugun } from "../format";
+import { can, type Yetkim } from "../manage";
 import { para } from "./is";
 
 /**
@@ -238,7 +240,7 @@ export function SatislarimPage() {
             {d.satislar.length === 0 ? (
               <Empty title="Henüz satış bildirmedin" />
             ) : (
-              <Table stack head={["Müşteri ve iş", "Bedel", "Komisyon", "Durum", "İşi yapan", ""]}>
+              <Table stack head={["Müşteri ve iş", "Bedel", "Komisyon", "Tahsilat", "Durum", "İşi yapan", ""]}>
                 {d.satislar.map((s) => (
                   <tr key={s.id}>
                     <Td className="font-medium">
@@ -251,6 +253,16 @@ export function SatislarimPage() {
                     <Td label="Komisyon" className="tabular-nums">
                       {oranMetni(s.komisyon_orani)}
                       {s.durum === "BEKLIYOR" && <div className="text-xs text-ink-2">onayda kilitlenir</div>}
+                    </Td>
+                    <Td label="Tahsilat" className="tabular-nums">
+                      {s.tahsil_edilen > 0 ? (
+                        <>
+                          {para(s.tahsil_edilen, s.para_birimi)}
+                          <div className="text-xs text-good-ink">Komisyon {para(s.komisyon, s.para_birimi)}</div>
+                        </>
+                      ) : (
+                        <span className="text-ink-2">—</span>
+                      )}
                     </Td>
                     <Td label="Durum">
                       <Badge tone={SATIS_DURUMU[s.durum].tone}>{SATIS_DURUMU[s.durum].ad}</Badge>
@@ -344,10 +356,12 @@ function SatisFormu({ onDone }: { onDone: () => void }) {
 type Sekme = "satislar" | "katalog" | "pazarlamacilar" | "musteriler";
 const SEKMELER: Sekme[] = ["satislar", "katalog", "pazarlamacilar", "musteriler"];
 
-export function PazarlamaPage() {
+export function PazarlamaPage({ yetki }: { yetki: Yetkim }) {
+  const yonetir = can(yetki, "PAZARLAMA");
+  const muhasebe = can(yetki, "MUHASEBE");
   const ilk = hashParam("sekme") as Sekme | null;
-  const [sekme, setSekme] = useState<Sekme>(ilk && SEKMELER.includes(ilk) ? ilk : "satislar");
-  const katalog = useApi<Katalog>("marketing/offerings");
+  const [sekme, setSekme] = useState<Sekme>(yonetir && ilk && SEKMELER.includes(ilk) ? ilk : "satislar");
+  const katalog = useApi<Katalog>(yonetir ? "marketing/offerings" : null);
   return (
     <>
       <PageHeader
@@ -361,12 +375,12 @@ export function PazarlamaPage() {
         onChange={setSekme}
         tabs={[
           { value: "satislar", label: "Satışlar" },
-          { value: "katalog", label: "İş kataloğu" },
-          { value: "pazarlamacilar", label: "Pazarlamacılar" },
-          { value: "musteriler", label: "Müşteriler" },
+          { value: "katalog", label: "İş kataloğu", hidden: !yonetir },
+          { value: "pazarlamacilar", label: "Pazarlamacılar", hidden: !yonetir },
+          { value: "musteriler", label: "Müşteriler", hidden: !yonetir },
         ]}
       />
-      {sekme === "satislar" && <SatislarSekmesi birimler={katalog.data?.birimler ?? []} />}
+      {sekme === "satislar" && <SatislarSekmesi birimler={katalog.data?.birimler ?? []} yonetir={yonetir} muhasebe={muhasebe} />}
       {sekme === "katalog" && <KatalogSekmesi state={katalog} />}
       {sekme === "pazarlamacilar" && <PazarlamacilarSekmesi katalog={katalog} />}
       {sekme === "musteriler" && <MusterilerSekmesi />}
@@ -545,9 +559,10 @@ function Eslestirme({ m, isler, onDone }: { m: Pazarlamacilar["pazarlamacilar"][
   );
 }
 
-function SatislarSekmesi({ birimler }: { birimler: Katalog["birimler"] }) {
-  const [filtre, setFiltre] = useState<"BEKLIYOR" | "HEPSI">("BEKLIYOR");
-  const state = useApi<Satislar>(filtre === "BEKLIYOR" ? "marketing/sales?durum=BEKLIYOR" : "marketing/sales");
+function SatislarSekmesi({ birimler, yonetir, muhasebe }: { birimler: Katalog["birimler"]; yonetir: boolean; muhasebe: boolean }) {
+  // Pazarlama yöneticisi önce onay bekleyenleri, muhasebe tahsilat girilecek onaylı satışları görür.
+  const [filtre, setFiltre] = useState<"BEKLIYOR" | "ONAYLANDI" | "HEPSI">(yonetir ? "BEKLIYOR" : "ONAYLANDI");
+  const state = useApi<Satislar>(filtre === "HEPSI" ? "marketing/sales" : `marketing/sales?durum=${filtre}`);
   return (
     <>
       <div className="mb-4">
@@ -555,7 +570,8 @@ function SatislarSekmesi({ birimler }: { birimler: Katalog["birimler"] }) {
           value={filtre}
           onChange={setFiltre}
           options={[
-            { value: "BEKLIYOR", label: "Onay bekleyenler" },
+            ...(yonetir ? [{ value: "BEKLIYOR" as const, label: "Onay bekleyenler" }] : []),
+            { value: "ONAYLANDI", label: "Onaylı" },
             { value: "HEPSI", label: "Tümü" },
           ]}
         />
@@ -564,12 +580,12 @@ function SatislarSekmesi({ birimler }: { birimler: Katalog["birimler"] }) {
         {(d) =>
           d.satislar.length === 0 ? (
             <Card>
-              <Empty title={filtre === "BEKLIYOR" ? "Onay bekleyen satış yok" : "Henüz satış yok"} />
+              <Empty title={filtre === "BEKLIYOR" ? "Onay bekleyen satış yok" : filtre === "ONAYLANDI" ? "Onaylı satış yok" : "Henüz satış yok"} />
             </Card>
           ) : (
             <div className="space-y-4">
               {d.satislar.map((s) => (
-                <SatisKarti key={s.id} s={s} birimler={birimler} onDone={state.reload} />
+                <SatisKarti key={s.id} s={s} birimler={birimler} yonetir={yonetir} muhasebe={muhasebe} onDone={state.reload} />
               ))}
             </div>
           )
@@ -579,7 +595,7 @@ function SatislarSekmesi({ birimler }: { birimler: Katalog["birimler"] }) {
   );
 }
 
-function SatisKarti({ s, birimler, onDone }: { s: MarketingSale; birimler: Katalog["birimler"]; onDone: () => void }) {
+function SatisKarti({ s, birimler, yonetir, muhasebe, onDone }: { s: MarketingSale; birimler: Katalog["birimler"]; yonetir: boolean; muhasebe: boolean; onDone: () => void }) {
   const [mod, setMod] = useState<null | "onay" | "red" | "iptal">(null);
   const [birim, setBirim] = useState("");
   const [not, setNot] = useState("");
@@ -628,7 +644,8 @@ function SatisKarti({ s, birimler, onDone }: { s: MarketingSale; birimler: Katal
           {s.karar.not && ` · ${s.karar.not}`}
         </p>
       )}
-      {mod === null ? (
+      {(s.tahsilatlar.length > 0 || (muhasebe && s.durum === "ONAYLANDI")) && <Tahsilatlar s={s} muhasebe={muhasebe} onDone={onDone} />}
+      {!yonetir ? null : mod === null ? (
         <div className="mt-4 flex gap-2">
           {s.durum === "BEKLIYOR" && (
             <>
@@ -638,7 +655,7 @@ function SatisKarti({ s, birimler, onDone }: { s: MarketingSale; birimler: Katal
               <Button onClick={() => setMod("red")}>Reddet</Button>
             </>
           )}
-          {s.durum === "ONAYLANDI" && <Button onClick={() => setMod("iptal")}>İptal et</Button>}
+          {s.durum === "ONAYLANDI" && s.tahsilatlar.length === 0 && <Button onClick={() => setMod("iptal")}>İptal et</Button>}
         </div>
       ) : (
         <form onSubmit={gonder} className="mt-4 grid items-end gap-3 md:grid-cols-[16rem_1fr_auto_auto]">
@@ -692,5 +709,77 @@ function MusterilerSekmesi() {
         </Card>
       )}
     </Async>
+  );
+}
+
+/** Satışın tahsilatları; muhasebe onaylı satışa tahsilat girer ve ödenmemiş yanlış kaydı siler. */
+function Tahsilatlar({ s, muhasebe, onDone }: { s: MarketingSale; muhasebe: boolean; onDone: () => void }) {
+  const [f, setF] = useState({ tutar: "", tarih: bugun(), aciklama: "" });
+  const a = useAction();
+  const kalan = Math.round((s.tutar - s.tahsil_edilen) * 100) / 100;
+  const gir = async (e: FormEvent) => {
+    e.preventDefault();
+    const ok = await a.run(
+      () => send("POST", `marketing/sales/${s.id}/collections`, { tutar: sayi(f.tutar), tahsil_tarihi: f.tarih, aciklama: f.aciklama }),
+      "Tahsilat girildi; komisyon ay sonu hakedişine girer",
+    );
+    if (ok) {
+      setF({ ...f, tutar: "", aciklama: "" });
+      onDone();
+    }
+  };
+  const sil = (id: string) => void a.run(() => send("DELETE", `marketing/collections/${id}`), "Tahsilat silindi").then((ok) => ok && onDone());
+  return (
+    <section className="mt-4 border-t border-hairline pt-4">
+      <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2 text-sm">
+        <h3 className="font-semibold">Tahsilat</h3>
+        <span className="text-ink-2">
+          {para(s.tahsil_edilen, s.para_birimi)} / {para(s.tutar, s.para_birimi)} · komisyon {para(s.komisyon, s.para_birimi)}
+        </span>
+      </div>
+      {s.tahsilatlar.length > 0 && (
+        <ul className="mb-3 divide-y divide-hairline text-sm">
+          {s.tahsilatlar.map((t) => (
+            <li key={t.id} className="flex items-center justify-between gap-3 py-1.5">
+              <span>
+                <span className="tabular-nums">{para(t.tutar, t.para_birimi)}</span> · {tarih(t.tahsil_tarihi)}
+                {t.aciklama && <span className="text-ink-2"> · {t.aciklama}</span>}
+              </span>
+              <span className="flex items-center gap-2 text-xs text-ink-2">
+                komisyon {para(t.komisyon, t.para_birimi)}
+                {t.odendi ? (
+                  <Badge tone="good">Ödendi</Badge>
+                ) : (
+                  muhasebe && (
+                    <button type="button" aria-label="Tahsilatı sil" className="text-ink-2 hover:text-critical-ink" disabled={a.busy} onClick={() => sil(t.id)}>
+                      <Trash2 size={14} />
+                    </button>
+                  )
+                )}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {muhasebe && s.durum === "ONAYLANDI" && kalan > 0 && (
+        <form onSubmit={gir} className="grid items-end gap-3 md:grid-cols-[12rem_11rem_1fr_auto]">
+          <Field label={`Tutar (${s.para_birimi})`} hint={`Kalan ${para(kalan, s.para_birimi)}`}>
+            <Input required inputMode="decimal" value={f.tutar} onChange={(e) => setF({ ...f, tutar: e.target.value })} />
+          </Field>
+          <Field label="Tahsil tarihi">
+            <Input type="date" required max={bugun()} value={f.tarih} onChange={(e) => setF({ ...f, tarih: e.target.value })} />
+          </Field>
+          <Field label="Açıklama">
+            <Input maxLength={500} placeholder="Ör. havale, 1. taksit" value={f.aciklama} onChange={(e) => setF({ ...f, aciklama: e.target.value })} />
+          </Field>
+          <Button type="submit" variant="primary" disabled={a.busy || !(sayi(f.tutar) > 0)}>
+            Tahsilat gir
+          </Button>
+        </form>
+      )}
+      <div className="mt-2">
+        <Feedback a={a} />
+      </div>
+    </section>
   );
 }

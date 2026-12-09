@@ -1,7 +1,7 @@
 /**
  * Hakediş hesabı (SynergyHub 6. aşama, 0052_hakedis.sql). Kaynaklar (kesim gününe kadar, daha önce ödenmemiş):
  * onaylanan beyan saati, Başarı Puanı defterindeki tamamlanan kart ve kupa kalemleri, teslimi onaylanan Açık Görev
- * ilanı, Başarı Puanı ödülü. Kalemler kişi başına hakedişe toplanır; ödeme para birimine ayın kuruyla çevrilir.
+ * ilanı, Başarı Puanı ödülü, dış pazarlamacının tahsilattan doğan komisyonu (0058). Kalemler kişi başına hakedişe toplanır; ödeme para birimine ayın kuruyla çevrilir.
  */
 import { sql, type SQL } from "drizzle-orm";
 import { KUPA_PUANI_USD, SP_PRIMI_USD, type Payout, type PayoutLine } from "@gtts/api";
@@ -26,7 +26,7 @@ const KUPA_ADI: Record<string, string> = {
 export interface KaynakRow {
   employee_id: string;
   /** Kalemin ait olduğu çalışma türü: kişinin türü sonradan değişse de kalem kazanıldığı türle ödenir. */
-  tur: "TAM_ZAMANLI" | "SERBEST";
+  tur: "TAM_ZAMANLI" | "SERBEST" | "PAZARLAMACI";
   kalem: PayoutLine["kalem"];
   kaynak_id: string;
   gun: string;
@@ -90,6 +90,14 @@ export async function payoutSources(db: Executor, kesim: string, kisi: string | 
              END,
              1, w.tutar, w.tutar, w.para_birimi
       FROM achievement_awards w
+      UNION ALL
+      -- Dış pazarlamacının komisyonu: tahsilat × satışa onayda kilitlenen oran (miktar tahsilat, birim tutar oran/100).
+      SELECT s.pazarlamaci_id, 'PAZARLAMACI', 'KOMISYON', c.id, c.tahsil_tarihi, m.unvan || ' — ' || o.ad, c.tutar,
+             round(s.komisyon_orani / 100, 4), round(c.tutar * s.komisyon_orani / 100, 2), c.para_birimi
+      FROM marketing_collections c
+      JOIN marketing_sales s ON s.id = c.satis_id
+      JOIN marketing_customers m ON m.id = s.musteri_id
+      JOIN sales_offerings o ON o.id = s.offering_id
     ) x
     WHERE x.gun <= ${kesim}::date ${k}
       AND NOT EXISTS (SELECT 1 FROM payout_lines l WHERE l.kalem = x.kalem AND l.kaynak_id = x.kaynak_id AND NOT l.bekletildi)
@@ -102,7 +110,7 @@ export interface KisiRow {
   crm_personel_id: string;
   ad_soyad: string | null;
   sehir: string | null;
-  calisma_turu: "TAM_ZAMANLI" | "SERBEST";
+  calisma_turu: "TAM_ZAMANLI" | "SERBEST" | "PAZARLAMACI";
   ulke: "TR" | "DE" | "US" | null;
   para_birimi: ParaBirimi | null;
   saatlik_ucret: string | null;
@@ -131,7 +139,7 @@ export function kupaAdi(kod: string): string {
 /**
  * Kalemleri kişi ve çalışma türü başına hakedişe toplar; ödeme tutarı ayın kuruyla hakedişin para birimine çevrilir.
  * Türü değişen kişinin eski türden kalan kalemleri ayrı hakedişe girer: serbest döneminin saatleri faturayla, tam
- * zamanlı döneminin ödülleri bordroyla ödenir.
+ * zamanlı döneminin ödülleri bordroyla ödenir. Serbest uzman ve pazarlamacı hizmet bedelini faturalar.
  */
 export function buildPayouts(ay: string, kaynaklar: KaynakRow[], kisiler: Map<string, KisiRow>, kur: Kurlar): Payout[] {
   const gruplar = new Map<string, KaynakRow[]>();
@@ -142,7 +150,7 @@ export function buildPayouts(ay: string, kaynaklar: KaynakRow[], kisiler: Map<st
     const tur = satirlar[0]!.tur;
     const p = kisiler.get(id);
     if (!p) continue;
-    const serbest = tur === "SERBEST";
+    const serbest = tur !== "TAM_ZAMANLI";
     const para: ParaBirimi = p.para_birimi ?? "USD";
     const ucretsizSaat = satirlar.some((s) => s.kalem === "SAAT" && s.tutar === null);
     const neden = !serbest

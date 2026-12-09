@@ -102,6 +102,12 @@ async function rows<T>(tx: Tx, q: SQL): Promise<T[]> {
   return (await tx.execute(q)).rows as T[];
 }
 
+/**
+ * Ödül alabilenler: pazarlamacı Başarı Puanı ödüllerine katılmaz (dış pazarlamacı, 9 Aralık 2026); türü sonradan
+ * pazarlamacıya çevrilen kişinin dönemde kalan kalemleri ödül üretmez (achievement_awards yalnızca iki türü tutar).
+ */
+const ODUL_ALABILIR = sql`NOT EXISTS (SELECT 1 FROM employees p WHERE p.id = a.employee_id AND p.calisma_turu = 'PAZARLAMACI')`;
+
 /** Bir günü kesinleştirir: kalemler, günün yıldızı; pazarsa hafta, ayın son günüyse ay. */
 async function kesinlestir(tx: Tx, gun: string): Promise<OdulRow[]> {
   const [yeni] = await rows<{ ok: number }>(tx, sql`
@@ -117,7 +123,7 @@ async function kesinlestir(tx: Tx, gun: string): Promise<OdulRow[]> {
     WITH g AS (
       SELECT a.employee_id, coalesce(sum(a.bp) FILTER (WHERE a.tur IN ('KART', 'KUPA', 'BILGELIK')), 0)::int AS katki,
              sum(a.bp)::int AS bp
-      FROM achievement_entries a WHERE a.gun = ${gun} GROUP BY a.employee_id
+      FROM achievement_entries a WHERE a.gun = ${gun} AND ${ODUL_ALABILIR} GROUP BY a.employee_id
     ), en AS (SELECT katki, bp FROM g WHERE katki > 0 ORDER BY katki DESC, bp DESC LIMIT 1)
     INSERT INTO achievement_awards (tur, donem, employee_id, bp, katki, tutar, calisma_turu)
     SELECT 'GUNUN_YILDIZI', ${gun}, g.employee_id, g.bp, g.katki, ${GUNUN_YILDIZI_ODULU}, e.calisma_turu
@@ -135,8 +141,8 @@ async function kesinlestir(tx: Tx, gun: string): Promise<OdulRow[]> {
     if (h) {
       oduller.push(...(await rows<OdulRow>(tx, sql`
         WITH g AS (
-          SELECT employee_id, sum(bp)::int AS bp FROM achievement_entries
-          WHERE gun BETWEEN ${hafta}::date AND ${gun}::date GROUP BY employee_id
+          SELECT employee_id, sum(bp)::int AS bp FROM achievement_entries a
+          WHERE gun BETWEEN ${hafta}::date AND ${gun}::date AND ${ODUL_ALABILIR} GROUP BY employee_id
         )
         INSERT INTO achievement_awards (tur, donem, employee_id, bp, tutar, calisma_turu)
         SELECT 'HAFTANIN_MVP', ${hafta}, g.employee_id, g.bp, ${MVP_ODULU}, e.calisma_turu
@@ -156,8 +162,8 @@ async function kesinlestir(tx: Tx, gun: string): Promise<OdulRow[]> {
       );
       const kademe = await rows<OdulRow>(tx, sql`
         WITH g AS (
-          SELECT employee_id, sum(bp)::int AS bp FROM achievement_entries
-          WHERE gun BETWEEN ${ay}::date AND ${gun}::date GROUP BY employee_id
+          SELECT employee_id, sum(bp)::int AS bp FROM achievement_entries a
+          WHERE gun BETWEEN ${ay}::date AND ${gun}::date AND ${ODUL_ALABILIR} GROUP BY employee_id
         ), k (kod, esik, tutar, izin_gun, egitim) AS (VALUES ${esikler}),
         sec AS (
           SELECT DISTINCT ON (g.employee_id) g.employee_id, g.bp, k.*

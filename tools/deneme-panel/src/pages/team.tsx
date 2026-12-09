@@ -662,7 +662,7 @@ function hedefEkran(b: Notification, yetki: Yetkim): { ekran: string; params?: R
     case "satislarim":
       return { ekran: l.ekran };
     case "pazarlama":
-      return can(yetki, "PAZARLAMA") ? { ekran: "pazarlama", params: typeof l.sekme === "string" ? { sekme: l.sekme } : {} } : null;
+      return can(yetki, "PAZARLAMA") || can(yetki, "MUHASEBE") ? { ekran: "pazarlama", params: typeof l.sekme === "string" ? { sekme: l.sekme } : {} } : null;
     case "tatil-takvimi":
       return showCalendar(yetki) ? { ekran: "tatiller" } : null;
     default:

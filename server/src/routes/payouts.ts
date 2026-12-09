@@ -191,6 +191,7 @@ const ETIKET = {
       ACIK_GOREV: "Açık Görev ödülü",
       BASARI_ODULU: "Başarı ödülü",
       SABIT_UCRET: "Sabit ücretli iş",
+      KOMISYON: "Satış komisyonu",
     },
     belge: {
       E_SMM: "e-Serbest Meslek Makbuzu",
@@ -222,6 +223,7 @@ const ETIKET = {
       ACIK_GOREV: "Open Task reward",
       BASARI_ODULU: "Achievement award",
       SABIT_UCRET: "Fixed-price work",
+      KOMISYON: "Sales commission",
     },
     belge: {
       E_SMM: "e-Freelance receipt (e-SMM)",
@@ -503,7 +505,7 @@ export const payoutRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPlugi
             }
           }
           await audit(tx, user.employeeId, "HAKEDIS_KESINLESTIR", `payout_run:${ay}`, { kur_eur: kur.EUR, kur_try: kur.TRY, toplamlar: totals(liste) });
-          await bildir(tx, ay, liste.filter((h) => h.calisma_turu === "SERBEST"));
+          await bildir(tx, ay, liste.filter((h) => h.calisma_turu !== "TAM_ZAMANLI"));
           return liste;
         });
         const [run] = await loadRuns(db, sql`r.ay = ${`${ay}-01`}::date`);

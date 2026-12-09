@@ -366,6 +366,13 @@ export const EN: Record<string, string> = {
   "Satışa zaten bir görev kartı bağlı": "A task card is already linked to this sale",
   "Yalnızca onaylanmış satışa görev kartı bağlanır": "A task card can only be linked to an approved sale",
   "Bu satışa görev kartı bağlama yetkin yok": "You are not allowed to link a task card to this sale",
+  "Tahsilatı yalnızca muhasebe girer": "Only accounting records collections",
+  "Yalnızca onaylanmış satışa tahsilat girilir": "Collections can only be recorded for an approved sale",
+  "Tahsilatlar toplamı satış bedelini aşamaz": "Total collections cannot exceed the sale amount",
+  "Tahsil tarihi ileri bir gün olamaz": "The collection date cannot be in the future",
+  "Tahsilat bulunamadı": "Collection not found",
+  "Hakedişte ödenen tahsilat silinmez": "A collection paid in an earnings run cannot be deleted",
+  "Tahsilatı olan satış iptal edilmez": "A sale with collections cannot be cancelled",
   "Sabit ücret yalnızca serbest uzmanın kartına konur": "A fixed price can only be set on a freelancer's card",
   "Sabit ücret yalnızca serbest uzmanın kartına konur; başkasına atamadan önce ücreti kaldır":
     "A fixed price can only be set on a freelancer's card; remove the price before assigning it to someone else",

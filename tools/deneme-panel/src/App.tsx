@@ -149,7 +149,8 @@ const ROUTES: Route[] = [
     goster: (y) => can(y, "IK") || can(y, "MUHASEBE"),
     render: () => <OdullerPage />,
   },
-  { id: "pazarlama", ad: "Pazarlama", icon: <Megaphone size={16} />, grup: "Yönetim", goster: (y) => can(y, "PAZARLAMA"), render: () => <PazarlamaPage /> },
+  // Muhasebe yalnızca Satışlar sekmesini görür: onaylı satışa tahsilat girer.
+  { id: "pazarlama", ad: "Pazarlama", icon: <Megaphone size={16} />, grup: "Yönetim", goster: (y) => can(y, "PAZARLAMA") || can(y, "MUHASEBE"), render: (_m, y) => <PazarlamaPage yetki={y} /> },
   { id: "yetkiler", ad: "Yetkiler", icon: <KeyRound size={16} />, grup: "Yönetim", goster: (y) => canAny(y, "YETKI_VER"), render: (_m, y) => <PermissionsPage yetki={y} /> },
   { id: "vardiyalar", ad: "Vardiyalar", icon: <CalendarClock size={16} />, grup: "Yönetim", goster: showShifts, render: (_m, y) => <ShiftsPage yetki={y} /> },
   { id: "tatiller", ad: "Tatiller ve izin türleri", icon: <CalendarRange size={16} />, grup: "Yönetim", goster: showCalendar, render: () => <CalendarPage /> },

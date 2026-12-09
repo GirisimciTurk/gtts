@@ -41880,7 +41880,8 @@
                                   "KUPA",
                                   "ACIK_GOREV",
                                   "BASARI_ODULU",
-                                  "SABIT_UCRET"
+                                  "SABIT_UCRET",
+                                  "KOMISYON"
                                 ]
                               },
                               "kaynak_id": {
@@ -42111,7 +42112,8 @@
                                     "KUPA",
                                     "ACIK_GOREV",
                                     "BASARI_ODULU",
-                                    "SABIT_UCRET"
+                                    "SABIT_UCRET",
+                                    "KOMISYON"
                                   ]
                                 },
                                 "kaynak_id": {
@@ -42909,7 +42911,8 @@
                                     "KUPA",
                                     "ACIK_GOREV",
                                     "BASARI_ODULU",
-                                    "SABIT_UCRET"
+                                    "SABIT_UCRET",
+                                    "KOMISYON"
                                   ]
                                 },
                                 "kaynak_id": {
@@ -43333,7 +43336,8 @@
                                     "KUPA",
                                     "ACIK_GOREV",
                                     "BASARI_ODULU",
-                                    "SABIT_UCRET"
+                                    "SABIT_UCRET",
+                                    "KOMISYON"
                                   ]
                                 },
                                 "kaynak_id": {
@@ -43876,7 +43880,8 @@
                                     "KUPA",
                                     "ACIK_GOREV",
                                     "BASARI_ODULU",
-                                    "SABIT_UCRET"
+                                    "SABIT_UCRET",
+                                    "KOMISYON"
                                   ]
                                 },
                                 "kaynak_id": {
@@ -46847,6 +46852,56 @@
                           "karar_notu": {
                             "type": "string"
                           },
+                          "tahsil_edilen": {
+                            "type": "number"
+                          },
+                          "komisyon": {
+                            "type": "number"
+                          },
+                          "tahsilatlar": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "id": {
+                                  "type": "string",
+                                  "format": "uuid",
+                                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                },
+                                "tutar": {
+                                  "type": "number"
+                                },
+                                "para_birimi": {
+                                  "type": "string",
+                                  "enum": [
+                                    "USD",
+                                    "EUR",
+                                    "TRY"
+                                  ]
+                                },
+                                "tahsil_tarihi": {
+                                  "type": "string",
+                                  "format": "date",
+                                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                                },
+                                "komisyon": {
+                                  "type": "number"
+                                },
+                                "odendi": {
+                                  "type": "boolean"
+                                }
+                              },
+                              "required": [
+                                "id",
+                                "tutar",
+                                "para_birimi",
+                                "tahsil_tarihi",
+                                "komisyon",
+                                "odendi"
+                              ],
+                              "additionalProperties": false
+                            }
+                          },
                           "zaman": {
                             "type": "string",
                             "format": "date-time",
@@ -46866,6 +46921,9 @@
                           "is_durumu",
                           "karar_zamani",
                           "karar_notu",
+                          "tahsil_edilen",
+                          "komisyon",
+                          "tahsilatlar",
                           "zaman"
                         ],
                         "additionalProperties": false
@@ -47189,6 +47247,56 @@
                     "karar_notu": {
                       "type": "string"
                     },
+                    "tahsil_edilen": {
+                      "type": "number"
+                    },
+                    "komisyon": {
+                      "type": "number"
+                    },
+                    "tahsilatlar": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          },
+                          "tutar": {
+                            "type": "number"
+                          },
+                          "para_birimi": {
+                            "type": "string",
+                            "enum": [
+                              "USD",
+                              "EUR",
+                              "TRY"
+                            ]
+                          },
+                          "tahsil_tarihi": {
+                            "type": "string",
+                            "format": "date",
+                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                          },
+                          "komisyon": {
+                            "type": "number"
+                          },
+                          "odendi": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "tutar",
+                          "para_birimi",
+                          "tahsil_tarihi",
+                          "komisyon",
+                          "odendi"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
                     "zaman": {
                       "type": "string",
                       "format": "date-time",
@@ -47208,6 +47316,9 @@
                     "is_durumu",
                     "karar_zamani",
                     "karar_notu",
+                    "tahsil_edilen",
+                    "komisyon",
+                    "tahsilatlar",
                     "zaman"
                   ],
                   "additionalProperties": false
@@ -47490,6 +47601,56 @@
                     "karar_notu": {
                       "type": "string"
                     },
+                    "tahsil_edilen": {
+                      "type": "number"
+                    },
+                    "komisyon": {
+                      "type": "number"
+                    },
+                    "tahsilatlar": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          },
+                          "tutar": {
+                            "type": "number"
+                          },
+                          "para_birimi": {
+                            "type": "string",
+                            "enum": [
+                              "USD",
+                              "EUR",
+                              "TRY"
+                            ]
+                          },
+                          "tahsil_tarihi": {
+                            "type": "string",
+                            "format": "date",
+                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                          },
+                          "komisyon": {
+                            "type": "number"
+                          },
+                          "odendi": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "tutar",
+                          "para_birimi",
+                          "tahsil_tarihi",
+                          "komisyon",
+                          "odendi"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
                     "zaman": {
                       "type": "string",
                       "format": "date-time",
@@ -47509,6 +47670,9 @@
                     "is_durumu",
                     "karar_zamani",
                     "karar_notu",
+                    "tahsil_edilen",
+                    "komisyon",
+                    "tahsilatlar",
                     "zaman"
                   ],
                   "additionalProperties": false
@@ -47926,7 +48090,7 @@
     },
     "/marketing/sales": {
       "get": {
-        "summary": "Satışlar: PAZARLAMA hepsini, birim yöneticisi (GOREV_ATA) birimine bağlananları görür",
+        "summary": "Satışlar: PAZARLAMA ve muhasebe hepsini, birim yöneticisi (GOREV_ATA) birimine bağlananları görür",
         "tags": [
           "pazarlama"
         ],
@@ -48225,6 +48389,60 @@
                               }
                             ]
                           },
+                          "tahsil_edilen": {
+                            "type": "number"
+                          },
+                          "komisyon": {
+                            "type": "number"
+                          },
+                          "tahsilatlar": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "id": {
+                                  "type": "string",
+                                  "format": "uuid",
+                                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                },
+                                "tutar": {
+                                  "type": "number"
+                                },
+                                "para_birimi": {
+                                  "type": "string",
+                                  "enum": [
+                                    "USD",
+                                    "EUR",
+                                    "TRY"
+                                  ]
+                                },
+                                "tahsil_tarihi": {
+                                  "type": "string",
+                                  "format": "date",
+                                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                                },
+                                "aciklama": {
+                                  "type": "string"
+                                },
+                                "komisyon": {
+                                  "type": "number"
+                                },
+                                "odendi": {
+                                  "type": "boolean"
+                                }
+                              },
+                              "required": [
+                                "id",
+                                "tutar",
+                                "para_birimi",
+                                "tahsil_tarihi",
+                                "aciklama",
+                                "komisyon",
+                                "odendi"
+                              ],
+                              "additionalProperties": false
+                            }
+                          },
                           "zaman": {
                             "type": "string",
                             "format": "date-time",
@@ -48244,6 +48462,9 @@
                           "birim",
                           "gorev",
                           "karar",
+                          "tahsil_edilen",
+                          "komisyon",
+                          "tahsilatlar",
                           "zaman"
                         ],
                         "additionalProperties": false
@@ -48708,6 +48929,60 @@
                         }
                       ]
                     },
+                    "tahsil_edilen": {
+                      "type": "number"
+                    },
+                    "komisyon": {
+                      "type": "number"
+                    },
+                    "tahsilatlar": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          },
+                          "tutar": {
+                            "type": "number"
+                          },
+                          "para_birimi": {
+                            "type": "string",
+                            "enum": [
+                              "USD",
+                              "EUR",
+                              "TRY"
+                            ]
+                          },
+                          "tahsil_tarihi": {
+                            "type": "string",
+                            "format": "date",
+                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                          },
+                          "aciklama": {
+                            "type": "string"
+                          },
+                          "komisyon": {
+                            "type": "number"
+                          },
+                          "odendi": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "tutar",
+                          "para_birimi",
+                          "tahsil_tarihi",
+                          "aciklama",
+                          "komisyon",
+                          "odendi"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
                     "zaman": {
                       "type": "string",
                       "format": "date-time",
@@ -48727,6 +49002,9 @@
                     "birim",
                     "gorev",
                     "karar",
+                    "tahsil_edilen",
+                    "komisyon",
+                    "tahsilatlar",
                     "zaman"
                   ],
                   "additionalProperties": false
@@ -49174,6 +49452,60 @@
                         }
                       ]
                     },
+                    "tahsil_edilen": {
+                      "type": "number"
+                    },
+                    "komisyon": {
+                      "type": "number"
+                    },
+                    "tahsilatlar": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          },
+                          "tutar": {
+                            "type": "number"
+                          },
+                          "para_birimi": {
+                            "type": "string",
+                            "enum": [
+                              "USD",
+                              "EUR",
+                              "TRY"
+                            ]
+                          },
+                          "tahsil_tarihi": {
+                            "type": "string",
+                            "format": "date",
+                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                          },
+                          "aciklama": {
+                            "type": "string"
+                          },
+                          "komisyon": {
+                            "type": "number"
+                          },
+                          "odendi": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "tutar",
+                          "para_birimi",
+                          "tahsil_tarihi",
+                          "aciklama",
+                          "komisyon",
+                          "odendi"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
                     "zaman": {
                       "type": "string",
                       "format": "date-time",
@@ -49193,6 +49525,9 @@
                     "birim",
                     "gorev",
                     "karar",
+                    "tahsil_edilen",
+                    "komisyon",
+                    "tahsilatlar",
                     "zaman"
                   ],
                   "additionalProperties": false
@@ -49347,7 +49682,7 @@
         "tags": [
           "pazarlama"
         ],
-        "description": "Müşteri vazgeçtiğinde. Bağlı görev kartı kendiliğinden kapanmaz.",
+        "description": "Müşteri vazgeçtiğinde; tahsilatı olan satış iptal edilmez. Bağlı görev kartı kendiliğinden kapanmaz.",
         "requestBody": {
           "required": true,
           "content": {
@@ -49641,6 +49976,60 @@
                         }
                       ]
                     },
+                    "tahsil_edilen": {
+                      "type": "number"
+                    },
+                    "komisyon": {
+                      "type": "number"
+                    },
+                    "tahsilatlar": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          },
+                          "tutar": {
+                            "type": "number"
+                          },
+                          "para_birimi": {
+                            "type": "string",
+                            "enum": [
+                              "USD",
+                              "EUR",
+                              "TRY"
+                            ]
+                          },
+                          "tahsil_tarihi": {
+                            "type": "string",
+                            "format": "date",
+                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                          },
+                          "aciklama": {
+                            "type": "string"
+                          },
+                          "komisyon": {
+                            "type": "number"
+                          },
+                          "odendi": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "tutar",
+                          "para_birimi",
+                          "tahsil_tarihi",
+                          "aciklama",
+                          "komisyon",
+                          "odendi"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
                     "zaman": {
                       "type": "string",
                       "format": "date-time",
@@ -49660,6 +50049,1049 @@
                     "birim",
                     "gorev",
                     "karar",
+                    "tahsil_edilen",
+                    "komisyon",
+                    "tahsilatlar",
+                    "zaman"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "hata": {
+                      "type": "string"
+                    },
+                    "kod": {
+                      "type": "string"
+                    },
+                    "ayrinti": {}
+                  },
+                  "required": [
+                    "hata"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "hata": {
+                      "type": "string"
+                    },
+                    "kod": {
+                      "type": "string"
+                    },
+                    "ayrinti": {}
+                  },
+                  "required": [
+                    "hata"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "hata": {
+                      "type": "string"
+                    },
+                    "kod": {
+                      "type": "string"
+                    },
+                    "ayrinti": {}
+                  },
+                  "required": [
+                    "hata"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "hata": {
+                      "type": "string"
+                    },
+                    "kod": {
+                      "type": "string"
+                    },
+                    "ayrinti": {}
+                  },
+                  "required": [
+                    "hata"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "hata": {
+                      "type": "string"
+                    },
+                    "kod": {
+                      "type": "string"
+                    },
+                    "ayrinti": {}
+                  },
+                  "required": [
+                    "hata"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "hata": {
+                      "type": "string"
+                    },
+                    "kod": {
+                      "type": "string"
+                    },
+                    "ayrinti": {}
+                  },
+                  "required": [
+                    "hata"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/marketing/sales/{id}/collections": {
+      "post": {
+        "summary": "Onaylı satışa tahsilat gir (MUHASEBE): komisyon doğar",
+        "tags": [
+          "pazarlama"
+        ],
+        "description": "Tutar satışın para birimindedir; tahsilatlar toplamı satış bedelini aşamaz. Komisyon = tutar × satışın kilitli oranı; tahsil günü ay sonu hakedişine KOMISYON kalemi olarak girer. Pazarlamacıya bildirilir.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "tutar": {
+                    "type": "number",
+                    "exclusiveMinimum": 0,
+                    "maximum": 100000000000,
+                    "multipleOf": 0.01
+                  },
+                  "tahsil_tarihi": {
+                    "type": "string",
+                    "format": "date",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                  },
+                  "aciklama": {
+                    "default": "",
+                    "type": "string",
+                    "maxLength": 500
+                  }
+                },
+                "required": [
+                  "tutar",
+                  "tahsil_tarihi"
+                ]
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "crmKullanici": []
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "pazarlamaci": {
+                      "type": "object",
+                      "properties": {
+                        "employee_id": {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        },
+                        "ad_soyad": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "sehir": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "employee_id",
+                        "ad_soyad",
+                        "sehir"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "musteri": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        },
+                        "unvan": {
+                          "type": "string"
+                        },
+                        "yetkili": {
+                          "type": "string"
+                        },
+                        "iletisim": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "unvan",
+                        "yetkili",
+                        "iletisim"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "is": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        },
+                        "ad": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "ad"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "tutar": {
+                      "type": "number"
+                    },
+                    "para_birimi": {
+                      "type": "string",
+                      "enum": [
+                        "USD",
+                        "EUR",
+                        "TRY"
+                      ]
+                    },
+                    "aciklama": {
+                      "type": "string"
+                    },
+                    "durum": {
+                      "type": "string",
+                      "enum": [
+                        "BEKLIYOR",
+                        "ONAYLANDI",
+                        "REDDEDILDI",
+                        "IPTAL"
+                      ]
+                    },
+                    "komisyon_orani": {
+                      "type": "number"
+                    },
+                    "birim": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string",
+                              "format": "uuid",
+                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                            },
+                            "ad": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "ad"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "gorev": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string",
+                              "format": "uuid",
+                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                            },
+                            "baslik": {
+                              "type": "string"
+                            },
+                            "durum": {
+                              "type": "string",
+                              "enum": [
+                                "ACIK",
+                                "TAMAMLANDI",
+                                "IPTAL"
+                              ]
+                            },
+                            "atanan": {
+                              "type": "object",
+                              "properties": {
+                                "employee_id": {
+                                  "type": "string",
+                                  "format": "uuid",
+                                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                },
+                                "ad_soyad": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                },
+                                "sehir": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "employee_id",
+                                "ad_soyad",
+                                "sehir"
+                              ],
+                              "additionalProperties": false
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "baslik",
+                            "durum",
+                            "atanan"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "karar": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "veren": {
+                              "type": "object",
+                              "properties": {
+                                "employee_id": {
+                                  "type": "string",
+                                  "format": "uuid",
+                                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                },
+                                "ad_soyad": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                },
+                                "sehir": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "employee_id",
+                                "ad_soyad",
+                                "sehir"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "zaman": {
+                              "type": "string",
+                              "format": "date-time",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                            },
+                            "not": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "veren",
+                            "zaman",
+                            "not"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "tahsil_edilen": {
+                      "type": "number"
+                    },
+                    "komisyon": {
+                      "type": "number"
+                    },
+                    "tahsilatlar": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          },
+                          "tutar": {
+                            "type": "number"
+                          },
+                          "para_birimi": {
+                            "type": "string",
+                            "enum": [
+                              "USD",
+                              "EUR",
+                              "TRY"
+                            ]
+                          },
+                          "tahsil_tarihi": {
+                            "type": "string",
+                            "format": "date",
+                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                          },
+                          "aciklama": {
+                            "type": "string"
+                          },
+                          "komisyon": {
+                            "type": "number"
+                          },
+                          "odendi": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "tutar",
+                          "para_birimi",
+                          "tahsil_tarihi",
+                          "aciklama",
+                          "komisyon",
+                          "odendi"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "zaman": {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "pazarlamaci",
+                    "musteri",
+                    "is",
+                    "tutar",
+                    "para_birimi",
+                    "aciklama",
+                    "durum",
+                    "komisyon_orani",
+                    "birim",
+                    "gorev",
+                    "karar",
+                    "tahsil_edilen",
+                    "komisyon",
+                    "tahsilatlar",
+                    "zaman"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "hata": {
+                      "type": "string"
+                    },
+                    "kod": {
+                      "type": "string"
+                    },
+                    "ayrinti": {}
+                  },
+                  "required": [
+                    "hata"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "hata": {
+                      "type": "string"
+                    },
+                    "kod": {
+                      "type": "string"
+                    },
+                    "ayrinti": {}
+                  },
+                  "required": [
+                    "hata"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "hata": {
+                      "type": "string"
+                    },
+                    "kod": {
+                      "type": "string"
+                    },
+                    "ayrinti": {}
+                  },
+                  "required": [
+                    "hata"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "hata": {
+                      "type": "string"
+                    },
+                    "kod": {
+                      "type": "string"
+                    },
+                    "ayrinti": {}
+                  },
+                  "required": [
+                    "hata"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "hata": {
+                      "type": "string"
+                    },
+                    "kod": {
+                      "type": "string"
+                    },
+                    "ayrinti": {}
+                  },
+                  "required": [
+                    "hata"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "hata": {
+                      "type": "string"
+                    },
+                    "kod": {
+                      "type": "string"
+                    },
+                    "ayrinti": {}
+                  },
+                  "required": [
+                    "hata"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/marketing/collections/{id}": {
+      "delete": {
+        "summary": "Yanlış girilen tahsilatı sil (MUHASEBE)",
+        "tags": [
+          "pazarlama"
+        ],
+        "description": "Komisyonu kesinleşen bir hakedişte ödenen tahsilat silinmez (409).",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "crmKullanici": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "pazarlamaci": {
+                      "type": "object",
+                      "properties": {
+                        "employee_id": {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        },
+                        "ad_soyad": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "sehir": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "employee_id",
+                        "ad_soyad",
+                        "sehir"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "musteri": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        },
+                        "unvan": {
+                          "type": "string"
+                        },
+                        "yetkili": {
+                          "type": "string"
+                        },
+                        "iletisim": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "unvan",
+                        "yetkili",
+                        "iletisim"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "is": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        },
+                        "ad": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "ad"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "tutar": {
+                      "type": "number"
+                    },
+                    "para_birimi": {
+                      "type": "string",
+                      "enum": [
+                        "USD",
+                        "EUR",
+                        "TRY"
+                      ]
+                    },
+                    "aciklama": {
+                      "type": "string"
+                    },
+                    "durum": {
+                      "type": "string",
+                      "enum": [
+                        "BEKLIYOR",
+                        "ONAYLANDI",
+                        "REDDEDILDI",
+                        "IPTAL"
+                      ]
+                    },
+                    "komisyon_orani": {
+                      "type": "number"
+                    },
+                    "birim": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string",
+                              "format": "uuid",
+                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                            },
+                            "ad": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "ad"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "gorev": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string",
+                              "format": "uuid",
+                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                            },
+                            "baslik": {
+                              "type": "string"
+                            },
+                            "durum": {
+                              "type": "string",
+                              "enum": [
+                                "ACIK",
+                                "TAMAMLANDI",
+                                "IPTAL"
+                              ]
+                            },
+                            "atanan": {
+                              "type": "object",
+                              "properties": {
+                                "employee_id": {
+                                  "type": "string",
+                                  "format": "uuid",
+                                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                },
+                                "ad_soyad": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                },
+                                "sehir": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "employee_id",
+                                "ad_soyad",
+                                "sehir"
+                              ],
+                              "additionalProperties": false
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "baslik",
+                            "durum",
+                            "atanan"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "karar": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "veren": {
+                              "type": "object",
+                              "properties": {
+                                "employee_id": {
+                                  "type": "string",
+                                  "format": "uuid",
+                                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                },
+                                "ad_soyad": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                },
+                                "sehir": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "employee_id",
+                                "ad_soyad",
+                                "sehir"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "zaman": {
+                              "type": "string",
+                              "format": "date-time",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                            },
+                            "not": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "veren",
+                            "zaman",
+                            "not"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "tahsil_edilen": {
+                      "type": "number"
+                    },
+                    "komisyon": {
+                      "type": "number"
+                    },
+                    "tahsilatlar": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          },
+                          "tutar": {
+                            "type": "number"
+                          },
+                          "para_birimi": {
+                            "type": "string",
+                            "enum": [
+                              "USD",
+                              "EUR",
+                              "TRY"
+                            ]
+                          },
+                          "tahsil_tarihi": {
+                            "type": "string",
+                            "format": "date",
+                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                          },
+                          "aciklama": {
+                            "type": "string"
+                          },
+                          "komisyon": {
+                            "type": "number"
+                          },
+                          "odendi": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "tutar",
+                          "para_birimi",
+                          "tahsil_tarihi",
+                          "aciklama",
+                          "komisyon",
+                          "odendi"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "zaman": {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "pazarlamaci",
+                    "musteri",
+                    "is",
+                    "tutar",
+                    "para_birimi",
+                    "aciklama",
+                    "durum",
+                    "komisyon_orani",
+                    "birim",
+                    "gorev",
+                    "karar",
+                    "tahsil_edilen",
+                    "komisyon",
+                    "tahsilatlar",
                     "zaman"
                   ],
                   "additionalProperties": false

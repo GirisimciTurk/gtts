@@ -5,6 +5,8 @@
  * - Pazarlamacı (`/marketing/me/...`): müşterilerini kaydeder, satış bildirir, bekleyen satışını geri çeker.
  * - PAZARLAMA (şirket geneli): tüm müşteriler, satış onayı (oran kilitlenir, birim seçilir, koruma uzar), reddi ve
  *   onaylı satışın iptali.
+ * - Muhasebe (MUHASEBE, 3. aşama): onaylı satışa tahsilat girer; komisyon = tahsilat × kilitli oran, tahsilat günü
+ *   hakedişe KOMISYON kalemi olarak girer (src/payouts.ts). Ödenen tahsilat silinmez, tahsilatı olan satış iptal edilmez.
  * - Satışın bağlandığı birimde GOREV_ATA yetkisi olan (birim yöneticisi): birimine bağlanan satışları görür ve
  *   Görevler'den kart açarken kartı satışa bağlar (`satis_id`, src/routes/tasks.ts).
  */
@@ -12,6 +14,8 @@ import { randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
 import {
+  CollectionCreate,
+  CollectionParams,
   CustomerCreate,
   CustomerParams,
   CustomersResponse,
@@ -56,6 +60,13 @@ const VERGI_GECERSIZ = "Vergi numarası 5–20 harf ve rakamdan oluşmalı";
 const ALAN_GECERSIZ = "Alan adı anlaşılmadı (ör. ornek.com.tr)";
 const SATIS_GORME = "Satışları PAZARLAMA yetkisi olan ve satışın bağlandığı birimde görev atayan görür";
 const YALNIZ_PAZARLAMA_KARAR = "Satış kararını yalnızca PAZARLAMA yetkisi olan verir";
+const YALNIZ_MUHASEBE = "Tahsilatı yalnızca muhasebe girer";
+const TAHSILAT_ONAYLI = "Yalnızca onaylanmış satışa tahsilat girilir";
+const TAHSILAT_ASAR = "Tahsilatlar toplamı satış bedelini aşamaz";
+const TAHSILAT_ILERI = "Tahsil tarihi ileri bir gün olamaz";
+const TAHSILAT_YOK = "Tahsilat bulunamadı";
+const TAHSILAT_ODENDI = "Hakedişte ödenen tahsilat silinmez";
+const TAHSILATLI_IPTAL = "Tahsilatı olan satış iptal edilmez";
 export const KART_BAGLI = "Satışa zaten bir görev kartı bağlı";
 export const KART_ONAYLI = "Yalnızca onaylanmış satışa görev kartı bağlanır";
 export const KART_YETKI = "Bu satışa görev kartı bağlama yetkin yok";
@@ -116,6 +127,9 @@ async function rakipKorumada(w: Exec, kisi: string, a: Anahtarlar): Promise<bool
   );
   return r.length > 0;
 }
+
+/** Satışın tahsilatları ve iptali tek sırayla değişir (bedel aşımı ve tahsilatlı iptal yarışı olmaz). */
+const satisKilidi = (w: Exec, id: string) => w.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`pazarlama-satis:${id}`}))`);
 
 /** Müşteri kaydı ve korumanın tek sırayla değişmesi (aynı müşteriyi iki pazarlamacı aynı anda kaydedemez). */
 const musteriKilidi = (w: Exec) => w.execute(sql`SELECT pg_advisory_xact_lock(hashtext('pazarlama-musteri'))`);
@@ -194,6 +208,7 @@ interface SaleRow {
   k_sehir: string | null;
   karar_zamani: Date | null;
   karar_notu: string;
+  tahsilatlar: { id: string; tutar: number; para_birimi: "USD" | "EUR" | "TRY"; tahsil_tarihi: string; aciklama: string; komisyon: number; odendi: boolean }[];
   zaman: Date;
 }
 
@@ -205,7 +220,13 @@ const saleSelect = sql`
          coalesce(s.komisyon_orani, o.komisyon_orani)::float8 AS oran, o.komisyon_orani::float8 AS katalog_orani,
          s.birim_id, b.ad AS birim_ad, b.yonetici_id AS birim_yonetici,
          t.id AS task_id, t.baslik AS task_baslik, t.durum AS task_durum, ta.id AS ta_id, ta.ad_soyad AS ta_ad, ta.sehir AS ta_sehir,
-         s.karar_veren_id, k.ad_soyad AS k_ad, k.sehir AS k_sehir, s.karar_zamani, s.karar_notu, s.zaman
+         s.karar_veren_id, k.ad_soyad AS k_ad, k.sehir AS k_sehir, s.karar_zamani, s.karar_notu, s.zaman,
+         coalesce((SELECT json_agg(json_build_object(
+                     'id', c.id, 'tutar', c.tutar::float8, 'para_birimi', c.para_birimi, 'tahsil_tarihi', c.tahsil_tarihi::text,
+                     'aciklama', c.aciklama, 'komisyon', round(c.tutar * coalesce(s.komisyon_orani, 0) / 100, 2)::float8,
+                     'odendi', EXISTS (SELECT 1 FROM payout_lines l WHERE l.kalem = 'KOMISYON' AND l.kaynak_id = c.id AND NOT l.bekletildi))
+                   ORDER BY c.tahsil_tarihi, c.zaman)
+                   FROM marketing_collections c WHERE c.satis_id = s.id), '[]'::json) AS tahsilatlar
   FROM marketing_sales s
   JOIN employees p ON p.id = s.pazarlamaci_id
   JOIN marketing_customers c ON c.id = s.musteri_id
@@ -214,6 +235,12 @@ const saleSelect = sql`
   LEFT JOIN tasks t ON t.id = s.task_id
   LEFT JOIN employees ta ON ta.id = t.atanan_id
   LEFT JOIN employees k ON k.id = s.karar_veren_id`;
+
+const yuvarla = (n: number) => Math.round(n * 100) / 100;
+const toplamlar = (r: SaleRow) => ({
+  tahsil_edilen: yuvarla(r.tahsilatlar.reduce((t, c) => t + c.tutar, 0)),
+  komisyon: yuvarla(r.tahsilatlar.reduce((t, c) => t + c.komisyon, 0)),
+});
 
 const toSale = (r: SaleRow): MarketingSale => ({
   id: r.id,
@@ -234,6 +261,8 @@ const toSale = (r: SaleRow): MarketingSale => ({
     r.karar_zamani && r.karar_veren_id
       ? { veren: { employee_id: r.karar_veren_id, ad_soyad: r.k_ad, sehir: r.k_sehir }, zaman: r.karar_zamani.toISOString(), not: r.karar_notu }
       : null,
+  ...toplamlar(r),
+  tahsilatlar: r.tahsilatlar,
   zaman: r.zaman.toISOString(),
 });
 
@@ -250,6 +279,8 @@ const toMySale = (r: SaleRow): MySale => ({
   is_durumu: r.task_durum,
   karar_zamani: r.karar_zamani?.toISOString() ?? null,
   karar_notu: r.karar_notu,
+  ...toplamlar(r),
+  tahsilatlar: r.tahsilatlar.map(({ aciklama: _, ...c }) => c),
   zaman: r.zaman.toISOString(),
 });
 
@@ -538,7 +569,7 @@ export const marketingSalesRoutes = (db: Db, auth: UserAuthOptions | null): Fast
       {
         schema: {
           tags,
-          summary: "Satışlar: PAZARLAMA hepsini, birim yöneticisi (GOREV_ATA) birimine bağlananları görür",
+          summary: "Satışlar: PAZARLAMA ve muhasebe hepsini, birim yöneticisi (GOREV_ATA) birimine bağlananları görür",
           description: "Bekleyenler önce, sonra yeniden eskiye; en çok 500.",
           security,
           querystring: SalesQuery,
@@ -548,7 +579,7 @@ export const marketingSalesRoutes = (db: Db, auth: UserAuthOptions | null): Fast
       async (req) => {
         const u = req.authUser!;
         const kosul = [];
-        if (!yonetir(u)) {
+        if (!yonetir(u) && !covers(u.yetki, "MUHASEBE", null)) {
           const k = u.yetki.yetkiler.get("GOREV_ATA");
           if (!k || u.pazarlamaci) throw new HttpError(403, SATIS_GORME);
           if (!k.sirket) kosul.push(sql`s.birim_id = ANY(${sql.param([...k.birimler])}::uuid[])`);
@@ -673,7 +704,7 @@ export const marketingSalesRoutes = (db: Db, auth: UserAuthOptions | null): Fast
         schema: {
           tags,
           summary: "Onaylı satışı gerekçesiyle iptal et (PAZARLAMA)",
-          description: "Müşteri vazgeçtiğinde. Bağlı görev kartı kendiliğinden kapanmaz.",
+          description: "Müşteri vazgeçtiğinde; tahsilatı olan satış iptal edilmez. Bağlı görev kartı kendiliğinden kapanmaz.",
           security,
           params: SaleParams,
           body: SaleReject,
@@ -686,6 +717,9 @@ export const marketingSalesRoutes = (db: Db, auth: UserAuthOptions | null): Fast
         const s = await loadSale(db, req.params.id);
         if (!s) throw new HttpError(404, SATIS_YOK);
         await db.transaction(async (tx) => {
+          await satisKilidi(tx, s.id);
+          const t = await rowsOf<{ x: number }>(tx, sql`SELECT 1 AS x FROM marketing_collections WHERE satis_id = ${s.id} LIMIT 1`);
+          if (t.length) throw new HttpError(409, TAHSILATLI_IPTAL);
           const r = await tx.execute(sql`
             UPDATE marketing_sales SET durum = 'IPTAL', karar_veren_id = ${u.employeeId}, karar_zamani = now(), karar_notu = ${req.body.not}
             WHERE id = ${s.id} AND durum = 'ONAYLANDI'`);
@@ -703,6 +737,94 @@ export const marketingSalesRoutes = (db: Db, auth: UserAuthOptions | null): Fast
           );
         });
         return toSale((await loadSale(db, s.id))!);
+      },
+    );
+
+    // ───── Muhasebe: tahsilat ─────
+    app.post(
+      "/marketing/sales/:id/collections",
+      {
+        schema: {
+          tags,
+          summary: "Onaylı satışa tahsilat gir (MUHASEBE): komisyon doğar",
+          description:
+            "Tutar satışın para birimindedir; tahsilatlar toplamı satış bedelini aşamaz. Komisyon = tutar × satışın kilitli " +
+            "oranı; tahsil günü ay sonu hakedişine KOMISYON kalemi olarak girer. Pazarlamacıya bildirilir.",
+          security,
+          params: SaleParams,
+          body: CollectionCreate,
+          response: { 201: MarketingSale, ...errors },
+        },
+      },
+      async (req, reply) => {
+        const u = req.authUser!;
+        if (!covers(u.yetki, "MUHASEBE", null)) throw new HttpError(403, YALNIZ_MUHASEBE);
+        const b = req.body;
+        if (b.tahsil_tarihi > new Date(Date.now() + 86_400_000).toISOString().slice(0, 10)) throw new HttpError(400, TAHSILAT_ILERI);
+        const s = await loadSale(db, req.params.id);
+        if (!s) throw new HttpError(404, SATIS_YOK);
+        const id = randomUUID();
+        await db.transaction(async (tx) => {
+          await satisKilidi(tx, s.id);
+          const [g] = await rowsOf<{ durum: string; tutar: string; oran: string | null; toplam: string }>(
+            tx,
+            sql`SELECT s.durum, s.tutar::text AS tutar, s.komisyon_orani::text AS oran,
+                       (SELECT coalesce(sum(c.tutar), 0) FROM marketing_collections c WHERE c.satis_id = s.id)::text AS toplam
+                FROM marketing_sales s WHERE s.id = ${s.id}`,
+          );
+          if (g!.durum !== "ONAYLANDI") throw new HttpError(409, TAHSILAT_ONAYLI);
+          if (Math.round((Number(g!.toplam) + b.tutar) * 100) > Math.round(Number(g!.tutar) * 100)) throw new HttpError(409, TAHSILAT_ASAR);
+          await tx.execute(sql`
+            INSERT INTO marketing_collections (id, satis_id, tutar, para_birimi, tahsil_tarihi, aciklama, giren_id)
+            VALUES (${id}, ${s.id}, ${b.tutar}, ${s.para_birimi}, ${b.tahsil_tarihi}, ${b.aciklama}, ${u.employeeId})`);
+          const komisyon = yuvarla((b.tutar * Number(g!.oran)) / 100);
+          await audit(tx, u.employeeId, "PAZARLAMA_TAHSILAT", `marketing_collection:${id}`, { satis: s.id, tutar: b.tutar, para_birimi: s.para_birimi, tahsil_tarihi: b.tahsil_tarihi, komisyon });
+          await bildir(
+            tx,
+            [s.pazarlamaci_id],
+            `pazarlama-tahsilat:${id}`,
+            {
+              tr: ["Tahsilat girildi", `${s.unvan} — ${s.is_ad}: ${tutarMetni(b.tutar, s.para_birimi, false)} tahsil edildi, komisyonun ${tutarMetni(komisyon, s.para_birimi, false)}. Ay sonunda hakedişine girer.`],
+              en: ["Payment collected", `${s.unvan} — ${s.is_ad}: ${tutarMetni(b.tutar, s.para_birimi, true)} collected, your commission is ${tutarMetni(komisyon, s.para_birimi, true)}. It is added to your earnings at month end.`],
+            },
+            { ekran: "satislarim" },
+          );
+        });
+        return reply.code(201).send(toSale((await loadSale(db, s.id))!));
+      },
+    );
+
+    app.delete(
+      "/marketing/collections/:id",
+      {
+        schema: {
+          tags,
+          summary: "Yanlış girilen tahsilatı sil (MUHASEBE)",
+          description: "Komisyonu kesinleşen bir hakedişte ödenen tahsilat silinmez (409).",
+          security,
+          params: CollectionParams,
+          response: { 200: MarketingSale, ...errors },
+        },
+      },
+      async (req) => {
+        const u = req.authUser!;
+        if (!covers(u.yetki, "MUHASEBE", null)) throw new HttpError(403, YALNIZ_MUHASEBE);
+        const [c] = await queryRows<{ satis_id: string; tutar: number; tahsil_tarihi: string }>(
+          db,
+          sql`SELECT satis_id, tutar::float8 AS tutar, tahsil_tarihi::text AS tahsil_tarihi FROM marketing_collections WHERE id = ${req.params.id}`,
+        );
+        if (!c) throw new HttpError(404, TAHSILAT_YOK);
+        await db.transaction(async (tx) => {
+          await satisKilidi(tx, c.satis_id);
+          const odendi = await rowsOf<{ x: number }>(
+            tx,
+            sql`SELECT 1 AS x FROM payout_lines WHERE kalem = 'KOMISYON' AND kaynak_id = ${req.params.id} AND NOT bekletildi LIMIT 1`,
+          );
+          if (odendi.length) throw new HttpError(409, TAHSILAT_ODENDI);
+          await tx.execute(sql`DELETE FROM marketing_collections WHERE id = ${req.params.id}`);
+          await audit(tx, u.employeeId, "PAZARLAMA_TAHSILAT", `marketing_collection:${req.params.id}`, { silindi: true, satis: c.satis_id, tutar: c.tutar, tahsil_tarihi: c.tahsil_tarihi });
+        });
+        return toSale((await loadSale(db, c.satis_id))!);
       },
     );
   };

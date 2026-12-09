@@ -128,6 +128,7 @@ export const NOT_EXPORTED: Record<string, string> = {
   "sales_offerings.olusturan_id": "satılan işler kataloğuna iş eklemesi: şirket kaydı, kişiye ait veri değil",
   "marketer_offerings.atayan_id": "pazarlamacıyı bir işe eşlemesi: pazarlamacının verisi",
   "marketing_sales.karar_veren_id": "satış kararı: pazarlamacının verisi",
+  "marketing_collections.giren_id": "muhasebenin girdiği tahsilat: şirketin mali kaydı, kişiye ait veri değil",
   "demo_days.guncelleyen": "Demo Day oturum bağlantısını güncellemesi (İK): şirket kaydı, kişiye ait veri değil",
   "question_answers.gizleyen": "başkasının yanıtını gizlemesi (İK): soru-cevap kaydı",
   "error_resolutions.cozen": "yönetim işlemi (hatayı çözüldü işaretleme)",

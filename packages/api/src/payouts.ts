@@ -26,7 +26,7 @@ export const ULKE_BELGELERI: Record<z.infer<typeof Ulke>, readonly BelgeTuru[]> 
   DE: ["REVERSE_CHARGE"],
   US: ["W8BEN", "W9_1099NEC"],
 };
-export const HAKEDIS_KALEMLERI = ["SAAT", "STORY_POINT", "KUPA", "ACIK_GOREV", "BASARI_ODULU", "SABIT_UCRET"] as const;
+export const HAKEDIS_KALEMLERI = ["SAAT", "STORY_POINT", "KUPA", "ACIK_GOREV", "BASARI_ODULU", "SABIT_UCRET", "KOMISYON"] as const;
 export const HakedisKalemi = z.enum(HAKEDIS_KALEMLERI);
 export const HAKEDIS_DURUMLARI = ["ODENECEK", "BORDRO", "BEKLETILDI"] as const;
 export const BEKLETME_NEDENLERI = ["ODEME_PROFILI_YOK", "VERGI_KAYDI_YOK", "SAATLIK_UCRET_YOK"] as const;
