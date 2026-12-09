@@ -1,11 +1,12 @@
 import { z } from "zod";
-import { ParaBirimi } from "./work.js";
+import { ParaBirimi } from "./tasks.js";
 
 /**
  * Hakediş ve muhasebe aktarımı (SynergyHub). Muhasebe kişinin ödeme profilini tutar (ülke, ödeme para birimi;
  * serbest uzmanda saatlik ücret, belge türü, vergi kaydının doğrulandığı gün). Ay bitince ayın kurlarını girip
  * hakedişi kesinleştirir: onaylanan beyan saatleri (saatlik ücretle), tamamlanan kartlar (SP_PRIMI_USD/SP),
- * alınan kupalar (KUPA_PUANI_USD/kupa puanı), teslimi onaylanan Açık Görev ödülleri ve Başarı Puanı ödülleri.
+ * alınan kupalar (KUPA_PUANI_USD/kupa puanı), teslimi onaylanan Açık Görev ödülleri, Başarı Puanı ödülleri ve
+ * teslimi onaylanan sabit ücretli kartlar (iş başına ücret; o kartın saati ve story point primi ayrıca ödenmez).
  * Kalem bir kez ödenir. Tam zamanlının kalemleri bordroya performans primi olarak gider. Serbest uzman vergi
  * kaydı doğrulanmadan ödenmez: hakedişi bekletilir ve kalemleri sonraki aya devreder.
  */
@@ -24,7 +25,7 @@ export const ULKE_BELGELERI: Record<z.infer<typeof Ulke>, readonly BelgeTuru[]> 
   DE: ["REVERSE_CHARGE"],
   US: ["W8BEN", "W9_1099NEC"],
 };
-export const HAKEDIS_KALEMLERI = ["SAAT", "STORY_POINT", "KUPA", "ACIK_GOREV", "BASARI_ODULU"] as const;
+export const HAKEDIS_KALEMLERI = ["SAAT", "STORY_POINT", "KUPA", "ACIK_GOREV", "BASARI_ODULU", "SABIT_UCRET"] as const;
 export const HakedisKalemi = z.enum(HAKEDIS_KALEMLERI);
 export const HAKEDIS_DURUMLARI = ["ODENECEK", "BORDRO", "BEKLETILDI"] as const;
 export const BEKLETME_NEDENLERI = ["ODEME_PROFILI_YOK", "VERGI_KAYDI_YOK", "SAATLIK_UCRET_YOK"] as const;

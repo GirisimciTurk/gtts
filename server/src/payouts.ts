@@ -51,12 +51,14 @@ export async function payoutSources(db: Executor, kesim: string, kisi: string | 
       JOIN employees e ON e.id = d.employee_id
       JOIN tasks t ON t.id = d.task_id
       LEFT JOIN payment_profiles p ON p.employee_id = d.employee_id
-      WHERE d.durum = 'ONAYLANDI' AND d.dakika > 0
+      -- Sabit ücretli kartın saati ayrıca ödenmez (ücret iş başlamadan anlaşılır, sonra değişmez: 0055).
+      WHERE d.durum = 'ONAYLANDI' AND d.dakika > 0 AND t.sabit_ucret IS NULL
       UNION ALL
       SELECT a.employee_id, e.calisma_turu, 'STORY_POINT', a.kaynak_id, a.gun, coalesce(t.baslik, ''), a.miktar,
              ${SP_PRIMI_USD}::numeric, a.miktar * ${SP_PRIMI_USD}::numeric, 'USD'
       FROM achievement_entries a JOIN employees e ON e.id = a.employee_id LEFT JOIN tasks t ON t.id = a.kaynak_id
-      WHERE a.tur = 'KART'
+      -- Sabit ücretli kartın story point primi de ödenmez (Başarı Puanı sayılır).
+      WHERE a.tur = 'KART' AND t.sabit_ucret IS NULL
       UNION ALL
       SELECT a.employee_id, e.calisma_turu, 'KUPA', a.kaynak_id, a.gun, r.kupa, r.puan,
              ${KUPA_PUANI_USD}::numeric, round(r.puan * ${KUPA_PUANI_USD}::numeric, 2), 'USD'
@@ -70,6 +72,14 @@ export async function payoutSources(db: Executor, kesim: string, kisi: string | 
       JOIN work_declarations d ON d.task_id = b.task_id AND d.teslim AND d.durum = 'ONAYLANDI'
       JOIN employees e ON e.id = d.employee_id
       WHERE b.odul > 0 AND b.iptal_zamani IS NULL
+      UNION ALL
+      -- İş başına sabit ücret: teslim onaylanınca beyana kilitlenen tutar.
+      SELECT d.employee_id, 'SERBEST', 'SABIT_UCRET', d.id, (d.karar_zamani AT TIME ZONE e.saat_dilimi)::date, t.baslik, 1,
+             d.sabit_ucret, d.sabit_ucret, d.sabit_ucret_para_birimi
+      FROM work_declarations d
+      JOIN employees e ON e.id = d.employee_id
+      JOIN tasks t ON t.id = d.task_id
+      WHERE d.durum = 'ONAYLANDI' AND d.teslim AND d.sabit_ucret IS NOT NULL
       UNION ALL
       SELECT w.employee_id, w.calisma_turu, 'BASARI_ODULU', w.id, w.donem,
              CASE w.tur

@@ -38,6 +38,7 @@ import {
   MyDeclarationsQuery,
   MyDeclarationsResponse,
   WorkDeclaration,
+  type SabitUcret,
 } from "@gtts/api";
 import { queryRows, withViewer, type Db } from "../db/client.js";
 import { requireUser, type AuthUser, type UserAuthOptions } from "../auth/user-token.js";
@@ -76,6 +77,8 @@ interface DeclRow {
   gorev_baslik: string;
   gorev_sp: WorkDeclaration["story_point"];
   acik_gorev_id: string | null;
+  gorev_ucret: number | null;
+  gorev_ucret_pb: SabitUcret["para_birimi"] | null;
   hafta: string;
   dakika: number;
   teslim: boolean;
@@ -83,6 +86,8 @@ interface DeclRow {
   ip_devri_surum: string | null;
   ip_devri_zamani: Date | null;
   story_point: WorkDeclaration["story_point"];
+  sabit_ucret: number | null;
+  sabit_ucret_pb: SabitUcret["para_birimi"] | null;
   durum: WorkDeclaration["durum"];
   gonderme_zamani: Date | null;
   karar_veren_id: string | null;
@@ -101,7 +106,9 @@ const kararYetkisi = (me: string) => sql`(d.durum = 'BEKLIYOR' AND d.employee_id
 const declSelect = (me: string, where: SQL) => sql`
   SELECT d.id, d.employee_id, e.ad_soyad AS calisan_ad, e.sehir AS calisan_sehir,
          d.task_id, t.baslik AS gorev_baslik, t.story_point AS gorev_sp, b.id AS acik_gorev_id,
+         t.sabit_ucret::float8 AS gorev_ucret, t.sabit_ucret_para_birimi AS gorev_ucret_pb,
          d.hafta::text AS hafta, d.dakika, d.teslim, d.not_metni, d.ip_devri_surum, d.ip_devri_zamani, d.story_point,
+         d.sabit_ucret::float8 AS sabit_ucret, d.sabit_ucret_para_birimi AS sabit_ucret_pb,
          d.durum, d.gonderme_zamani, d.karar_veren_id, k.ad_soyad AS karar_veren_ad, k.sehir AS karar_veren_sehir,
          d.karar_zamani, d.red_gerekcesi, ${kararYetkisi(me)} AS karar_verebilir
   FROM work_declarations d
@@ -111,11 +118,20 @@ const declSelect = (me: string, where: SQL) => sql`
   LEFT JOIN employees k ON k.id = d.karar_veren_id
   WHERE ${where}`;
 
+const ucret = (tutar: number | null, pb: SabitUcret["para_birimi"] | null): SabitUcret | null =>
+  tutar !== null && pb ? { tutar, para_birimi: pb } : null;
+
 function toDecl(r: DeclRow): WorkDeclaration {
   return {
     id: r.id,
     calisan: kisi(r.employee_id, r.calisan_ad, r.calisan_sehir),
-    gorev: { id: r.task_id, baslik: r.gorev_baslik, story_point: r.gorev_sp, acik_gorev_id: r.acik_gorev_id },
+    gorev: {
+      id: r.task_id,
+      baslik: r.gorev_baslik,
+      story_point: r.gorev_sp,
+      acik_gorev_id: r.acik_gorev_id,
+      sabit_ucret: ucret(r.gorev_ucret, r.gorev_ucret_pb),
+    },
     hafta: r.hafta,
     dakika: r.dakika,
     teslim: r.teslim,
@@ -123,6 +139,7 @@ function toDecl(r: DeclRow): WorkDeclaration {
     ip_devri_surum: r.ip_devri_surum,
     ip_devri_zamani: r.ip_devri_zamani?.toISOString() ?? null,
     story_point: r.story_point,
+    sabit_ucret: ucret(r.sabit_ucret, r.sabit_ucret_pb),
     durum: r.durum,
     gonderme_zamani: r.gonderme_zamani?.toISOString() ?? null,
     karar_veren: r.karar_veren_id ? kisi(r.karar_veren_id, r.karar_veren_ad, r.karar_veren_sehir) : null,
@@ -257,9 +274,16 @@ export const workRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPluginA
         const beyanlar = await withViewer(db, viewerOf(user), (v) =>
           queryRows<DeclRow>(v, sql`${declSelect(me, sql`d.employee_id = ${me} AND d.hafta = ${hafta}::date`)} ORDER BY t.baslik, d.id`),
         );
-        const kartlar = await queryRows<{ id: string; baslik: string; story_point: Bounty["story_point"] | null; acik_gorev_id: string | null }>(
+        const kartlar = await queryRows<{
+          id: string;
+          baslik: string;
+          story_point: Bounty["story_point"] | null;
+          acik_gorev_id: string | null;
+          tutar: number | null;
+          pb: SabitUcret["para_birimi"] | null;
+        }>(
           db,
-          sql`SELECT t.id, t.baslik, t.story_point, b.id AS acik_gorev_id
+          sql`SELECT t.id, t.baslik, t.story_point, b.id AS acik_gorev_id, t.sabit_ucret::float8 AS tutar, t.sabit_ucret_para_birimi AS pb
               FROM tasks t LEFT JOIN bounties b ON b.task_id = t.id
               WHERE t.atanan_id = ${me} AND t.durum <> 'IPTAL'
                 AND NOT EXISTS (SELECT 1 FROM work_declarations x WHERE x.task_id = t.id AND x.teslim AND x.durum = 'ONAYLANDI')
@@ -270,7 +294,7 @@ export const workRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPluginA
           bu_hafta: bu,
           yazilabilir: hafta <= bu && hafta >= haftaEkle(bu, -GECMIS_HAFTA),
           beyanlar: beyanlar.map(toDecl),
-          kartlar,
+          kartlar: kartlar.map(({ tutar, pb, ...k }) => ({ ...k, sabit_ucret: ucret(tutar, pb) })),
           ip_devri: { surum: IP_DEVRI_SURUM, metin: IP_DEVRI_METNI },
         };
       },
@@ -380,6 +404,10 @@ export const workRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPluginA
             await tx.execute(sql`
               SELECT 1 FROM bounties b JOIN work_declarations d ON d.task_id = b.task_id
               WHERE d.employee_id = ${me} AND d.hafta = ${hafta}::date AND d.durum = 'TASLAK' FOR SHARE OF b`);
+            // Kartlar da tutulur: gönderilen beyanın kartının sabit ücreti bu sırada değişmesin (src/routes/tasks.ts).
+            await tx.execute(sql`
+              SELECT 1 FROM tasks t JOIN work_declarations d ON d.task_id = t.id
+              WHERE d.employee_id = ${me} AND d.hafta = ${hafta}::date AND d.durum = 'TASLAK' FOR SHARE OF t`);
             const rows = await rowsOf<{ dakika: number; yayimlayan_id: string | null }>(
               tx,
               sql`UPDATE work_declarations d SET durum = 'BEKLIYOR', gonderme_zamani = ${now.toISOString()}, guncelleme = now()
@@ -463,12 +491,15 @@ export const workRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPluginA
         durum: string;
         baslik: string;
         gorev_sp: number | null;
+        ucret: string | null;
+        ucret_pb: string | null;
         bounty_id: string | null;
         yayimlayan_id: string | null;
         yonetir: boolean;
       }>(
         tx,
         sql`SELECT d.employee_id, d.task_id, d.hafta::text AS hafta, d.dakika, d.teslim, d.durum, t.baslik, t.story_point AS gorev_sp,
+                   t.sabit_ucret::text AS ucret, t.sabit_ucret_para_birimi AS ucret_pb,
                    b.id AS bounty_id, b.yayimlayan_id, gtts_yonetir(${me}::uuid, d.employee_id, current_date) AS yonetir
             FROM work_declarations d JOIN tasks t ON t.id = d.task_id LEFT JOIN bounties b ON b.task_id = d.task_id
             WHERE d.id = ${id} FOR UPDATE OF d, t`,
@@ -485,7 +516,8 @@ export const workRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPluginA
       if (karar === "ONAYLA") {
         await tx.execute(sql`
           UPDATE work_declarations SET durum = 'ONAYLANDI', karar_veren_id = ${me}, karar_zamani = now(), guncelleme = now(),
-                 story_point = ${d.teslim ? d.gorev_sp : null}
+                 story_point = ${d.teslim ? d.gorev_sp : null},
+                 sabit_ucret = ${d.teslim ? d.ucret : null}::numeric, sabit_ucret_para_birimi = ${d.teslim ? d.ucret_pb : null}
           WHERE id = ${id}`);
         if (d.teslim) {
           await tx.execute(sql`UPDATE tasks SET durum = 'TAMAMLANDI' WHERE id = ${d.task_id} AND durum = 'ACIK'`);
@@ -504,6 +536,7 @@ export const workRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPluginA
           dakika: d.dakika,
           teslim: d.teslim,
           story_point: d.teslim ? d.gorev_sp : null,
+          ...(d.teslim && d.ucret ? { sabit_ucret: { tutar: Number(d.ucret), para_birimi: d.ucret_pb } } : {}),
         });
         return;
       }

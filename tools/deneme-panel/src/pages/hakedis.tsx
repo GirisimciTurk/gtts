@@ -32,6 +32,7 @@ const KALEM: Record<PayoutLine["kalem"], string> = {
   KUPA: "Kupa ödülü",
   ACIK_GOREV: "Açık Görev ödülü",
   BASARI_ODULU: "Başarı ödülü",
+  SABIT_UCRET: "Sabit ücretli iş",
 };
 const DURUM: Record<Payout["durum"], { ad: string; tone: Tone }> = {
   ODENECEK: { ad: "Ödenecek", tone: "good" },

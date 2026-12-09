@@ -1,4 +1,4 @@
-import type { BountiesResponse, Bounty, MyDeclarationsResponse, WorkDeclaration } from "@gtts/api";
+import type { BountiesResponse, Bounty, MyDeclarationsResponse, SabitUcret, WorkDeclaration } from "@gtts/api";
 import { STORY_POINTS } from "@gtts/api";
 import type { z } from "zod";
 import { Ban, ChevronLeft, ChevronRight, FileClock, Hand, Pencil, Send, Store, Trash2, Undo2 } from "lucide-react";
@@ -32,6 +32,10 @@ export const saatMetni = (dk: number) => `${(Math.round((dk / 60) * 100) / 100).
 export const para = (tutar: number, birim: string) => new Intl.NumberFormat("tr-TR", { style: "currency", currency: birim }).format(tutar);
 export function SpRozeti({ sp }: { sp: number | null }): ReactNode {
   return sp === null ? null : <Badge tone="info">{sp} SP</Badge>;
+}
+/** Kartın sabit ücreti (iş başına ücret): teslim onaylanınca hakedişe girer. */
+export function UcretRozeti({ u }: { u: SabitUcret | null }): ReactNode {
+  return u === null ? null : <Badge tone="good">Sabit ücret {para(u.tutar, u.para_birimi)}</Badge>;
 }
 
 // ───────────── İş beyanım (serbest uzman) ─────────────
@@ -135,7 +139,7 @@ function BeyanSatiri({ b, onEdit, onChanged }: { b: WorkDeclaration; onEdit: () 
     <tr>
       <Td className="font-medium">
         <div className="flex flex-wrap items-center gap-1.5">
-          {b.gorev.baslik} <SpRozeti sp={b.story_point ?? b.gorev.story_point} />
+          {b.gorev.baslik} <SpRozeti sp={b.story_point ?? b.gorev.story_point} /> <UcretRozeti u={b.sabit_ucret ?? b.gorev.sabit_ucret} />
           {b.gorev.acik_gorev_id && <Badge tone="warning">Açık görev</Badge>}
         </div>
         {b.not_metni && <div className="mt-0.5 text-xs font-normal text-ink-2">{b.not_metni}</div>}
@@ -176,8 +180,12 @@ function BeyanFormu({ veri, duzenlenen, onDone }: { veri: Mine; duzenlenen: Work
   );
   const [ip, setIp] = useState(false);
   const a = useAction();
-  const kartlar = veri.kartlar.map((k) => ({ value: k.id, label: `${k.baslik}${k.story_point ? ` · ${k.story_point} SP` : ""}${k.acik_gorev_id ? " · açık görev" : ""}` }));
+  const kartlar = veri.kartlar.map((k) => ({
+    value: k.id,
+    label: `${k.baslik}${k.story_point ? ` · ${k.story_point} SP` : ""}${k.sabit_ucret ? ` · ${para(k.sabit_ucret.tutar, k.sabit_ucret.para_birimi)}` : ""}${k.acik_gorev_id ? " · açık görev" : ""}`,
+  }));
   if (duzenlenen && !kartlar.some((k) => k.value === duzenlenen.gorev.id)) kartlar.unshift({ value: duzenlenen.gorev.id, label: duzenlenen.gorev.baslik });
+  const ucret = veri.kartlar.find((k) => k.id === f.task_id)?.sabit_ucret ?? (duzenlenen?.gorev.id === f.task_id ? duzenlenen.gorev.sabit_ucret : null);
   const dakika = Math.round((Number(f.saat.replace(",", ".")) || 0) * 60);
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -206,6 +214,12 @@ function BeyanFormu({ veri, duzenlenen, onDone }: { veri: Mine; duzenlenen: Work
         <Field label="Görev kartı" hint="Kart yoksa ödeme yok: Pod Liderinden kart iste ya da Açık Görev Pazarından iş üstlen.">
           <Select value={f.task_id} onChange={(v) => setF({ ...f, task_id: v })} options={kartlar} placeholder="Kart seç" disabled={Boolean(duzenlenen)} />
         </Field>
+        {ucret && (
+          <Notice tone="info">
+            Bu kart sabit ücretli: {para(ucret.tutar, ucret.para_birimi)}. Teslimin onaylanınca bu tutar hakedişine girer; bu karta yazdığın saat kayıt içindir,
+            ayrıca ödenmez.
+          </Notice>
+        )}
         <Field label="Süre (saat)" hint="Bu hafta bu kartta çalıştığın süre; yalnızca teslim beyanında boş kalabilir.">
           <Input inputMode="decimal" value={f.saat} placeholder="Ör. 6,5" onChange={(e) => setF({ ...f, saat: e.target.value })} />
         </Field>
@@ -213,7 +227,9 @@ function BeyanFormu({ veri, duzenlenen, onDone }: { veri: Mine; duzenlenen: Work
           <input type="checkbox" className="mt-1" checked={f.teslim} onChange={(e) => setF({ ...f, teslim: e.target.checked })} />
           <span>
             <span className="font-medium">İşi teslim ettim</span>
-            <span className="block text-xs text-ink-2">Onaylanınca kart tamamlanır, story point'i puanına girer.</span>
+            <span className="block text-xs text-ink-2">
+              Onaylanınca kart tamamlanır, story point'i puanına girer{ucret ? `, sabit ücreti (${para(ucret.tutar, ucret.para_birimi)}) hakedişine yazılır` : ""}.
+            </span>
           </span>
         </label>
         {f.teslim && (

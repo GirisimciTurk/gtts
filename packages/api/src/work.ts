@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { DecisionRequest } from "./approvals.js";
-import { StoryPoint } from "./tasks.js";
+import { ParaBirimi, SabitUcret, StoryPoint } from "./tasks.js";
 
 /**
  * SynergyHub iş katmanı: serbest uzmanın haftalık iş beyanı ve Açık Görev Pazarı (Bounty Board).
@@ -36,7 +36,14 @@ export const BeyanDurumu = z.enum(BEYAN_DURUMLARI);
 export const WorkDeclaration = z.object({
   id: z.uuid(),
   calisan: Kisi,
-  gorev: z.object({ id: z.uuid(), baslik: z.string(), story_point: StoryPoint.nullable(), acik_gorev_id: z.uuid().nullable() }),
+  gorev: z.object({
+    id: z.uuid(),
+    baslik: z.string(),
+    story_point: StoryPoint.nullable(),
+    acik_gorev_id: z.uuid().nullable(),
+    /** Kartın sabit ücreti: teslim onaylanınca hakedişe girer, saat ayrıca ödenmez. */
+    sabit_ucret: SabitUcret.nullable(),
+  }),
   /** Çalışılan hafta (pazartesi, çalışanın saat diliminde). */
   hafta: z.iso.date(),
   /** Beyan edilen çalışma süresi (dakika); yalnızca teslim beyanında 0 olabilir. */
@@ -49,6 +56,8 @@ export const WorkDeclaration = z.object({
   ip_devri_zamani: Timestamp.nullable(),
   /** Onaylanan teslimde kilitlenen story point. */
   story_point: StoryPoint.nullable(),
+  /** Onaylanan teslimde kilitlenen sabit ücret (hakedişe giren tutar). */
+  sabit_ucret: SabitUcret.nullable(),
   durum: BeyanDurumu,
   gonderme_zamani: Timestamp.nullable(),
   karar_veren: Kisi.nullable(),
@@ -69,7 +78,9 @@ export const MyDeclarationsResponse = z.object({
   yazilabilir: z.boolean(),
   beyanlar: z.array(WorkDeclaration),
   /** Beyan yazılabilecek kartlar: kendisine atanmış, iptal edilmemiş, teslimi onaylanmamış. */
-  kartlar: z.array(z.object({ id: z.uuid(), baslik: z.string(), story_point: StoryPoint.nullable(), acik_gorev_id: z.uuid().nullable() })),
+  kartlar: z.array(
+    z.object({ id: z.uuid(), baslik: z.string(), story_point: StoryPoint.nullable(), acik_gorev_id: z.uuid().nullable(), sabit_ucret: SabitUcret.nullable() }),
+  ),
   ip_devri: z.object({ surum: z.string(), metin: z.string() }),
 });
 
@@ -104,8 +115,6 @@ export const DeclarationsApproveResponse = z.object({ onaylanan: z.number().int(
 
 // ───────────── Açık Görev Pazarı ─────────────
 
-export const PARA_BIRIMLERI = ["USD", "EUR", "TRY"] as const;
-export const ParaBirimi = z.enum(PARA_BIRIMLERI);
 export const ACIK_GOREV_DURUMLARI = ["ACIK", "ALINDI", "TESLIM_BEKLIYOR", "TAMAMLANDI", "IPTAL"] as const;
 
 export const Bounty = z.object({

@@ -20,6 +20,7 @@ import {
   FileSpreadsheet,
   Crown,
   KeyRound,
+  Pencil,
   Plus,
   Search,
   ShieldCheck,
@@ -57,8 +58,8 @@ import {
 import { bugun, tarihKisa, zamanDamgasi } from "../format";
 import { Feedback, useAction } from "../components/action";
 import { ImportPanel } from "./import-drawer";
-import { SpRozeti } from "./is";
-import { STORY_POINTS } from "@gtts/api";
+import { para, SpRozeti, UcretRozeti } from "./is";
+import { PARA_BIRIMLERI, STORY_POINTS } from "@gtts/api";
 import {
   CALISMA_TURU,
   can,
@@ -1450,7 +1451,14 @@ export function TasksPage({ yetki }: { yetki: Yetkim }) {
         .map((p) => ({ value: p.id, label: p.id === yetki.employee_id ? `${p.ad_soyad} (ben)` : (p.ad_soyad ?? p.crm_personel_id) })),
     [people.data, yetki],
   );
-  const [f, setF] = useState({ baslik: "", atanan_id: "", story_point: "" });
+  // Serbest uzmanlar (sabit ücret yalnızca onların kartına konur); personel listesi görülemiyorsa bilinmez (null).
+  const serbestler = useMemo(
+    () => (people.data ? new Set(people.data.personel.filter((p) => p.calisma_turu === "SERBEST").map((p) => p.id)) : null),
+    [people.data],
+  );
+  const [f, setF] = useState({ baslik: "", atanan_id: "", story_point: "", ucret: "", para_birimi: "USD" });
+  const ucretli = Boolean(f.atanan_id) && (serbestler?.has(f.atanan_id) ?? false);
+  const tutar = Number(f.ucret.replace(",", "."));
   const a = useAction();
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -1461,11 +1469,12 @@ export function TasksPage({ yetki }: { yetki: Yetkim }) {
           baslik: f.baslik,
           ...(f.atanan_id ? { atanan_id: f.atanan_id } : {}),
           ...(f.atanan_id && f.story_point ? { story_point: Number(f.story_point) } : {}),
+          ...(ucretli && f.ucret ? { sabit_ucret: { tutar, para_birimi: f.para_birimi } } : {}),
         }),
       "Görev atandı; kişiye bildirim gitti",
     );
     if (ok) {
-      setF({ ...f, baslik: "", story_point: "" });
+      setF({ ...f, baslik: "", story_point: "", ucret: "" });
       state.reload();
     }
   };
@@ -1473,12 +1482,12 @@ export function TasksPage({ yetki }: { yetki: Yetkim }) {
     <>
       <PageHeader
         title="Görevler"
-        description="Kendine ya da yetkinin kapsamındaki kişilere görev ata. Atanan kişi görevi ajanın Planım ekranında görür. Story point'i kartı atayan belirler; kişi kendi kartının puanını belirlemez."
+        description="Kendine ya da yetkinin kapsamındaki kişilere görev ata. Atanan kişi görevi ajanın Planım ekranında görür. Story point'i kartı atayan belirler; kişi kendi kartının puanını belirlemez. Serbest uzmanın kartına iş başına sabit ücret konabilir: teslim onaylanınca hakedişine girer, o kartın saati ayrıca ödenmez; kartta onay bekleyen ya da onaylanan beyan varken değişmez."
       >
         <RefreshButton onClick={state.reload} loading={state.loading} />
       </PageHeader>
       <Card className="mb-6" title="Görev ata">
-        <form onSubmit={submit} className="grid items-end gap-3 md:grid-cols-[1fr_16rem_8rem_auto]">
+        <form onSubmit={submit} className="grid items-end gap-3 md:grid-cols-[1fr_14rem_7rem_13rem_auto]">
           <Field label="Görev">
             <Input required maxLength={200} value={f.baslik} placeholder="Ör. Müşteri teklifini hazırla" onChange={(e) => setF({ ...f, baslik: e.target.value })} />
           </Field>
@@ -1488,7 +1497,15 @@ export function TasksPage({ yetki }: { yetki: Yetkim }) {
           <Field label="Story point">
             <Select value={f.story_point} disabled={!f.atanan_id} onChange={(v) => setF({ ...f, story_point: v })} options={SP_SECENEK} placeholder="—" />
           </Field>
-          <Button type="submit" variant="primary" disabled={a.busy}>
+          <Field label="Sabit ücret" hint={f.atanan_id && !ucretli ? "Yalnızca serbest uzmana" : undefined}>
+            <div className="flex gap-1.5">
+              <Input inputMode="decimal" disabled={!ucretli} value={f.ucret} placeholder="—" onChange={(e) => setF({ ...f, ucret: e.target.value })} />
+              <div className="w-24 shrink-0">
+                <Select value={f.para_birimi} disabled={!ucretli} onChange={(v) => setF({ ...f, para_birimi: v })} options={PARA_SECENEK} />
+              </div>
+            </div>
+          </Field>
+          <Button type="submit" variant="primary" disabled={a.busy || (ucretli && Boolean(f.ucret) && !(tutar > 0))}>
             <Plus size={15} /> Ata
           </Button>
         </form>
@@ -1512,7 +1529,7 @@ export function TasksPage({ yetki }: { yetki: Yetkim }) {
             {d.gorevler.length === 0 ? (
               <Empty title={durum === "ACIK" ? "Açık görev yok" : "Tamamlanan görev yok"} />
             ) : (
-              <Table head={["Görev", "SP", "Atanan", "Açan", "Açılış", ""]}>
+              <Table head={["Görev", "SP", "Sabit ücret", "Atanan", "Açan", "Açılış", ""]}>
                 {d.gorevler.map((g) => (
                   <tr key={g.id}>
                     <Td className="font-medium">
@@ -1520,6 +1537,9 @@ export function TasksPage({ yetki }: { yetki: Yetkim }) {
                     </Td>
                     <Td className="w-28">
                       <TaskSp g={g} me={yetki.employee_id} onDone={state.reload} />
+                    </Td>
+                    <Td className="whitespace-nowrap">
+                      <TaskUcret g={g} me={yetki.employee_id} serbest={serbestler?.has(g.atanan.employee_id) ?? true} onDone={state.reload} />
                     </Td>
                     <Td>{g.atanan.ad_soyad ?? g.atanan.crm_personel_id}</Td>
                     <Td className="text-ink-2">{g.olusturan.ad_soyad ?? g.olusturan.crm_personel_id}</Td>
@@ -1542,6 +1562,69 @@ export function TasksPage({ yetki }: { yetki: Yetkim }) {
 }
 
 const SP_SECENEK = STORY_POINTS.map((n) => ({ value: String(n), label: `${n} SP` }));
+const PARA_SECENEK = PARA_BIRIMLERI.map((p) => ({ value: p, label: p }));
+
+/**
+ * Kartın sabit ücreti (iş başına ücret): yalnızca serbest uzmanın kartı; atanan kişi değiştiremez, Açık Görev kartına
+ * konmaz. Kartta onay bekleyen ya da onaylanan beyan varsa sunucu reddeder (ücret iş başlamadan anlaşılır).
+ */
+function TaskUcret({ g, me, serbest, onDone }: { g: Tasks["gorevler"][number]; me: string; serbest: boolean; onDone: () => void }): ReactNode {
+  const a = useAction();
+  const [acik, setAcik] = useState(false);
+  const [f, setF] = useState({ tutar: "", para_birimi: "USD" });
+  const kilitli = !g.duzenlenebilir || g.atanan.employee_id === me || g.acik_gorev_id !== null || g.teslim_onaylandi || g.durum !== "ACIK" || !serbest;
+  const goster = g.sabit_ucret ? <UcretRozeti u={g.sabit_ucret} /> : <span className="text-ink-2">—</span>;
+  if (kilitli) return goster;
+  const kaydet = (sabit_ucret: { tutar: number; para_birimi: string } | null) =>
+    void a.run(() => send("PATCH", `tasks/${g.id}`, { sabit_ucret })).then((ok) => {
+      if (!ok) return;
+      setAcik(false);
+      onDone();
+    });
+  const tutar = Number(f.tutar.replace(",", "."));
+  if (!acik) {
+    return (
+      <div className="flex items-center gap-1.5">
+        {goster}
+        <Button
+          variant="ghost"
+          aria-label="Sabit ücreti düzenle"
+          onClick={() => {
+            setF(g.sabit_ucret ? { tutar: String(g.sabit_ucret.tutar).replace(".", ","), para_birimi: g.sabit_ucret.para_birimi } : { tutar: "", para_birimi: "USD" });
+            setAcik(true);
+          }}
+        >
+          <Pencil size={13} />
+        </Button>
+      </div>
+    );
+  }
+  return (
+    <div className="space-y-1">
+      <div className="flex items-center gap-1.5">
+        <div className="w-24">
+          <Input inputMode="decimal" value={f.tutar} placeholder="Tutar" onChange={(e) => setF({ ...f, tutar: e.target.value })} />
+        </div>
+        <div className="w-20">
+          <Select value={f.para_birimi} onChange={(v) => setF({ ...f, para_birimi: v })} options={PARA_SECENEK} />
+        </div>
+        <Button variant="primary" disabled={a.busy || !(tutar > 0)} onClick={() => kaydet({ tutar, para_birimi: f.para_birimi })}>
+          Kaydet
+        </Button>
+        {g.sabit_ucret && (
+          <Button disabled={a.busy} onClick={() => kaydet(null)}>
+            Kaldır
+          </Button>
+        )}
+        <Button variant="ghost" onClick={() => setAcik(false)}>
+          Vazgeç
+        </Button>
+      </div>
+      {g.sabit_ucret && <div className="text-xs text-ink-2">Şu an {para(g.sabit_ucret.tutar, g.sabit_ucret.para_birimi)}</div>}
+      {a.error && <div className="text-xs text-critical-ink">{a.error}</div>}
+    </div>
+  );
+}
 
 /** Kartın puanı: atanan kişi değiştiremez; Açık Görev kartında ve teslimi onaylanan kartta kilitli. */
 function TaskSp({ g, me, onDone }: { g: Tasks["gorevler"][number]; me: string; onDone: () => void }): ReactNode {

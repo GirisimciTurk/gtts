@@ -329,6 +329,13 @@ export const EN: Record<string, string> = {
   "Bu yanıt zaten gizlendi": "This answer is already hidden",
   // Story point, iş beyanı ve Açık Görev Pazarı (0050_is_beyani.sql)
   "Kartın story point'ini atanan kişi belirlemez": "The assignee cannot set the card's story points",
+  "Kartın sabit ücretini atanan kişi belirlemez": "The assignee cannot set the card's fixed price",
+  "Sabit ücret yalnızca serbest uzmanın kartına konur": "A fixed price can only be set on a freelancer's card",
+  "Sabit ücret yalnızca serbest uzmanın kartına konur; başkasına atamadan önce ücreti kaldır":
+    "A fixed price can only be set on a freelancer's card; remove the price before assigning it to someone else",
+  "Kartta onay bekleyen ya da onaylanan beyan var: sabit ücret iş başlamadan anlaşılır, artık değişmez":
+    "The card has a pending or approved declaration: the fixed price is agreed before work starts and can no longer change",
+  "Açık Görev kartının ücreti ilandaki ödüldür; karta sabit ücret konmaz": "An Open Task card is paid by the listing's reward; it cannot have a fixed price",
   "Açık Görev kartı başkasına atanmaz; üstlenen vazgeçince ilan yeniden açılır":
     "An open task card cannot be reassigned; the listing reopens when the claimant releases it",
   "Açık Görev kartının story point'i ilandan gelir; değişmez": "An open task card's story points come from the listing and cannot change",

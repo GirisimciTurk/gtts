@@ -23,7 +23,7 @@ import { Feedback, useAction } from "../components/action";
 import { Async, Badge, Button, Card, Drawer, Empty, Field, Input, Notice, PageHeader, RefreshButton, Select, Stat, Table, Td, tiklanirSatir } from "../components/ui";
 import { bugun, GUN_DURUMU, KATEGORILER, saat, sure, tarihKisa, yerelAn, yerelSaat, yerelTarih, zamanDamgasi } from "../format";
 import { canAny, yonetirYaDaIk, type Yetkim } from "../manage";
-import { saatMetni, SpRozeti } from "./is";
+import { saatMetni, SpRozeti, UcretRozeti } from "./is";
 import { rozetleriYenile } from "../nav";
 
 type Payroll = z.infer<typeof PayrollResponse>;
@@ -651,7 +651,7 @@ function BeyanHaftasi({ beyanlar, onDone }: { beyanlar: Declarations["beyanlar"]
           <tr key={b.id}>
             <Td className="font-medium">
               <div className="flex flex-wrap items-center gap-1.5">
-                {b.gorev.baslik} <SpRozeti sp={b.gorev.story_point} />
+                {b.gorev.baslik} <SpRozeti sp={b.gorev.story_point} /> {b.teslim && <UcretRozeti u={b.gorev.sabit_ucret} />}
                 {b.gorev.acik_gorev_id && <Badge tone="warning">Açık görev</Badge>}
               </div>
             </Td>

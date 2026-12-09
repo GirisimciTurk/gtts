@@ -183,7 +183,14 @@ const ETIKET = {
     odeme: { PERFORMANS_PRIMI: "Performans primi (bordro)", HIZMET_BEDELI: "Hizmet bedeli (fatura)" },
     durum: { ODENECEK: "Ödenecek", BORDRO: "Bordroya", BEKLETILDI: "Bekletildi" },
     neden: { ODEME_PROFILI_YOK: "ödeme profili yok", VERGI_KAYDI_YOK: "vergi kaydı doğrulanmadı", SAATLIK_UCRET_YOK: "saatlik ücret yok" },
-    kalem: { SAAT: "Onaylı saat", STORY_POINT: "Story point primi", KUPA: "Kupa ödülü", ACIK_GOREV: "Açık Görev ödülü", BASARI_ODULU: "Başarı ödülü" },
+    kalem: {
+      SAAT: "Onaylı saat",
+      STORY_POINT: "Story point primi",
+      KUPA: "Kupa ödülü",
+      ACIK_GOREV: "Açık Görev ödülü",
+      BASARI_ODULU: "Başarı ödülü",
+      SABIT_UCRET: "Sabit ücretli iş",
+    },
     belge: {
       E_SMM: "e-Serbest Meslek Makbuzu",
       E_ARSIV: "e-Arşiv / e-Fatura",
@@ -207,7 +214,14 @@ const ETIKET = {
     odeme: { PERFORMANS_PRIMI: "Performance bonus (payroll)", HIZMET_BEDELI: "Service fee (invoice)" },
     durum: { ODENECEK: "To pay", BORDRO: "To payroll", BEKLETILDI: "On hold" },
     neden: { ODEME_PROFILI_YOK: "no payment profile", VERGI_KAYDI_YOK: "tax registration not verified", SAATLIK_UCRET_YOK: "no hourly rate" },
-    kalem: { SAAT: "Approved hours", STORY_POINT: "Story point bonus", KUPA: "Trophy reward", ACIK_GOREV: "Open Task reward", BASARI_ODULU: "Achievement award" },
+    kalem: {
+      SAAT: "Approved hours",
+      STORY_POINT: "Story point bonus",
+      KUPA: "Trophy reward",
+      ACIK_GOREV: "Open Task reward",
+      BASARI_ODULU: "Achievement award",
+      SABIT_UCRET: "Fixed-price work",
+    },
     belge: {
       E_SMM: "e-Freelance receipt (e-SMM)",
       E_ARSIV: "e-Archive / e-Invoice",

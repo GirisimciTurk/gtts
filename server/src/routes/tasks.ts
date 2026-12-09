@@ -15,6 +15,11 @@
  * Story point (SynergyHub, 0050_is_beyani.sql): kartın puanını atanan kişi belirlemez; görevi düzenleyebilen
  * başka biri belirler. Açık Görev Pazarından gelen kartın puanı ilandan gelir ve kart başkasına atanmaz;
  * teslimi onaylanan kartın puanı değişmez.
+ *
+ * Sabit ücret (iş başına ücret, 0055_sabit_ucret.sql): yalnızca serbest uzmanın kartına, kartı düzenleyebilen başka
+ * biri (Pod Lideri) koyar; Açık Görev kartına konmaz (ücreti ilandaki ödüldür). Kartta onay bekleyen ya da onaylanan
+ * beyan varken değişmez. Değişiklik denetim kaydına (`GOREV_SABIT_UCRET`) yazılır, atanana bildirilir. Ücreti yalnızca
+ * kartı düzenleyebilenler görür (atanan dahil); ekip arkadaşına null gelir.
  */
 import { sql, type SQL } from "drizzle-orm";
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
@@ -33,6 +38,7 @@ import {
   TasksResponse,
   TaskUpdate,
   type Preferences,
+  type SabitUcret,
 } from "@gtts/api";
 import { queryRows, rowsOf, withViewer, type Db } from "../db/client.js";
 import { requireUser, type AuthUser, type UserAuthOptions } from "../auth/user-token.js";
@@ -52,6 +58,13 @@ const security = [{ crmKullanici: [] }];
 const ATAMA_YETKISI = "Görevi yalnızca kendine ya da yönettiğin birimlerdeki kişilere atayabilirsin";
 const PROJE_EKIPTE_DEGIL = "Proje atanan kişinin ekibinin proje listesinde değil";
 const PUAN_ATANANDA_DEGIL = "Kartın story point'ini atanan kişi belirlemez";
+const UCRET_ATANANDA_DEGIL = "Kartın sabit ücretini atanan kişi belirlemez";
+const UCRET_SERBESTE = "Sabit ücret yalnızca serbest uzmanın kartına konur";
+const UCRET_DEVIR = "Sabit ücret yalnızca serbest uzmanın kartına konur; başkasına atamadan önce ücreti kaldır";
+const UCRET_KILITLI = "Kartta onay bekleyen ya da onaylanan beyan var: sabit ücret iş başlamadan anlaşılır, artık değişmez";
+const UCRET_ACIK_GOREV = "Açık Görev kartının ücreti ilandaki ödüldür; karta sabit ücret konmaz";
+const ucretMetni = (u: SabitUcret | null, en: boolean) =>
+  u ? `${u.tutar.toLocaleString(en ? "en-US" : "tr-TR", { minimumFractionDigits: 0, maximumFractionDigits: 2 })} ${u.para_birimi}` : en ? "none" : "yok";
 
 interface TaskRow {
   id: string;
@@ -73,6 +86,8 @@ interface TaskRow {
   acik_gorev_id: string | null;
   teslim_onaylandi: boolean;
   duzenlenebilir: boolean;
+  sabit_ucret: number | null;
+  sabit_ucret_para_birimi: SabitUcret["para_birimi"] | null;
 }
 
 /** GOREV_ATA yetkisi atananın o günkü birimini kapsıyor mu (SQL koşulu; `t` görev satırı). */
@@ -93,7 +108,7 @@ const taskSelect = (user: AuthUser, gun: string, where: SQL) => sql`
   SELECT t.id, t.baslik, t.atanan_id, ea.crm_personel_id AS atanan_crm, ea.ad_soyad AS atanan_ad,
          t.olusturan_id, eo.crm_personel_id AS olusturan_crm, eo.ad_soyad AS olusturan_ad,
          t.proje_id, p.ad AS proje_ad, t.crm_musteri_id, t.is_turu, t.durum, t.olusturma_zamani, t.tamamlanma_zamani,
-         t.story_point, b.id AS acik_gorev_id,
+         t.story_point, b.id AS acik_gorev_id, t.sabit_ucret::float8 AS sabit_ucret, t.sabit_ucret_para_birimi,
          EXISTS (SELECT 1 FROM work_declarations d WHERE d.task_id = t.id AND d.teslim AND d.durum = 'ONAYLANDI') AS teslim_onaylandi,
          (t.atanan_id = ${user.employeeId}::uuid OR t.olusturan_id = ${user.employeeId}::uuid
           OR gtts_yonetir(${user.employeeId}::uuid, t.atanan_id, current_date) OR ${assignScope(user, gun)}) AS duzenlenebilir
@@ -120,9 +135,17 @@ function toTask(r: TaskRow): Task {
     story_point: r.story_point,
     acik_gorev_id: r.acik_gorev_id,
     teslim_onaylandi: r.teslim_onaylandi,
+    sabit_ucret: ucretOf(r),
     duzenlenebilir: r.duzenlenebilir,
   };
 }
+
+/** Kartın sabit ücreti; yalnızca kartı düzenleyebilen (atanan dahil) görür. */
+function ucretOf(r: TaskRow): SabitUcret | null {
+  return r.duzenlenebilir && r.sabit_ucret !== null && r.sabit_ucret_para_birimi ? { tutar: r.sabit_ucret, para_birimi: r.sabit_ucret_para_birimi } : null;
+}
+
+const ayniUcret = (a: SabitUcret | null, b: SabitUcret | null) => (a === null ? b === null : b !== null && a.tutar === b.tutar && a.para_birimi === b.para_birimi);
 
 /** Sayfa imleci: sıralama anahtarı (açık mı, açılış anı, kimlik). */
 interface Cursor {
@@ -184,6 +207,30 @@ async function notifyAssigned(w: Writer, task: { id: string; baslik: string }, a
     VALUES (${atanan}, 'GOREV', ${`gorev:${task.id}:${atanan}:${now.toISOString()}`}, ${baslik.slice(0, 200)}, ${govde.slice(0, 1000)},
             ${JSON.stringify({ ekran: "gorevler", gorev_id: task.id })}::jsonb)
     ON CONFLICT (alici_id, anahtar) DO NOTHING`);
+}
+
+/** Kartın sabit ücreti değişti: atanana bildirilir. */
+async function notifyPrice(w: Writer, task: { id: string; baslik: string }, atanan: string, yapan: string, ucret: SabitUcret | null, now: Date) {
+  const [kim] = await rowsOf<{ ad: string }>(w, sql`SELECT coalesce(ad_soyad, crm_personel_id) AS ad FROM employees WHERE id = ${yapan}`);
+  const en = ((await loadPreferences(w, [atanan])).get(atanan)?.dil ?? "tr") === "en";
+  const baslik = en ? `Fixed price: ${task.baslik}` : `Sabit ücret: ${task.baslik}`;
+  const govde = ucret
+    ? en
+      ? `${kim?.ad ?? ""} set the card's fixed price to ${ucretMetni(ucret, true)}; it is paid when the delivery is approved`
+      : `${kim?.ad ?? ""} kartın sabit ücretini ${ucretMetni(ucret, false)} olarak belirledi; teslim onaylanınca hakedişine girer`
+    : en
+      ? `${kim?.ad ?? ""} removed the card's fixed price; your approved hours are paid at your hourly rate`
+      : `${kim?.ad ?? ""} kartın sabit ücretini kaldırdı; onaylanan saatlerin saatlik ücretinle ödenir`;
+  await w.execute(sql`
+    INSERT INTO notifications (alici_id, tur, anahtar, baslik, govde, baglanti)
+    VALUES (${atanan}, 'GOREV', ${`gorev-ucret:${task.id}:${now.toISOString()}`}, ${baslik.slice(0, 200)}, ${govde.slice(0, 1000)},
+            ${JSON.stringify({ ekran: "beyan" })}::jsonb)
+    ON CONFLICT (alici_id, anahtar) DO NOTHING`);
+}
+
+async function isSerbest(w: Writer, id: string): Promise<boolean> {
+  const [k] = await rowsOf<{ serbest: boolean }>(w, sql`SELECT calisma_turu = 'SERBEST' AS serbest FROM employees WHERE id = ${id}`);
+  return k?.serbest ?? false;
 }
 
 const TESLIMLE_TAMAMLANIR = "Serbest uzmanın ve Açık Görevin kartı, teslimi iş beyanında onaylanınca tamamlanır";
@@ -288,19 +335,28 @@ export const taskRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPluginA
         if (!emp) throw new HttpError(404, "Çalışan bulunamadı");
         if (atanan !== me && !(await canAssign(db, user, atanan, gun))) throw new HttpError(403, ATAMA_YETKISI);
         if (b.story_point !== undefined && atanan === me) throw new HttpError(403, PUAN_ATANANDA_DEGIL);
+        if (b.sabit_ucret !== undefined) {
+          if (atanan === me) throw new HttpError(403, UCRET_ATANANDA_DEGIL);
+          if (!(await isSerbest(db, atanan))) throw new HttpError(409, UCRET_SERBESTE);
+        }
         if (b.proje_id && !(await projectInTeam(db, b.proje_id, atanan, gun))) throw new HttpError(400, PROJE_EKIPTE_DEGIL);
 
         const now = new Date();
         const created = await db.transaction(async (tx) => {
           const r = await tx.execute(sql`
-            INSERT INTO tasks (id, atanan_id, olusturan_id, baslik, proje_id, crm_musteri_id, is_turu, story_point, olusturma_zamani)
+            INSERT INTO tasks (id, atanan_id, olusturan_id, baslik, proje_id, crm_musteri_id, is_turu, story_point, olusturma_zamani,
+                               sabit_ucret, sabit_ucret_para_birimi)
             VALUES (${b.id}, ${atanan}, ${me}, ${b.baslik}, ${b.proje_id ?? null}, ${b.crm_musteri_id ?? null}, ${b.is_turu ?? null},
-                    ${b.story_point ?? null}, ${now.toISOString()})
+                    ${b.story_point ?? null}, ${now.toISOString()}, ${b.sabit_ucret?.tutar ?? null}, ${b.sabit_ucret?.para_birimi ?? null})
             ON CONFLICT (id) DO NOTHING`);
           if (!r.rowCount) return false;
           if (atanan !== me) {
             await audit(tx, me, "GOREV_ATAMA", b.id, { atanan, onceki: null, baslik: b.baslik });
             await notifyAssigned(tx, { id: b.id, baslik: b.baslik }, atanan, me, now);
+          }
+          if (b.sabit_ucret) {
+            await audit(tx, me, "GOREV_SABIT_UCRET", b.id, { atanan, eski: null, yeni: b.sabit_ucret });
+            await notifyPrice(tx, { id: b.id, baslik: b.baslik }, atanan, me, b.sabit_ucret, now);
           }
           return true;
         });
@@ -320,7 +376,8 @@ export const taskRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPluginA
             "Görevi atanan, açan, atananın yönetici zinciri ve atananın birimini kapsayan GOREV_ATA yetkisi olan düzenler ve " +
             "tamamlar; yeniden atama yeni atanana atama yetkisi ister. " +
             "Ekip değişen atamada proje yeni ekibin listesinde değilse `proje_id` de verilmelidir (null kaldırır). " +
-            "Story point'i atanan kişi değiştiremez; Açık Görev kartının puanı ve ataması değişmez, teslimi onaylanan kartın puanı kilitlidir.",
+            "Story point'i atanan kişi değiştiremez; Açık Görev kartının puanı ve ataması değişmez, teslimi onaylanan kartın puanı kilitlidir. " +
+            "Sabit ücreti atanan kişi değiştiremez; yalnızca serbest uzmanın kartına konur, kartta onay bekleyen ya da onaylanan beyan varken değişmez.",
           security,
           params: TaskParams,
           body: TaskUpdate,
@@ -351,6 +408,17 @@ export const taskRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPluginA
           if (task.acik_gorev_id) throw new HttpError(409, "Açık Görev kartının story point'i ilandan gelir; değişmez");
           if (task.teslim_onaylandi) throw new HttpError(409, "Teslimi onaylanan kartın story point'i değişmez");
         }
+        const eskiUcret: SabitUcret | null =
+          task.sabit_ucret !== null && task.sabit_ucret_para_birimi ? { tutar: task.sabit_ucret, para_birimi: task.sabit_ucret_para_birimi } : null;
+        const yeniUcret = b.sabit_ucret !== undefined ? b.sabit_ucret : eskiUcret;
+        const ucretDegisir = !ayniUcret(eskiUcret, yeniUcret);
+        if (ucretDegisir) {
+          if (task.atanan_id === me || atanan === me) throw new HttpError(403, UCRET_ATANANDA_DEGIL);
+          if (task.acik_gorev_id) throw new HttpError(409, UCRET_ACIK_GOREV);
+        }
+        if (yeniUcret && (ucretDegisir || reassigned) && !(await isSerbest(db, atanan))) {
+          throw new HttpError(409, reassigned && !ucretDegisir ? UCRET_DEVIR : UCRET_SERBESTE);
+        }
         if (reassigned) {
           const [emp] = await queryRows<{ id: string }>(db, sql`SELECT id FROM employees WHERE id = ${atanan} AND aktif`);
           if (!emp) throw new HttpError(404, "Çalışan bulunamadı");
@@ -368,6 +436,7 @@ export const taskRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPluginA
         if (b.crm_musteri_id !== undefined) sets.push(sql`crm_musteri_id = ${b.crm_musteri_id}`);
         if (b.is_turu !== undefined) sets.push(sql`is_turu = ${b.is_turu}`);
         if (puanDegisir) sets.push(sql`story_point = ${b.story_point ?? null}`);
+        if (ucretDegisir) sets.push(sql`sabit_ucret = ${yeniUcret?.tutar ?? null}, sabit_ucret_para_birimi = ${yeniUcret?.para_birimi ?? null}`);
         if (b.durum !== undefined && b.durum !== task.durum) {
           // Serbest uzmanın ve Açık Görevin kartı teslimin onaylanmasıyla (iş beyanı) tamamlanır: elle tamamlanan kart
           // story point primi ve Başarı Puanı getirmesin.
@@ -380,14 +449,21 @@ export const taskRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPluginA
         if (sets.length) {
           const now = new Date();
           await db.transaction(async (tx) => {
-            if (puanDegisir) {
-              // Teslim kararı kartı kilitleyip story point'i beyana yazar: kilit alındıktan sonra yeniden bakılır.
+            if (puanDegisir || ucretDegisir) {
+              // Teslim kararı ve beyan gönderimi kartı kilitler (story point ve ücret beyana yazılır): kilit alındıktan
+              // sonra yeniden bakılır.
               await tx.execute(sql`SELECT 1 FROM tasks WHERE id = ${task.id} FOR UPDATE`);
-              const [k] = await rowsOf<{ teslimli: boolean }>(tx, sql`
-                SELECT EXISTS (SELECT 1 FROM work_declarations x WHERE x.task_id = ${task.id} AND x.teslim AND x.durum = 'ONAYLANDI') AS teslimli`);
-              if (k?.teslimli) throw new HttpError(409, "Teslimi onaylanan kartın story point'i değişmez");
+              const [k] = await rowsOf<{ teslimli: boolean; beyanli: boolean }>(tx, sql`
+                SELECT EXISTS (SELECT 1 FROM work_declarations x WHERE x.task_id = ${task.id} AND x.teslim AND x.durum = 'ONAYLANDI') AS teslimli,
+                       EXISTS (SELECT 1 FROM work_declarations x WHERE x.task_id = ${task.id} AND x.durum IN ('BEKLIYOR', 'ONAYLANDI')) AS beyanli`);
+              if (puanDegisir && k?.teslimli) throw new HttpError(409, "Teslimi onaylanan kartın story point'i değişmez");
+              if (ucretDegisir && k?.beyanli) throw new HttpError(409, UCRET_KILITLI);
             }
             await tx.execute(sql`UPDATE tasks SET ${sql.join(sets, sql`, `)} WHERE id = ${task.id}`);
+            if (ucretDegisir) {
+              await audit(tx, me, "GOREV_SABIT_UCRET", task.id, { atanan, eski: eskiUcret, yeni: yeniUcret });
+              await notifyPrice(tx, { id: task.id, baslik: b.baslik ?? task.baslik }, atanan, me, yeniUcret, now);
+            }
             if (reassigned) {
               await audit(tx, me, "GOREV_ATAMA", task.id, { atanan, onceki: task.atanan_id, baslik: b.baslik ?? task.baslik });
               if (atanan !== me) await notifyAssigned(tx, { id: task.id, baslik: b.baslik ?? task.baslik }, atanan, me, now);

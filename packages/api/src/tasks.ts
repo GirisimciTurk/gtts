@@ -23,6 +23,20 @@ export const TASK_STATES = ["ACIK", "TAMAMLANDI"] as const;
 export const STORY_POINTS = [1, 2, 3, 5, 8, 13] as const;
 export const StoryPoint = z.literal(STORY_POINTS);
 
+export const PARA_BIRIMLERI = ["USD", "EUR", "TRY"] as const;
+export const ParaBirimi = z.enum(PARA_BIRIMLERI);
+
+/**
+ * İş başına sabit ücret (9 Aralık 2026): serbest uzmanın kartı için anlaşılan tutar. Pod Lideri (kartı
+ * düzenleyebilen, atanan kişi değil) koyar; teslim onaylanınca hakedişe girer. Kartta onay bekleyen ya da
+ * onaylanan beyan varken değişmez. Sabit ücretli kartta saat ve story point primi ayrıca ödenmez.
+ */
+export const SabitUcret = z.object({
+  tutar: z.number().positive().max(100_000).multipleOf(0.01),
+  para_birimi: ParaBirimi,
+});
+export type SabitUcret = z.infer<typeof SabitUcret>;
+
 export const TaskProject = z.object({ id: z.uuid(), ad: z.string() });
 
 export const Task = z.object({
@@ -43,6 +57,8 @@ export const Task = z.object({
   acik_gorev_id: z.uuid().nullable(),
   /** Teslim beyanı onaylandı: puan kilitli. */
   teslim_onaylandi: z.boolean(),
+  /** Serbest uzmanın kartında anlaşılan sabit ücret; yoksa null. */
+  sabit_ucret: SabitUcret.nullable(),
   /**
    * İsteyen bu görevi düzenleyip tamamlayabilir mi: atanan, açan, atananın yönetici zinciri ya da atananın
    * birimini kapsayan GOREV_ATA yetkisi olan.
@@ -86,6 +102,8 @@ export const TaskCreate = z.object({
   is_turu: z.enum(TASK_KINDS).optional(),
   /** Yalnızca başkasına açılan görevde: kendi kartının puanını kimse belirlemez. */
   story_point: StoryPoint.optional(),
+  /** Yalnızca serbest uzmana açılan görevde. */
+  sabit_ucret: SabitUcret.optional(),
 });
 
 /** PATCH /tasks/{id} — verilen alanlar değişir; null proje, müşteri ve iş türünü kaldırır. */
@@ -100,6 +118,8 @@ export const TaskUpdate = z
     durum: z.enum(TASK_STATES),
     /** Atanan kişi değiştiremez; null kaldırır. */
     story_point: StoryPoint.nullable(),
+    /** Atanan kişi değiştiremez; yalnızca serbest uzmanın kartı, onay bekleyen ya da onaylanan beyanı yokken. null kaldırır. */
+    sabit_ucret: SabitUcret.nullable(),
   })
   .partial()
   .refine((b) => Object.keys(b).length > 0, { message: "En az bir alan gerekli" });

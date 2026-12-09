@@ -21995,6 +21995,37 @@
                           "teslim_onaylandi": {
                             "type": "boolean"
                           },
+                          "sabit_ucret": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "tutar": {
+                                    "type": "number",
+                                    "exclusiveMinimum": 0,
+                                    "maximum": 100000,
+                                    "multipleOf": 0.01
+                                  },
+                                  "para_birimi": {
+                                    "type": "string",
+                                    "enum": [
+                                      "USD",
+                                      "EUR",
+                                      "TRY"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "tutar",
+                                  "para_birimi"
+                                ],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
                           "duzenlenebilir": {
                             "type": "boolean"
                           }
@@ -22014,6 +22045,7 @@
                           "story_point",
                           "acik_gorev_id",
                           "teslim_onaylandi",
+                          "sabit_ucret",
                           "duzenlenebilir"
                         ],
                         "additionalProperties": false
@@ -22233,6 +22265,29 @@
                       8,
                       13
                     ]
+                  },
+                  "sabit_ucret": {
+                    "type": "object",
+                    "properties": {
+                      "tutar": {
+                        "type": "number",
+                        "exclusiveMinimum": 0,
+                        "maximum": 100000,
+                        "multipleOf": 0.01
+                      },
+                      "para_birimi": {
+                        "type": "string",
+                        "enum": [
+                          "USD",
+                          "EUR",
+                          "TRY"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "tutar",
+                      "para_birimi"
+                    ]
                   }
                 },
                 "required": [
@@ -22422,6 +22477,37 @@
                     "teslim_onaylandi": {
                       "type": "boolean"
                     },
+                    "sabit_ucret": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "tutar": {
+                              "type": "number",
+                              "exclusiveMinimum": 0,
+                              "maximum": 100000,
+                              "multipleOf": 0.01
+                            },
+                            "para_birimi": {
+                              "type": "string",
+                              "enum": [
+                                "USD",
+                                "EUR",
+                                "TRY"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "tutar",
+                            "para_birimi"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "duzenlenebilir": {
                       "type": "boolean"
                     }
@@ -22441,6 +22527,7 @@
                     "story_point",
                     "acik_gorev_id",
                     "teslim_onaylandi",
+                    "sabit_ucret",
                     "duzenlenebilir"
                   ],
                   "additionalProperties": false
@@ -22621,6 +22708,37 @@
                     "teslim_onaylandi": {
                       "type": "boolean"
                     },
+                    "sabit_ucret": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "tutar": {
+                              "type": "number",
+                              "exclusiveMinimum": 0,
+                              "maximum": 100000,
+                              "multipleOf": 0.01
+                            },
+                            "para_birimi": {
+                              "type": "string",
+                              "enum": [
+                                "USD",
+                                "EUR",
+                                "TRY"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "tutar",
+                            "para_birimi"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "duzenlenebilir": {
                       "type": "boolean"
                     }
@@ -22640,6 +22758,7 @@
                     "story_point",
                     "acik_gorev_id",
                     "teslim_onaylandi",
+                    "sabit_ucret",
                     "duzenlenebilir"
                   ],
                   "additionalProperties": false
@@ -22794,7 +22913,7 @@
         "tags": [
           "gorevler"
         ],
-        "description": "Görevi atanan, açan, atananın yönetici zinciri ve atananın birimini kapsayan GOREV_ATA yetkisi olan düzenler ve tamamlar; yeniden atama yeni atanana atama yetkisi ister. Ekip değişen atamada proje yeni ekibin listesinde değilse `proje_id` de verilmelidir (null kaldırır). Story point'i atanan kişi değiştiremez; Açık Görev kartının puanı ve ataması değişmez, teslimi onaylanan kartın puanı kilitlidir.",
+        "description": "Görevi atanan, açan, atananın yönetici zinciri ve atananın birimini kapsayan GOREV_ATA yetkisi olan düzenler ve tamamlar; yeniden atama yeni atanana atama yetkisi ister. Ekip değişen atamada proje yeni ekibin listesinde değilse `proje_id` de verilmelidir (null kaldırır). Story point'i atanan kişi değiştiremez; Açık Görev kartının puanı ve ataması değişmez, teslimi onaylanan kartın puanı kilitlidir. Sabit ücreti atanan kişi değiştiremez; yalnızca serbest uzmanın kartına konur, kartta onay bekleyen ya da onaylanan beyan varken değişmez.",
         "requestBody": {
           "required": true,
           "content": {
@@ -22871,6 +22990,36 @@
                           5,
                           8,
                           13
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "sabit_ucret": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "tutar": {
+                            "type": "number",
+                            "exclusiveMinimum": 0,
+                            "maximum": 100000,
+                            "multipleOf": 0.01
+                          },
+                          "para_birimi": {
+                            "type": "string",
+                            "enum": [
+                              "USD",
+                              "EUR",
+                              "TRY"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "tutar",
+                          "para_birimi"
                         ]
                       },
                       {
@@ -23074,6 +23223,37 @@
                     "teslim_onaylandi": {
                       "type": "boolean"
                     },
+                    "sabit_ucret": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "tutar": {
+                              "type": "number",
+                              "exclusiveMinimum": 0,
+                              "maximum": 100000,
+                              "multipleOf": 0.01
+                            },
+                            "para_birimi": {
+                              "type": "string",
+                              "enum": [
+                                "USD",
+                                "EUR",
+                                "TRY"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "tutar",
+                            "para_birimi"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "duzenlenebilir": {
                       "type": "boolean"
                     }
@@ -23093,6 +23273,7 @@
                     "story_point",
                     "acik_gorev_id",
                     "teslim_onaylandi",
+                    "sabit_ucret",
                     "duzenlenebilir"
                   ],
                   "additionalProperties": false
@@ -34743,13 +34924,45 @@
                                     "type": "null"
                                   }
                                 ]
+                              },
+                              "sabit_ucret": {
+                                "anyOf": [
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "tutar": {
+                                        "type": "number",
+                                        "exclusiveMinimum": 0,
+                                        "maximum": 100000,
+                                        "multipleOf": 0.01
+                                      },
+                                      "para_birimi": {
+                                        "type": "string",
+                                        "enum": [
+                                          "USD",
+                                          "EUR",
+                                          "TRY"
+                                        ]
+                                      }
+                                    },
+                                    "required": [
+                                      "tutar",
+                                      "para_birimi"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
                               }
                             },
                             "required": [
                               "id",
                               "baslik",
                               "story_point",
-                              "acik_gorev_id"
+                              "acik_gorev_id",
+                              "sabit_ucret"
                             ],
                             "additionalProperties": false
                           },
@@ -34799,6 +35012,37 @@
                                   8,
                                   13
                                 ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "sabit_ucret": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "tutar": {
+                                    "type": "number",
+                                    "exclusiveMinimum": 0,
+                                    "maximum": 100000,
+                                    "multipleOf": 0.01
+                                  },
+                                  "para_birimi": {
+                                    "type": "string",
+                                    "enum": [
+                                      "USD",
+                                      "EUR",
+                                      "TRY"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "tutar",
+                                  "para_birimi"
+                                ],
+                                "additionalProperties": false
                               },
                               {
                                 "type": "null"
@@ -34894,6 +35138,7 @@
                           "ip_devri_surum",
                           "ip_devri_zamani",
                           "story_point",
+                          "sabit_ucret",
                           "durum",
                           "gonderme_zamani",
                           "karar_veren",
@@ -34946,13 +35191,45 @@
                                 "type": "null"
                               }
                             ]
+                          },
+                          "sabit_ucret": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "tutar": {
+                                    "type": "number",
+                                    "exclusiveMinimum": 0,
+                                    "maximum": 100000,
+                                    "multipleOf": 0.01
+                                  },
+                                  "para_birimi": {
+                                    "type": "string",
+                                    "enum": [
+                                      "USD",
+                                      "EUR",
+                                      "TRY"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "tutar",
+                                  "para_birimi"
+                                ],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
                           }
                         },
                         "required": [
                           "id",
                           "baslik",
                           "story_point",
-                          "acik_gorev_id"
+                          "acik_gorev_id",
+                          "sabit_ucret"
                         ],
                         "additionalProperties": false
                       }
@@ -35264,13 +35541,45 @@
                               "type": "null"
                             }
                           ]
+                        },
+                        "sabit_ucret": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "tutar": {
+                                  "type": "number",
+                                  "exclusiveMinimum": 0,
+                                  "maximum": 100000,
+                                  "multipleOf": 0.01
+                                },
+                                "para_birimi": {
+                                  "type": "string",
+                                  "enum": [
+                                    "USD",
+                                    "EUR",
+                                    "TRY"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "tutar",
+                                "para_birimi"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
                         }
                       },
                       "required": [
                         "id",
                         "baslik",
                         "story_point",
-                        "acik_gorev_id"
+                        "acik_gorev_id",
+                        "sabit_ucret"
                       ],
                       "additionalProperties": false
                     },
@@ -35320,6 +35629,37 @@
                             8,
                             13
                           ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "sabit_ucret": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "tutar": {
+                              "type": "number",
+                              "exclusiveMinimum": 0,
+                              "maximum": 100000,
+                              "multipleOf": 0.01
+                            },
+                            "para_birimi": {
+                              "type": "string",
+                              "enum": [
+                                "USD",
+                                "EUR",
+                                "TRY"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "tutar",
+                            "para_birimi"
+                          ],
+                          "additionalProperties": false
                         },
                         {
                           "type": "null"
@@ -35415,6 +35755,7 @@
                     "ip_devri_surum",
                     "ip_devri_zamani",
                     "story_point",
+                    "sabit_ucret",
                     "durum",
                     "gonderme_zamani",
                     "karar_veren",
@@ -35507,13 +35848,45 @@
                               "type": "null"
                             }
                           ]
+                        },
+                        "sabit_ucret": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "tutar": {
+                                  "type": "number",
+                                  "exclusiveMinimum": 0,
+                                  "maximum": 100000,
+                                  "multipleOf": 0.01
+                                },
+                                "para_birimi": {
+                                  "type": "string",
+                                  "enum": [
+                                    "USD",
+                                    "EUR",
+                                    "TRY"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "tutar",
+                                "para_birimi"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
                         }
                       },
                       "required": [
                         "id",
                         "baslik",
                         "story_point",
-                        "acik_gorev_id"
+                        "acik_gorev_id",
+                        "sabit_ucret"
                       ],
                       "additionalProperties": false
                     },
@@ -35563,6 +35936,37 @@
                             8,
                             13
                           ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "sabit_ucret": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "tutar": {
+                              "type": "number",
+                              "exclusiveMinimum": 0,
+                              "maximum": 100000,
+                              "multipleOf": 0.01
+                            },
+                            "para_birimi": {
+                              "type": "string",
+                              "enum": [
+                                "USD",
+                                "EUR",
+                                "TRY"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "tutar",
+                            "para_birimi"
+                          ],
+                          "additionalProperties": false
                         },
                         {
                           "type": "null"
@@ -35658,6 +36062,7 @@
                     "ip_devri_surum",
                     "ip_devri_zamani",
                     "story_point",
+                    "sabit_ucret",
                     "durum",
                     "gonderme_zamani",
                     "karar_veren",
@@ -36298,13 +36703,45 @@
                                     "type": "null"
                                   }
                                 ]
+                              },
+                              "sabit_ucret": {
+                                "anyOf": [
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "tutar": {
+                                        "type": "number",
+                                        "exclusiveMinimum": 0,
+                                        "maximum": 100000,
+                                        "multipleOf": 0.01
+                                      },
+                                      "para_birimi": {
+                                        "type": "string",
+                                        "enum": [
+                                          "USD",
+                                          "EUR",
+                                          "TRY"
+                                        ]
+                                      }
+                                    },
+                                    "required": [
+                                      "tutar",
+                                      "para_birimi"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
                               }
                             },
                             "required": [
                               "id",
                               "baslik",
                               "story_point",
-                              "acik_gorev_id"
+                              "acik_gorev_id",
+                              "sabit_ucret"
                             ],
                             "additionalProperties": false
                           },
@@ -36354,6 +36791,37 @@
                                   8,
                                   13
                                 ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "sabit_ucret": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "tutar": {
+                                    "type": "number",
+                                    "exclusiveMinimum": 0,
+                                    "maximum": 100000,
+                                    "multipleOf": 0.01
+                                  },
+                                  "para_birimi": {
+                                    "type": "string",
+                                    "enum": [
+                                      "USD",
+                                      "EUR",
+                                      "TRY"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "tutar",
+                                  "para_birimi"
+                                ],
+                                "additionalProperties": false
                               },
                               {
                                 "type": "null"
@@ -36449,6 +36917,7 @@
                           "ip_devri_surum",
                           "ip_devri_zamani",
                           "story_point",
+                          "sabit_ucret",
                           "durum",
                           "gonderme_zamani",
                           "karar_veren",
@@ -36740,13 +37209,45 @@
                               "type": "null"
                             }
                           ]
+                        },
+                        "sabit_ucret": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "tutar": {
+                                  "type": "number",
+                                  "exclusiveMinimum": 0,
+                                  "maximum": 100000,
+                                  "multipleOf": 0.01
+                                },
+                                "para_birimi": {
+                                  "type": "string",
+                                  "enum": [
+                                    "USD",
+                                    "EUR",
+                                    "TRY"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "tutar",
+                                "para_birimi"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
                         }
                       },
                       "required": [
                         "id",
                         "baslik",
                         "story_point",
-                        "acik_gorev_id"
+                        "acik_gorev_id",
+                        "sabit_ucret"
                       ],
                       "additionalProperties": false
                     },
@@ -36796,6 +37297,37 @@
                             8,
                             13
                           ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "sabit_ucret": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "tutar": {
+                              "type": "number",
+                              "exclusiveMinimum": 0,
+                              "maximum": 100000,
+                              "multipleOf": 0.01
+                            },
+                            "para_birimi": {
+                              "type": "string",
+                              "enum": [
+                                "USD",
+                                "EUR",
+                                "TRY"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "tutar",
+                            "para_birimi"
+                          ],
+                          "additionalProperties": false
                         },
                         {
                           "type": "null"
@@ -36891,6 +37423,7 @@
                     "ip_devri_surum",
                     "ip_devri_zamani",
                     "story_point",
+                    "sabit_ucret",
                     "durum",
                     "gonderme_zamani",
                     "karar_veren",
@@ -41337,7 +41870,8 @@
                                   "STORY_POINT",
                                   "KUPA",
                                   "ACIK_GOREV",
-                                  "BASARI_ODULU"
+                                  "BASARI_ODULU",
+                                  "SABIT_UCRET"
                                 ]
                               },
                               "kaynak_id": {
@@ -41566,7 +42100,8 @@
                                     "STORY_POINT",
                                     "KUPA",
                                     "ACIK_GOREV",
-                                    "BASARI_ODULU"
+                                    "BASARI_ODULU",
+                                    "SABIT_UCRET"
                                   ]
                                 },
                                 "kaynak_id": {
@@ -42362,7 +42897,8 @@
                                     "STORY_POINT",
                                     "KUPA",
                                     "ACIK_GOREV",
-                                    "BASARI_ODULU"
+                                    "BASARI_ODULU",
+                                    "SABIT_UCRET"
                                   ]
                                 },
                                 "kaynak_id": {
@@ -42784,7 +43320,8 @@
                                     "STORY_POINT",
                                     "KUPA",
                                     "ACIK_GOREV",
-                                    "BASARI_ODULU"
+                                    "BASARI_ODULU",
+                                    "SABIT_UCRET"
                                   ]
                                 },
                                 "kaynak_id": {
@@ -43325,7 +43862,8 @@
                                     "STORY_POINT",
                                     "KUPA",
                                     "ACIK_GOREV",
-                                    "BASARI_ODULU"
+                                    "BASARI_ODULU",
+                                    "SABIT_UCRET"
                                   ]
                                 },
                                 "kaynak_id": {
