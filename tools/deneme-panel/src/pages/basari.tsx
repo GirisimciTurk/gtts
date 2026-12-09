@@ -82,6 +82,15 @@ export function BasariPage() {
       <PageHeader
         title="Başarı Puanı"
         description="Onaylı çalışma saatin, tamamlanan kartların, kupaların ve bilgelik yanıtlarından gelen Birleşik Başarı Puanı (BP). Gün herkes için kapanınca kesinleşir; Günün Yıldızı, Haftanın En İyisi ve aylık kademe kesinleşen puanla belirlenir."
+        bilgi={
+          <>
+            <p>
+              Puanın kaynaklarından anlık hesaplanır; gün senin saat diliminle sayılır. Her kaynak (kart, beyan, kupa) bir kez sayılır; kesinleşen kalem ve ödül
+              bir daha değişmez.
+            </p>
+            <p>Günün Yıldızı, Haftanın En İyisi ya da bir kademe kazandığında bildirim alırsın.</p>
+          </>
+        }
       >
         <RefreshButton
           onClick={() => {
@@ -104,23 +113,44 @@ export function BasariPage() {
                   label={d.ay === d.bu_ay ? "Bu ay" : "Ay toplamı"}
                   value={`${d.toplam_bp.toLocaleString("tr-TR")} BP`}
                   hint={d.toplam_bp === d.kesin_bp ? "Hepsi kesinleşti" : `${d.kesin_bp.toLocaleString("tr-TR")} BP kesinleşti; gerisi gün kapanınca`}
+                  bilgi="Kesinleşmemiş günler dahil anlık toplam. Kesinleşmemiş kalem gün kapanana kadar değişebilir: kupa gizlenirse ya da kart yeniden açılırsa düşer."
                 />
                 <Stat
                   label="Kademe"
                   value={d.kademe ? <Badge tone={KADEME[d.kademe].tone} icon={KADEME[d.kademe].icon}>{KADEME[d.kademe].ad}</Badge> : "—"}
                   hint={sonraki ? `${KADEME[sonraki.kademe].ad} için ${sonraki.kalan.toLocaleString("tr-TR")} BP daha` : "En yüksek kademe"}
+                  bilgi={
+                    <>
+                      <p>
+                        Şu ana kadarki puanınla ulaştığın kademe. Ödül, ayın son günü kesinleşince kesinleşen puanla verilir; yalnızca ulaştığın en yüksek
+                        kademenin ödülü ödenir.
+                      </p>
+                      <p>Kademeden gelen ücretli izin günleri yıllık izin bakiyene kendiliğinden eklenir.</p>
+                    </>
+                  }
                 />
-                <Stat label="Bu ayın ödülleri" value={para(odulToplami, "USD")} hint={`${d.oduller.length} ödül`} />
+                <Stat
+                  label="Bu ayın ödülleri"
+                  value={para(odulToplami, "USD")}
+                  hint={`${d.oduller.length} ödül`}
+                  bilgi="Ödüller USD'dir ve ay sonu hakedişine Başarı ödülü kalemi olarak girer; başka bir para birimiyle ödeniyorsan ayın kuruyla çevrilir."
+                />
               </div>
               <Card className="mb-6 px-5 pt-4">
                 <KademeCubugu bp={d.toplam_bp} />
               </Card>
               <div className="grid gap-6 xl:grid-cols-[1fr_24rem]">
                 <div className="space-y-6">
-                  <Card title="Günlük döküm">
+                  <Card
+                    title="Günlük döküm"
+                    bilgi="Katkı, saat kalemleri hariç günün puanıdır (kart, kupa, bilgelik). Günün Yıldızı katkıyla seçilir; eşitlikte toplam BP'ye bakılır, o da eşitse hepsi kazanır. O gün kimsenin katkısı yoksa yıldız seçilmez."
+                  >
                     <GunlukDokum d={d} />
                   </Card>
-                  <Card title="Kalemler">
+                  <Card
+                    title="Kalemler"
+                    bilgi="Saat kalemlerinde küsurat atılır: her tam yarım saat 1 BP eder. Onaylanan beyan onaylandığı güne, kart tamamlandığı güne yazılır. Serbest uzmanın kartı ancak teslimi onaylanınca sayılır."
+                  >
                     {d.kalemler.length === 0 ? (
                       <Empty title="Bu ay kalem yok" />
                     ) : (
@@ -212,7 +242,7 @@ function OnurListesi({ h }: { h: Hall }) {
       .map((o) => `${o.calisan.ad_soyad ?? "—"}${o.calisan.sehir ? ` (${o.calisan.sehir})` : ""}`)
       .join(", ");
   return (
-    <Card title="Onur listesi">
+    <Card title="Onur listesi" bilgi="Şirket içinde herkes görür. Günün Yıldızı gün kesinleşince, Haftanın En İyisi pazar günü kesinleşince seçilir.">
       {h.son_gun === null ? (
         <Empty title="Henüz kesinleşen gün yok">İlk gün herkes için kapanınca Günün Yıldızı seçilir.</Empty>
       ) : (
@@ -313,6 +343,15 @@ export function OdullerPage() {
       <PageHeader
         title="Başarı ödülleri"
         description="Bir ayın Günün Yıldızı, Haftanın En İyisi ve aylık kademe ödülleri. Tam zamanlıya bordroda performans primi, serbest uzmana faturasında başarıya bağlı ek hizmet bedeli olarak ödenir; hakedişin girdisidir."
+        bilgi={
+          <>
+            <p>Yalnızca İK ve muhasebe görür. Haftanın En İyisi, haftasının başladığı (pazartesi) ayda listelenir.</p>
+            <p>
+              Pazarlamacılar Başarı Puanı ödüllerine katılmaz. Ücretli izin ve eğitim bütçesi yalnızca tam zamanlıya verilir; izin günleri kişinin yıllık izin
+              bakiyesine kendiliğinden eklenir.
+            </p>
+          </>
+        }
       >
         <RefreshButton onClick={state.reload} loading={state.loading} />
       </PageHeader>

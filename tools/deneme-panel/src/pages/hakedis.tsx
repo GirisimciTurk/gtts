@@ -4,7 +4,7 @@ import type { z } from "zod";
 import { Calculator, ChevronDown, ChevronRight, Download, FileSpreadsheet, Lock, Pencil } from "lucide-react";
 import { Fragment, useState, type FormEvent } from "react";
 import { download, send, useApi } from "../api";
-import { Async, Badge, Button, Card, Empty, Field, Input, Notice, PageHeader, RefreshButton, Segmented, Select, Stat, Table, Td, type Tone } from "../components/ui";
+import { Async, Badge, Bilgi, Button, Card, Empty, Field, Input, Notice, PageHeader, RefreshButton, Segmented, Select, Stat, Table, Td, type Tone } from "../components/ui";
 import { Feedback, useAction } from "../components/action";
 import { tarihKisa, zamanDamgasi } from "../format";
 import { CALISMA_TURU, can, type Yetkim } from "../manage";
@@ -120,9 +120,25 @@ function Toplamlar({ toplamlar }: { toplamlar: Preview["toplamlar"] }) {
   const kisi = (d: Payout["durum"]) => durum(d).reduce((n, t) => n + t.kisi, 0);
   return (
     <div className="mb-4 grid gap-4 sm:grid-cols-3">
-      <Stat label="Ödenecek (serbest uzman, fatura)" value={metin("ODENECEK")} hint={`${kisi("ODENECEK")} kişi`} />
-      <Stat label="Bordroya (performans primi)" value={metin("BORDRO")} hint={`${kisi("BORDRO")} kişi`} />
-      <Stat label="Bekletilen" value={metin("BEKLETILDI")} hint={`${kisi("BEKLETILDI")} kişi; kalemleri sonraki aya devreder`} tone={kisi("BEKLETILDI") ? "warning" : undefined} />
+      <Stat
+        label="Ödenecek (serbest uzman, fatura)"
+        value={metin("ODENECEK")}
+        hint={`${kisi("ODENECEK")} kişi`}
+        bilgi="Ödeme profili, belge türü ve doğrulanmış vergi kaydı tam olan serbest uzman ve pazarlamacılar; her biri kendi ödeme para birimiyle. Toplu ödeme listesine yalnızca bunlar girer."
+      />
+      <Stat
+        label="Bordroya (performans primi)"
+        value={metin("BORDRO")}
+        hint={`${kisi("BORDRO")} kişi`}
+        bilgi="Tam zamanlıların story point primi, kupa ödülü ve Başarı ödülleri; maaşla birlikte bordrodan ödenir. Ödeme profili ya da vergi kaydı şartı yoktur."
+      />
+      <Stat
+        label="Bekletilen"
+        value={metin("BEKLETILDI")}
+        hint={`${kisi("BEKLETILDI")} kişi; kalemleri sonraki aya devreder`}
+        tone={kisi("BEKLETILDI") ? "warning" : undefined}
+        bilgi="Ödeme profili yoksa, belge türü seçilmemiş ya da vergi kaydı doğrulanmamışsa ya da onaylı saati olup saatlik ücreti yoksa kişinin o ayki bütün kalemleri bekletilir. Eksik tamamlanınca kalemler sonraki ayın hakedişine kendiliğinden girer."
+      />
     </div>
   );
 }
@@ -139,6 +155,18 @@ export function HakedisPage({ yetki }: { yetki: Yetkim }) {
       <PageHeader
         title="Hakediş"
         description={`Ay sonu: onaylanan beyan saatleri (saatlik ücretle), story point primi (${SP_PRIMI_USD} USD/SP), kupa ödülü (100 kupa puanı = ${100 * KUPA_PUANI_USD} USD), teslimi onaylanan Açık Görev ödülleri ve Başarı Puanı ödülleri. Serbest uzman vergi kaydı doğrulanmadan ödenmez; tam zamanlının kalemleri bordroya performans primi olarak gider. Kesinleşen ay değişmez.`}
+        bilgi={
+          <>
+            <p>
+              Açıklamadakilere ek olarak teslimi onaylanan sabit ücretli işler, pazarlamacıların satış komisyonu ve satış ilanı primi de girer; sabit ücretli
+              kartın saati ve story point primi ayrıca ödenmez.
+            </p>
+            <p>
+              Aylar sırayla kesinleşir; ay bitmeden ve ayın Başarı Puanı kesinleşmeden kesinleştirilemez. Ay sonunu ve ödeme profillerini yalnızca muhasebe
+              yönetir, İK görür; kimse kendi profilini düzenleyemez.
+            </p>
+          </>
+        }
       />
       <div className="mb-4">
         <Segmented
@@ -224,7 +252,10 @@ function AySonuFormu({ siradaki, onDone }: { siradaki: string; onDone: () => voi
                 </div>
               )}
               <Toplamlar toplamlar={d.toplamlar} />
-              <Card title={`${ayAdi(d.ay)} hakedişi (önizleme)`}>
+              <Card
+                title={`${ayAdi(d.ay)} hakedişi (önizleme)`}
+                bilgi="Önizleme kaydedilmez; satıra tıklayınca kişinin kalemleri açılır. Kesinleştir'e basınca liste bu kurlarla kaydedilir, bir daha değişmez ve serbest uzmanlarla pazarlamacılara bildirim gider."
+              >
                 <HakedisTablosu hakedisler={d.hakedisler} />
               </Card>
             </>
@@ -285,6 +316,17 @@ function AyDetayi({ ay, muhasebe }: { ay: string; muhasebe: boolean }) {
           <Toplamlar toplamlar={d.run.toplamlar} />
           <Card
             title={`${ayAdi(ay)} · 1 USD = ${d.run.kur_eur.toLocaleString("tr-TR")} EUR = ${d.run.kur_try.toLocaleString("tr-TR")} TRY`}
+            bilgi={
+              <>
+                <p>Kesinleşen ay değişmez; tutarlar başlıktaki kurlarla çevrildi. Satıra tıklayınca kişinin kalemleri açılır.</p>
+                {muhasebe && (
+                  <p>
+                    Toplu ödeme listesinde yalnızca ödenecek serbest uzman ve pazarlamacılar vardır; bordroya gidenler ve bekletilenler girmez. Her indirme
+                    denetim kaydına yazılır.
+                  </p>
+                )}
+              </>
+            }
             action={
               muhasebe && (
                 <div className="flex flex-wrap gap-2">
@@ -316,11 +358,36 @@ function AyDetayi({ ay, muhasebe }: { ay: string; muhasebe: boolean }) {
 function Profiller({ muhasebe, benim }: { muhasebe: boolean; benim: string }) {
   const state = useApi<Profiles>("payment-profiles");
   const [duzenlenen, setDuzenlenen] = useState<string | null>(null);
+  // Belge sütununun açıklaması: ülkeye göre seçilebilen belgeler (Türkiye: … ya da …; Almanya: …).
+  const belgeler = (Object.keys(ULKE) as Ulke[]).map((u) => `${ULKE[u]}: ${ULKE_BELGELERI[u].map((b) => BELGE[b]).join(" ya da ")}`).join("; ");
   return (
     <Async state={state}>
       {(d) => (
         <Card>
-          <Table stack head={["Kişi", "Tür", "Ülke", "Para birimi", "Saatlik ücret", "Belge", "Vergi kaydı", ""]}>
+          <Table
+            stack
+            head={[
+              "Kişi",
+              "Tür",
+              "Ülke",
+              "Para birimi",
+              <span className="inline-flex items-center gap-1">
+                Saatlik ücret
+                <Bilgi etiket="Saatlik ücret hakkında bilgi">
+                  Yalnızca serbest uzmanda: onaylanan beyan saatine uygulanır, sabit ücretli kartların saati ayrıca ödenmez. Pazarlamacı saatle değil
+                  komisyonla çalışır.
+                </Bilgi>
+              </span>,
+              <span className="inline-flex items-center gap-1">
+                Belge
+                <Bilgi etiket="Belge hakkında bilgi">
+                  Ülkeye göre seçilir. {belgeler}. Belge türü seçilmemiş serbest uzman ya da pazarlamacının hakedişi bekletilir.
+                </Bilgi>
+              </span>,
+              "Vergi kaydı",
+              "",
+            ]}
+          >
             {d.kisiler.map((k) => {
               const p = k.profil;
               // Serbest uzman ve pazarlamacı fatura keser (belge türü, vergi kaydı); saatlik ücret yalnızca serbest uzmanda.
@@ -453,6 +520,7 @@ export function HakedisimPage() {
       <PageHeader
         title="Hakedişim"
         description="Ödeme profilin, henüz hakedişe girmemiş kalemlerin ve kesinleşen aylık hakedişlerin. Ay bitince muhasebe hakedişi kesinleştirir; serbest uzman ya da pazarlamacıysan belgeni (fatura, makbuz) kesinleşen tutarla düzenlersin."
+        bilgi="Ay sonunda o güne kadar ödenmemiş bütün kalemlerin hakedişe girer; her kalem bir kez ödenir. Serbest uzman ya da pazarlamacıysan hakedişin kesinleşince bildirim alırsın; bekletilirse nedeni bildirimde yazar."
       >
         <RefreshButton onClick={state.reload} loading={state.loading} />
       </PageHeader>
@@ -471,23 +539,57 @@ export function HakedisimPage() {
                 </div>
               )}
               <div className="mb-6 grid gap-4 sm:grid-cols-3">
-                <Stat label="Ödeme" value={p ? `${ULKE[p.ulke]} · ${p.para_birimi}` : "—"} hint={serbest ? (p?.belge_turu ? BELGE[p.belge_turu] : "Belge türü yok") : "Bordro (performans primi)"} />
+                <Stat
+                  label="Ödeme"
+                  value={p ? `${ULKE[p.ulke]} · ${p.para_birimi}` : "—"}
+                  hint={serbest ? (p?.belge_turu ? BELGE[p.belge_turu] : "Belge türü yok") : "Bordro (performans primi)"}
+                  bilgi="Ödeme profilini yalnızca muhasebe düzenler; bir değişiklik için muhasebeyle görüş. Başka para birimindeki kalemler ay sonunda ayın kuruyla bu para birimine çevrilir."
+                />
                 {pazarlamaci ? (
-                  <Stat label="Komisyon" value="Tahsilatın yüzdesi" hint="Oranlar Satabileceğim işler'de; para gelmeden komisyon doğmaz" />
+                  <Stat
+                    label="Komisyon"
+                    value="Tahsilatın yüzdesi"
+                    hint="Oranlar Satabileceğim işler'de; para gelmeden komisyon doğmaz"
+                    bilgi="Oran, satış onaylanırken katalogdaki orandan sabitlenir; katalog sonradan değişse de o satışta aynı kalır. Muhasebe her tahsilatı girdiğinde komisyonun tahsil gününe kalem olarak yazılır. Satış ilanından gelen satışta ilan primi ilk tahsilatla hakedişe girer."
+                  />
                 ) : (
-                  <Stat label="Saatlik ücret" value={serbest && p?.saatlik_ucret ? para(p.saatlik_ucret, p.para_birimi) : "—"} hint={serbest ? "Onaylanan beyan saatine uygulanır" : "Tam zamanlı: maaş bordrodan"} />
+                  <Stat
+                    label="Saatlik ücret"
+                    value={serbest && p?.saatlik_ucret ? para(p.saatlik_ucret, p.para_birimi) : "—"}
+                    hint={serbest ? "Onaylanan beyan saatine uygulanır" : "Tam zamanlı: maaş bordrodan"}
+                    bilgi={
+                      serbest
+                        ? "Sabit ücretli kartlarda saat ayrıca ödenmez; kartın ücreti teslimin onaylanınca hakedişine girer. Saatlik ücretin tanımlı değilken onaylı saatin varsa o ayki hakedişin bekletilir."
+                        : undefined
+                    }
+                  />
                 )}
                 <Stat
                   label="Henüz hakedişe girmedi"
                   value={d.bekleyen.toplamlar.map((t) => para(t.tutar, t.para_birimi)).join(" + ") || "—"}
                   hint={`${d.bekleyen.kalemler.length} kalem; ay sonunda kesinleşir`}
+                  bilgi="Bugüne kadar kazanılıp henüz ödenmemiş kalemlerinin, kendi para birimleriyle toplamı. Bekletilen bir aydan devreden kalemler de burada; İK bir kupayı gizlerse o kupa düşer."
                 />
               </div>
               <div className="space-y-6">
-                <Card title="Bekleyen kalemler">
+                <Card
+                  title="Bekleyen kalemler"
+                  bilgi="Kalem kazanıldığı güne yazılır: beyan saatleri ve teslimler onaylandığı gün, komisyon tahsilat günü. Kart ve kupa kalemleri, gün herkes için kapanıp Başarı Puanı kesinleşince eklenir."
+                >
                   {d.bekleyen.kalemler.length === 0 ? <Empty title="Bekleyen kalem yok" /> : <Kalemler kalemler={d.bekleyen.kalemler} />}
                 </Card>
-                <Card title="Kesinleşen hakedişler">
+                <Card
+                  title="Kesinleşen hakedişler"
+                  bilgi={
+                    <>
+                      <p>Kesinleşen hakediş değişmez.</p>
+                      <p>
+                        Ödenecek: belgeni bu tutarla düzenlersin. Bordroya: maaşınla bordrodan ödenir. Bekletildi: nedeni rozette yazar; eksik tamamlanınca
+                        kalemlerin sonraki ayın hakedişine girer.
+                      </p>
+                    </>
+                  }
+                >
                   {d.hakedisler.length === 0 ? (
                     <Empty title="Henüz kesinleşen hakediş yok" />
                   ) : (

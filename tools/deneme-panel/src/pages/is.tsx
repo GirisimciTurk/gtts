@@ -1,5 +1,5 @@
 import type { BountiesResponse, Bounty, MyDeclarationsResponse, SabitUcret, WorkDeclaration } from "@gtts/api";
-import { STORY_POINTS } from "@gtts/api";
+import { BP_KURALI, SP_PRIMI_USD, STORY_POINTS } from "@gtts/api";
 import type { z } from "zod";
 import { Ban, ChevronLeft, ChevronRight, FileClock, Hand, Pencil, Send, Store, Trash2, Undo2 } from "lucide-react";
 import { useState, type FormEvent, type ReactNode } from "react";
@@ -50,6 +50,14 @@ export function BeyanPage() {
       <PageHeader
         title="İş beyanım"
         description="Görev kartlarına çalıştığın süreyi ve teslim ettiğin işi beyan et. İzleme yok, beyan esastır; kart yoksa ödeme yok. Hafta gönderilince Pod Liderinin (Açık Görev kartında ilanı yayımlayanın) onayına düşer; onaylanan beyan hakedişine girer."
+        bilgi={
+          <>
+            <p>
+              Beyan bu haftaya ve önceki dört haftaya yazılır. Bir karta haftada tek beyan olur; aynı karta yeniden yazarsan onaylanmamış beyan güncellenir.
+            </p>
+            <p>Onaylanan saat, çalıştığın haftaya değil onaylandığı güne yazılır ve o ayın hakedişine girer.</p>
+          </>
+        }
       >
         <RefreshButton onClick={state.reload} loading={state.loading} />
       </PageHeader>
@@ -71,8 +79,17 @@ export function BeyanPage() {
               </div>
               <div className="mb-6 grid gap-4 sm:grid-cols-3">
                 <Stat label="Beyan edilen süre" value={saatMetni(toplam)} hint={`${d.beyanlar.length} kart`} />
-                <Stat label="Teslim" value={d.beyanlar.filter((b) => b.teslim).length} hint="Teslim beyanı fikri mülkiyet devri onayı ister" />
-                <Stat label="Onaylanan" value={saatMetni(d.beyanlar.filter((b) => b.durum === "ONAYLANDI").reduce((n, b) => n + b.dakika, 0))} />
+                <Stat
+                  label="Teslim"
+                  value={d.beyanlar.filter((b) => b.teslim).length}
+                  hint="Teslim beyanı fikri mülkiyet devri onayı ister"
+                  bilgi={`Onaylanan teslim kartı tamamlar; story point'i Başarı Puanına (SP başına ${BP_KURALI.story_point} BP) ve hakedişine (SP başına ${SP_PRIMI_USD} USD) girer. Sabit ücretli kartta story point primi yerine kartın ücreti ödenir. Teslimi onaylanan karta yeni beyan yazılmaz.`}
+                />
+                <Stat
+                  label="Onaylanan"
+                  value={saatMetni(d.beyanlar.filter((b) => b.durum === "ONAYLANDI").reduce((n, b) => n + b.dakika, 0))}
+                  bilgi={`Onaylanan saat saatlik ücretinle hakedişine, saat başına ${BP_KURALI.saat} BP olarak Başarı Puanına girer. Sabit ücretli kartın saati kayıt içindir, ayrıca ödenmez.`}
+                />
               </div>
               <div className="grid gap-6 lg:grid-cols-[22rem_1fr]">
                 {d.yazilabilir ? (
@@ -93,6 +110,7 @@ export function BeyanPage() {
                 <div className="space-y-4">
                   <Card
                     title="Beyanlar"
+                    bilgi="Taslaklar Haftayı gönder'e basana kadar onaya gitmez. Gönderilen ya da reddedilen beyanı düzenlersen taslağa döner; yeniden göndermelisin. Ret gerekçesi bildirimle gelir; onaylanan beyan düzenlenemez, silinemez."
                     action={
                       taslak > 0 && (
                         <Button
@@ -278,6 +296,18 @@ export function PazarPage({ yetki }: { yetki: Yetkim }) {
       <PageHeader
         title="Açık Görev Pazarı"
         description="Acil ya da ek işler. Pod Liderleri ödül ve story point ile yayımlar, serbest uzmanlar tek tıkla üstlenir. Teslim İş beyanım ekranından, fikri mülkiyet devri onayıyla yapılır; yayımlayan onaylayınca ödül hakedişe girer ve Açık Görev Kupası (+20) verilir."
+        bilgi={
+          <>
+            <p>
+              İlanları şirket içinde herkes görür; birim yöneticileri ve görev atama yetkisi olanlar yayımlar. Bir ilanı tek kişi üstlenir; son tarihi geçen
+              ilan ve kendi yayımladığın iş üstlenilmez.
+            </p>
+            <p>
+              Teslim beyan edilmeden ve onay bekleyen bir beyan yokken üstlenen vazgeçebilir: kart iptal olur, ilan yeniden açılır, yayımlayana bildirim gider.
+              Yayımlayan da bu aşamada ilanı iptal edebilir; üstlenilmişse üstlenene bildirim gider.
+            </p>
+          </>
+        }
       >
         <RefreshButton onClick={state.reload} loading={state.loading} />
       </PageHeader>

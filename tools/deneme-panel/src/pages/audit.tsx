@@ -155,7 +155,17 @@ export function AuditPage() {
 
   return (
     <>
-      <PageHeader title="Denetim kaydı" description="Kim, ne zaman, neyi değiştirdi: işe alma ve çıkarma, yetkiler, birimler, onaylar, rapor çıktıları. Kayıtlar silinemez ve değiştirilemez.">
+      <PageHeader
+        title="Denetim kaydı"
+        description="Kim, ne zaman, neyi değiştirdi: işe alma ve çıkarma, yetkiler, birimler, onaylar, rapor çıktıları. Kayıtlar silinemez ve değiştirilemez."
+        bilgi={
+          <>
+            <p>Bu ekranı yalnızca genel müdür ve şirket genelinde İK yetkisi olanlar görür.</p>
+            <p>Kayıtlar her gün mühürlenir ve önceki günün mührüne zincirlenir: sonradan bir satır değiştirilir ya da silinirse mühür tutmaz.</p>
+            <p>Yöneticilerin dakika düzeyindeki zaman çizelgesine bakışları burada değil, çalışanın “Verimi kim gördü” ekranında görünür.</p>
+          </>
+        }
+      >
         <RefreshButton onClick={state.reload} loading={state.loading} />
       </PageHeader>
       <Card className="mb-6">

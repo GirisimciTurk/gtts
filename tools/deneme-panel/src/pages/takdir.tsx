@@ -1,4 +1,5 @@
 import type { Kupa, Recognition, RecognitionPeopleResponse, RecognitionsMeResponse, RecognitionsResponse } from "@gtts/api";
+import { BP_KURALI, KUPA_PUANI_USD } from "@gtts/api";
 import type { z } from "zod";
 import { BookOpen, Handshake, LifeBuoy, Lightbulb, Sparkles, Target, Trophy, Wrench } from "lucide-react";
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
@@ -69,6 +70,17 @@ export function TakdirPage({ yetki }: { yetki: Yetkim }) {
       <PageHeader
         title="Kupa ve alkış"
         description="Haftada 5 takdir jetonun var: her biri bir iş arkadaşına gerekçeli bir kupa. Kupalar şirket içinde herkese görünür; pazartesi yenilenir."
+        bilgi={
+          <>
+            <p>
+              Veren yerine SyncHUB yazan kupaları sistem verir: Soru Sor'da seçilen yanıt (Bilgelik), Merak sorusuna yanıt, Kahve Ruleti (Sinerji) ve teslim
+              edilen Açık Görev.
+            </p>
+            <p>
+              İK uygunsuz bir kupayı gerekçesiyle gizleyebilir: gizlenen kupa toplamlardan düşer, verenin jetonu geri gelmez. Gerekçeyi veren ve alan görür.
+            </p>
+          </>
+        }
       >
         <RefreshButton onClick={reload} loading={me.loading || ilk.loading} />
       </PageHeader>
@@ -86,8 +98,22 @@ export function TakdirPage({ yetki }: { yetki: Yetkim }) {
                 </span>
               }
               hint={m.kalan_jeton ? `${m.kalan_jeton} jeton kaldı · bir kişiye haftada en fazla ${m.kisi_basi_haftalik}` : "Bu haftakileri harcadın; pazartesi yenilenir"}
+              bilgi="Hafta kendi saat diliminle pazartesi başlar. Harcanmayan jeton sonraki haftaya geçmez."
             />
-            <Stat label="Aldığım kupalar" value={`${m.aldiklarim.toplam.adet} kupa · ${m.aldiklarim.toplam.puan} puan`} hint={`Bu ay ${m.aldiklarim.bu_ay.adet} kupa, ${m.aldiklarim.bu_ay.puan} puan`} />
+            <Stat
+              label="Aldığım kupalar"
+              value={`${m.aldiklarim.toplam.adet} kupa · ${m.aldiklarim.toplam.puan} puan`}
+              hint={`Bu ay ${m.aldiklarim.bu_ay.adet} kupa, ${m.aldiklarim.bu_ay.puan} puan`}
+              bilgi={
+                <>
+                  <p>
+                    Puan, kupaların kendi puanlarının toplamıdır; Başarı Puanı (BP) değildir. Her kupa ayrıca Başarı Puanına +{BP_KURALI.kupa} BP,
+                    Bilgelik Kupası ise +{BP_KURALI.bilgelik} BP ekler.
+                  </p>
+                  <p>Kupa puanı ay sonu hakedişine kupa ödülü olarak girer: 100 puan = {100 * KUPA_PUANI_USD} USD.</p>
+                </>
+              }
+            />
             <div className="flex flex-wrap content-start gap-1.5 rounded-xl bg-surface p-4 ring-1 ring-black/5 shadow-sm dark:ring-white/10">
               <div className="w-full text-xs font-medium text-ink-2">Kupa türüne göre</div>
               {(Object.keys(KUPA) as Kupa[])

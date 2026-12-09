@@ -78,6 +78,12 @@ export function AccountPage({ sifreGecici, onPasswordChanged }: { sifreGecici?: 
       <PageHeader
         title="Hesabım"
         description="Hangi hesapla girdiğin, ofisin ve birimin, kayıtlı cihazların ve bağlantı bilgilerin. Destek isterken bilgileri kopyalayıp iletebilirsin."
+        bilgi={
+          <>
+            <p>Ad, e-posta, ofis ve birim bilgilerini buradan değiştiremezsin; yanlışsa yöneticine ya da İK'ya bildir.</p>
+            <p>“Bilgileri kopyala” yalnızca bu sayfadaki bilgileri panoya alır; hiçbir yere göndermez.</p>
+          </>
+        }
       >
         {state.data && <Kopyala metin={ozetMetni(state.data)} />}
         <RefreshButton onClick={state.reload} loading={state.loading} />
@@ -97,7 +103,15 @@ export function AccountPage({ sifreGecici, onPasswordChanged }: { sifreGecici?: 
               />
             </Card>
 
-            <Card title="Bağlantı">
+            <Card
+              title="Bağlantı"
+              bilgi={
+                <p>
+                  “Ofis ağı” etiketi, bilgisayarının bağlı olduğu modemin adresi ofisine kayıtlı ağlardan biriyse çıkar. Ofisine kayıtlı ağ yoksa etiket
+                  görünmez.
+                </p>
+              }
+            >
               <Bilgiler
                 satirlar={[
                   ["Dış IP adresi", a.baglanti_ip ?? "—", true],
@@ -123,7 +137,16 @@ export function AccountPage({ sifreGecici, onPasswordChanged }: { sifreGecici?: 
               </p>
             </Card>
 
-            <Card title="Cihazlarım" className="lg:col-span-2">
+            <Card
+              title="Cihazlarım"
+              className="lg:col-span-2"
+              bilgi={
+                <>
+                  <p>Devre dışı bırakılan ya da silinen cihaz SyncHUB'a kayıt gönderemez.</p>
+                  <p>Son bağlantı, bilgisayardaki SyncHUB'ın sunucuya en son ulaştığı andır; en fazla dakikada bir güncellenir.</p>
+                </>
+              }
+            >
               {a.cihazlar.length === 0 ? (
                 <Empty title="Kayıtlı cihaz yok">Bilgisayarına SyncHUB kurulup kaydedildiğinde burada görünür.</Empty>
               ) : (
@@ -171,7 +194,19 @@ function Sifre({ gecici, onChanged }: { gecici?: boolean; onChanged?: () => void
     }
   };
   return (
-    <Card title="Şifre" className="lg:col-span-2">
+    <Card
+      title="Şifre"
+      className="lg:col-span-2"
+      bilgi={
+        <>
+          <p>
+            Şifreni unutursan personel kayıtlarını düzenleme yetkisi olan biri sana geçici şifre verebilir; bu işlem denetim kaydına yazılır ve sana bildirim
+            gider.
+          </p>
+          <p>Geçici şifreyle girince kendi şifreni burada belirlersin.</p>
+        </>
+      }
+    >
       <form onSubmit={submit} className="space-y-4">
         {gecici && (
           <Notice tone="info">

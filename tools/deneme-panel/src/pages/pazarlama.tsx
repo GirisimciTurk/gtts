@@ -17,7 +17,27 @@ import type { z } from "zod";
 import { Pencil, Trash2 } from "lucide-react";
 import { Fragment, useState, type FormEvent } from "react";
 import { send, useApi, type Loaded } from "../api";
-import { Async, Badge, Button, Card, ChipToggle, Empty, Field, Input, Notice, PageHeader, RefreshButton, Segmented, Select, Table, Tabs, Td, Textarea, type Tone } from "../components/ui";
+import {
+  Async,
+  Badge,
+  Bilgi,
+  Button,
+  Card,
+  ChipToggle,
+  Empty,
+  Field,
+  Input,
+  Notice,
+  PageHeader,
+  RefreshButton,
+  Segmented,
+  Select,
+  Table,
+  Tabs,
+  Td,
+  Textarea,
+  type Tone,
+} from "../components/ui";
 import { Feedback, useAction } from "../components/action";
 import { tarihKisa } from "../format";
 import { hashParam } from "../nav";
@@ -53,6 +73,15 @@ function KorumaRozeti({ m }: { m: Pick<MarketingCustomer, "korunuyor" | "koruma_
   return m.korunuyor ? <Badge tone="good">{tarih(m.koruma_bitis)} tarihine kadar</Badge> : <Badge tone="neutral">Koruma bitti</Badge>;
 }
 
+/** Müşteri tablolarındaki "Satış" sütununun başlığı: yalnızca onaylanmış satışlar sayılır. */
+function SatisBasligi() {
+  return (
+    <span className="inline-flex items-center gap-1">
+      Satış <Bilgi etiket="Satış sayısı hakkında bilgi">Onaylanmış satışların sayısı; onay bekleyen, reddedilen ve iptal edilen satışlar sayılmaz.</Bilgi>
+    </span>
+  );
+}
+
 /** Komisyon oranı Türkçe yazımla: %12,5. */
 export const oranMetni = (n: number) => `%${n.toLocaleString("tr-TR", { maximumFractionDigits: 2 })}`;
 const sayi = (v: string) => Number(v.replace(",", "."));
@@ -66,6 +95,15 @@ export function SatisIslerimPage() {
       <PageHeader
         title="Satabileceğim işler"
         description="Şirketin sana açtığı işler ve komisyon oranların. Komisyon müşterinin ödediği tutarın yüzdesidir: tahsilat yapıldıkça doğar ve aylık hakedişine girer; para gelmeden komisyon doğmaz."
+        bilgi={
+          <>
+            <p>
+              Burada yalnızca seninle eşlenmiş ve satışta olan işler görünür. Yönetici bir işi satıştan kaldırırsa iş listenden düşer ve o işe yeni satış
+              bildiremezsin. Yeni bir işle eşlendiğinde bildirim alırsın.
+            </p>
+            <p>Oran, satış onaylandığı anda satışa kilitlenir: sonradan değişse de onaylanmış satışının oranı değişmez.</p>
+          </>
+        }
       >
         <RefreshButton onClick={state.reload} loading={state.loading} />
       </PageHeader>
@@ -109,6 +147,22 @@ export function MusterilerimPage() {
       <PageHeader
         title="Müşterilerim"
         description={`Müşteriyi ilk kaydeden pazarlamacı ${MUSTERI_KORUMA_GUN} gün korunur: bu sürede başka pazarlamacı aynı müşteriyi (ünvan, vergi numarası ya da alan adıyla) kaydedemez. Onaylanan her satış korumayı onaydan itibaren ${MUSTERI_KORUMA_GUN} gün uzatır.`}
+        bilgi={
+          <>
+            <p>
+              Ünvan karşılaştırılırken büyük-küçük harf, Türkçe harfler, noktalama ve “Ltd. Şti.” gibi şirket ekleri fark yaratmaz: “ABC Yazılım Ltd. Şti.” ile
+              “abc yazilim” aynı müşteridir.
+            </p>
+            <p>
+              Başka bir pazarlamacının korumasındaki müşteri kaydedilmez; kimin müşterisi olduğu söylenmez. Ünvan, vergi numarası ve alan adı kayıttan sonra
+              değişmez; yalnızca yetkili, iletişim ve notlar düzenlenir.
+            </p>
+            <p>
+              Koruma bitince müşteri listende kalır ve satış bildirebilirsin; ama bu arada başka bir pazarlamacı onu kaydederse, onun koruması sürdükçe
+              bildiremezsin.
+            </p>
+          </>
+        }
       >
         <RefreshButton onClick={state.reload} loading={state.loading} />
       </PageHeader>
@@ -121,7 +175,7 @@ export function MusterilerimPage() {
             {d.musteriler.length === 0 ? (
               <Empty title="Henüz müşteri kaydetmedin">Görüştüğün firmayı yukarıdan kaydet; koruma kayıt anında başlar.</Empty>
             ) : (
-              <Table stack head={["Müşteri", "Yetkili ve iletişim", "Koruma", "Satış", ""]}>
+              <Table stack head={["Müşteri", "Yetkili ve iletişim", "Koruma", <SatisBasligi />, ""]}>
                 {d.musteriler.map((m) => (
                   <Fragment key={m.id}>
                     <tr>
@@ -231,6 +285,19 @@ export function SatislarimPage() {
       <PageHeader
         title="Satışlarım"
         description="Kendi müşterine, satabileceğin bir iş için satış bildir. Pazarlama yöneticisi onaylayınca komisyon oranı satışa kilitlenir ve iş, yapacak ekibe bağlanır; işin durumunu buradan izlersin. Komisyon müşteri ödedikçe doğar."
+        bilgi={
+          <>
+            <p>
+              Onay bekleyen satışı geri çekebilirsin; karar verilen satış geri çekilmez. Satış onaylanınca müşterinin koruması onay anından itibaren{" "}
+              {MUSTERI_KORUMA_GUN} gün uzar.
+            </p>
+            <p>
+              Muhasebe her tahsilatı girdiğinde komisyonun tahsilat × kilitli oran olarak hesaplanır ve sana bildirim gelir. Komisyon, tahsil tarihinin
+              ayının hakedişine girer; o ay kesinleşmişse bir sonraki aya geçer.
+            </p>
+            <p>Onaylanmış satışı pazarlama yöneticisi gerekçe yazarak iptal edebilir; tahsilatı olan satış iptal edilmez.</p>
+          </>
+        }
       >
         <RefreshButton onClick={state.reload} loading={state.loading} />
       </PageHeader>
@@ -393,6 +460,19 @@ export function PazarlamaPage({ yetki }: { yetki: Yetkim }) {
       <PageHeader
         title="Pazarlama"
         description="Dış pazarlamacıların satabileceği işler ve komisyon oranları. Komisyon tahsilatın yüzdesidir; oran değişikliği yalnızca sonraki satışları etkiler. Pazarlamacıyı Personel → Yeni kişi'den çalışma türü Pazarlamacı seçerek ekle, sonra burada işlere eşle."
+        bilgi={
+          <>
+            <p>
+              Satışlar sekmesini pazarlama ve muhasebe yetkisi olanlar görür; ilan, katalog, pazarlamacı ve müşteri sekmeleri yalnızca pazarlama yetkisiyle
+              açılır.
+            </p>
+            <p>
+              Satışı pazarlama yetkisi olan onaylar ya da reddeder. Onaylanan satış işi yapacak birime bağlanır ve birim yöneticisine bildirim gider; yönetici
+              Görevler'de kart açarken satışı seçerek işi planlar.
+            </p>
+            <p>Tahsilatı yalnızca muhasebe girer; komisyon her tahsilatla doğar.</p>
+          </>
+        }
       >
         <RefreshButton onClick={katalog.reload} loading={katalog.loading} />
       </PageHeader>
@@ -422,14 +502,41 @@ function KatalogSekmesi({ state }: { state: Loaded<Katalog> }) {
     <Async state={state}>
       {(d) => (
         <div className="space-y-6">
-          <Card title="Kataloğa iş ekle">
+          <Card
+            title="Kataloğa iş ekle"
+            bilgi={
+              <>
+                <p>Katalogda aynı adla iki iş olamaz; yalnızca büyük-küçük harfi farklı adlar da aynı sayılır.</p>
+                <p>
+                  Oran, satış onaylandığı anda satışa kilitlenir. Oranı değiştirirsen onaylanmış satışlar etkilenmez; onay bekleyen satış onay anındaki oranı
+                  alır.
+                </p>
+                <p>Satıştan kaldırılan iş pazarlamacıların listesinden düşer ve ona yeni pazarlamacı eşlenmez; mevcut eşleşmeler kalır.</p>
+              </>
+            }
+          >
             <IsFormu birimler={d.birimler} onDone={state.reload} />
           </Card>
           <Card>
             {d.isler.length === 0 ? (
               <Empty title="Katalog boş">Pazarlamacıların satabileceği ilk işi yukarıdan ekle.</Empty>
             ) : (
-              <Table stack head={["İş", "Komisyon", "İşi yapan birim", "Pazarlamacılar", "Durum", ""]}>
+              <Table
+                stack
+                head={[
+                  "İş",
+                  "Komisyon",
+                  <span className="inline-flex items-center gap-1">
+                    İşi yapan birim{" "}
+                    <Bilgi etiket="İşi yapan birim hakkında bilgi">
+                      Satış onaylanırken başka bir birim seçilmezse iş bu birime bağlanır ve birimin yöneticisine bildirim gider.
+                    </Bilgi>
+                  </span>,
+                  "Pazarlamacılar",
+                  "Durum",
+                  "",
+                ]}
+              >
                 {d.isler.map((i) => (
                   <Fragment key={i.id}>
                     <tr>
@@ -720,7 +827,23 @@ function MusterilerSekmesi() {
           {d.musteriler.length === 0 ? (
             <Empty title="Pazarlamacılar henüz müşteri kaydetmedi" />
           ) : (
-            <Table stack head={["Müşteri", "Pazarlamacı", "Yetkili ve iletişim", "Koruma", "Satış"]}>
+            <Table
+              stack
+              head={[
+                "Müşteri",
+                "Pazarlamacı",
+                "Yetkili ve iletişim",
+                <span className="inline-flex items-center gap-1">
+                  Koruma{" "}
+                  <Bilgi etiket="Müşteri koruması hakkında bilgi">
+                    Müşteriyi ilk kaydeden pazarlamacı {MUSTERI_KORUMA_GUN} gün korunur; onaylanan her satış korumayı onaydan itibaren {MUSTERI_KORUMA_GUN} gün
+                    uzatır. Koruma sürerken başka pazarlamacı aynı müşteriyi kaydedemez, onun aday olarak yer aldığı ilanı da üstlenemez. Koruma bitince
+                    müşteriyi başka bir pazarlamacı kaydedebilir.
+                  </Bilgi>
+                </span>,
+                <SatisBasligi />,
+              ]}
+            >
               {d.musteriler.map((m) => (
                 <tr key={m.id}>
                   <Td className="font-medium">
@@ -761,7 +884,13 @@ function Tahsilatlar({ s, muhasebe, onDone }: { s: MarketingSale; muhasebe: bool
   return (
     <section className="mt-4 border-t border-hairline pt-4">
       <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2 text-sm">
-        <h3 className="font-semibold">Tahsilat</h3>
+        <div className="flex items-center gap-1.5">
+          <h3 className="font-semibold">Tahsilat</h3>
+          <Bilgi etiket="Tahsilat hakkında bilgi">
+            <p>Tahsilat satışın para biriminde girilir; tahsilatlar toplamı satış bedelini aşamaz, tahsil tarihi ileri bir gün olamaz.</p>
+            <p>Komisyon = tahsilat × satışın kilitli oranı. Hakedişte ödenmiş tahsilat silinemez; tahsilatı olan satış iptal edilemez.</p>
+          </Bilgi>
+        </div>
         <span className="text-ink-2">
           {para(s.tahsil_edilen, s.para_birimi)} / {para(s.tutar, s.para_birimi)} · komisyon {para(s.komisyon, s.para_birimi)}
         </span>
@@ -862,6 +991,18 @@ export function IlanlarPage() {
       <PageHeader
         title="Satış ilanları"
         description="Şirketin pazarlamacılara açtığı müşteri adayları ve satılması istenen işler. İlanı ilk üstlenen alır; adayın bilgileri üstlenince görünür ve aday senin müşterin olarak 90 gün korunur. Satışı Satışlarım'dan ilanı seçerek bildir; ilan primi satışın ilk tahsilatıyla hakedişine girer."
+        bilgi={
+          <>
+            <p>
+              Bir işe bağlı ilanı yalnızca o işle eşlenmiş pazarlamacılar görür. Son tarihi geçen ilan ve adayı başka bir pazarlamacının korumasında olan ilan
+              üstlenilemez.
+            </p>
+            <p>
+              Onay bekleyen satışın yoksa ilandan vazgeçebilirsin: ilan yeniden açılır, ilanla gelen ve satışı olmayan müşterinin koruması biter. Yönetici
+              ilanı kapatırsa müşterin kayıtlı kalır, koruması sürer.
+            </p>
+          </>
+        }
       >
         <RefreshButton onClick={state.reload} loading={state.loading} />
       </PageHeader>
@@ -913,7 +1054,19 @@ function IlanlarSekmesi({ isler }: { isler: SalesOffering[] }) {
   const state = useApi<Ilanlar>("marketing/listings");
   return (
     <div className="space-y-6">
-      <Card title="Satış ilanı yayımla">
+      <Card
+        title="Satış ilanı yayımla"
+        bilgi={
+          <>
+            <p>Yayımlanınca bildirim gider: işe bağlı ilanda yalnızca o işe eşlenmiş pazarlamacılara, işe bağlı olmayan ilanda bütün pazarlamacılara.</p>
+            <p>
+              İlanı ilk üstlenen alır. Müşteri adayı girdiysen aday, üstlenenin müşterisi olarak {MUSTERI_KORUMA_GUN} gün korunur ve bilgilerini yalnızca o
+              görür.
+            </p>
+            <p>Satılan ilan kapatılamaz. Açık ya da üstlenilmiş ilanı kapatırsan üstlenen müşterisini korur ve ona bildirim gider.</p>
+          </>
+        }
+      >
         <IlanFormu isler={isler} onDone={state.reload} />
       </Card>
       <Async state={state}>

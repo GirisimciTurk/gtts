@@ -285,7 +285,7 @@ export const agentAppRoutes = (db: Db, auth: AgentAuthOptions | null, webPanel: 
           tags: ["ajan"],
           summary: "Bu bilgisayar şirket bilgisayarı mı kişisel mi (çalışan Hesabım'dan belirtir)",
           description:
-            "Kişisel bilgisayarda yalnızca mesai pencerelerinde kayıt tutulur, şirket bilgisayarında her zaman. Ajan değişiklikten sonra ayarlarını hemen yeniler. Değişiklik denetim kaydına (CIHAZ_SAHIPLIK) eski ve yeni değerle yazılır; sistem yöneticisi panelde cihaz listesinde görür.",
+            "Kayıt kişisel ve şirket bilgisayarında aynı kuralla, yalnızca mesai pencerelerinde tutulur (9 Aralık 2026'dan beri); sahiplik bir etikettir. Ajan değişiklikten sonra ayarlarını hemen yeniler. Değişiklik denetim kaydına (CIHAZ_SAHIPLIK) eski ve yeni değerle yazılır; sistem yöneticisi panelde cihaz listesinde görür.",
           security,
           body: DeviceOwnershipRequest,
           response: { 200: DeviceOwnershipResponse, ...errors },

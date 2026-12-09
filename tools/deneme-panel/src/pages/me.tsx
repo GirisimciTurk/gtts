@@ -16,6 +16,7 @@ import { DayTimeline, WeekChart } from "../components/charts";
 import {
   Async,
   Badge,
+  Bilgi,
   Button,
   Card,
   DateNav,
@@ -114,6 +115,16 @@ function GunlukIsler({ tarih, onTarih, onKapandi }: { tarih: string; onTarih: (t
     <Card
       title={planFormu ? (w.plan_girildi ? "Planı düzenle" : "Sabah planı: bugün ne yapacaksın?") : "Günlük işlerim"}
       action={!planFormu && w.isler.length > 0 && <Badge tone={yapilan === w.isler.length ? "good" : "neutral"}>{yapilan}/{w.isler.length} yapıldı</Badge>}
+      bilgi={
+        <>
+          <p>Sabah planını yerel saatinle 11:00'e kadar gir; çalışma beklenen bir günde girilmezse yöneticin bunu istisna olarak görür.</p>
+          <p>
+            İşaretlediğin iş görev olarak da tamamlanır, yöneticin de tamamlandı görür; gün kapanana kadar geri alabilirsin. Akşam raporu günü kapatır;
+            sonrasında değişiklik ancak düzeltme talebiyle olur.
+          </p>
+          <p>Plan ve rapor ekip arkadaşlarına süreler olmadan, yönetici zincirine sürelerle görünür.</p>
+        </>
+      }
     >
       {planFormu ? (
         plan.error ? (
@@ -664,6 +675,18 @@ export function MyDayPage({ yetki }: { yetki: Yetkim }) {
       <PageHeader
         title="Bugünüm"
         description="Günün planı, işlerin, özeti ve zaman çizelgesi. Gün sürerken değerler o ana kadardır. Yanlış görünen bir şey varsa düzeltme iste; talep yöneticine gider."
+        bilgi={
+          <>
+            <p>
+              İş günü yerel saatinle 05:00'te başlar, ertesi sabah 05:00'te biter; gece yarısından sonraki çalışma aynı güne yazılır. Gün bittikten en erken
+              yarım saat sonra hesap kesinleşir; onaylanan bir düzeltme günü yeniden hesaplatır.
+            </p>
+            <p>
+              Toplantı, mola, görev ve aktif süre ayrıntılarını yalnızca sen ve yönetici zincirin görür. İK geliş-çıkışı, net çalışmayı ve beklenen süreyi
+              görür; ekip arkadaşlarına süre gösterilmez.
+            </p>
+          </>
+        }
       >
         <DateNav value={tarih} onChange={setTarih} />
         <RefreshButton onClick={state.reload} loading={state.loading} />
@@ -714,12 +737,33 @@ export function MyDayPage({ yetki }: { yetki: Yetkim }) {
                   {o.gunluk_sinir_asildi && <Badge tone="critical">Günlük 11 saat sınırı aşıldı</Badge>}
                 </div>
                 <div className="grid grid-cols-2 gap-4 md:grid-cols-5">
-                  <Stat label="Geliş" value={saat(o.gelis)} />
+                  <Stat
+                    label="Geliş"
+                    value={saat(o.gelis)}
+                    bilgi={
+                      <>
+                        <p>
+                          Günün ilk gerçek çalışması: bilgisayar açıldıktan sonraki 10 dakikada en az 2 dakika kullanılmalı; kendiliğinden uyanan bilgisayar
+                          sayılmaz.
+                        </p>
+                        <p>Onaylı saha bildirimi daha erken başlıyorsa geliş o saattir. Onaylanan geliş düzeltmesi bu saatin yerine geçer.</p>
+                      </>
+                    }
+                  />
                   <Stat
                     label="Çıkış"
                     value={o.devam_ediyor ? <span className="text-ink-2">Sürüyor</span> : saat(o.cikis)}
                     hint={!o.devam_ediyor && o.tahmini_cikis ? "Tahmini (son sinyalden)" : undefined}
                     tone="warning"
+                    bilgi={
+                      <>
+                        <p>Son girdi anı: bilgisayarı kilitlediğin, oturumu kapattığın, uykuya aldığın ya da boşta bıraktığın an.</p>
+                        <p>
+                          Bu olay gelmezse (uygulama kapandı, bağlantı kesildi) son sinyal esas alınır ve çıkış tahmini yazılır. Gün kapandığında çıkış hâlâ
+                          tahminiyse yöneticin bunu istisna olarak görür.
+                        </p>
+                      </>
+                    }
                   />
                   <Stat
                     label="Net çalışma"
@@ -734,16 +778,60 @@ export function MyDayPage({ yetki }: { yetki: Yetkim }) {
                         "Bugün çalışma beklenmiyor"
                       )
                     }
+                    bilgi={
+                      <>
+                        <p>Geliş ile çıkış arası, molalar düşülerek. Toplantı, saha ve açıklanmamış süre dahildir.</p>
+                        <p>
+                          Beklenen süre o günkü mesai ya da vardiya saatlerinden tatil, izin ve rapor saatleri düşülerek bulunur. Net çalışma 11 saati aşarsa
+                          yöneticin ve İK uyarı görür.
+                        </p>
+                      </>
+                    }
                   />
-                  <Stat label="Aktif" value={sure(o.aktif_sn)} hint={`Toplantı ${sure(o.toplanti_sn)} · Mola ${sure(o.mola_sn)}`} />
+                  <Stat
+                    label="Aktif"
+                    value={sure(o.aktif_sn)}
+                    hint={`Toplantı ${sure(o.toplanti_sn)} · Mola ${sure(o.mola_sn)}`}
+                    bilgi={
+                      <>
+                        <p>Bilgisayar başında geçen süre, görev açık olsun ya da olmasın. 15 dakikadan kısa aralar aktif sayılır.</p>
+                        <p>
+                          Toplantı ve mola aktif süreye girmez. Ofisinin öğle arası penceresinde başlayan ilk ve 30 dakikadan uzun boşta kalma ya da kilit
+                          sorulmadan mola sayılır; mola net çalışmadan düşülür.
+                        </p>
+                      </>
+                    }
+                  />
                   <Stat
                     label="Görev oranı"
                     value={oran(o.gorev_orani)}
                     hint={o.aciklanmamis_sn > 0 ? `Açıklanmamış ${sure(o.aciklanmamis_sn)}` : "Açıklanmamış süre yok"}
                     tone={o.aciklanmamis_sn > 3600 ? "warning" : undefined}
+                    bilgi={
+                      <>
+                        <p>Aktif sürenin, zamanlayıcıda bir görev açıkken geçen payı.</p>
+                        <p>
+                          Açıklanmamış süre, 15 dakikadan uzun ve hiçbir şey olarak işaretlenmemiş boşta kalma ya da kilittir. Net çalışmaya dahildir; günde 60
+                          dakikayı aşarsa yöneticin istisna olarak görür.
+                        </p>
+                      </>
+                    }
                   />
                 </div>
-                <Card title="Günün akışı">
+                <Card
+                  title="Günün akışı"
+                  bilgi={
+                    <>
+                      <p>
+                        Günün her dakikası tek bir türe yazılır. Çakışmada sıra şöyledir: toplantı, mola, saha, diğer, görev, görevsiz aktif, açıklanmamış.
+                      </p>
+                      <p>
+                        Bu çizelgeyi sen ve o tarihteki yönetici zincirin (vekil dahil) görebilir. Yöneticin baktığında gerekçe yazmak zorundadır; bakış
+                        “Verimi kim gördü” sayfanda görünür.
+                      </p>
+                    </>
+                  }
+                >
                   {d.zaman_cizelgesi.length === 0 ? (
                     <Empty title="Bu gün için kayıt yok">Ajan olay gönderdikçe zaman çizelgesi burada oluşur.</Empty>
                   ) : (
@@ -751,7 +839,15 @@ export function MyDayPage({ yetki }: { yetki: Yetkim }) {
                   )}
                 </Card>
                 {d.duzeltmeler.length > 0 && (
-                  <Card title="Düzeltme taleplerim">
+                  <Card
+                    title="Düzeltme taleplerim"
+                    bilgi={
+                      <>
+                        <p>Talep doğrudan yöneticinin onayına gider; etkin bir vekili varsa vekile, yöneticin izindeyse ve vekili yoksa bir üst kademeye.</p>
+                        <p>Onaylanan düzeltme ayrı bir kayıt olarak eklenir ve gün yeniden hesaplanır; bilgisayarından gelen ham kayıt değişmez.</p>
+                      </>
+                    }
+                  >
                     <Table stack head={["Tür", "Gerekçe", "Durum", "Talep"]}>
                       {d.duzeltmeler.map((c) => (
                         <tr key={c.id}>
@@ -787,7 +883,19 @@ export function MyWeekPage() {
   const state = useApi<MyWeekResponse>(`me/week?tarih=${tarih}`);
   return (
     <>
-      <PageHeader title="Haftam" description="Pazartesi–Pazar, bugüne kadar. Net çalışma ve beklenen süre.">
+      <PageHeader
+        title="Haftam"
+        description="Pazartesi–Pazar, bugüne kadar. Net çalışma ve beklenen süre."
+        bilgi={
+          <>
+            <p>Bugün o ana kadarki değerlerle sayılır; geçmiş günler kapanınca kesinleşir.</p>
+            <p>
+              Türkiye'deki çalışanlarda haftalık net çalışmanın 45 saati aşan kısmı fazla çalışmadır. Hafta bitince yöneticinin onayına gider; puantaja
+              onaylanan süre yazılır.
+            </p>
+          </>
+        }
+      >
         <DateNav value={tarih} onChange={setTarih} />
         <RefreshButton onClick={state.reload} loading={state.loading} />
       </PageHeader>
@@ -804,16 +912,56 @@ export function MyWeekPage() {
                     <div>Beklenen {sure(w.toplam.beklenen_sn)}</div>
                   </div>
                 }
+                bilgi={
+                  <>
+                    <p>Günlerin net çalışma toplamı: molalar düşülür; toplantı, saha ve açıklanmamış süre dahildir.</p>
+                    <p>Beklenen süre mesai ya da vardiya saatlerinden tatil, izin ve rapor saatleri düşülerek bulunur.</p>
+                  </>
+                }
               />
               <Stat label="Toplantı" value={sure(w.toplam.toplanti_sn)} />
-              <Stat label="Mola" value={sure(w.toplam.mola_sn)} />
-              <Stat label="Açıklanmamış" value={sure(w.toplam.aciklanmamis_sn)} />
+              <Stat
+                label="Mola"
+                value={sure(w.toplam.mola_sn)}
+                bilgi={
+                  <>
+                    <p>
+                      Mola olarak işaretlediğin süreler ve öğle arası kuralıyla sayılanlar: ofisinin öğle arası penceresinde başlayan ilk ve 30 dakikadan uzun
+                      boşta kalma ya da kilit sorulmadan mola sayılır.
+                    </p>
+                    <p>Mola net çalışmadan düşülür.</p>
+                  </>
+                }
+              />
+              <Stat
+                label="Açıklanmamış"
+                value={sure(w.toplam.aciklanmamis_sn)}
+                bilgi={
+                  <>
+                    <p>15 dakikadan uzun ve toplantı, mola ya da başka bir şey olarak işaretlenmemiş boşta kalma ya da kilit süresi. Net çalışmaya dahildir.</p>
+                    <p>Böyle bir aralığı Bugünüm'den düzeltme isteyerek toplantıya, molaya, sahaya ya da bir göreve yazdırabilirsin; yöneticin onaylar.</p>
+                  </>
+                }
+              />
             </div>
             <Card title={`${tarihKisa(w.hafta_baslangic)} haftası`}>
               <WeekChart week={w} />
             </Card>
             <Card title="Günler">
-              <Table head={["Gün", "Durum", "Geliş", "Çıkış", "Net çalışma", "Beklenen", "Toplantı", "Görev oranı"]}>
+              <Table
+                head={[
+                  "Gün",
+                  "Durum",
+                  "Geliş",
+                  "Çıkış",
+                  "Net çalışma",
+                  "Beklenen",
+                  "Toplantı",
+                  <span className="inline-flex items-center gap-1">
+                    Görev oranı <Bilgi etiket="Görev oranı hakkında bilgi">Aktif sürenin, zamanlayıcıda bir görev açıkken geçen payı.</Bilgi>
+                  </span>,
+                ]}
+              >
                 {w.gunler.map((d) => (
                   <tr key={d.tarih} className="tabular">
                     <Td className="font-medium">{tarihKisa(d.tarih)}</Td>
@@ -855,7 +1003,19 @@ export function AccessLogPage() {
   const state = useApi<AccessLogResponse>("me/access-log");
   return (
     <>
-      <PageHeader title="Verimi kim gördü" description="Son 90 günde ayrıntılı verini kimin, ne zaman ve hangi gerekçeyle görüntülediği." />
+      <PageHeader
+        title="Verimi kim gördü"
+        description="Son 90 günde ayrıntılı verini kimin, ne zaman ve hangi gerekçeyle görüntülediği."
+        bilgi={
+          <>
+            <p>
+              Dakika düzeyindeki zaman çizelgeni yalnızca o tarihteki yönetici zincirin (vekil dahil) açabilir ve her açışta gerekçe yazar. Sana ait bir ek
+              dosyanın her indirilişi ve doğrulanması da buraya düşer.
+            </p>
+            <p>Günlük toplamlarına bakılması ve kendi gününe bakman buraya yazılmaz. Ekranda en fazla son 500 kayıt görünür.</p>
+          </>
+        }
+      />
       <Async state={state}>
         {(a) => (
           <Card>

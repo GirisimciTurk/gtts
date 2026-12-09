@@ -179,8 +179,8 @@ export type AgentConfigResponse = z.infer<typeof AgentConfigResponse>;
 
 /**
  * PUT /agent/device/ownership — çalışan bu bilgisayarın şirket bilgisayarı mı kişisel bilgisayar mı olduğunu
- * masaüstü uygulamasından (Hesabım) belirtir. Kişisel bilgisayarda yalnızca mesai pencerelerinde kayıt
- * tutulur; şirket bilgisayarında her zaman. Değişiklik denetim kaydına yazılır (CIHAZ_SAHIPLIK).
+ * masaüstü uygulamasından (Hesabım) belirtir. 9 Aralık 2026'dan beri iki türde de kayıt yalnızca mesai
+ * pencerelerinde tutulur; sahiplik bir etikettir. Değişiklik denetim kaydına yazılır (CIHAZ_SAHIPLIK).
  */
 export const DeviceOwnershipRequest = z.object({ sahiplik: z.enum(DEVICE_OWNERSHIP) });
 export const DeviceOwnershipResponse = z.object({

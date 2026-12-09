@@ -1,9 +1,10 @@
 import type { Answer, MerakCurrent, Question, QuestionCreated, QuestionDetail, QuestionsMineResponse, QuestionsResponse } from "@gtts/api";
+import { BP_KURALI } from "@gtts/api";
 import type { z } from "zod";
 import { BookOpen, Copy, EyeOff, MessageCircleQuestion, Sparkles } from "lucide-react";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { api, send, useApi } from "../api";
-import { Async, Avatar, Badge, Button, Card, cx, Drawer, Empty, Field, Input, Notice, PageHeader, RefreshButton, Segmented, Textarea } from "../components/ui";
+import { Async, Avatar, Badge, Bilgi, Button, Card, cx, Drawer, Empty, Field, Input, Notice, PageHeader, RefreshButton, Segmented, Textarea } from "../components/ui";
 import { Feedback, useAction } from "../components/action";
 import { goreli, tarihKisa } from "../format";
 import { can, type Yetkim } from "../manage";
@@ -55,6 +56,15 @@ export function SoruPage({ yetki }: { yetki: Yetkim }) {
       <PageHeader
         title="Soru Sor"
         description="Aptalca soru yoktur, sorulmamış soru vardır. Adınla ya da anonim sor; en aydınlatıcı yanıtı seçtiğinde yanıtlayana Bilgelik Kupası (+15) gider."
+        bilgi={
+          <>
+            <p>
+              Adınla sorduğun soruya yanıt gelince bildirim alırsın. Bir soruda yanıt bir kez seçilir; kendi yanıtın seçilemez. Bilgelik Kupası ayrıca
+              yanıtlayanın Başarı Puanına +{BP_KURALI.bilgelik} BP ekler.
+            </p>
+            <p>İK uygunsuz bir soruyu ya da yanıtı gerekçesiyle gizleyebilir; gizlenen soru yanıtlanamaz.</p>
+          </>
+        }
       >
         <RefreshButton onClick={yenile} loading={merak.loading} />
       </PageHeader>
@@ -104,6 +114,10 @@ function MerakKarti({ m, onOpen }: { m: Merak; onOpen: () => void }) {
     <div className="mb-4 rounded-xl bg-accent/8 p-4 ring-1 ring-accent/30">
       <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-accent">
         <Sparkles size={14} /> Haftanın Merak Sorusu · {tarihKisa(m.hafta)} haftası · dört şehre açık
+        <Bilgi etiket="Haftanın Merak Sorusu hakkında bilgi">
+          Merak sorusunu İK yayımlar; haftasının pazartesi günü İstanbul saatiyle açılır. Hafta içindeki ilk yanıtın Merak Kupası (+{m.puan}) getirir; sonraki
+          yanıtlar ve hafta bittikten sonra yazılanlar puan getirmez. Merak sorusunda en iyi yanıt seçilmez.
+        </Bilgi>
       </div>
       <div className="mt-1.5 text-base font-semibold">{s.baslik}</div>
       {s.metin && <p className="mt-1 text-sm whitespace-pre-line text-ink-2">{s.metin}</p>}
@@ -326,7 +340,10 @@ function MerakYonetimi({ tik, onOpen, onDone }: { tik: number; onOpen: (id: stri
   };
   return (
     <div className="space-y-4">
-      <Card title="Merak sorusu yayımla">
+      <Card
+        title="Merak sorusu yayımla"
+        bilgi="Her haftaya tek Merak sorusu yayımlanır; geçmiş bir haftaya yayımlanmaz. Haftası gelene kadar soruyu yalnızca İK görür."
+      >
         <form onSubmit={submit} className="space-y-4 p-5">
           <Field label="Soru">
             <Input required minLength={5} maxLength={200} value={baslik} onChange={(e) => setBaslik(e.target.value)} />

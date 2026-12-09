@@ -8694,7 +8694,7 @@
         "tags": [
           "ajan"
         ],
-        "description": "Kişisel bilgisayarda yalnızca mesai pencerelerinde kayıt tutulur, şirket bilgisayarında her zaman. Ajan değişiklikten sonra ayarlarını hemen yeniler. Değişiklik denetim kaydına (CIHAZ_SAHIPLIK) eski ve yeni değerle yazılır; sistem yöneticisi panelde cihaz listesinde görür.",
+        "description": "Kayıt kişisel ve şirket bilgisayarında aynı kuralla, yalnızca mesai pencerelerinde tutulur (9 Aralık 2026'dan beri); sahiplik bir etikettir. Ajan değişiklikten sonra ayarlarını hemen yeniler. Değişiklik denetim kaydına (CIHAZ_SAHIPLIK) eski ve yeni değerle yazılır; sistem yöneticisi panelde cihaz listesinde görür.",
         "requestBody": {
           "required": true,
           "content": {

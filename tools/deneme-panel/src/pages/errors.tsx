@@ -196,11 +196,25 @@ export function ErrorsPage() {
       <PageHeader
         title="Hatalar"
         description="Masaüstü uygulamasının (ajan servisi, tepsi, pencereler), panelin ve sunucunun kendiliğinden kaydettiği hatalar. Aynı hata tek satırda sayılır; satıra tıklayınca cihaz, kişi, sürüm ve yığın izi görünür. Kayıtlar 90 gün tutulur."
+        bilgi={
+          <>
+            <p>
+              Bu ekranı yalnızca sistem yöneticileri görür. Aynı kaynak, bileşen ve düzeyde olup yalnızca sayı ya da kimlik gibi değişen kısımlarıyla ayrılan
+              iletiler tek satırda toplanır; liste önce ağırlığa (çökme, hata, uyarı), sonra yeniliğe göre sıralanır.
+            </p>
+            <p>Çözüldü işaretlenen hata yeniden görülürse kendiliğinden açığa döner ve “Yeniden çıktı” etiketi alır.</p>
+            <p>
+              Her cihaz, panel kullanıcısı ve sunucu günde en fazla 300 farklı hata kaydeder; sonrakiler atlanır, kayıtlı hataların tekrarı ise sayılmaya devam
+              eder.
+            </p>
+          </>
+        }
       >
         <RefreshButton onClick={state.reload} loading={state.loading} />
       </PageHeader>
       <Card
         title={state.data ? `Açık · ${state.data.acik_grup} grup · son 24 saatte ${state.data.son_24_saat.toLocaleString("tr-TR")} kayıt` : "Hatalar"}
+        bilgi="Başlıktaki açık grup ve son 24 saat sayıları, yandaki kaynak, süre ve durum seçiminden bağımsız olarak bütün kayıtlardan hesaplanır."
         action={
           <div className="flex flex-wrap items-center gap-2">
             <select

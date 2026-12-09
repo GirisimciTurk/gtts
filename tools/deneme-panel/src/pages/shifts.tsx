@@ -8,7 +8,7 @@ import { ChevronLeft, ChevronRight, Plus } from "lucide-react";
 import { useMemo, useState, type FormEvent } from "react";
 import { send, useApi } from "../api";
 import { Feedback, useAction } from "../components/action";
-import { Async, Badge, Button, Card, Empty, Field, Input, PageHeader, RefreshButton, Select, Table, Td } from "../components/ui";
+import { Async, Badge, Bilgi, Button, Card, Empty, Field, Input, PageHeader, RefreshButton, Select, Table, Td } from "../components/ui";
 import { bugun, gunEkle, tarihKisa } from "../format";
 import { canAny, type Yetkim } from "../manage";
 
@@ -44,6 +44,16 @@ export function ShiftsPage({ yetki }: { yetki: Yetkim }) {
       <PageHeader
         title="Vardiyalar"
         description="Belirli günler için kişinin mesaisini değiştirin: vardiya atayın ya da o gün çalışılmayacağını (vardiya izni) işaretleyin. Ataması olmayan gün kişinin varsayılan mesaisiyle hesaplanır."
+        bilgi={
+          <>
+            <p>Vardiya atanan gün, kişinin normalde tatil olan günü olsa bile çalışma günü sayılır; geç gelme ve erken çıkma vardiya saatlerine göre aranır.</p>
+            <p>
+              Bilgisayar takibi de o günün saatlerine uyar: vardiyadan 1 saat önce başlar, bitişinden 2 saat sonra durur; vardiya izni verilen günde hiç
+              açılmaz.
+            </p>
+            <p>Serbest uzmanlar ve pazarlamacılar listede yer almaz; her değişiklik denetim kaydına yazılır.</p>
+          </>
+        }
       >
         <div className="flex items-center gap-1">
           <Button aria-label="Önceki hafta" onClick={() => setHafta(gunEkle(hafta, -7))}>
@@ -190,7 +200,13 @@ function ScheduleGrid({ plan, templates, onChanged }: { plan: Schedule; template
       <div className="overflow-x-auto">
         <Table
           head={[
-            "Personel",
+            <span className="inline-flex items-center gap-1">
+              Personel
+              <Bilgi etiket="Personel sütunu hakkında bilgi">
+                Adının yanında “esnek” yazan kişide geç gelme ve erken çıkma aranmaz; beklenen çalışma süresi aynı kalır. Adı tıklanamayan kişinin vardiyası
+                değiştirilemez: kişinin biriminde mesai düzenleme yetkisi gerekir ve genel müdür dışında kimse kendi vardiyasını değiştiremez.
+              </Bilgi>
+            </span>,
             ...plan.gunler.map((g) => (
               <button
                 key={g}
@@ -264,7 +280,18 @@ function TemplatesCard({ list, yonetir, onChanged }: { list: Template[]; yonetir
   };
   const degistir = (id: string, b: object) => void a.run(() => send("PATCH", `manage/shift-templates/${id}`, b)).then((ok) => ok && onChanged());
   return (
-    <Card title="Vardiya şablonları">
+    <Card
+      title="Vardiya şablonları"
+      bilgi={
+        <>
+          <p>
+            Şablonları mesai düzenleme yetkisi olanlar ekler ve değiştirir. Şablon silinmez; pasifleştirilen şablon yeni atamada seçilemez, daha önce atandığı
+            günler olduğu gibi kalır.
+          </p>
+          <p>Yetki alanı dışındaki birimlerde de atanmış bir şablonun saatlerini yalnızca şirket genelinde mesai düzenleme yetkisi olan değiştirebilir.</p>
+        </>
+      }
+    >
       {list.length === 0 ? (
         <Empty title="Henüz vardiya şablonu yok">Ör. Sabah 06:00–14:00, Akşam 14:00–22:00, Gece 22:00–04:00.</Empty>
       ) : (

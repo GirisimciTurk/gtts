@@ -38,7 +38,7 @@ import { useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { api, csvBlob, saveBlob, send, useApi, type Me } from "../api";
 import { Feedback, useAction } from "../components/action";
 import { DayTimeline } from "../components/charts";
-import { Async, Avatar, Badge, Button, Card, cx, DateNav, Drawer, Empty, Field, Input, Meter, PageHeader, RefreshButton, Segmented, Select, Table, Td, tiklanirSatir, type Tone } from "../components/ui";
+import { Async, Avatar, Badge, Bilgi, Button, Card, cx, DateNav, Drawer, Empty, Field, Input, Meter, PageHeader, RefreshButton, Segmented, Select, Table, Td, tiklanirSatir, type Tone } from "../components/ui";
 import { bugun, goreli, GUN_DURUMU, gunEkle, oran, saat, sure, tarihKisa, tarihUzun, yerelSaat, zamanDamgasi } from "../format";
 import { can, canAny, unitOptions, yonetirYaDaIk, type Yetkim } from "../manage";
 import { acilisGunu, git, hashParam, rozetleriYenile } from "../nav";
@@ -88,7 +88,22 @@ export function PresencePage({ me }: { me: Me }) {
   const state = useApi<PresenceResponse>("presence/live");
   return (
     <>
-      <PageHeader title="Canlı durum" description="Görebildiğin kişilerin şu anki durumu ve bugünkü geliş saati. Süre bilgisi gösterilmez.">
+      <PageHeader
+        title="Canlı durum"
+        description="Görebildiğin kişilerin şu anki durumu ve bugünkü geliş saati. Süre bilgisi gösterilmez."
+        bilgi={
+          <>
+            <p>
+              Kendini, ekip arkadaşlarını ve yönettiğin (vekaleten yönettiklerin dahil) birimlerdeki kişileri görürsün; ofis müdürü kendi ofisini, İK herkesi
+              görür. Serbest uzmanlar ve pazarlamacılar listede yer almaz.
+            </p>
+            <p>
+              Uzakta: bilgisayar en fazla 2 saattir kilitli ya da boşta; daha uzun sürerse Çevrimdışı görünür. İzin, saha ve takvimdeki toplantı önce gelir:
+              toplantıdaki kişi bilgisayar başında olsa da Toplantıda görünür.
+            </p>
+          </>
+        }
+      >
         <RefreshButton onClick={state.reload} loading={state.loading} />
       </PageHeader>
       <Async state={state}>
@@ -166,7 +181,20 @@ export function PlansPage({ yetki }: { yetki: Yetkim }) {
   const state = useApi<PlansResponse>(`plans?tarih=${tarih}${ekip ? `&ekip=${encodeURIComponent(ekip)}` : ""}`);
   return (
     <>
-      <PageHeader title="Ekip planları" description="Sabah planları, akşam raporları ve bloke olan işler. Süreler gün kapandıktan sonra görünür.">
+      <PageHeader
+        title="Ekip planları"
+        description="Sabah planları, akşam raporları ve bloke olan işler. Süreler gün kapandıktan sonra görünür."
+        bilgi={
+          <>
+            <p>
+              Sabah planı kişinin yerel saatiyle 11:00'e kadar girilmezse “Plan yok”, o saate kadar “Bekleniyor” görünür. Hafta tatili, resmi tatil ve tam gün
+              izinde plan beklenmez.
+            </p>
+            <p>Ekip arkadaşları birbirinin kartını süreler olmadan görür; süreleri yalnızca kişinin kendisi ve yönetici zinciri (vekalet dahil) görür.</p>
+            <p>Seçilen ekibin alt ekipleri de listelenir.</p>
+          </>
+        }
+      >
         <EkipSecici yetki={yetki} value={ekip} onChange={setEkip} bos="Kendi ekibim" />
         <DateNav value={tarih} onChange={setTarih} />
         <RefreshButton onClick={state.reload} loading={state.loading} />
@@ -244,6 +272,19 @@ export function PlansPage({ yetki }: { yetki: Yetkim }) {
                           <span>
                             Açıklanmamış <span className="font-medium text-ink">{sure(k.sureler.aciklanmamis_sn)}</span>
                           </span>
+                          <span className="ml-auto">
+                            <Bilgi etiket="Süreler hakkında bilgi">
+                              <p>Net: gelişten çıkışa kadar geçen süreden molalar düşülür; toplantı ve saha çalışmaya dahildir.</p>
+                              <p>
+                                Görev oranı: zamanlayıcıda ya da akşam raporunda bir göreve yazılan sürenin, bu süre ile bilgisayar başında görevsiz geçen süre
+                                toplamına oranı.
+                              </p>
+                              <p>
+                                Açıklanmamış: gelişle çıkış arasında bilgisayardan 15 dakikadan uzun uzak kalınan ve toplantı, mola, saha ya da başka bir
+                                açıklamayla karşılanmayan süre.
+                              </p>
+                            </Bilgi>
+                          </span>
                         </div>
                       )}
                     </div>
@@ -310,6 +351,16 @@ export function SummariesPage({ yetki }: { yetki: Yetkim }) {
       <PageHeader
         title="Günlük özetler"
         description="Görebildiğin kişilerin kapanmış günleri. Bir gün, ertesi sabah 05:00'ten sonra kesinleşir. Yönettiğin birinin satırına tıklayınca gerekçe yazarak dakika düzeyinde çizelgesini açarsın."
+        bilgi={
+          <>
+            <p>
+              Ne kadarını göreceğin kişiyle ilişkine bağlıdır: kendin ve yönetici zinciri (vekalet dahil) bütün süreleri, İK mesai toplamlarını, ekip arkadaşı
+              ve ofis müdürü yalnızca geliş ve çıkışı görür. Görmediğin alanlar boş kalır.
+            </p>
+            <p>Onaylanan bir düzeltme ya da vardiya değişikliği kapanmış günü yeniden hesaplatır.</p>
+            <p>Çizelgeyi açtığında kişi, gerekçeni ve ne zaman baktığını kendi ekranında görür.</p>
+          </>
+        }
       >
         <EkipSecici
           yetki={yetki}
@@ -346,7 +397,42 @@ export function SummariesPage({ yetki }: { yetki: Yetkim }) {
               {rows.length === 0 ? (
                 <Empty title="Kapanmış gün yok">Günler kapandıkça (ertesi sabah 05:00'ten sonra) burada listelenir.</Empty>
               ) : (
-                <Table head={["Kişi", "Tarih", "Gün", "Geliş", "Çıkış", "Net çalışma", "Toplantı", "Görev oranı", ""]}>
+                <Table
+                  head={[
+                    "Kişi",
+                    "Tarih",
+                    <span className="inline-flex items-center gap-1">
+                      Gün
+                      <Bilgi etiket="Gün sütunu hakkında bilgi">
+                        Raporlu gün, çalışanın kendisi ve İK dışındaki herkese (yöneticisi dahil) “İzin” olarak görünür.
+                      </Bilgi>
+                    </span>,
+                    "Geliş",
+                    <span className="inline-flex items-center gap-1">
+                      Çıkış
+                      <Bilgi etiket="Çıkış sütunu hakkında bilgi">
+                        Çıkış, bilgisayarın son kullanıldığı andır (onaylı bir düzeltme varsa onun saati). Bilgisayardan kilit, oturum kapatma ya da boşta kalma
+                        bilgisi gelmeden sinyali kesildiyse son görüldüğü an alınır ve “tahmini” yazar.
+                      </Bilgi>
+                    </span>,
+                    <span className="inline-flex items-center gap-1">
+                      Net çalışma
+                      <Bilgi etiket="Net çalışma sütunu hakkında bilgi">
+                        Gelişten çıkışa kadar geçen süreden molalar düşülür; toplantı ve saha çalışmaya dahildir. “/” sonrasındaki süre o günün beklenen
+                        çalışmasıdır (mesai saatlerinden tatil, izin ve rapor düşülür); çubuk ne kadarının dolduğunu gösterir.
+                      </Bilgi>
+                    </span>,
+                    "Toplantı",
+                    <span className="inline-flex items-center gap-1">
+                      Görev oranı
+                      <Bilgi etiket="Görev oranı sütunu hakkında bilgi">
+                        Zamanlayıcıda ya da akşam raporunda bir göreve yazılan sürenin, bu süre ile bilgisayar başında görevsiz geçen süre toplamına oranı.
+                        Toplantı, mola ve saha hesaba girmez.
+                      </Bilgi>
+                    </span>,
+                    "",
+                  ]}
+                >
                   {rows.map((r) => {
                     const ad = r.calisan.ad_soyad ?? r.calisan.crm_personel_id;
                     const doluluk = r.net_calisma_sn !== null && r.beklenen_sn ? r.net_calisma_sn / r.beklenen_sn : null;
@@ -499,7 +585,22 @@ export function ExceptionsPage({ yetki }: { yetki: Yetkim }) {
   const state = useApi<ExceptionsResponse>(`exceptions?tarih=${tarih}${ekip ? `&ekip=${encodeURIComponent(ekip)}` : ""}`);
   return (
     <>
-      <PageHeader title="İstisnalar" description="Yönettiğin kişilerin (İK için herkesin yasal sınırları) geç gelme, erken çıkma, plan yok, açıklanmamış süre ve yasal sınır uyarıları.">
+      <PageHeader
+        title="İstisnalar"
+        description="Yönettiğin kişilerin (İK için herkesin yasal sınırları) geç gelme, erken çıkma, plan yok, açıklanmamış süre ve yasal sınır uyarıları."
+        bilgi={
+          <>
+            <p>
+              Geç gelmede 10, erken çıkmada 20 dakika tolerans vardır; ikisi de tatil, izin ve rapor saatleri düşülmüş mesaiye göre aranır, esnek mesaili kişide
+              hiç aranmaz.
+            </p>
+            <p>
+              Yıllık fazla çalışma (Türkiye'de çalışanlar için), haftalık 45 saati aşan sürenin yıl toplamıdır: 220 saatte ön uyarı verilir, sınır 270 saattir.
+            </p>
+            <p>İK yalnızca geç gelme, erken çıkma ve yasal sınır uyarılarını görür.</p>
+          </>
+        }
+      >
         <EkipSecici yetki={yetki} value={ekip} onChange={setEkip} bos="Bütün ekipler" />
         <DateNav value={tarih} onChange={setTarih} />
         <RefreshButton onClick={state.reload} loading={state.loading} />
@@ -566,6 +667,15 @@ export function TimesheetsPage({ yetki }: { yetki: Yetkim }) {
       <PageHeader
         title="Puantaj onayları"
         description="Ay bitince çalışan kendi puantajını masaüstünden onaylar ya da gerekçeyle itiraz eder. Onay, onaylanan puantajın özetine bağlıdır; puantaj sonradan değişirse çalışandan yeniden istenir."
+        bilgi={
+          <>
+            <p>İK herkesi, yönetici zinciri (vekalet dahil) ayın son günü yönettiği kişileri görür; kendi kararın bu listede yer almaz.</p>
+            <p>
+              O ayın bekleyen bir düzeltme talebi varsa çalışan karar veremez. Karar vermeyen çalışana (masaüstü uygulaması kuruluysa) ayın 3'ünden itibaren
+              bir kez hatırlatma bildirimi gider. Her karar denetim kaydına yazılır.
+            </p>
+          </>
+        }
       >
         <EkipSecici yetki={yetki} value={ekip} onChange={setEkip} bos="Bütün ekipler" />
         <Input type="month" value={ay} max={gecenAy()} onChange={(e) => e.target.value && setAy(e.target.value)} className="w-40" />
@@ -587,7 +697,22 @@ export function TimesheetsPage({ yetki }: { yetki: Yetkim }) {
                     <Badge tone="critical" icon={<OctagonAlert size={12} />}>{itiraz} itiraz</Badge>
                     <Badge tone="neutral" icon={<CircleDashed size={12} />}>{bekleyen} bekliyor</Badge>
                   </div>
-                  <Table head={["Çalışan", "Karar", "Zaman", "İtiraz gerekçesi", "Özet"]} stack>
+                  <Table
+                    head={[
+                      "Çalışan",
+                      "Karar",
+                      "Zaman",
+                      "İtiraz gerekçesi",
+                      <span className="inline-flex items-center gap-1">
+                        Özet
+                        <Bilgi etiket="Özet sütunu hakkında bilgi">
+                          Kararın bağlı olduğu puantajın parmak izi: puantajdaki bir gün ya da toplam değişirse bu değer de değişir. Listede çalışanın en son
+                          kararı görünür.
+                        </Bilgi>
+                      </span>,
+                    ]}
+                    stack
+                  >
                     {r.kisiler.map((k) => {
                       const ad = k.calisan.ad_soyad ?? k.calisan.crm_personel_id;
                       return (
@@ -698,7 +823,19 @@ export function NotificationsPage({ yetki }: { yetki: Yetkim }) {
 
   return (
     <>
-      <PageHeader title="Bildirimler" description="İstisnalar, toplantılar, görevler, kupalar, sorularına gelen yanıtlar, iş beyanları, açık görevler, Başarı Puanı ödülleri, hakedişler, Kahve Ruleti, Demo Day, hesap ve tatil takvimi bildirimleri (90 gün tutulur). Bildirime tıklayınca okundu sayılır ve ilgili ekran açılır.">
+      <PageHeader
+        title="Bildirimler"
+        description="İstisnalar, toplantılar, görevler, kupalar, sorularına gelen yanıtlar, iş beyanları, açık görevler, Başarı Puanı ödülleri, hakedişler, Kahve Ruleti, Demo Day, hesap ve tatil takvimi bildirimleri (90 gün tutulur). Bildirime tıklayınca okundu sayılır ve ilgili ekran açılır."
+        bilgi={
+          <>
+            <p>
+              Bir çalışanın istisnaları yalnızca en yakın yöneticisine ve onun vekillerine gider, daha yukarı çıkmaz; günlük 11 saat ve yıllık fazla çalışma
+              uyarıları İK'ya da gider. Erken çıkma, tahmini çıkış ve 60 dakikayı aşan açıklanmamış süre bildirim olarak gelmez, İstisnalar ekranında görünür.
+            </p>
+            <p>Burada en yeni 100 bildirim listelenir. Okundu saydığın bildirim masaüstü uygulamasında da okunmuş sayılır.</p>
+          </>
+        }
+      >
         <Button disabled={sayi === 0 || a.busy} onClick={() => void a.run(() => isaretle({ hepsi: true }))}>
           <CheckCheck size={15} /> Tümünü okundu say
         </Button>

@@ -1,5 +1,5 @@
 import type { CoffeeMatch, CoffeeStatsResponse, MyCoffeeResponse } from "@gtts/api";
-import { KAHVE_EK_GUN } from "@gtts/api";
+import { BP_KURALI, KAHVE_EK_GUN, KAHVE_TEKRAR_HAFTA } from "@gtts/api";
 import { Check, Coffee, LogIn, LogOut } from "lucide-react";
 import { send, useApi } from "../api";
 import { Async, Avatar, Badge, Button, Card, Empty, Notice, PageHeader, RefreshButton, Stat, Table, Td } from "../components/ui";
@@ -67,6 +67,15 @@ export function KahvePage({ yetki }: { yetki: Yetkim }) {
       <PageHeader
         title="Kahve Ruleti"
         description={`Gönüllü: katılırsan her pazartesi (İstanbul) başka bir şehirden biriyle 15 dakikalık tanışma sohbeti için eşleşirsin. Saati birlikte seçersiniz; Altın Çakışma Penceresi önerilir. Görüşünce "Görüştük" de; herkes deyince her birinize +10 Sinerji Kupası. Görüşme eşleşme haftası ve sonraki ${KAHVE_EK_GUN} gün içinde işaretlenir.`}
+        bilgi={
+          <>
+            <p>
+              Eşleşmede önce farklı şehir, sonra son {KAHVE_TEKRAR_HAFTA} haftada eşleşmediğin biri, sonra farklı saat dilimi gözetilir. Katılımcı sayısı
+              tekse bir grup üç kişi olur.
+            </p>
+            <p>O hafta içinde şirketten ayrılacak olanlar eşleşmeye girmez. Ruletten ayrılmak var olan eşleşmeni silmez.</p>
+          </>
+        }
       >
         <RefreshButton onClick={state.reload} loading={state.loading} />
       </PageHeader>
@@ -80,10 +89,16 @@ export function KahvePage({ yetki }: { yetki: Yetkim }) {
               <div className="grid gap-4 sm:grid-cols-3">
                 <Stat label="Katılım" value={d.katiliyor ? "Katılıyorsun" : "Katılmıyorsun"} hint={d.katiliyor ? "Her pazartesi eşleşirsin" : "İstediğin zaman katılabilirsin"} />
                 <Stat label="Eşleşme" value={String(d.eslesmeler.length)} hint="Son 8 hafta" />
-                <Stat label="Sinerji puanın" value={String(d.sinerji_puani)} hint="Tamamlanan her kahve +10" />
+                <Stat
+                  label="Sinerji puanın"
+                  value={String(d.sinerji_puani)}
+                  hint="Tamamlanan her kahve +10"
+                  bilgi={`Aldığın Sinerji Kupalarının toplam puanı; İK'nın gizlediği kupa sayılmaz. Her kupa ayrıca Başarı Puanına +${BP_KURALI.kupa} BP ekler ve ay sonu hakedişine kupa ödülü olarak girer.`}
+                />
               </div>
               <Card
                 title={<span className="flex items-center gap-2"><Coffee size={16} /> {tarihKisa(d.hafta)} haftası</span>}
+                bilgi="Grubun herkesi Görüştük deyince eşleşme tamamlanır ve Görüştük diyen herkes Sinerji Kupası alır. Gruptan biri şirketten ayrılırsa en az iki kişinin Görüştük demesi yeter. Kupa akışında kiminle görüştüğün yazmaz."
                 action={
                   d.katiliyor ? (
                     <Button variant="ghost" disabled={a.busy} onClick={() => void katil(false)}>
@@ -135,7 +150,10 @@ export function KahvePage({ yetki }: { yetki: Yetkim }) {
 function Istatistik() {
   const state = useApi<CoffeeStatsResponse>("coffee/stats");
   return (
-    <Card title="Katılım (İK)">
+    <Card
+      title="Katılım (İK)"
+      bilgi="Katılımcı, o pazartesi eşleşmeye giren kişi sayısıdır; o hafta içinde şirketten ayrılacak olanlar girmez. Tamamlanan, Sinerji Kupası verilen eşleşmelerdir. Son 8 hafta gösterilir."
+    >
       <Async state={state}>
         {(d) =>
           d.haftalar.length === 0 ? (

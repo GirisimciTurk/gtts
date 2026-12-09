@@ -37,6 +37,7 @@ export function DemoDayPage({ yetki }: { yetki: Yetkim }) {
       <PageHeader
         title="Demo Day"
         description={`Her cuma 17:00 (İstanbul) ${DEMO_SURE_DK} dakikalık canlı oturum; kaydı sonra izlenir. Hafta içinde herkes bir işi aday gösterir (kişi başına ${DEMO_ONERI_SINIRI}), İK en iyi ${DEMO_SAHNE} işi sahneye alır, her biri 3 dakika sunulur. Oturum başlayınca alkış oylaması açılır ve pazar bitince kapanır: herkesin bir oyu var, kendi işine verilmez. Geçen haftanın en iyisi teşekkür eder.`}
+        bilgi="Kendi işini ya da bir iş arkadaşının işini aday gösterebilirsin. Adayı gösteren, işin sahibi ya da İK oturum başlamadan geri çekebilir. Sahneyi ve oturum bağlantılarını yalnızca İK yönetir."
       >
         {d && (
           <div className="flex items-center gap-1">
@@ -65,7 +66,10 @@ function DemoIcerik({ d, benim, onChange }: { d: Demo; benim: string; onChange: 
       {/* Hafta değişince form o haftanın bağlantılarıyla yeniden kurulur. */}
       <Oturum key={d.hafta} d={d} onChange={onChange} />
       {d.tesekkur.length > 0 && <Tesekkur d={d} onChange={onChange} />}
-      <Card title={<span className="flex items-center gap-2"><Presentation size={16} /> Sahne</span>}>
+      <Card
+        title={<span className="flex items-center gap-2"><Presentation size={16} /> Sahne</span>}
+        bilgi="Oy sayıları oylama açılınca görünür; kimin kime oy verdiği görünmez. Oyunu oylama kapanana kadar başka bir işe verebilirsin. Oylama kapanınca en çok alkış alan iş Demo Day birincisi olur; eşitlikte hepsi."
+      >
         {sahne.length === 0 ? (
           <Empty title="Sahne henüz kurulmadı">{d.durum === "ONERI" ? `İK oturumdan önce en fazla ${DEMO_SAHNE} işi sahneye alır.` : "Bu hafta sunum yapılmadı."}</Empty>
         ) : (
@@ -165,7 +169,10 @@ function Tesekkur({ d, onChange }: { d: Demo; onChange: (d: Demo) => void }) {
   const [metin, setMetin] = useState("");
   const a = useAction();
   return (
-    <Card title={<span className="flex items-center gap-2"><Heart size={16} /> Haftanın En İyisinden teşekkür</span>}>
+    <Card
+      title={<span className="flex items-center gap-2"><Heart size={16} /> Haftanın En İyisinden teşekkür</span>}
+      bilgi="Notu, geçen hafta Başarı Puanıyla Haftanın En İyisi seçilen kişi yazar; eşitlikte seçilenlerin hepsi yazar. Not, oylama kapanana kadar değiştirilebilir."
+    >
       <ul className="space-y-3">
         {d.tesekkur.map((t) => (
           <li key={t.calisan.employee_id} className="rounded-lg bg-accent/6 px-4 py-3">

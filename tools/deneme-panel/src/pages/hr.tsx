@@ -20,7 +20,7 @@ import { Check, Download, FileSpreadsheet, Palmtree, Plus, Undo2, X } from "luci
 import { useState, type FormEvent } from "react";
 import { api, download, send, useApi } from "../api";
 import { Feedback, useAction } from "../components/action";
-import { Async, Badge, Button, Card, Drawer, Empty, Field, Input, Notice, PageHeader, RefreshButton, Select, Stat, Table, Td, tiklanirSatir } from "../components/ui";
+import { Async, Badge, Bilgi, Button, Card, Drawer, Empty, Field, Input, Notice, PageHeader, RefreshButton, Select, Stat, Table, Td, tiklanirSatir } from "../components/ui";
 import { bugun, GUN_DURUMU, KATEGORILER, saat, sure, tarihKisa, yerelAn, yerelSaat, yerelTarih, zamanDamgasi } from "../format";
 import { canAny, yonetirYaDaIk, type Yetkim } from "../manage";
 import { saatMetni, SpRozeti, UcretRozeti } from "./is";
@@ -61,6 +61,15 @@ export function PayrollPage() {
       <PageHeader
         title="Puantaj"
         description="Aylık çalışma çizelgesi: gün gün geliş-çıkış, net çalışma, haftalık 45 saati aşan süre, izin ve devamsızlık. Muhasebe için Excel ya da CSV olarak indir."
+        bilgi={
+          <>
+            <p>Puantajı yalnızca İK ve muhasebe görür. Ekranın her açılışı ve her indirme denetim kaydına yazılır.</p>
+            <p>
+              Excel dosyasında kişi başına özet ve gün başına satırlar iki ayrı sayfadadır. Dosya başlıkları Ayarlar'daki diline, CSV'deki sayılar bölge
+              biçimine göre yazılır.
+            </p>
+          </>
+        }
       >
         <RefreshButton onClick={state.reload} loading={state.loading} />
       </PageHeader>
@@ -103,16 +112,71 @@ export function PayrollPage() {
             <div className="space-y-6">
               {!p.kesin && <Notice tone="info">Ay henüz kapanmadı ya da bazı günler yeniden hesaplanıyor; değerler değişebilir. Süren gün çizelgede yer almaz.</Notice>}
               <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
-                <Stat label="Personel" value={p.kisiler.length} />
-                <Stat label="Toplam net çalışma" value={sure(t.net)} />
-                <Stat label="Haftalık fazla çalışma" value={sure(t.fazla)} tone={t.fazla > 0 ? "warning" : undefined} hint="45 saati aşan" />
-                <Stat label="Devamsız gün" value={t.devamsiz} tone={t.devamsiz > 0 ? "critical" : undefined} hint={`İzin: ${gun(t.izin)} gün`} />
+                <Stat
+                  label="Personel"
+                  value={p.kisiler.length}
+                  bilgi="Etkin tam zamanlı çalışanlar ve ay içinde kaydı olan herkes. Serbest uzmanların puantajı olmaz; hakedişleri ayrı hesaplanır."
+                />
+                <Stat
+                  label="Toplam net çalışma"
+                  value={sure(t.net)}
+                  bilgi="Kapanmış günlerin net çalışması: molalar düşülür; toplantı, saha ve açıklanmamış süre dahildir."
+                />
+                <Stat
+                  label="Haftalık fazla çalışma"
+                  value={sure(t.fazla)}
+                  tone={t.fazla > 0 ? "warning" : undefined}
+                  hint="45 saati aşan"
+                  bilgi={
+                    <>
+                      <p>Yalnızca Türkiye'deki çalışanlar için hesaplanır; diğerlerinde tabloda “—” görünür.</p>
+                      <p>Bu toplam onay bekleyen ve reddedilen haftaları da içerir; bordroya onaylı fazla çalışma esas alınır.</p>
+                    </>
+                  }
+                />
+                <Stat
+                  label="Devamsız gün"
+                  value={t.devamsiz}
+                  tone={t.devamsiz > 0 ? "critical" : undefined}
+                  hint={`İzin: ${gun(t.izin)} gün`}
+                  bilgi="Çalışma beklenen, normal bir günde hiç geliş kaydı yoksa devamsız sayılır. İzin, tatil, rapor ve saha günleri devamsızlık sayılmaz."
+                />
               </div>
               <Card>
                 {p.kisiler.length === 0 ? (
                   <Empty title="Bu ay için kayıt yok" />
                 ) : (
-                  <Table head={["Personel", "Çalışılan gün", "Net çalışma", "Beklenen", "Fark", "Fazla (45 sa)", "Onaylı fazla", "Tatilde", "İzin", "Raporlu", "Devamsız", "Açıklanmamış"]}>
+                  <Table
+                    head={[
+                      "Personel",
+                      "Çalışılan gün",
+                      "Net çalışma",
+                      "Beklenen",
+                      "Fark",
+                      "Fazla (45 sa)",
+                      "Onaylı fazla",
+                      <span className="inline-flex items-center gap-1">
+                        Tatilde
+                        <Bilgi etiket="Tatilde hakkında bilgi">
+                          Resmi ya da şirket tatilinde, izinde ya da raporluyken yapılan çalışma (mola hariç). Hafta sonu çalışması buraya girmez.
+                        </Bilgi>
+                      </span>,
+                      <span className="inline-flex items-center gap-1">
+                        İzin
+                        <Bilgi etiket="İzin hakkında bilgi">
+                          İzinli iş günü sayısı: tam gün izin 1, yarım gün izin ve arifeye denk gelen izin 0,5 sayılır. Saatlik izin bu sayıya girmez.
+                        </Bilgi>
+                      </span>,
+                      <span className="inline-flex items-center gap-1">
+                        Raporlu
+                        <Bilgi etiket="Raporlu hakkında bilgi">
+                          Takvim günüyle sayılır: rapordaki hafta tatili ve resmi tatil de raporlu gündür. Onay bekleyen rapor da sayılır.
+                        </Bilgi>
+                      </span>,
+                      "Devamsız",
+                      "Açıklanmamış",
+                    ]}
+                  >
                     {p.kisiler.map((k) => {
                       const fark = k.toplam.net_calisma_sn - k.toplam.beklenen_sn;
                       return (
@@ -150,7 +214,7 @@ export function PayrollPage() {
                 )}
               </Card>
               <p className="text-xs text-ink-2">
-                Açıklanmamış süre bilgi amaçlıdır, net çalışmaya dahil değildir. Haftalık fazla çalışma Pazartesi–Pazar haftasıyla hesaplanır ve haftanın bittiği aya yazılır; bordroya onaylı fazla çalışma esas alınır (yönetici Onay kuyruğunda karar verir). Her
+                Açıklanmamış süre net çalışmanın içindedir; ayrıca bilgi olarak gösterilir. Haftalık fazla çalışma Pazartesi–Pazar haftasıyla hesaplanır ve haftanın bittiği aya yazılır; bordroya onaylı fazla çalışma esas alınır (yönetici Onay kuyruğunda karar verir). Her
                 çıktı denetim kaydına yazılır.
               </p>
             </div>
@@ -246,7 +310,19 @@ export function LeavePage({ yetki }: { yetki: Yetkim }) {
 
   return (
     <>
-      <PageHeader title="İzinlerim" description="Yıllık izin bakiyen, izin taleplerin ve kararlar. Talep yöneticine gider; sağlık raporu İK'ya gider.">
+      <PageHeader
+        title="İzinlerim"
+        description="Yıllık izin bakiyen, izin taleplerin ve kararlar. Talep yöneticine gider; sağlık raporu İK'ya gider."
+        bilgi={
+          <>
+            <p>
+              Yöneticinin etkin bir vekili varsa talep vekile, yöneticin izindeyse ve vekili yoksa bir üst kademeye gider. Bakiyen yetmese de talep
+              gönderebilirsin; onaylanırsa kalacak bakiye gösterilir.
+            </p>
+            <p>Sağlık raporunun kapsadığı günler, İK onaylamadan da izinli sayılır.</p>
+          </>
+        }
+      >
         <RefreshButton onClick={yenile} loading={talepler.loading} />
         <Button variant="primary" onClick={() => setForm(true)}>
           <Plus size={15} /> İzin iste
@@ -257,7 +333,16 @@ export function LeavePage({ yetki }: { yetki: Yetkim }) {
           <Async state={bakiye}>
             {(b) => (
               <Card>
-                <div className="text-xs font-medium text-ink-2">Kalan yıllık izin</div>
+                <div className="flex items-center gap-1.5 text-xs font-medium text-ink-2">
+                  <span>Kalan yıllık izin</span>
+                  <Bilgi etiket="Kalan yıllık izin hakkında bilgi">
+                    <p>
+                      Türkiye'deki çalışanlarda her işe giriş yıl dönümünde o kıdem yılının hakkı eklenir: 1–5 yıl 14 gün, 6–14 yıl 20 gün, 15 yıl ve
+                      üstü 26 gün. 18 yaş ve altında ya da 50 yaş ve üstünde en az 20 gündür.
+                    </p>
+                    <p>Onaylanan izin bakiyeden düşer, iptal edilen geri eklenir. Bakiyeyi yalnızca İK gerekçe yazarak düzeltebilir.</p>
+                  </Bilgi>
+                </div>
                 <div className="mt-2 text-5xl font-semibold tracking-tight">
                   {gun(b.bakiye_gun)}
                   <span className="ml-2 text-lg font-normal text-ink-2">gün</span>
@@ -281,7 +366,21 @@ export function LeavePage({ yetki }: { yetki: Yetkim }) {
         </div>
         <Async state={talepler}>
           {() => (
-            <Card title="Taleplerim">
+            <Card
+              title="Taleplerim"
+              bilgi={
+                <>
+                  <p>
+                    Gün, bakiyeden düşecek iş günüdür: hafta tatili ve resmi tatil sayılmaz, yarım gün tatil 0,5 sayılır. Bakiyeden düşmeyen türlerde “—”
+                    görünür.
+                  </p>
+                  <p>
+                    Bekleyen talebi her zaman geri çekebilirsin. Onaylı izni başlamadan iptal edebilirsin; başladıktan sonra yalnızca İK iptal eder. İptal
+                    edilen iznin günleri bakiyene geri eklenir.
+                  </p>
+                </>
+              }
+            >
               {benim.length === 0 ? (
                 <Empty title="Bu yıl izin talebin yok">“İzin iste” ile yıllık izin, mazeret izni ya da rapor girebilirsin.</Empty>
               ) : (
@@ -510,6 +609,15 @@ export function ApprovalsPage() {
       <PageHeader
         title="Onay kuyruğu"
         description="Karar vermen beklenen izin talepleri, zaman düzeltmeleri, saha bildirimleri, haftalık fazla çalışma ve serbest uzmanların iş beyanları. Ret için gerekçe yazılır; çalışana bildirim gider."
+        bilgi={
+          <>
+            <p>
+              Talep çalışanın doğrudan yöneticisine gider. Yöneticinin etkin bir vekili varsa vekile, yönetici izindeyse ve vekili yoksa bir üst kademeye geçer;
+              onaylayanı olmayan talep İK'ya düşer. Burada yalnızca sana düşenler görünür.
+            </p>
+            <p>Kimse kendi talebine karar veremez. Her karar denetim kaydına yazılır.</p>
+          </>
+        }
       >
         <RefreshButton onClick={yenile} loading={yukleniyor} />
       </PageHeader>
@@ -522,7 +630,15 @@ export function ApprovalsPage() {
         <Async state={izinler}>
           {(d) =>
             d.izinler.length > 0 && (
-              <Card title={`İzin talepleri (${d.izinler.length})`}>
+              <Card
+                title={`İzin talepleri (${d.izinler.length})`}
+                bilgi={
+                  <>
+                    <p>Gün, bakiyeden düşecek iş günüdür: hafta tatili ve resmi tatil sayılmaz. Bakiyeden düşmeyen türlerde “—” görünür.</p>
+                    <p>Onaylanan izin bakiyeden düşer ve o günler yeniden hesaplanır. Sağlık raporlarına yalnızca İK karar verir.</p>
+                  </>
+                }
+              >
                 <Table stack head={["Çalışan", "Tarih", "Tür", "Gün", "Not", ""]}>
                   {d.izinler.map((i) => (
                     <tr key={i.id}>
@@ -542,7 +658,15 @@ export function ApprovalsPage() {
         <Async state={duzeltmeler}>
           {(d) =>
             d.duzeltmeler.length > 0 && (
-              <Card title={`Zaman düzeltmeleri (${d.duzeltmeler.length})`}>
+              <Card
+                title={`Zaman düzeltmeleri (${d.duzeltmeler.length})`}
+                bilgi={
+                  <>
+                    <p>“Şimdi”, talep açıldığı andaki kayıttır; “İstenen”, çalışanın istediği değerdir.</p>
+                    <p>Onaylanan düzeltme ayrı bir kayıt olarak eklenir ve gün yeniden hesaplanır; bilgisayardan gelen ham kayıt değişmez.</p>
+                  </>
+                }
+              >
                 <Table stack head={["Çalışan", "Gün", "Değişiklik", "Gerekçe", ""]}>
                   {d.duzeltmeler.map((c) => (
                     <tr key={c.id}>
@@ -565,7 +689,18 @@ export function ApprovalsPage() {
         <Async state={fazla}>
           {(d) =>
             d.haftalar.length > 0 && (
-              <Card title={`Fazla çalışma (${d.haftalar.length})`}>
+              <Card
+                title={`Fazla çalışma (${d.haftalar.length})`}
+                bilgi={
+                  <>
+                    <p>Türkiye'deki çalışanlarda haftalık net çalışmanın 45 saati aşan kısmı; hafta bittikten sonra buraya gelir.</p>
+                    <p>
+                      Bir kısmını onaylamak ya da reddetmek gerekçe ister. Karardan sonra hesap değişirse hafta yeniden onaya düşer. Onaylanan süre puantajda
+                      ayrı sütunda görünür.
+                    </p>
+                  </>
+                }
+              >
                 <Table stack head={["Çalışan", "Hafta", "Net çalışma", "45 saati aşan", ""]}>
                   {d.haftalar.map((h) => (
                     <tr key={`${h.calisan.employee_id}-${h.hafta}`}>
@@ -591,7 +726,15 @@ export function ApprovalsPage() {
         <Async state={saha}>
           {(d) =>
             d.saha_gunleri.length > 0 && (
-              <Card title={`Saha bildirimleri (${d.saha_gunleri.length})`}>
+              <Card
+                title={`Saha bildirimleri (${d.saha_gunleri.length})`}
+                bilgi={
+                  <>
+                    <p>Onaylanan saha aralığı çalışma sayılır ve gün yeniden hesaplanır; geliş ya da çıkış saha saatlerinden belirlenebilir.</p>
+                    <p>Ekip arkadaşları yalnızca kişinin sahada olduğunu görür; müşteri ve not görünmez.</p>
+                  </>
+                }
+              >
                 <Table stack head={["Çalışan", "Zaman", "Müşteri", "Not", ""]}>
                   {d.saha_gunleri.map((s) => (
                     <tr key={s.id}>
@@ -636,6 +779,15 @@ function BeyanHaftasi({ beyanlar, onDone }: { beyanlar: Declarations["beyanlar"]
   return (
     <Card
       title={`İş beyanı: ${ilk.calisan.ad_soyad ?? "—"}${ilk.calisan.sehir ? ` · ${ilk.calisan.sehir}` : ""} · ${tarihKisa(ilk.hafta)} haftası`}
+      bilgi={
+        <>
+          <p>Açık Görev kartlarına ilanı yayımlayan, diğer kartlara serbest uzmanın yönetici zinciri karar verir.</p>
+          <p>
+            Onaylanan saatler, sabit ücretli kartta ise onaylanan teslim hakedişe girer. Teslim onaylanınca kart tamamlanır; Açık Görev kartında Açık Görev
+            Kupası da verilir. “Haftayı onayla” kartların hepsini onaylar ya da hiçbirini.
+          </p>
+        </>
+      }
       action={
         <Button
           variant="primary"

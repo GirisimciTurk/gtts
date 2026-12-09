@@ -1,5 +1,6 @@
-import { ChevronLeft, ChevronRight, Inbox, Lock, RefreshCw, TriangleAlert, X } from "lucide-react";
-import { useEffect, useId, useRef, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
+import { ChevronLeft, ChevronRight, Inbox, Info, Lock, RefreshCw, TriangleAlert, X } from "lucide-react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import type { ApiError, Loaded } from "../api";
 import { basHarfler, bugun, gunEkle, tarihUzun } from "../format";
 
@@ -7,12 +8,105 @@ export function cx(...c: (string | false | null | undefined)[]): string {
   return c.filter(Boolean).join(" ");
 }
 
-export function Card({ children, className, title, action }: { children: ReactNode; className?: string; title?: ReactNode; action?: ReactNode }) {
+/**
+ * Bilgilendirme "i" simgesi: dokununca ya da tıklayınca açıklama açılır, fareyle üzerine gelince de görünür. İkinci
+ * tıklama, Esc ya da dışarı tıklama kapatır. Açıklama sayfanın gövdesine çizilir: tablo ya da kaydırma alanı kırpmaz.
+ * `etiket` ekran okuyucunun duyduğu addır ("Bugünüm hakkında bilgi"); simge başlığın dışında durur, başlığın adına karışmaz.
+ */
+export function Bilgi({ children, etiket = "Bilgi" }: { children: ReactNode; etiket?: string }) {
+  const [acik, setAcik] = useState<"fare" | "tik" | null>(null);
+  const [konum, setKonum] = useState<{ top: number; left: number; genislik: number } | null>(null);
+  const dugme = useRef<HTMLButtonElement>(null);
+  const kutu = useRef<HTMLDivElement>(null);
+  const id = useId();
+
+  useLayoutEffect(() => {
+    if (!acik) return setKonum(null);
+    const yerlestir = () => {
+      const r = dugme.current?.getBoundingClientRect();
+      if (!r) return;
+      const genislik = Math.min(320, window.innerWidth - 16);
+      const left = Math.max(8, Math.min(r.left + r.width / 2 - genislik / 2, window.innerWidth - genislik - 8));
+      const yukseklik = kutu.current?.offsetHeight ?? 0;
+      const altta = r.bottom + 6;
+      const top = altta + yukseklik > window.innerHeight - 8 && r.top - yukseklik - 6 > 8 ? r.top - yukseklik - 6 : altta;
+      setKonum((k) => (k && k.top === top && k.left === left && k.genislik === genislik ? k : { top, left, genislik }));
+    };
+    yerlestir();
+    window.addEventListener("scroll", yerlestir, true);
+    window.addEventListener("resize", yerlestir);
+    return () => {
+      window.removeEventListener("scroll", yerlestir, true);
+      window.removeEventListener("resize", yerlestir);
+    };
+  }, [acik, konum?.genislik]);
+
+  useEffect(() => {
+    if (!acik) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.stopPropagation();
+      setAcik(null);
+    };
+    const onDown = (e: PointerEvent) => {
+      if (!dugme.current?.contains(e.target as Node) && !kutu.current?.contains(e.target as Node)) setAcik(null);
+    };
+    window.addEventListener("keydown", onKey, true);
+    document.addEventListener("pointerdown", onDown);
+    return () => {
+      window.removeEventListener("keydown", onKey, true);
+      document.removeEventListener("pointerdown", onDown);
+    };
+  }, [acik]);
+
+  return (
+    <>
+      <button
+        ref={dugme}
+        type="button"
+        aria-label={etiket}
+        aria-expanded={acik !== null}
+        aria-controls={acik ? id : undefined}
+        onClick={(e) => {
+          e.stopPropagation();
+          setAcik((a) => (a === "tik" ? null : "tik"));
+        }}
+        onKeyDown={(e) => e.stopPropagation()}
+        onPointerEnter={(e) => e.pointerType === "mouse" && setAcik((a) => a ?? "fare")}
+        onPointerLeave={(e) => e.pointerType === "mouse" && setAcik((a) => (a === "fare" ? null : a))}
+        className={cx(
+          "-m-1 inline-grid h-6 w-6 shrink-0 place-items-center rounded-full align-middle text-ink-2 outline-none hover:text-ink focus-visible:ring-2 focus-visible:ring-accent",
+          acik && "text-accent hover:text-accent",
+        )}
+      >
+        <Info size={14} aria-hidden />
+      </button>
+      {acik &&
+        createPortal(
+          <div
+            ref={kutu}
+            id={id}
+            role="tooltip"
+            style={{ top: konum?.top ?? -9999, left: konum?.left ?? -9999, width: konum?.genislik }}
+            className="fixed z-50 space-y-1.5 rounded-lg bg-surface px-3 py-2.5 text-left text-[13px] leading-5 font-normal whitespace-normal text-ink shadow-lg ring-1 ring-black/10 dark:ring-white/15"
+          >
+            {children}
+          </div>,
+          document.body,
+        )}
+    </>
+  );
+}
+
+export function Card({ children, className, title, action, bilgi }: { children: ReactNode; className?: string; title?: ReactNode; action?: ReactNode; bilgi?: ReactNode }) {
   return (
     <section className={cx("rounded-xl bg-surface ring-1 ring-black/5 shadow-sm dark:ring-white/10", className)}>
       {(title || action) && (
         <header className="flex items-center justify-between gap-3 border-b border-hairline px-5 py-3">
-          <h2 className="text-sm font-semibold">{title}</h2>
+          <div className="flex min-w-0 items-center gap-1.5">
+            <h2 className="text-sm font-semibold">{title}</h2>
+            {bilgi && <Bilgi etiket={typeof title === "string" ? `${title} hakkında bilgi` : "Bilgi"}>{bilgi}</Bilgi>}
+          </div>
           {action}
         </header>
       )}
@@ -21,11 +115,14 @@ export function Card({ children, className, title, action }: { children: ReactNo
   );
 }
 
-export function PageHeader({ title, description, children }: { title: string; description?: string; children?: ReactNode }) {
+export function PageHeader({ title, description, children, bilgi }: { title: string; description?: string; children?: ReactNode; bilgi?: ReactNode }) {
   return (
     <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
       <div>
-        <h1 className="text-xl font-semibold tracking-tight">{title}</h1>
+        <div className="flex items-center gap-2">
+          <h1 className="text-xl font-semibold tracking-tight">{title}</h1>
+          {bilgi && <Bilgi etiket={`${title} hakkında bilgi`}>{bilgi}</Bilgi>}
+        </div>
         {description && <p className="mt-1 max-w-2xl text-sm text-ink-2">{description}</p>}
       </div>
       {children && <div className="flex flex-wrap items-center gap-2">{children}</div>}
@@ -33,10 +130,13 @@ export function PageHeader({ title, description, children }: { title: string; de
   );
 }
 
-export function Stat({ label, value, hint, tone }: { label: string; value: ReactNode; hint?: ReactNode; tone?: "warning" | "critical" }) {
+export function Stat({ label, value, hint, tone, bilgi }: { label: string; value: ReactNode; hint?: ReactNode; tone?: "warning" | "critical"; bilgi?: ReactNode }) {
   return (
     <div className="rounded-xl bg-surface p-4 ring-1 ring-black/5 shadow-sm dark:ring-white/10">
-      <div className="text-xs font-medium text-ink-2">{label}</div>
+      <div className="flex items-center gap-1.5 text-xs font-medium text-ink-2">
+        <span>{label}</span>
+        {bilgi && <Bilgi etiket={`${label} hakkında bilgi`}>{bilgi}</Bilgi>}
+      </div>
       <div className="mt-1.5 text-2xl font-semibold tracking-tight">{value}</div>
       {hint && (
         <div className={cx("mt-1 text-xs", tone === "warning" ? "text-warning-ink" : tone === "critical" ? "text-critical-ink" : "text-ink-2")}>{hint}</div>

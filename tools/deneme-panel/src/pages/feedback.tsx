@@ -188,7 +188,17 @@ export function IssueReportsPage() {
   const state = useApi<Reports>(`admin/feedback?durum=${durum}`);
   return (
     <>
-      <PageHeader title="Sorun bildirimleri" description="Çalışanların masaüstü uygulamasından ve panelden bildirdiği sorunlar. Masaüstü bildirimlerinde ajanın tanılama bilgisi vardır.">
+      <PageHeader
+        title="Sorun bildirimleri"
+        description="Çalışanların masaüstü uygulamasından ve panelden bildirdiği sorunlar. Masaüstü bildirimlerinde ajanın tanılama bilgisi vardır."
+        bilgi={
+          <>
+            <p>Bu ekranı yalnızca sistem yöneticileri görür. Bir kişi 24 saatte en fazla 10 bildirim gönderebilir.</p>
+            <p>Bildirim kapatılınca bildiren kişiye, yazılan kapanış notuyla birlikte bildirim gider; kapatılan bildirim yeniden açılamaz.</p>
+            <p>Panelden gelen bildirimde tarayıcı bilgisi yalnızca kişi eklemeyi seçtiyse bulunur; ekran görüntüsü eklenmez.</p>
+          </>
+        }
+      >
         <RefreshButton onClick={state.reload} loading={state.loading} />
       </PageHeader>
       <Card

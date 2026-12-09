@@ -37,6 +37,7 @@ import {
   Async,
   Avatar,
   Badge,
+  Bilgi,
   Button,
   Card,
   ChipToggle,
@@ -60,7 +61,7 @@ import { bugun, tarihKisa, zamanDamgasi } from "../format";
 import { Feedback, useAction } from "../components/action";
 import { ImportPanel } from "./import-drawer";
 import { para, SpRozeti, UcretRozeti } from "./is";
-import { PARA_BIRIMLERI, STORY_POINTS } from "@gtts/api";
+import { BP_KURALI, PARA_BIRIMLERI, SP_PRIMI_USD, STORY_POINTS } from "@gtts/api";
 import {
   CALISMA_TURU,
   can,
@@ -183,6 +184,18 @@ export function PersonnelPage({ yetki }: { yetki: Yetkim }) {
       <PageHeader
         title="Personel"
         description="İşe alma, kart, çalışma türü, mesai, mola hakkı, yetkiler ve işten çıkarma. Gördüğün kişiler yetkinin kapsamındakilerdir."
+        bilgi={
+          <>
+            <p>
+              Listede kendin ve “Personeli görüntüle” yetkinin kapsadığı birimlerdeki kişiler görünür; birim yöneticisi yönettiği birimi ve alt birimlerini
+              kendiliğinden görür.
+            </p>
+            <p>
+              Kişiyi açınca kartı gelir; her alanı ancak ilgili yetkin varsa değiştirebilirsin (kart, mesai ve mola ayrı yetkilerdir). Personel numarası işe
+              alırken kendiliğinden verilir. Ayrılan kişinin kartı değiştirilemez.
+            </p>
+          </>
+        }
       >
         <RefreshButton onClick={reload} loading={state.loading} />
         {canAny(yetki, "PERSONEL_EKLE") && (
@@ -219,7 +232,34 @@ export function PersonnelPage({ yetki }: { yetki: Yetkim }) {
               {list.length === 0 ? (
                 <Empty title={durum === "aktif" ? "Kimse yok" : "Ayrılan personel yok"} />
               ) : (
-                <Table head={["Kişi", "Birim ve şehir", "Mesai", "Mola hakkı", durum === "aktif" ? "İşe giriş" : "Ayrılış", ""]}>
+                <Table
+                  head={[
+                    "Kişi",
+                    "Birim ve şehir",
+                    <span className="inline-flex items-center gap-1">
+                      Mesai{" "}
+                      <Bilgi etiket="Mesai hakkında bilgi">
+                        <p>
+                          Kartta tanımlı standart giriş-çıkış saatleri ve çalışma günleri. Vardiyalar ekranından bir güne atanan vardiya o günün saatlerinin
+                          yerine geçer.
+                        </p>
+                        <p>“esnek” yazan kişide geç gelme ve erken çıkma uyarısı üretilmez. Serbest uzmanın ve pazarlamacının mesaisi yoktur.</p>
+                      </Bilgi>
+                    </span>,
+                    <span className="inline-flex items-center gap-1">
+                      Mola hakkı{" "}
+                      <Bilgi etiket="Mola hakkı hakkında bilgi">
+                        <p>
+                          Kişiye özel süre girildiyse o geçerlidir; yoksa kişinin biriminden başlayıp üst birimlere doğru ilk tanımlı süre uygulanır.
+                          Hiçbir yerde tanım yoksa sınır yoktur.
+                        </p>
+                        <p>Günün toplam molası (öğle arasında sayılan mola dahil) bu süreyi aşarsa kişinin en yakın yöneticisine bildirim gider.</p>
+                      </Bilgi>
+                    </span>,
+                    durum === "aktif" ? "İşe giriş" : "Ayrılış",
+                    "",
+                  ]}
+                >
                   {list.map((p) => (
                     <tr key={p.id} {...tiklanirSatir(() => setSecili(p))}>
                       <Td>
@@ -1032,7 +1072,22 @@ export function UnitsPage({ yetki }: { yetki: Yetkim }) {
 
   return (
     <>
-      <PageHeader title="Birimler ve mola" description="Organizasyon, birim yöneticileri, günlük mola hakkı ve boşta sayılma eşiği; ofislerin öğle arası.">
+      <PageHeader
+        title="Birimler ve mola"
+        description="Organizasyon, birim yöneticileri, günlük mola hakkı ve boşta sayılma eşiği; ofislerin öğle arası."
+        bilgi={
+          <>
+            <p>
+              Mola hakkı ve boşta eşiği üst birimden alt birimlere geçer: bir birimde boş bırakılan ayar en yakın tanımlı üst birimden gelir. Kişiye özel mola
+              hakkı birimin kuralının yerine geçer.
+            </p>
+            <p>
+              Birim yöneticisi biriminde ve alt birimlerinde personeli görür ve görev atar. Yöneticiyi, üst birimi kapsayan “Birimleri yönet” yetkisi olan
+              değiştirir; şirketin yöneticisi genel müdürdür.
+            </p>
+          </>
+        }
+      >
         <RefreshButton onClick={units.reload} loading={units.loading} />
       </PageHeader>
       <div className="space-y-6">
@@ -1085,7 +1140,36 @@ function UnitTree({ units, yetki, onSelect, onAdd }: { units: ManagedUnit[]; yet
   const byId = new Map(units.map((u) => [u.id, u]));
   const rows = unitOptions(units).map((o) => ({ u: byId.get(o.value)!, depth: o.label.length - o.label.trimStart().length }));
   return (
-    <Table head={["Birim", "Yönetici", "Kişi", "Günlük mola hakkı", "Boşta eşiği", ""]}>
+    <Table
+      head={[
+        "Birim",
+        "Yönetici",
+        <span className="inline-flex items-center gap-1">
+          Kişi{" "}
+          <Bilgi etiket="Kişi sayısı hakkında bilgi">
+            Yalnızca doğrudan bu birime bağlı aktif çalışanlar sayılır; alt birimlerdeki kişiler dahil değildir.
+          </Bilgi>
+        </span>,
+        <span className="inline-flex items-center gap-1">
+          Günlük mola hakkı{" "}
+          <Bilgi etiket="Günlük mola hakkı hakkında bilgi">
+            <p>Birimdeki herkes için günün toplam mola sınırı; öğle arasında sayılan mola da bu toplama girer.</p>
+            <p>Aşılırsa kişinin en yakın yöneticisine bildirim gider. Bu birimde ve üst birimlerinde tanım yoksa sınır yoktur.</p>
+          </Bilgi>
+        </span>,
+        <span className="inline-flex items-center gap-1">
+          Boşta eşiği{" "}
+          <Bilgi etiket="Boşta eşiği hakkında bilgi">
+            <p>
+              Klavye ve fare bu süre boyunca kullanılmazsa, son girdiden itibaren geçen süre boşta sayılır. Video ya da sunum gibi ekranı açık tutan bir
+              uygulama çalışırken boşta sayılmaz.
+            </p>
+            <p>Bu birimde ve üst birimlerinde tanım yoksa 15 dakika uygulanır.</p>
+          </Bilgi>
+        </span>,
+        "",
+      ]}
+    >
       {rows.map(({ u, depth }) => (
         <tr key={u.id} {...tiklanirSatir(() => onSelect(u))}>
           <Td>
@@ -1241,7 +1325,18 @@ function NewUnitDrawer({ ust, people, onClose, onSaved }: { ust: ManagedUnit; pe
 
 function LunchCard({ offices, edit, onSaved }: { offices: Offices["ofisler"]; edit: boolean; onSaved: () => void }) {
   return (
-    <Card title="Ofis öğle araları">
+    <Card
+      title="Ofis öğle araları"
+      bilgi={
+        <>
+          <p>
+            Bu pencerede başlayan ve 30 dakikadan uzun süren ilk “bilgisayar başında değil” aralığı kişiye sorulmadan mola sayılır; kişi bunu akşam
+            raporunda değiştirebilir. Bu süre günlük mola hakkına da girer.
+          </p>
+          <p>Yarım gün izin öğle arasından bölünür; öğle arası tanımlı değilse gün 13:00'te bölünür.</p>
+        </>
+      }
+    >
       {offices.length === 0 ? (
         <Empty title="Ofis yok" />
       ) : (
@@ -1310,6 +1405,22 @@ export function PermissionsPage({ yetki }: { yetki: Yetkim }) {
       <PageHeader
         title="Yetkiler"
         description="Rol şablonları ve kimin hangi yetkiye sahip olduğu. Kişiye yetki vermek için Personel ekranında kişiyi açıp Yetkiler sekmesini kullan."
+        bilgi={
+          <>
+            <p>
+              Kişinin yetkileri şu kaynakların toplamıdır: genel müdürlük (her yetki), birim yöneticiliği (yönettiği birimlerde personeli görme ve görev
+              atama), CRM rolü (İK, muhasebe, sistem yönetimi), şablonlar ve kişiye özel tek yetkiler.
+            </p>
+            <p>
+              Şablon bir yetki paketidir: değiştirilince onu taşıyan herkes hemen etkilenir, silinince atamaları da kalkar. Tek yetki yalnızca verildiği kişiyi
+              etkiler. Birim kapsamı alt birimleri de kapsar; İK, muhasebe, sistem yönetimi ve pazarlama yalnızca tüm şirket kapsamıyla verilir.
+            </p>
+            <p>
+              Kişinin Yetkiler sekmesindeki “Kaldır”, şablondan ya da CRM rolünden gelen yetkiyi o kişi için etkisiz kılar; birim yöneticiliğinden ve genel
+              müdürlükten gelen yetki kaldırılamaz. Kimse kendi yetkisini değiştiremez.
+            </p>
+          </>
+        }
       >
         <RefreshButton onClick={state.reload} loading={state.loading} />
         {yonet && (
@@ -1352,7 +1463,19 @@ export function PermissionsPage({ yetki }: { yetki: Yetkim }) {
                 );
               })}
             </div>
-            <Card title="Verilen yetkiler">
+            <Card
+              title="Verilen yetkiler"
+              bilgi={
+                <>
+                  <p>
+                    Yalnızca şablon ve tek yetki atamaları listelenir; birim yöneticiliğinden, genel müdürlükten ve CRM rolünden gelen yetkiler burada görünmez.
+                  </p>
+                  <p>
+                    Liste, “Yetki ver” yetkinin kapsadığı aktif kişilerle sınırlıdır. Kişinin bütün etkin yetkileri Personel ekranında, Yetkiler sekmesindedir.
+                  </p>
+                </>
+              }
+            >
               {d.atamalar.length === 0 ? (
                 <Empty title="Henüz kimseye yetki verilmedi">Personel ekranında kişiyi açıp Yetkiler sekmesinden şablon ya da tek yetki ver.</Empty>
               ) : (
@@ -1515,6 +1638,15 @@ export function TasksPage({ yetki }: { yetki: Yetkim }) {
       <PageHeader
         title="Görevler"
         description="Kendine ya da yetkinin kapsamındaki kişilere görev ata. Atanan kişi görevi ajanın Planım ekranında görür. Story point'i kartı atayan belirler; kişi kendi kartının puanını belirlemez. Serbest uzmanın kartına iş başına sabit ücret konabilir: teslim onaylanınca hakedişine girer, o kartın saati ayrıca ödenmez; kartta onay bekleyen ya da onaylanan beyan varken değişmez."
+        bilgi={
+          <>
+            <p>Görevi atanan, açan, atananın ekip arkadaşları ve yönetici zinciri (vekalet dahil) görür; İK görmez.</p>
+            <p>
+              Serbest uzmanın ve Açık Görevin kartı “Tamamla” ile kapanmaz: teslim iş beyanında onaylanınca kendiliğinden tamamlanır. Pazarlamacıya görev
+              kartı atanmaz.
+            </p>
+          </>
+        }
       >
         <RefreshButton onClick={state.reload} loading={state.loading} />
       </PageHeader>
@@ -1568,7 +1700,32 @@ export function TasksPage({ yetki }: { yetki: Yetkim }) {
             {d.gorevler.length === 0 ? (
               <Empty title={durum === "ACIK" ? "Açık görev yok" : "Tamamlanan görev yok"} />
             ) : (
-              <Table head={["Görev", "SP", "Sabit ücret", "Atanan", "Açan", "Açılış", ""]}>
+              <Table
+                head={[
+                  "Görev",
+                  <span className="inline-flex items-center gap-1">
+                    SP{" "}
+                    <Bilgi etiket="Story point hakkında bilgi">
+                      <p>
+                        Tamamlanan kartın her story point'i atanan kişiye {BP_KURALI.story_point} Başarı Puanı ve hakedişinde {SP_PRIMI_USD} USD prim
+                        kazandırır; sabit ücretli kartta prim ödenmez, puan yine sayılır.
+                      </p>
+                      <p>Teslimi onaylanan kartın ve Açık Görev kartının puanı değişmez.</p>
+                    </Bilgi>
+                  </span>,
+                  <span className="inline-flex items-center gap-1">
+                    Sabit ücret{" "}
+                    <Bilgi etiket="Sabit ücret hakkında bilgi">
+                      Açık Görev kartına konmaz; onun ücreti ilandaki ödüldür. Atanan kişi kendi kartının ücretini değiştiremez. Ücretli kartı serbest uzman
+                      olmayan birine atamadan önce ücreti kaldır.
+                    </Bilgi>
+                  </span>,
+                  "Atanan",
+                  "Açan",
+                  "Açılış",
+                  "",
+                ]}
+              >
                 {d.gorevler.map((g) => (
                   <tr key={g.id}>
                     <Td className="font-medium">

@@ -10,7 +10,7 @@ import { CalendarCheck, CalendarPlus, Plus, Save, Trash2 } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 import { send, useApi } from "../api";
 import { Feedback, useAction } from "../components/action";
-import { Async, Badge, Button, Card, Empty, Field, Input, Notice, PageHeader, Segmented, Select, Table, Td } from "../components/ui";
+import { Async, Badge, Bilgi, Button, Card, Empty, Field, Input, Notice, PageHeader, Segmented, Select, Table, Td } from "../components/ui";
 import { bugun, tarihKisa, zamanDamgasi } from "../format";
 import { can, type Yetkim } from "../manage";
 
@@ -84,6 +84,12 @@ export function CalendarPage() {
       <PageHeader
         title="Tatiller ve izin türleri"
         description="Resmi ve şirket tatilleri beklenen çalışmayı ve izin düşümünü belirler. Sabit tarihli resmi tatiller ve Diyanet takvimindeki Ramazan ve Kurban bayramları hazır gelir; arifeler 13:00'ten sonra yarım gün tatildir. Kontrol edip takvimi onaylayın."
+        bilgi={
+          <>
+            <p>Takvimi herkes görür, yalnızca İK değiştirir. Her değişiklik ve onay denetim kaydına yazılır.</p>
+            <p>Bu yılın takvimi onaylanana kadar İK'ya haftada bir hatırlatma bildirimi gider; Aralık'ta gelecek yılın takvimi de hatırlatılır.</p>
+          </>
+        }
       >
         <Segmented
           value={yil}
@@ -158,6 +164,15 @@ function HolidayEditor({ yil, onDegisti }: { yil: number; onDegisti: (d: boolean
       {(d) => (
         <Card
           title={`${yil} tatil takvimi`}
+          bilgi={
+            <>
+              <p>
+                Kaydedince değişen tarihlerdeki kapanmış günler yeniden hesaplanır. O tarihleri içeren izinlerin düşülen günü de güncellenir; onaylı izinde
+                fark bakiyeye düzeltme olarak eklenir.
+              </p>
+              <p>“Hazır” işareti, sistemin kendiliğinden eklediği resmi tatilleri gösterir. Listeden kaldırılan tatil silinmez, pasif olur.</p>
+            </>
+          }
           action={
             d.takvim.onaylandi ? (
               <Badge tone="good" icon={<CalendarCheck size={12} />}>
@@ -191,7 +206,26 @@ function HolidayEditor({ yil, onDegisti }: { yil: number; onDegisti: (d: boolean
           {liste.length === 0 ? (
             <Empty title="Bu yıl için tatil yok" />
           ) : (
-            <Table head={["Tarih", "Tatil", "Kapsam", "Tür", "Ofis", ""]}>
+            <Table
+              head={[
+                "Tarih",
+                "Tatil",
+                "Kapsam",
+                <span className="inline-flex items-center gap-1">
+                  Tür
+                  <Bilgi etiket="Tür hakkında bilgi">
+                    Resmi ve şirket tatili hesapta aynı işlenir: o saatlerde çalışma beklenmez ve izin bakiyesinden gün düşülmez. Ayrım yalnızca bilgi içindir.
+                  </Bilgi>
+                </span>,
+                <span className="inline-flex items-center gap-1">
+                  Ofis
+                  <Bilgi etiket="Ofis hakkında bilgi">
+                    Ofise özel tatil yalnızca o ofise bağlı çalışanlara uygulanır; “Bütün şirket” tatili bu takvimi kullanan herkese uygulanır.
+                  </Bilgi>
+                </span>,
+                "",
+              ]}
+            >
               {liste.map((t, i) => (
                 <tr key={`${t.tarih}-${t.ad}-${i}`}>
                   <Td className="whitespace-nowrap">{tarihKisa(t.tarih)}</Td>
@@ -316,8 +350,28 @@ function LeaveTypesCard() {
   return (
     <Async state={state}>
       {(d) => (
-        <Card title="İzin türleri">
-          <Table head={["Tür", "Birim", "Bakiyeden düşer", "Özel nitelikli", "Durum", ""]}>
+        <Card title="İzin türleri" bilgi="Tür silinmez. Pasifleştirilen tür yeni talepte seçilemez; geçmiş ve bekleyen talepler olduğu gibi kalır.">
+          <Table
+            head={[
+              "Tür",
+              "Birim",
+              <span className="inline-flex items-center gap-1">
+                Bakiyeden düşer
+                <Bilgi etiket="Bakiyeden düşer hakkında bilgi">
+                  İşaretliyse bu türde onaylanan izin günleri yıllık izin bakiyesinden düşer; hafta tatili ve resmi tatil sayılmaz.
+                </Bilgi>
+              </span>,
+              <span className="inline-flex items-center gap-1">
+                Özel nitelikli
+                <Bilgi etiket="Özel nitelikli hakkında bilgi">
+                  <p>Sağlık raporu gibi özel nitelikli kişisel veri. Bu türdeki talep yöneticiye değil İK'ya gider ve yalnızca İK karar verir.</p>
+                  <p>Kişinin kendisi ve İK dışındakiler o günü yalnızca “izinli” görür. Onay beklerken de o günler izinli sayılır.</p>
+                </Bilgi>
+              </span>,
+              "Durum",
+              "",
+            ]}
+          >
             {d.turler.map((t) => (
               <tr key={t.id} className={t.aktif ? "" : "opacity-60"}>
                 <Td className="font-medium">{t.ad}</Td>

@@ -12,7 +12,28 @@ import { Building2, CircleCheck, Clock, Laptop, Monitor, OctagonAlert, PauseCirc
 import { useState, type FormEvent, type ReactNode } from "react";
 import { send, useApi } from "../api";
 import { Feedback, useAction } from "../components/action";
-import { Async, Avatar, Badge, Button, Card, Drawer, Empty, Field, FieldGroup, Input, Meter, Notice, PageHeader, RefreshButton, Segmented, Select, Stat, Table, Td } from "../components/ui";
+import {
+  Async,
+  Avatar,
+  Badge,
+  Bilgi,
+  Button,
+  Card,
+  Drawer,
+  Empty,
+  Field,
+  FieldGroup,
+  Input,
+  Meter,
+  Notice,
+  PageHeader,
+  RefreshButton,
+  Segmented,
+  Select,
+  Stat,
+  Table,
+  Td,
+} from "../components/ui";
 import { goreli, sure, zamanDamgasi } from "../format";
 
 type Devices = z.infer<typeof AdminDevicesResponse>;
@@ -55,7 +76,7 @@ function surumKucuk(a: string, b: string): boolean {
   return false;
 }
 
-/** Ajan sürümü; Windows'ta depodaki sürümden eskiyse "güncellenecek" (ajan saat içinde kendini günceller). */
+/** Ajan sürümü; Windows'ta depodaki sürümden eskiyse "güncellenecek" (ajan açılışta ve günde 3 kez bakar, kendini günceller). */
 function AjanSurumu({ c, son }: { c: Device; son: string | null }) {
   if (!c.ajan_surumu) return <span className="text-ink-2">—</span>;
   const eski = son !== null && surumKucuk(c.ajan_surumu, son);
@@ -63,7 +84,7 @@ function AjanSurumu({ c, son }: { c: Device; son: string | null }) {
     <div className="space-y-0.5">
       <div className="font-mono text-[13px]">{c.ajan_surumu}</div>
       {eski && c.durum === "ETKIN" && (
-        <div className="text-xs text-warning-ink" title={`Depodaki sürüm ${son}; ajan bir sonraki ayar yenilemesinde (en geç 1 saat) kendini günceller.`}>
+        <div className="text-xs text-warning-ink" title={`Depodaki sürüm ${son}; ajan açılışta ve günde 3 kez yeni sürüme bakar, çalışan bilgisayar başında değilken kendini günceller (en fazla 2 gün bekler).`}>
           {son} sürümüne güncellenecek
         </div>
       )}
@@ -84,6 +105,18 @@ export function DevicesPage() {
       <PageHeader
         title="Cihazlar"
         description="Kayıtlı ajanlar. Cihazı uzaktan devre dışı bırakabilir ya da silebilirsiniz: sertifikası hemen geçersiz olur, cihazdaki uygulama bir sonraki bağlantısında (birkaç dakika içinde) kapanır."
+        bilgi={
+          <>
+            <p>
+              Bilgisayar, çalışan ajanı kurup kendi hesabıyla giriş yapınca kaydolur ve o kişiye bağlanır. Şirket ya da kişisel cihaz olduğunu çalışan
+              masaüstündeki Hesabım penceresinden değiştirebilir; değişiklik denetim kaydına yazılır.
+            </p>
+            <p>
+              Devre dışı bırakma ve silme de gerekçesiyle denetim kaydına yazılır. Kayıtlı bilgisayarı olan kişi serbest uzmana ya da pazarlamacıya
+              çevrilmeden önce cihazı buradan silinmelidir.
+            </p>
+          </>
+        }
       >
         <RefreshButton onClick={state.reload} loading={state.loading} />
       </PageHeader>
@@ -107,7 +140,35 @@ export function DevicesPage() {
                 {gorunen.length === 0 ? (
                   <Empty title="Bu durumda cihaz yok" />
                 ) : (
-                  <Table head={["Cihaz", "Sahibi", "Ofis", "Son bağlantı", "Ajan sürümü", "Durum", ""]}>
+                  <Table
+                    head={[
+                      "Cihaz",
+                      "Sahibi",
+                      "Ofis",
+                      "Son bağlantı",
+                      <span className="inline-flex items-center gap-1">
+                        Ajan sürümü{" "}
+                        <Bilgi etiket="Ajan sürümü hakkında bilgi">
+                          Windows'ta ajan yeni sürüme açılışta ve günde üç kez bakar; çalışan bilgisayar başında değilken kendiliğinden kurar, en fazla 2 gün
+                          erteler. O zamana kadar satırda “güncellenecek” yazar. Linux'ta güncelleme paket deposundan gelir.
+                        </Bilgi>
+                      </span>,
+                      <span className="inline-flex items-center gap-1">
+                        Durum{" "}
+                        <Bilgi etiket="Cihaz durumu hakkında bilgi">
+                          <p>
+                            Etkin: cihaz kayıt gönderebilir. Devre dışı: kayıt durur, yeniden etkinleştirilebilir. Silindi: geri getirilemez; geçmiş kayıtlar
+                            kalır.
+                          </p>
+                          <p>
+                            Altındaki satır komutun cihaza ulaşıp ulaşmadığını gösterir. “Cihazın bağlanması bekleniyor” yazıyorsa bilgisayar komuttan beri
+                            sunucuya bağlanmadı.
+                          </p>
+                        </Bilgi>
+                      </span>,
+                      "",
+                    ]}
+                  >
                     {gorunen.map((c) => {
                       const ad = c.sahip.ad_soyad ?? c.sahip.crm_personel_id;
                       const durum = DURUM[c.durum];
@@ -481,7 +542,19 @@ export function OfficesPage() {
   };
   return (
     <>
-      <PageHeader title="Ofisler" description="Personel kartındaki ofis kodu buradaki kodla eşlenir. Ağ geçidi adresleri ofis doğrulamasında kullanılır.">
+      <PageHeader
+        title="Ofisler"
+        description="Personel kartındaki ofis kodu buradaki kodla eşlenir. Ağ geçidi adresleri ofis doğrulamasında kullanılır."
+        bilgi={
+          <>
+            <p>
+              Çalışanın bilgisayarı ofisin ağ geçitlerinden birine bağlıyken ofis ağında sayılır. Başka bir ağdan olay gelirse ve o gün saha günü
+              değilse kişinin yöneticisine “Farklı ağ” uyarısı gider; ağ geçidi girilmemiş ofiste bu denetim yapılmaz.
+            </p>
+            <p>“Ofisten olay gelmiyor” alarmı yalnızca Ofis türünde çalışır; Yurt dışı çalışma yerleri izlenmez.</p>
+          </>
+        }
+      >
         <Button variant="primary" onClick={() => setDuzenle("yeni")}>
           <Plus size={15} /> Ofis ekle
         </Button>
@@ -554,7 +627,10 @@ function Hazirlik({ maddeler }: { maddeler: Health["hazirlik"] }) {
   const eksik = maddeler.filter((m) => m.durum !== "TAMAM");
   const tamam = maddeler.filter((m) => m.durum === "TAMAM");
   return (
-    <Card title={`Kurulum durumu · ${eksik.length ? `${eksik.length} eksik` : "tamam"}`}>
+    <Card
+      title={`Kurulum durumu · ${eksik.length ? `${eksik.length} eksik` : "tamam"}`}
+      bilgi="Arıza değil, tamamlanmamış ayar ve kayıtların listesidir; alarm açmaz, e-posta göndermez. Kırmızı maddeler eksik, sarılar uyarıdır. Eksik giderilince madde, sayfa yenilenince “tamam”a geçer."
+    >
       <ul className="space-y-3">
         {eksik.map((m) => (
           <li key={m.kod} className={`flex items-start gap-3 rounded-lg p-3 ${m.durum === "EKSIK" ? "bg-critical/8" : "bg-warning/10"}`}>
@@ -633,7 +709,18 @@ function KayitMuhurleri() {
         const damgasiz = s.muhurler.filter((m) => !m.damga_zamani).length;
         const son = s.muhurler.at(-1);
         return (
-          <Card title={`Kayıt mühürleri (son 30 gün) · ${sorunlu.length ? `${sorunlu.length} günde sorun` : s.muhurler.length ? "tamam" : "henüz yok"}`}>
+          <Card
+            title={`Kayıt mühürleri (son 30 gün) · ${sorunlu.length ? `${sorunlu.length} günde sorun` : s.muhurler.length ? "tamam" : "henüz yok"}`}
+            bilgi={
+              <>
+                <p>Bu kart her açılışta son 30 günün mühürlerini bugünkü kayıtlarla yeniden karşılaştırır; gün, kapandıktan sonra mühürlenir.</p>
+                <p>
+                  Zaman damgası, mühürün o tarihte var olduğunu bağımsız bir sağlayıcının onaylamasıdır. Damgası alınamayan günler için damga sonradan yeniden
+                  istenir.
+                </p>
+              </>
+            }
+          >
             <p className="text-sm text-ink-2">
               Her gün o günün ajan olayları, denetim kaydı ve ekleri özetlenip bir önceki güne zincirlenir. Bir kayıt sonradan
               değiştirilir ya da silinirse o günün mühürü tutmaz.
@@ -687,7 +774,16 @@ export function HealthPage() {
   const state = useApi<Health>("admin/health");
   return (
     <>
-      <PageHeader title="Sistem sağlığı" description="Alarmlar, API hata oranı, ajan kesintileri, hesaplama kuyruğu, yedek ve depo. Kişi verisi içermez.">
+      <PageHeader
+        title="Sistem sağlığı"
+        description="Alarmlar, API hata oranı, ajan kesintileri, hesaplama kuyruğu, yedek ve depo. Kişi verisi içermez."
+        bilgi={
+          <>
+            <p>Değerler sayfa açıldığında ölçülür; sayfa kendiliğinden yenilenmez, güncel durum için yenile düğmesine bas.</p>
+            <p>Alarmlar ise sunucuda dakikada bir denetlenir. Alarm açılınca ve kapanınca, e-posta ayarlıysa alarm adreslerine bildirim gider.</p>
+          </>
+        }
+      >
         <RefreshButton onClick={state.reload} loading={state.loading} />
       </PageHeader>
       <Async state={state}>
@@ -695,7 +791,18 @@ export function HealthPage() {
           const yedekYasi = h.yedek.son_basarili ? (Date.now() - new Date(h.yedek.son_basarili).getTime()) / 3_600_000 : null;
           return (
             <div className="space-y-6">
-              <Card title={`Açık alarmlar · ${h.alarmlar.acik.length}`}>
+              <Card
+                title={`Açık alarmlar · ${h.alarmlar.acik.length}`}
+                bilgi={
+                  <>
+                    <p>Ofisten olay gelmiyor: mesai içinde, çalışması beklenen biri varken bir ofisten 15 dakika hiç ajan olayı gelmedi.</p>
+                    <p>Ek deposu doluyor: kullanım ayrılan alanın %80'ini geçti; %75'in altına inince kapanır.</p>
+                    <p>Günlük yedek: son başarılı yedek 26 saatten eski ya da son deneme hatalı.</p>
+                    <p>Virüs tarayıcısı: 5 dakikadır yanıt yok; tarayıcı yanıt vermedikçe ek dosya yüklenemez.</p>
+                    <p>Durum düzelince alarm kendiliğinden kapanır.</p>
+                  </>
+                }
+              >
                 {h.alarmlar.acik.length === 0 ? (
                   <div className="flex items-center gap-2 text-sm text-good-ink">
                     <CircleCheck size={16} /> Açık alarm yok
@@ -736,27 +843,50 @@ export function HealthPage() {
                   value={h.api.hata_orani === null ? "—" : `%${(h.api.hata_orani * 100).toLocaleString("tr-TR", { maximumFractionDigits: 2 })}`}
                   hint={`${h.api.istek} istek · ${h.api.sunucu_hatasi} sunucu hatası`}
                   tone={h.api.sunucu_hatasi > 0 ? "warning" : undefined}
+                  bilgi="Son 60 dakikada sunucuya gelen isteklerden kaçının sunucu tarafındaki bir hatayla bittiği; yanlış giriş ya da yetkisiz istek sayılmaz. Sayaç sunucu yeniden başlayınca sıfırlanır."
                 />
                 <Stat
                   label="Ajan kesintisi (24 sa)"
                   value={h.ajan.heartbeat_kesintisi}
                   hint={`${h.ajan.kesinti_olan_cihaz} cihaz · ${h.ajan.ajan_durdurma} durdurma`}
                   tone={h.ajan.ajan_durdurma > 0 ? "warning" : undefined}
+                  bilgi={
+                    <>
+                      <p>
+                        Kişinin mesai saatlerinde, oturum açıkken gelen bir olaydan sonra aynı cihazdan 15 dakikadan uzun hiç olay gelmemesi bir kesintidir
+                        (ajan çalışırken 5 dakikada bir sinyal gönderir).
+                      </p>
+                      <p>Durdurma: masaüstü uygulamasının kapatılması ya da servisin durdurulması girişimi.</p>
+                    </>
+                  }
                 />
                 <Stat
                   label="Hesaplama kuyruğu"
                   value={h.kuyruk.bekleyen_gun}
                   hint={h.kuyruk.en_eski_bekleme_sn === null ? "Kuyruk boş" : `En eski ${sure(h.kuyruk.en_eski_bekleme_sn)} bekliyor`}
+                  bilgi={
+                    <>
+                      <p>
+                        Kapanmış bir güne yeni ajan olayı, düzeltme, izin ya da vardiya değişikliği gelince o kişinin günü yeniden hesaplanmak üzere kuyruğa
+                        girer. Burada yalnızca kapanmış günler sayılır.
+                      </p>
+                      <p>Hesaplama işi kuyruğu düzenli aralıklarla boşaltır; sayı uzun süre düşmüyorsa günlük özetler güncel değildir.</p>
+                    </>
+                  }
                 />
                 <Stat
                   label="Son başarılı yedek"
                   value={h.yedek.son_basarili ? goreli(h.yedek.son_basarili) : "Yok"}
                   hint={h.yedek.son_durum === "HATALI" ? "Son deneme hatalı" : h.yedek.son_deneme ? `Son deneme ${zamanDamgasi(h.yedek.son_deneme)}` : undefined}
                   tone={h.yedek.son_durum === "HATALI" || yedekYasi === null || yedekYasi > 26 ? "critical" : undefined}
+                  bilgi="Veritabanının ve ek dosyalarının günlük şifreli yedeği; ofisteki bir cihaz bu yedeği çeker. Son başarılı yedek 26 saatten eskiyse ya da son deneme hatalıysa kart kırmızı olur; yedek servisi kuruluysa alarm da açılır."
                 />
               </div>
               <div className="grid gap-4 lg:grid-cols-2">
-                <Card title="Ek deposu">
+                <Card
+                  title="Ek deposu"
+                  bilgi="Çalışanların yüklediği ek dosyaların kapladığı alan. Kullanım ayrılan alanın %80'ini geçince alarm açılır, %75'in altına inince kapanır."
+                >
                   <div className="flex items-baseline justify-between text-sm">
                     <span className="text-2xl font-semibold">%{(h.depo.oran * 100).toLocaleString("tr-TR", { maximumFractionDigits: 1 })}</span>
                     <span className="text-ink-2 tabular">
@@ -767,7 +897,16 @@ export function HealthPage() {
                     <Meter value={h.depo.oran} tone={h.depo.oran > 0.9 ? "critical" : h.depo.oran > 0.8 ? "warning" : "accent"} />
                   </div>
                 </Card>
-                <Card title="İmha">
+                <Card
+                  title="İmha"
+                  bilgi={
+                    <>
+                      <p>Bekleyen dosya imha emri: İK'nın verdiği ama henüz uygulanmamış kalıcı ek silme emirleri.</p>
+                      <p>Süresi dolan kişi: ayrılışının üzerinden 6 yıl geçmiş, verisi henüz imha edilmemiş çalışanlar.</p>
+                      <p>İkisini de uygulama kendiliğinden yapmaz; sunucudaki ayrı imha aracı çalıştırılınca uygulanır.</p>
+                    </>
+                  }
+                >
                   <dl className="grid grid-cols-[1fr_auto] gap-y-1.5 text-sm">
                     <dt className="text-ink-2">Bekleyen dosya imha emri</dt>
                     <dd className="text-right tabular">{h.imha.bekleyen_emir}</dd>
