@@ -79,6 +79,56 @@ export const PayrollResponse = z.object({
 export type PayrollResponse = z.infer<typeof PayrollResponse>;
 
 /**
+ * Kişi başına geliş-çıkış çizelgesi (puantaj dosyaları): istenen tarih aralığında her gün için geliş ve çıkış
+ * saati. Yalnızca İK ve muhasebe. `format=xlsx` her kişi için ayrı bir Excel dosyası üretir ve hepsini tek
+ * ZIP olarak verir; `kisi` verilirse yalnızca o kişinin Excel dosyası iner. Kaynak bordroyla aynıdır
+ * (kapanmış günlerin özetleri); süren gün boş kalır.
+ */
+export const ATTENDANCE_SHEETS_MAX_DAYS = 366;
+export const AttendanceSheetsQuery = z.object({
+  from: z.iso.date(),
+  to: z.iso.date(),
+  /** Ofis kodu (CRM); verilmezse bütün ofisler. */
+  ofis: z.string().min(1).max(20).optional(),
+  /** Yalnızca bu kişi: ZIP yerine tek Excel dosyası. */
+  kisi: z.uuid().optional(),
+  format: z.enum(["json", "xlsx"]).default("json"),
+});
+export type AttendanceSheetsQuery = z.infer<typeof AttendanceSheetsQuery>;
+
+export const AttendanceSheetDay = z.object({
+  tarih: z.iso.date(),
+  /** Gün henüz kapanmadıysa ya da o gün için kayıt yoksa null. */
+  gun_durumu: DayStatus.nullable(),
+  gelis: z.iso.datetime({ offset: true }).nullable(),
+  cikis: z.iso.datetime({ offset: true }).nullable(),
+  /** Çıkış kapanış olayı olmadan, son etkinlikten belirlendi. */
+  tahmini_cikis: z.boolean(),
+  /** Mesai bekleniyordu ama gelinmedi (iş günü, izin ya da tatil değil). */
+  gelmedi: z.boolean(),
+});
+export type AttendanceSheetDay = z.infer<typeof AttendanceSheetDay>;
+
+export const AttendanceSheetsResponse = z.object({
+  from: z.iso.date(),
+  to: z.iso.date(),
+  /** Aralığın bütün günleri kapandı ve yeniden hesaplama kuyruğu boş: değerler değişmez. */
+  kesin: z.boolean(),
+  kisiler: z.array(
+    z.object({
+      employee_id: z.uuid(),
+      crm_personel_id: z.string(),
+      ad_soyad: z.string().nullable(),
+      ofis: z.string().nullable(),
+      saat_dilimi: z.string(),
+      /** Aralığın her günü, sırayla. */
+      gunler: z.array(AttendanceSheetDay),
+    }),
+  ),
+});
+export type AttendanceSheetsResponse = z.infer<typeof AttendanceSheetsResponse>;
+
+/**
  * GET /crm-reports/time-by — birimlere harcanan zaman. Yalnızca yöneticiler, yalnızca kendi alt
  * birimleri (zaman aralığının o tarihteki birimine göre). Mola dışındaki bütün süre (net çalışma) sayılır;
  * müşteri, proje ya da iş türü belirtilmemiş süre `anahtar: null` satırında toplanır.

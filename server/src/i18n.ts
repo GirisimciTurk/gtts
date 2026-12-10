@@ -172,6 +172,10 @@ export const EN: Record<string, string> = {
 
   // Raporlar
   "Bordro çıktısını yalnızca İK ve muhasebe alır": "Only HR and accounting can export payroll",
+  "Puantaj dosyalarını yalnızca İK ve muhasebe alır": "Only HR and accounting can export timesheet files",
+  "Gelecek bir tarih sorgulanamaz": "A future date cannot be queried",
+  "Kişi bulunamadı ya da bu aralıkta puantajı yok": "Employee not found or has no timesheet in this range",
+  "Bu aralıkta puantajı olan kimse yok": "Nobody has a timesheet in this range",
 
   // Saha
   "Saha bildirimi bulunamadı": "Field report not found",

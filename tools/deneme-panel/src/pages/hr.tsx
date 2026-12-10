@@ -97,6 +97,7 @@ export function PayrollPage() {
           <Feedback a={a} />
         </div>
       </Card>
+      <PuantajDosyalari ofisler={offices.data?.ofisler ?? []} />
       <Async state={state}>
         {(p) => {
           const t = p.kisiler.reduce(
@@ -222,9 +223,91 @@ export function PayrollPage() {
         }}
       </Async>
       <Drawer open={secili !== null} onClose={() => setSecili(null)} title={secili ? kisiAdi(secili) : ""} subtitle={`${ay} günlük çizelge`}>
-        {secili && <PayrollDays k={secili} />}
+        {secili && (
+          <>
+            <KisiPuantajDosyasi k={secili} ay={ay} />
+            <PayrollDays k={secili} />
+          </>
+        )}
       </Drawer>
     </>
+  );
+}
+
+/**
+ * Kişi başına geliş-çıkış çizelgesi: seçilen tarih aralığında her çalışan için ayrı bir Excel dosyası, hepsi tek ZIP.
+ * Dosyada her gün bir satırdır: tarih, gün, geliş, çıkış ve açıklama (izin, tatil, gelmedi…).
+ */
+function PuantajDosyalari({ ofisler }: { ofisler: Offices["ofisler"] }) {
+  const [from, setFrom] = useState(`${bugun().slice(0, 7)}-01`);
+  const [to, setTo] = useState(bugun());
+  const [ofis, setOfis] = useState("");
+  const a = useAction();
+  const gecerli = !!from && !!to && from <= to && to <= bugun();
+  const indir = () =>
+    a.run(() =>
+      download(
+        `crm-reports/attendance-sheets?from=${from}&to=${to}${ofis ? `&ofis=${encodeURIComponent(ofis)}` : ""}&format=xlsx`,
+        `puantaj-${from}_${to}.zip`,
+      ),
+    );
+  return (
+    <Card
+      className="mb-6"
+      title="Kişi başına geliş-çıkış (Excel)"
+      bilgi={
+        <>
+          <p>
+            Seçilen tarihler arasında her çalışan için ayrı bir Excel dosyası üretilir; hepsi tek bir ZIP dosyasında iner. Her gün bir satırdır: tarih, gün, geliş ve
+            çıkış saati (çalışanın yerel saatiyle) ve açıklama (izinli, resmi tatil, hafta tatili, gelmedi, çıkış tahmini).
+          </p>
+          <p>Kaynak puantajla aynıdır: kapanmış günler ve onaylanmış düzeltmeler. Süren gün boş kalır. Aralık en fazla 366 gündür. Her indirme denetim kaydına yazılır.</p>
+        </>
+      }
+    >
+      <div className="grid items-end gap-3 md:grid-cols-[11rem_11rem_14rem_1fr]">
+        <Field label="Başlangıç">
+          <Input type="date" value={from} max={to || bugun()} onChange={(e) => setFrom(e.target.value)} />
+        </Field>
+        <Field label="Bitiş">
+          <Input type="date" value={to} min={from} max={bugun()} onChange={(e) => setTo(e.target.value)} />
+        </Field>
+        <Field label="Ofis">
+          <Select value={ofis} onChange={setOfis} placeholder="Bütün ofisler" options={ofisler.map((o) => ({ value: o.kod, label: o.ad }))} />
+        </Field>
+        <div className="flex md:justify-end">
+          <Button variant="primary" onClick={() => void indir()} disabled={a.busy || !gecerli}>
+            <FileSpreadsheet size={15} /> Kişi başına Excel (ZIP)
+          </Button>
+        </div>
+      </div>
+      <div className="mt-3 empty:hidden">
+        <Feedback a={a} />
+      </div>
+    </Card>
+  );
+}
+
+/** Çekmecedeki kişinin o ayki geliş-çıkış Excel'i (ay sürüyorsa bugüne kadar). */
+function KisiPuantajDosyasi({ k, ay }: { k: PayrollPerson; ay: string }) {
+  const a = useAction();
+  const from = `${ay}-01`;
+  const ayinSonu = new Date(Date.UTC(Number(ay.slice(0, 4)), Number(ay.slice(5, 7)), 0)).toISOString().slice(0, 10);
+  const to = ayinSonu < bugun() ? ayinSonu : bugun();
+  return (
+    <div className="mb-4 flex flex-wrap items-center gap-2">
+      <Button
+        onClick={() =>
+          void a.run(() =>
+            download(`crm-reports/attendance-sheets?from=${from}&to=${to}&kisi=${k.employee_id}&format=xlsx`, `puantaj-${k.crm_personel_id}-${from}_${to}.xlsx`),
+          )
+        }
+        disabled={a.busy}
+      >
+        <FileSpreadsheet size={15} /> Geliş-çıkış Excel'i
+      </Button>
+      <Feedback a={a} />
+    </div>
   );
 }
 

@@ -15,6 +15,8 @@ export interface Sayfa {
   /** Her sütunun sayı biçimi; metin sütunu için null. */
   bicimler: (SayiBicimi | null)[];
   satirlar: Hucre[][];
+  /** Başlık satırının üstünde kalın yazılan satırlar (ör. kişinin adı, tarih aralığı); bir boş satırla ayrılır. */
+  ust?: string[];
 }
 
 const STIL: Record<SayiBicimi, number> = { tam: 2, bir: 3, iki: 4 };
@@ -47,6 +49,9 @@ function sayfaXml(s: Sayfa): string {
   };
   const satir = (cells: Hucre[], r: number, baslik: boolean) =>
     `<row r="${r}">${cells.map((v, c) => hucre(v, r, c, baslik ? 1 : s.bicimler[c] ? STIL[s.bicimler[c]!] : null)).join("")}</row>`;
+  // Üst satırlar varsa başlık onların altında, bir boş satır sonra; dondurma başlığın altından.
+  const ust = s.ust ?? [];
+  const bas = ust.length ? ust.length + 2 : 1;
   // Sütun genişliği: en uzun değere göre (8–40 karakter).
   const genislik = s.basliklar.map((b, c) => {
     const uzun = Math.max(b.length, ...s.satirlar.map((r) => String(r[c] ?? "").length));
@@ -55,9 +60,9 @@ function sayfaXml(s: Sayfa): string {
   return (
     `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n` +
     `<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">` +
-    `<sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>` +
+    `<sheetViews><sheetView workbookViewId="0"><pane ySplit="${bas}" topLeftCell="A${bas + 1}" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>` +
     `<cols>${genislik.map((w, c) => `<col min="${c + 1}" max="${c + 1}" width="${w}" customWidth="1"/>`).join("")}</cols>` +
-    `<sheetData>${satir(s.basliklar, 1, true)}${s.satirlar.map((r, i) => satir(r, i + 2, false)).join("")}</sheetData>` +
+    `<sheetData>${ust.map((u, i) => satir([u], i + 1, true)).join("")}${satir(s.basliklar, bas, true)}${s.satirlar.map((r, i) => satir(r, bas + i + 1, false)).join("")}</sheetData>` +
     `</worksheet>`
   );
 }
@@ -119,8 +124,11 @@ export function xlsx(sayfalar: Sayfa[]): Buffer {
   return zip(dosyalar.map(([ad, icerik]) => [ad, Buffer.from(icerik, "utf8")]));
 }
 
-/** ZIP paketi (deflate; tarih sabit: 1980-01-01, çıktı aynı girdide aynı kalır). */
-export function zip(dosyalar: [string, Buffer][]): Buffer {
+/** ZIP paketi (deflate). Tarih verilmezse sabit (1980-01-01): aynı girdi aynı baytları verir. */
+export function zip(dosyalar: [string, Buffer][], tarih?: { yil: number; ay: number; gun: number; saat: number; dakika: number }): Buffer {
+  // DOS tarihi ve saati: verilmezse 1980-01-01 00:00 (Excel paketinin içi her seferinde aynı baytlar olsun diye).
+  const dosTarih = tarih ? ((Math.max(tarih.yil, 1980) - 1980) << 9) | (tarih.ay << 5) | tarih.gun : 0x21;
+  const dosSaat = tarih ? (tarih.saat << 11) | (tarih.dakika << 5) : 0;
   const yerel: Buffer[] = [];
   const merkez: Buffer[] = [];
   let konum = 0;
@@ -132,8 +140,8 @@ export function zip(dosyalar: [string, Buffer][]): Buffer {
       b.writeUInt16LE(20, o); // gereken sürüm
       b.writeUInt16LE(0x0800, o + 2); // UTF-8 adlar
       b.writeUInt16LE(8, o + 4); // deflate
-      b.writeUInt16LE(0, o + 6); // saat
-      b.writeUInt16LE(0x21, o + 8); // tarih: 1980-01-01
+      b.writeUInt16LE(dosSaat, o + 6);
+      b.writeUInt16LE(dosTarih, o + 8);
       b.writeUInt32LE(crc, o + 10);
       b.writeUInt32LE(sikisik.length, o + 14);
       b.writeUInt32LE(veri.length, o + 18);
@@ -145,9 +153,12 @@ export function zip(dosyalar: [string, Buffer][]): Buffer {
     ortak(lh, 4);
     const ch = Buffer.alloc(46);
     ch.writeUInt32LE(0x02014b50, 0);
-    ch.writeUInt16LE(20, 4); // oluşturan sürüm
+    // Oluşturan: Unix (3), sürüm 2.0. MS-DOS (0) yazılırsa Info-ZIP unzip UTF-8 adları eski DOS kod sayfasıyla
+    // okuyup bozar; Unix'te dış öznitelik dosya kipidir (normal dosya, 0644).
+    ch.writeUInt16LE((3 << 8) | 20, 4);
     ortak(ch, 6);
-    // 32: yorum uzunluğu, 34: disk, 36: iç öznitelik, 38: dış öznitelik (0)
+    // 32: yorum uzunluğu, 34: disk, 36: iç öznitelik
+    ch.writeUInt32LE(0o100644 << 16 >>> 0, 38);
     ch.writeUInt32LE(konum, 42);
     yerel.push(lh, adB, sikisik);
     merkez.push(ch, adB);

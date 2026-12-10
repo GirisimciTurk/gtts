@@ -55,6 +55,7 @@ const ISLEM: Record<string, string> = {
   GOREV_DUZENLE: "Görev değişikliği",
   GOREV_IPTAL: "Görev iptali",
   BORDRO_CIKTISI: "Puantaj çıktısı",
+  PUANTAJ_DOSYALARI: "Kişi başına puantaj dosyaları",
   ZAMAN_RAPORU: "Zaman raporu",
   TOPLANTI_YUKU: "Toplantı yükü raporu",
   MUSTERI_ZAMANI: "Müşteri zamanı",

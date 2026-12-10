@@ -8,6 +8,9 @@
  *   hesaplanır ve haftanın bittiği ayın çıktısına yazılır (yalnızca Türkiye'deki çalışanlar). CSV
  *   Excel'in açabileceği biçimdedir (UTF-8 BOM, `;` ayırıcı); XLSX iki sayfalıdır (özet, günlük; sayılar
  *   biçimli hücre). Başlıklar isteyenin Ayarlar'daki diline, CSV sayıları bölge biçimine uyar. Her çıktı denetim kaydına yazılır.
+ * - `GET /crm-reports/attendance-sheets?from=&to=&ofis=&kisi=&format=`: kişi başına geliş-çıkış çizelgesi;
+ *   yalnızca İK ve muhasebe. `format=xlsx` her kişi için ayrı Excel dosyası üretir, hepsini tek ZIP'te verir;
+ *   `kisi` ile yalnızca o kişinin Excel dosyası iner (ayrıntı: `reports/attendance-sheets.ts`).
  * - `GET /crm-reports/time-by?boyut=&from=&to=&birim=&format=`: birimlere harcanan zaman (müşteri, proje,
  *   departman, iş türü) ve dönemsel eğilim; yalnızca yöneticiler, yalnızca kendi alt birimleri
  *   (ayrıntı: `reports/time-by.ts`). CSV ve XLSX bordro çıktısıyla aynı kurallarla yazılır.
@@ -18,7 +21,7 @@
  */
 import { sql } from "drizzle-orm";
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
-import { CustomerTimeParams, CustomerTimeQuery, CustomerTimeResponse, ErrorResponse, MeetingLoadQuery, MeetingLoadResponse, PayrollQuery, PayrollResponse, TimeByQuery, TimeByResponse, type DayStatus, type PayrollEmployee, type Preferences } from "@gtts/api";
+import { AttendanceSheetsQuery, AttendanceSheetsResponse, CustomerTimeParams, CustomerTimeQuery, CustomerTimeResponse, ErrorResponse, MeetingLoadQuery, MeetingLoadResponse, PayrollQuery, PayrollResponse, TimeByQuery, TimeByResponse, type DayStatus, type PayrollEmployee, type Preferences } from "@gtts/api";
 import { queryRows, type Db } from "../db/client.js";
 import { requireUser, type AuthUser, type UserAuthOptions } from "../auth/user-token.js";
 import { HttpError } from "../http-error.js";
@@ -32,6 +35,7 @@ import { xlsx, type Sayfa } from "../reports/xlsx.js";
 import { csv } from "../reports/csv.js";
 import { checkRange, customerTime, timeBy, timeByScope, timeBySheet } from "../reports/time-by.js";
 import { meetingLoad, meetingLoadSheet } from "../reports/meeting-load.js";
+import { attendanceSheet, attendanceSheets, attendanceZip } from "../reports/attendance-sheets.js";
 
 const errors = { 400: ErrorResponse, 401: ErrorResponse, 403: ErrorResponse, 404: ErrorResponse, 503: ErrorResponse };
 const security = [{ crmKullanici: [] }];
@@ -268,6 +272,53 @@ export const reportRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPlugi
           .header("content-disposition", `attachment; filename="${kok}${gorunum === "gunluk" ? "-gunluk" : ""}.csv"`)
           .serializer((p: unknown) => p as string)
           .send(csv(payrollSheet(sonuc, gorunum, tercih.dil), tercih.bolge) as unknown as PayrollResponse);
+      },
+    );
+
+    app.get(
+      "/crm-reports/attendance-sheets",
+      {
+        schema: {
+          tags: ["raporlar"],
+          summary: "Kişi başına geliş-çıkış çizelgesi (yalnızca İK ve muhasebe; format=xlsx: her kişi için ayrı Excel, hepsi ZIP'te; kisi ile tek Excel)",
+          security,
+          querystring: AttendanceSheetsQuery,
+          response: { 200: AttendanceSheetsResponse, ...errors },
+        },
+      },
+      async (req, reply) => {
+        const user = req.authUser!;
+        if (!canSeePayroll(user)) throw new HttpError(403, "Puantaj dosyalarını yalnızca İK ve muhasebe alır");
+        const now = new Date();
+        const { from, to, ofis, kisi, format } = req.query;
+        checkRange(from, to);
+        if (to > businessDayOf(now, user.saatDilimi)) throw new HttpError(400, "Gelecek bir tarih sorgulanamaz");
+        if (ofis) {
+          const [o] = await queryRows<{ id: number }>(db, sql`SELECT id FROM offices WHERE kod = ${ofis}`);
+          if (!o) throw new HttpError(404, `Ofis bulunamadı: ${ofis}`);
+        }
+        const sonuc = await attendanceSheets(db, { from, to, ofis, kisi }, now);
+        if (kisi && sonuc.kisiler.length === 0) throw new HttpError(404, "Kişi bulunamadı ya da bu aralıkta puantajı yok");
+        await audit(db, user.employeeId, "PUANTAJ_DOSYALARI", `${from}/${to}`, { ofis: ofis ?? null, kisi: kisi ?? null, format, kisi_sayisi: sonuc.kisiler.length });
+        if (format === "json") return sonuc;
+        if (sonuc.kisiler.length === 0) throw new HttpError(404, "Bu aralıkta puantajı olan kimse yok");
+        const tercih = (await loadPreferences(db, [user.employeeId])).get(user.employeeId) ?? { dil: "tr" as const, bolge: "tr-TR" as const };
+        // Başlıktaki ad ASCII kalır (panel onu okur); Türkçe ad filename* ile de verilir.
+        const ascii = (s: string) => s.replace(/[^A-Za-z0-9_.-]+/g, "-").replace(/^-+|-+$/g, "");
+        if (kisi) {
+          const k = sonuc.kisiler[0]!;
+          const ad = `puantaj-${ascii(k.crm_personel_id) || "kisi"}-${from}_${to}.xlsx`;
+          const tamAd = `${k.ad_soyad ?? k.crm_personel_id} ${from}_${to}.xlsx`;
+          return reply
+            .type(XLSX_TURU)
+            .header("content-disposition", `attachment; filename="${ad}"; filename*=UTF-8''${encodeURIComponent(tamAd)}`)
+            .send(xlsx([attendanceSheet(k, sonuc, tercih, now)]) as unknown as AttendanceSheetsResponse);
+        }
+        const ad = `puantaj-${from}_${to}${ofis ? `-${ascii(ofis)}` : ""}.zip`;
+        return reply
+          .type("application/zip")
+          .header("content-disposition", `attachment; filename="${ad}"`)
+          .send(attendanceZip(sonuc, tercih, now, user.saatDilimi) as unknown as AttendanceSheetsResponse);
       },
     );
 
