@@ -16,7 +16,7 @@ import type { FastifyReply, FastifyRequest } from "fastify";
 import { DEVICE_DELETED_CODE, DEVICE_DISABLED_CODE, EMPLOYEE_INACTIVE_CODE } from "@gtts/api";
 import { queryRows, type Db } from "../db/client.js";
 import { verifyDeviceCertificate, type DeviceCa } from "./device-ca.js";
-import { bearer, verifyCrmToken, type UserAuthOptions } from "./user-token.js";
+import { bearer, verifyCrmToken, type UserAuthOptions, type UserRole } from "./user-token.js";
 import { agentVersionFromUserAgent } from "../agent/update-manifest.js";
 
 export const AGENT_CLIENT_ID = "gtts-ajan";
@@ -39,6 +39,8 @@ export interface AuthDevice {
   platform?: "windows" | "macos" | "linux";
   /** Bağlantıdaki sertifikanın parmak izi. */
   fingerprint?: string;
+  /** Ajan token'ındaki CRM rolleri: masaüstünden açılan web rotalarında (auth/device-user.ts) yetki bunlarla hesaplanır. */
+  roller?: UserRole[];
 }
 
 export interface AgentUser {
@@ -57,11 +59,12 @@ declare module "fastify" {
 const unavailable = (reply: FastifyReply) =>
   reply.code(503).send({ hata: "Ajan kimlik doğrulaması yapılandırılmadı (DEVICE_CA_*, CLIENT_CERT_HEADER, CRM_JWKS_URL)" });
 
-async function agentToken(opts: AgentAuthOptions, req: FastifyRequest): Promise<string | null> {
+async function agentToken(opts: AgentAuthOptions, req: FastifyRequest): Promise<{ sub: string; roller: UserRole[] } | null> {
   const token = bearer(req.headers.authorization);
   if (!token) return null;
   try {
-    return (await verifyCrmToken(opts.token, token, { maxAge: AGENT_TOKEN_MAX_AGE, azp: AGENT_CLIENT_ID })).sub;
+    const { sub, roller } = await verifyCrmToken(opts.token, token, { maxAge: AGENT_TOKEN_MAX_AGE, azp: AGENT_CLIENT_ID });
+    return { sub, roller };
   } catch {
     return null;
   }
@@ -71,7 +74,7 @@ async function agentToken(opts: AgentAuthOptions, req: FastifyRequest): Promise<
 export function requireAgentUser(db: Db, opts: AgentAuthOptions | null) {
   return async (req: FastifyRequest, reply: FastifyReply) => {
     if (!opts) return unavailable(reply);
-    const sub = await agentToken(opts, req);
+    const sub = (await agentToken(opts, req))?.sub;
     if (!sub) return reply.code(401).send({ hata: "Geçerli bir ajan token'ı gerekli" });
     const [emp] = await queryRows<AgentUser & { tur: string }>(
       db,
@@ -140,9 +143,9 @@ export function requireDevice(db: Db, opts: AgentAuthOptions | null) {
     // kendi hesabıyla girer). Token beklenmez: ayrılanın CRM oturumu zaten kapalıdır.
     if (!device.calisanAktif) return reply.code(403).send({ hata: "Çalışanın kaydı kapalı", kod: EMPLOYEE_INACTIVE_CODE });
 
-    const sub = await agentToken(opts, req);
-    if (!sub) return reply.code(401).send({ hata: "Geçerli bir ajan token'ı gerekli" });
-    if (sub !== device.crm) return reply.code(403).send({ hata: "Token cihazın sahibine ait değil" });
+    const token = await agentToken(opts, req);
+    if (!token) return reply.code(401).send({ hata: "Geçerli bir ajan token'ı gerekli" });
+    if (token.sub !== device.crm) return reply.code(403).send({ hata: "Token cihazın sahibine ait değil" });
 
     // Son bağlantı dakikada bir; ajan sürümü değiştiyse (güncellemeden sonra) hemen yazılır.
     const surum = agentVersionFromUserAgent(req.headers["user-agent"]);
@@ -152,7 +155,7 @@ export function requireDevice(db: Db, opts: AgentAuthOptions | null) {
         AND (son_baglanti IS NULL OR son_baglanti < now() - interval '1 minute' OR ajan_surumu IS DISTINCT FROM coalesce(${surum}, ajan_surumu))`);
     req.authDevice = {
       id: device.id, employeeId: device.employeeId, officeId: device.officeId, sahiplik: device.sahiplik, platform: device.platform,
-      fingerprint: cert.fingerprint,
+      fingerprint: cert.fingerprint, roller: token.roller,
     };
   };
 }

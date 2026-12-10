@@ -28,6 +28,7 @@ import { leaveRoutes } from "./routes/leave.js";
 import { holidayRoutes } from "./routes/holidays.js";
 import { agentLeaveRoutes } from "./routes/agent-leave.js";
 import { attachmentRoutes, type AttachmentDeps } from "./routes/attachments.js";
+import { requireDeviceUser } from "./auth/device-user.js";
 import { noScanner } from "./attachments/scanner.js";
 import type { UpdateManifest } from "./agent/update-manifest.js";
 import { agentAttachmentRoutes } from "./routes/agent-attachments.js";
@@ -284,6 +285,25 @@ export async function buildApp(db: Db, opts: FastifyServerOptions = {}, deps: Ap
       await v1.register(passwordResetRoutes(db, deps.userAuth ?? null));
       await v1.register(ekypHookRoutes(db, deps.ekypHookSecret ?? null));
       await v1.register(extRoutes(db, { allowPrivateTargets: deps.reportDeliveryAllowPrivate ?? false }));
+      // Masaüstünden web rotaları (auth/device-user.ts): aynı rotalar, kişiyi cihaz kimliği belirler. OpenAPI'de
+      // ayrıca yazılmaz (belgeleri web rotalarınınkiyle aynı); pencereler yalnızca ajanın izin verdiği yollara ulaşır.
+      await v1.register(
+        async (web) => {
+          web.addHook("onRoute", (r) => {
+            r.schema = { ...r.schema, hide: true };
+          });
+          web.addHook("preHandler", requireDeviceUser(db, deps.agentAuth ?? null));
+          await web.register(leaveRoutes(db, deps.userAuth ?? null));
+          await web.register(approvalRoutes(db, deps.userAuth ?? null));
+          await web.register(overtimeRoutes(db, deps.userAuth ?? null));
+          await web.register(workRoutes(db, deps.userAuth ?? null));
+          await web.register(presenceRoutes(db, deps.userAuth ?? null));
+          await web.register(recognitionRoutes(db, deps.userAuth ?? null));
+          await web.register(achievementRoutes(db, deps.userAuth ?? null));
+          await web.register(meRoutes(db, deps.userAuth ?? null, deps.webPanelUrl ?? null));
+        },
+        { prefix: "/agent/web" },
+      );
     },
     { prefix: "/api/v1" },
   );

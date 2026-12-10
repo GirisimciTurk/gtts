@@ -109,6 +109,8 @@ export function pazarlamaciGirebilir(url: string | undefined): boolean {
 declare module "fastify" {
   interface FastifyRequest {
     authUser?: AuthUser;
+    /** authUser masaüstü uygulamasının cihaz kimliğinden kuruldu (auth/device-user.ts). */
+    cihazKullanicisi?: boolean;
   }
 }
 
@@ -122,6 +124,8 @@ export function remoteJwks(url: string): JWTVerifyGetKey {
  */
 export function requireUser(db: Db, opts: UserAuthOptions | null, secenek: { izsiz?: boolean } = {}) {
   return async (req: FastifyRequest, reply: FastifyReply) => {
+    // Masaüstünden açılan web rotası (/agent/web/...): kişiyi cihaz sertifikası ve ajan token'ı belirledi (auth/device-user.ts).
+    if (req.cihazKullanicisi && req.authUser) return;
     if (!opts) {
       return reply.code(503).send({ hata: "Kullanıcı kimlik doğrulaması yapılandırılmadı (CRM_JWKS_URL)" });
     }
@@ -154,18 +158,31 @@ export function requireUser(db: Db, opts: UserAuthOptions | null, secenek: { izs
       return;
     }
 
-    // SyncHUB'da verilen şirket geneli IK/MUHASEBE/SISTEM_YONETIMI yetkisi token rolüyle aynı etkiyi taşır.
-    const yetki = await loadPermissions(db, row.id, roller);
-    const etkinRoller = new Set<UserRole>(
-      USER_ROLES.filter((r) => yetki.yetkiler.get(ROLE_PERMISSION[r])?.sirket),
-    );
-
-    // İK rolünün son görülmesi (İK bildirimlerinin alıcıları); yalnızca değişince ya da saatte bir yazılır.
-    const ik = etkinRoller.has("IK");
-    if (!secenek.izsiz) await db.execute(sql`
-      UPDATE employees SET ik_rolu_goruldu = CASE WHEN ${ik} THEN now() END
-      WHERE id = ${row.id} AND CASE WHEN ${ik} THEN ik_rolu_goruldu IS NULL OR ik_rolu_goruldu < now() - interval '1 hour'
-                                    ELSE ik_rolu_goruldu IS NOT NULL END`);
-    req.authUser = { employeeId: row.id, crmPersonelId: sub, saatDilimi: row.saat_dilimi, roller: etkinRoller, yetki, pazarlamaci: false };
+    req.authUser = await companyUser(db, { id: row.id, crmPersonelId: sub, saatDilimi: row.saat_dilimi }, roller, !secenek.izsiz);
   };
+}
+
+/**
+ * Şirket içi kullanıcı (pazarlamacı değil): etkin yetkiler ve roller. Web (CRM token'ı) ve masaüstü (ajan token'ı,
+ * auth/device-user.ts) aynı hesabı kullanır. `iz`: İK rolünün görülme anı yazılır (Soru Sor'da yazılmaz).
+ */
+export async function companyUser(
+  db: Db,
+  kisi: { id: string; crmPersonelId: string; saatDilimi: string },
+  roller: Iterable<UserRole>,
+  iz: boolean,
+): Promise<AuthUser> {
+  // SyncHUB'da verilen şirket geneli IK/MUHASEBE/SISTEM_YONETIMI yetkisi token rolüyle aynı etkiyi taşır.
+  const yetki = await loadPermissions(db, kisi.id, roller);
+  const etkinRoller = new Set<UserRole>(
+    USER_ROLES.filter((r) => yetki.yetkiler.get(ROLE_PERMISSION[r])?.sirket),
+  );
+
+  // İK rolünün son görülmesi (İK bildirimlerinin alıcıları); yalnızca değişince ya da saatte bir yazılır.
+  const ik = etkinRoller.has("IK");
+  if (iz) await db.execute(sql`
+    UPDATE employees SET ik_rolu_goruldu = CASE WHEN ${ik} THEN now() END
+    WHERE id = ${kisi.id} AND CASE WHEN ${ik} THEN ik_rolu_goruldu IS NULL OR ik_rolu_goruldu < now() - interval '1 hour'
+                                  ELSE ik_rolu_goruldu IS NOT NULL END`);
+  return { employeeId: kisi.id, crmPersonelId: kisi.crmPersonelId, saatDilimi: kisi.saatDilimi, roller: etkinRoller, yetki, pazarlamaci: false };
 }

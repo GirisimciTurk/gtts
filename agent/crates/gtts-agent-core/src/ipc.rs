@@ -160,6 +160,18 @@ pub const ALLOWED_API_PREFIXES: &[&str] = &[
     "/agent/account",
     "/agent/feedback",
     "/agent/device/ownership",
+    // Web panelinin masaüstüne gelen bölümleri: sunucu aynı web rotalarını cihaz kimliğiyle verir, yetki
+    // web'dekiyle aynıdır (server/src/auth/device-user.ts). Yalnızca pencerelerin kullandıkları açıktır.
+    "/agent/web/leave-requests",
+    "/agent/web/corrections",
+    "/agent/web/field-days",
+    "/agent/web/overtime",
+    "/agent/web/declarations",
+    "/agent/web/presence/live",
+    "/agent/web/recognitions",
+    "/agent/web/me/achievements",
+    "/agent/web/me/week",
+    "/agent/web/me/access-log",
     // Tepsi ve pencerelerin hataları: sunucuya gitmez, ajan kendi hata kaydına alır ve dakikada bir gönderir.
     "/agent/errors",
 ];
@@ -230,5 +242,21 @@ mod tests {
         assert!(!api_path_allowed("GET", "/agent/day/../../me/week"));
         assert!(api_path_allowed("PATCH", "/agent/tasks/0b8e7c1e-3f5a-4a7e-9a0e-0d6f2a1b2c3d"));
         assert!(!api_path_allowed("DELETE", "/agent/tasks"));
+    }
+
+    #[test]
+    fn web_yollari_yalnizca_masaustundekiler() {
+        assert!(api_path_allowed("GET", "/agent/web/leave-requests?bekleyen=true"));
+        assert!(api_path_allowed("POST", "/agent/web/leave-requests/0b8e7c1e-3f5a-4a7e-9a0e-0d6f2a1b2c3d/decision"));
+        assert!(api_path_allowed("POST", "/agent/web/overtime/decision"));
+        assert!(api_path_allowed("POST", "/agent/web/declarations/approve"));
+        assert!(api_path_allowed("GET", "/agent/web/presence/live"));
+        assert!(api_path_allowed("POST", "/agent/web/recognitions"));
+        assert!(api_path_allowed("GET", "/agent/web/me/access-log"));
+        // Web'in geri kalanı (dışa aktarma, hesap, diğer kişilerin bakiyesi) masaüstünden açılmaz.
+        assert!(!api_path_allowed("GET", "/agent/web/me/export"));
+        assert!(!api_path_allowed("GET", "/agent/web/leave-balances/0b8e7c1e-3f5a-4a7e-9a0e-0d6f2a1b2c3d"));
+        assert!(!api_path_allowed("GET", "/agent/web/presence/../me/export"));
+        assert!(!api_path_allowed("GET", "/leave-requests"));
     }
 }

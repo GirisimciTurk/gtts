@@ -42,6 +42,10 @@
     <button role="tab" data-sekme="gecmis" aria-selected="false">Geçmiş</button>
     <button role="tab" data-sekme="toplantilar" aria-selected="false">Toplantılar <span class="rozet" id="davet-sayisi" hidden></span></button>
     <button role="tab" data-sekme="izinler" aria-selected="false">İzinler</button>
+    <!-- Yalnızca karar vermen beklenen talep varken görünür (yönetici, vekil, İK). -->
+    <button role="tab" data-sekme="onaylar" aria-selected="false" id="onay-sekme" hidden>Onaylar <span class="rozet" id="onay-sayisi" hidden></span></button>
+    <button role="tab" data-sekme="ekip" aria-selected="false">Ekip</button>
+    <button role="tab" data-sekme="takdir" aria-selected="false">Takdir</button>
     <button role="tab" data-sekme="ayarlar" aria-selected="false" class="sag">Ayarlar</button>
   </nav>
 
@@ -74,6 +78,13 @@
           <div class="plan-uyari" id="plan-uyari" hidden>
             <span>Bugünün sabah planı henüz girilmedi.</span>
             <button class="ana" data-ac="plan">Plan gir</button>
+          </div>
+          <!-- Bu haftanın toplamı ve günleri (web'deki "Haftam"). -->
+          <div class="hafta" id="hafta" hidden>
+            <h2>Bu hafta</h2>
+            <div class="buyuk"><strong id="hafta-net">—</strong><span id="hafta-beklenen"></span></div>
+            <div class="cubuk" id="hafta-cubuk"><div></div></div>
+            <div class="hafta-gunler" id="hafta-gunler"></div>
           </div>
         </div>
         <div>
@@ -147,6 +158,47 @@
         <button class="ana" data-ac="izin">Yeni izin talebi</button>
       </div>
       <div class="liste" id="izin-listesi"></div>
+    </section>
+
+    <!-- ───────────── Onaylar ───────────── -->
+    <section class="sekme" id="onaylar" hidden>
+      <p class="not ust-not">Karar vermen beklenen talepler. Ret için gerekçe yazılır; çalışana bildirim gider. Her karar denetim kaydına yazılır.</p>
+      <div id="onay-listesi"></div>
+    </section>
+
+    <!-- ───────────── Ekip ───────────── -->
+    <section class="sekme" id="ekip" hidden>
+      <div class="baslik-satir">
+        <div class="ekip-ozet" id="ekip-ozet"></div>
+        <input type="text" id="ekip-ara" placeholder="Kişi ara" aria-label="Kişi ara" hidden>
+      </div>
+      <div class="liste" id="ekip-listesi"></div>
+      <p class="not" id="ekip-not">Kendini, ekip arkadaşlarını ve yönettiğin birimlerdeki kişileri görürsün. Yalnızca şu anki durum ve bugünkü geliş saati görünür; süre gösterilmez.</p>
+    </section>
+
+    <!-- ───────────── Takdir ───────────── -->
+    <section class="sekme" id="takdir" hidden>
+      <div class="kpiler takdir-kpi" id="takdir-kpi"></div>
+      <div class="iki">
+        <div>
+          <h2>Kupa ver</h2>
+          <div class="kupa-formu" id="kupa-formu">
+            <select id="kupa-kisi" aria-label="Kime"></select>
+            <div class="secenekler kupalar" id="kupa-turu"></div>
+            <textarea id="kupa-mesaj" rows="3" maxlength="500" placeholder="Ne yaptı, neye yaradı? (en az 10 karakter)" aria-label="Neden"></textarea>
+            <div class="kupa-alt">
+              <span class="not" id="kupa-jeton"></span>
+              <button class="ana" id="kupa-ver" disabled>Kupa ver</button>
+            </div>
+            <div class="hata" id="kupa-hata"></div>
+          </div>
+          <p class="not">Kupalar şirket içinde herkese görünür. Haftada 5 kupa verebilirsin, bir kişiye en fazla 2. Kupa alan kişiye +3 Başarı Puanı yazılır.</p>
+        </div>
+        <div>
+          <h2>Son kupalar</h2>
+          <div class="liste" id="kupa-akisi"></div>
+        </div>
+      </div>
     </section>
 
     <!-- ───────────── Ayarlar ───────────── -->

@@ -59,6 +59,13 @@
     <div class="liste" id="diger"></div>
   </section>
 
+  <!-- Web'deki "Verimi kim gördü": dakika düzeyindeki zaman çizelgene ve sana ait eklere kimin baktığı. -->
+  <section id="erisim-bolum" hidden>
+    <h2>Verimi kim gördü</h2>
+    <div class="liste" id="erisim"></div>
+    <p class="not">Son 90 gün. Dakika düzeyindeki zaman çizelgeni yalnızca yönetici zincirin açabilir ve her açışta gerekçe yazar; sana ait bir ek dosyanın indirilmesi ve doğrulanması da buraya düşer. Günlük toplamlarına bakılması buraya yazılmaz.</p>
+  </section>
+
   <div class="eylemler">
     <div class="hata" id="hata" role="alert"></div>
     <div class="dugmeler">
@@ -92,10 +99,11 @@
     // Bilgisayar henüz kaydedilmediyse servis pencereye bağlanmaz: bu bir arıza değil.
     const kayitBekliyor = !!(await pencereVerisi())?.kayit_bekliyor;
     if (kayitBekliyor) kayitBekleniyor();
-    const [durum, hesap, yerel] = await Promise.all([
+    const [durum, hesap, yerel, erisim] = await Promise.all([
       invoke("ajan_durumu").catch(() => null),
       api("GET", "/agent/account"),
       invoke("yerel_bilgiler").catch((e) => ({ hata: String(e) })),
+      api("GET", "/agent/web/me/access-log"),
     ]);
     const h = hesap.durum === 200 ? hesap.govde : null;
     if (!h) $("hata").textContent = `${hataMetni(hesap, "Hesap bilgisi sunucudan alınamadı.")} ${t("Bu bilgisayardaki bilgiler aşağıda.")}`;
@@ -205,6 +213,30 @@
         el("span", { class: "sure" }, c.son_baglanti ? t("son bağlantı {z}", { z: zaman(c.son_baglanti) }) : t("hiç bağlanmadı")))));
       kopya.push(["Diğer cihazlarım", diger.map((c) => [c.cihaz_adi ?? "—",
         `${PLATFORM[c.platform]}, ${t(SAHIPLIK[c.sahiplik])}, ${t(DURUM[c.durum])}${c.son_baglanti ? `, ${zaman(c.son_baglanti)}` : ""}`])]);
+    }
+
+    // Verimi kim gördü (eski sunucuda ya da eski ajanda yol yok: bölüm görünmez).
+    if (erisim.durum === 200) {
+      const kayitlar = erisim.govde.kayitlar;
+      /** Kapsam kodu: "ZAMAN_CIZELGESI:2026-12-04", "EK:<kimlik>", "EK_DOGRULAMA:<kimlik>". */
+      const kapsamAdi = (k) => {
+        const [tur, deger = ""] = k.split(/:(.*)/s);
+        if (tur === "ZAMAN_CIZELGESI") return /^\d{4}-\d{2}-\d{2}$/.test(deger) ? t("{g} zaman çizelgesi", { g: gunMetni(`${deger}T12:00:00`) }) : t("Zaman çizelgesi");
+        if (tur === "EK") return t("Rapor belgesi (ek)");
+        if (tur === "EK_DOGRULAMA") return t("Rapor belgesinin doğrulaması");
+        return k;
+      };
+      const satir = (k) => el("div", { class: "satir" },
+        el("span", { class: "baslik" }, el("strong", {}, ham(k.goruntuleyen.ad_soyad ?? "—")), ham(` · ${kapsamAdi(k.kapsam)}`),
+          k.gerekce ? el("small", { style: "display: block; color: GrayText" }, ham(k.gerekce)) : null),
+        el("span", { class: "sure" }, ham(zaman(k.zaman))));
+      const ilk = 8;
+      const hepsi = el("button", { class: "kucuk", style: "justify-self: start", onclick: () => { $("erisim").replaceChildren(...kayitlar.map(satir)); } },
+        t("Hepsini göster ({n})", { n: kayitlar.length }));
+      $("erisim").replaceChildren(...(kayitlar.length
+        ? [...kayitlar.slice(0, ilk).map(satir), kayitlar.length > ilk ? hepsi : null].filter(Boolean)
+        : [el("p", { class: "bos" }, "Kimse görüntülemedi.")]));
+      $("erisim-bolum").hidden = false;
     }
 
     // Tepsi bu pencereyi kapatıp "Sorun bildir"i açar.

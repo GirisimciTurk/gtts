@@ -294,6 +294,7 @@ export const EN: Record<string, string> = {
   "Yeni birim yetkinin kapsamında değil": "The new unit is outside the scope of your permission",
   "Bu e-posta adresiyle kayıtlı başka bir personel var": "Another employee with this email address already exists",
   // Serbest uzman (SynergyHub, 0047_calisma_turu.sql)
+  "Bu hesap masaüstü uygulamasını kullanmaz": "This account does not use the desktop app",
   "Serbest uzmanlar SyncHUB masaüstü uygulamasını kullanmaz; çalışmalarını web panelinden bildirir":
     "Freelance specialists do not use the SyncHUB desktop app; they report their work in the web panel",
   "Serbest uzmanlar izin talebi girmez; çalışmadığın günleri Pod Liderine bildirmen yeterli":
