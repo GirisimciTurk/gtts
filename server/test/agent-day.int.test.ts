@@ -293,6 +293,36 @@ describe.skipIf(!url)("plan, rapor ve saha", () => {
       expect(ilk.json()).toMatchObject({ plan_girildi: true, gun_kapali: false, isler: [expect.objectContaining({ baslik: "İlk iş", kendi: true })] });
     });
 
+    it("açık görev bugüne alınır: plana eklenir, ikinci kez eklenmez; başkasınınki ve tamamlanan alınmaz", async () => {
+      const gorev = async (atanan: string, olusturan: string, durum = "ACIK") => {
+        const t = randomUUID();
+        await pool.query(`INSERT INTO tasks (id, atanan_id, olusturan_id, baslik, durum) VALUES ($1, $2, $3, 'Bekleyen iş', $4)`, [t, atanan, olusturan, durum]);
+        return t;
+      };
+      const bekleyen = await gorev(id.ali, id.ayse);
+      expect((await call(ali, "GET", "/agent/day/bugun/work")).json().isler.some((i: { task_id: string }) => i.task_id === bekleyen)).toBe(false);
+      const al = await call(ali, "POST", `/agent/day/bugun/work/${bekleyen}`);
+      expect(al.statusCode, al.body).toBe(200);
+      const kac = (w: { isler: { task_id: string }[] }) => w.isler.filter((i) => i.task_id === bekleyen).length;
+      expect(kac(al.json())).toBe(1);
+      const yine = await panel("POST", `/me/day/${bugun}/work/${bekleyen}`);
+      expect(yine.statusCode).toBe(200);
+      expect(kac(yine.json())).toBe(1);
+
+      expect((await call(ali, "POST", `/agent/day/bugun/work/${await gorev(id.ayse, id.ayse)}`)).statusCode).toBe(404);
+      expect((await call(ali, "POST", `/agent/day/bugun/work/${await gorev(id.ali, id.ali, "IPTAL")}`)).statusCode).toBe(404);
+      expect((await call(ali, "POST", `/agent/day/bugun/work/${await gorev(id.ali, id.ali, "TAMAMLANDI")}`)).statusCode).toBe(409);
+      expect((await call(ali, "POST", `/agent/day/${addDays(bugun, -1)}/work/${bekleyen}`)).statusCode).toBe(400);
+      await pool.query(`UPDATE daily_plans SET onaylandi = true WHERE employee_id = $1 AND is_gunu = $2`, [id.ali, bugun]);
+      try {
+        expect((await call(ali, "POST", `/agent/day/bugun/work/${bekleyen}`)).statusCode).toBe(409);
+      } finally {
+        await pool.query(`UPDATE daily_plans SET onaylandi = false WHERE employee_id = $1 AND is_gunu = $2`, [id.ali, bugun]);
+        await pool.query(`DELETE FROM daily_plan_items WHERE task_id = $1`, [bekleyen]);
+        await pool.query(`DELETE FROM tasks WHERE baslik = 'Bekleyen iş'`);
+      }
+    });
+
     it("kendi açtığı görev yeniden adlandırılır ve iptal edilir; yöneticinin atadığına dokunulmaz", async () => {
       const yeni = (await call(ali, "POST", "/agent/day/bugun/work", { baslik: "Taslak iş" })).json().isler.at(-1).task_id as string;
       const ad = await call(ali, "PATCH", `/agent/tasks/${yeni}`, { baslik: "Teklif taslağı" });

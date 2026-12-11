@@ -107,10 +107,10 @@ fn translate(english: bool, metin: &'static str) -> &'static str {
         "SyncHUB güncelleniyor" => "SyncHUB is updating",
         "Birkaç dakika sürer; SyncHUB pencereleri kapanıp yeniden açılır." => "This takes a few minutes; SyncHUB windows will close and reopen.",
         "Bugünün özeti" => "Today's summary",
-        "Net çalışma {s}" => "Net work {s}",
-        "beklenen {s}" => "expected {s}",
-        "toplantı {s}" => "meetings {s}",
-        "Açıklanmamış {s}; akşam raporunda açıklayabilirsin." => "Unexplained {s}; you can explain it in the evening report.",
+        "Bugünün bütün işleri tamamlandı ({b}/{b}). Eline sağlık!" => "All of today's work is done ({b}/{b}). Great job!",
+        "Bugünün {b} işi açık; yaptıklarını işaretlemeyi unutma." => "Today's {b} work items are still open; remember to tick what you finished.",
+        "Bugünün işlerinden {a}/{b} tamamlandı." => "{a}/{b} of today's work items are done.",
+        "Açıklanmamış süren var; akşam raporunda açıklayabilirsin." => "You have unexplained time; you can explain it in the evening report.",
         "Sunucuda geçici bir sorun var; biraz sonra yeniden dene." => "The server has a temporary problem; try again shortly.",
         "Toplantı kaydedilemedi; biraz sonra yeniden dene." => "The meeting could not be saved; try again shortly.",
         "SyncHUB servisi çalışmıyor" => "The SyncHUB service is not running",
@@ -268,26 +268,23 @@ fn duration_text(sn: u64) -> String {
     }
 }
 
-/// Gün sonu özeti bildiriminin metni (`/agent/day/bugun/summary`): net çalışma, beklenen, toplantı ve
-/// (10 dakikayı geçiyorsa) açıklanmamış süre. O gün çalışma yoksa `None`.
-pub fn day_summary_text(ozet: &serde_json::Value) -> Option<String> {
-    let sn = |k: &str| ozet[k].as_u64().unwrap_or(0);
-    let net = sn("net_calisma_sn");
-    if net == 0 {
-        return None;
+/// Gün sonu bildiriminin metni: bugünün işlerinden kaçı tamamlandı (`/agent/day/bugun/work`); saat yazılmaz
+/// (ana ekranla aynı, 11 Aralık 2026). Gün kapanmadıysa ve 10 dakikadan uzun açıklanmamış süre varsa akşam
+/// raporu hatırlatılır (`/agent/day/bugun/summary`). Söylenecek bir şey yoksa `None`.
+pub fn day_summary_text(isler: &serde_json::Value, ozet: &serde_json::Value) -> Option<String> {
+    let mut satirlar = Vec::new();
+    if let Some(liste) = isler["isler"].as_array().filter(|l| !l.is_empty()) {
+        let (hepsi, yapilan) = (liste.len(), liste.iter().filter(|i| i["tamamlandi"] == true).count());
+        satirlar.push(match yapilan {
+            n if n == hepsi => tr("Bugünün bütün işleri tamamlandı ({b}/{b}). Eline sağlık!").to_owned(),
+            0 => tr("Bugünün {b} işi açık; yaptıklarını işaretlemeyi unutma.").to_owned(),
+            n => tr("Bugünün işlerinden {a}/{b} tamamlandı.").replace("{a}", &n.to_string()),
+        }.replace("{b}", &hepsi.to_string()));
     }
-    let mut parcalar = vec![tr("Net çalışma {s}").replace("{s}", &duration_text(net))];
-    if sn("beklenen_sn") > 0 {
-        parcalar.push(tr("beklenen {s}").replace("{s}", &duration_text(sn("beklenen_sn"))));
+    if ozet["gun_kapandi"] != true && ozet["ozet"]["aciklanmamis_sn"].as_u64().unwrap_or(0) >= 600 {
+        satirlar.push(tr("Açıklanmamış süren var; akşam raporunda açıklayabilirsin.").to_owned());
     }
-    if sn("toplanti_sn") > 0 {
-        parcalar.push(tr("toplantı {s}").replace("{s}", &duration_text(sn("toplanti_sn"))));
-    }
-    let mut metin = parcalar.join(" · ");
-    if sn("aciklanmamis_sn") >= 600 {
-        metin.push_str(&format!("\n{}", tr("Açıklanmamış {s}; akşam raporunda açıklayabilirsin.").replace("{s}", &duration_text(sn("aciklanmamis_sn")))));
-    }
-    Some(metin)
+    (!satirlar.is_empty()).then(|| satirlar.join("\n"))
 }
 
 /// Toplantının başladığı saat (yerel, Ayarlar'daki saat biçimiyle) ve Türkçe ayrılma eki: "10:05" + "'ten".
@@ -422,14 +419,15 @@ pub fn command(id: &str) -> Option<TrayCommand> {
 }
 
 /// Ana penceredeki ("Bugünüm") sekmeler: `durum.html`deki `data-sekme` adları.
-pub const TABS: [&str; 5] = ["bugun", "gecmis", "toplantilar", "izinler", "ayarlar"];
+pub const TABS: [&str; 7] = ["bugun", "gecmis", "toplantilar", "izinler", "onaylar", "takdir", "ayarlar"];
 
 pub fn is_tab(ad: &str) -> bool {
     TABS.contains(&ad)
 }
 
 /// Bildirime tıklayınca açılacak sekme: bildirimin bağlantısındaki ekrana (yoksa türüne) göre.
-/// Toplantılar → Toplantılar; izinler → İzinler; geçmiş ve düzeltmeler → Geçmiş; gerisi → Bugün.
+/// Toplantılar → Toplantılar; izinler → İzinler; geçmiş ve düzeltmeler → Geçmiş; onay kuyruğu → Onaylar;
+/// kupa ve Başarı Puanı → Takdir; gerisi (görev, soru, açık görev) → Bugün.
 pub fn tab_for(ekran: Option<&str>, tur: Option<&str>) -> &'static str {
     let ekran = ekran.unwrap_or_default().to_ascii_lowercase();
     let tur = tur.unwrap_or_default().to_ascii_lowercase();
@@ -440,6 +438,10 @@ pub fn tab_for(ekran: Option<&str>, tur: Option<&str>) -> &'static str {
         "izinler"
     } else if ya("gecmis") || ya("duzeltme") {
         "gecmis"
+    } else if ya("onaylar") {
+        "onaylar"
+    } else if ya("takdir") || ya("basari") {
+        "takdir"
     } else {
         "bugun"
     }
@@ -506,13 +508,25 @@ mod tests {
 
     #[test]
     fn gun_ozeti_metni() {
-        let ozet = serde_json::json!({ "net_calisma_sn": 27720, "beklenen_sn": 28800, "toplanti_sn": 4200, "aciklanmamis_sn": 1500 });
+        use serde_json::json;
+        let is = |t: bool| json!({ "baslik": "x", "tamamlandi": t });
+        let bos = json!({ "ozet": { "aciklanmamis_sn": 0 }, "gun_kapandi": false });
+        let acik = json!({ "ozet": { "net_calisma_sn": 27720, "aciklanmamis_sn": 1500 }, "gun_kapandi": false });
         assert_eq!(
-            day_summary_text(&ozet).as_deref(),
-            Some("Net çalışma 7 sa 42 dk · beklenen 8 sa · toplantı 1 sa 10 dk\nAçıklanmamış 25 dk; akşam raporunda açıklayabilirsin.")
+            day_summary_text(&json!({ "isler": [is(true), is(false), is(true)] }), &acik).as_deref(),
+            Some("Bugünün işlerinden 2/3 tamamlandı.\nAçıklanmamış süren var; akşam raporunda açıklayabilirsin.")
         );
-        assert_eq!(day_summary_text(&serde_json::json!({ "net_calisma_sn": 3600, "aciklanmamis_sn": 300 })).as_deref(), Some("Net çalışma 1 sa"));
-        assert!(day_summary_text(&serde_json::json!({ "net_calisma_sn": 0 })).is_none());
+        assert_eq!(
+            day_summary_text(&json!({ "isler": [is(true), is(true)] }), &bos).as_deref(),
+            Some("Bugünün bütün işleri tamamlandı (2/2). Eline sağlık!")
+        );
+        assert_eq!(
+            day_summary_text(&json!({ "isler": [is(false)] }), &bos).as_deref(),
+            Some("Bugünün 1 işi açık; yaptıklarını işaretlemeyi unutma.")
+        );
+        // Gün raporla kapandıysa açıklanmamış süre hatırlatılmaz; iş de yoksa bildirim çıkmaz.
+        let kapali = json!({ "ozet": { "aciklanmamis_sn": 1500 }, "gun_kapandi": true });
+        assert!(day_summary_text(&json!({ "isler": [] }), &kapali).is_none());
     }
 
     #[test]
@@ -663,6 +677,10 @@ mod tests {
         assert_eq!(tab_for(Some("gecmis"), None), "gecmis");
         assert_eq!(tab_for(Some("duzeltmeler"), None), "gecmis");
         assert_eq!(tab_for(None, Some("DUZELTME")), "gecmis");
+        assert_eq!(tab_for(Some("onaylar"), None), "onaylar");
+        assert_eq!(tab_for(Some("takdir"), None), "takdir");
+        assert_eq!(tab_for(Some("basari"), None), "takdir");
+        assert_eq!(tab_for(Some("soru-sor"), None), "bugun");
         assert_eq!(tab_for(Some("istisnalar"), Some("ISTISNA")), "bugun");
         assert_eq!(tab_for(Some("gorevler"), Some("TOPLANTI")), "bugun", "ekran türden önce gelir");
         assert_eq!(tab_for(None, None), "bugun");

@@ -468,9 +468,12 @@ async fn watch_status(
                         summary_day = Some(today);
                         let (c, t) = (client.clone(), tray.clone());
                         tokio::spawn(async move {
-                            if let Ok((200, ozet)) = c.api("GET", "/agent/day/bugun/summary", None).await
-                                && let Some(metin) = ui_common::day_summary_text(&ozet)
-                            {
+                            let al = async |yol| match c.api("GET", yol, None).await {
+                                Ok((200, govde)) => govde,
+                                _ => serde_json::Value::Null,
+                            };
+                            let (isler, ozet) = (al("/agent/day/bugun/work").await, al("/agent/day/bugun/summary").await);
+                            if let Some(metin) = ui_common::day_summary_text(&isler, &ozet) {
                                 tray::notify(t.as_ref(), tr("Bugünün özeti"), &metin, Some(TrayCommand::Panel(None))).await;
                             }
                         });

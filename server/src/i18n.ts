@@ -118,6 +118,8 @@ export const EN: Record<string, string> = {
   "Proje atanan kişinin ekibinin proje listesinde değil": "The project is not in the assignee's team project list",
   "Geçersiz sayfa imleci": "Invalid page cursor",
   "Görev bulunamadı": "Task not found",
+  "Bu görev zaten tamamlandı": "This task is already done",
+  "Anonim sorular yalnızca web hesabından sorulur ve izlenir": "Anonymous questions can only be asked and followed from your web account",
   "Bu görevi düzenleme yetkin yok": "You are not allowed to edit this task",
   "Bu ekibin proje listesini görme yetkin yok": "You are not allowed to see this team's project list",
   "Proje listesini yalnızca ekibin yönetici zinciri yönetir": "Only the team's management chain manages the project list",

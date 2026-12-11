@@ -40,7 +40,7 @@ import { queryRows, withViewer, type Db } from "../db/client.js";
 import { requireUser, type UserAuthOptions } from "../auth/user-token.js";
 import { accountOf, requestIp } from "../account.js";
 import { personalData } from "../personal-data.js";
-import { addWork, loadWork, setWorkDone, updateOwnTask, workDate } from "../daily-work.js";
+import { addWork, loadWork, planOpenTask, setWorkDone, updateOwnTask, workDate } from "../daily-work.js";
 import { buildPlan, buildReport, closeDay, resolveDate, savePlan } from "../day-plan.js";
 import { audit } from "../audit.js";
 import type { DayTotals, TimeEntry } from "../compute/day.js";
@@ -254,6 +254,29 @@ export const meRoutes = (db: Db, auth: UserAuthOptions | null, webPanel: string 
         const now = new Date();
         const tarih = workDate(emp, req.params.tarih, now);
         await addWork(db, emp, tarih, req.body.baslik, now);
+        return loadWork(db, emp, tarih, now);
+      },
+    );
+
+    app.post(
+      "/me/day/:tarih/work/:task_id",
+      {
+        schema: {
+          tags: ["benim günüm"],
+          security: [{ crmKullanici: [] }],
+          summary: "Açık bir görevi bugüne alır (bugünün planının sonuna ekler)",
+          description:
+            "Kişiye atanmış açık görev (kendi açtığı ya da yöneticinin atadığı) bugünün planına eklenir; zaten plandaysa değişmez. " +
+            "Yalnızca bugün, gün kapanmadan (409). Plan girilmemişse bu iş planı başlatır. Yanıt GET …/work ile aynıdır.",
+          params: WorkItemParams,
+          response: { 200: WorkResponse, ...workErrors },
+        },
+      },
+      async (req) => {
+        const emp = (await loadEmployee(db, req.authUser!.employeeId))!;
+        const now = new Date();
+        const tarih = workDate(emp, req.params.tarih, now);
+        await planOpenTask(db, emp, tarih, req.params.task_id, now);
         return loadWork(db, emp, tarih, now);
       },
     );

@@ -8,9 +8,9 @@ import type {
   WorkResponse,
 } from "@gtts/api";
 import type { z } from "zod";
-import { CheckCircle2, Clock3, MapPin, Moon, PencilLine, Plus, Send, Sunrise, Trash2 } from "lucide-react";
+import { CheckCircle2, ChevronRight, Clock3, MapPin, Moon, PencilLine, Plus, Send, Sunrise, Trash2 } from "lucide-react";
 import { useId, useState, type FormEvent } from "react";
-import { send, useApi } from "../api";
+import { send, useApi, type Loaded } from "../api";
 import { Feedback, useAction } from "../components/action";
 import { BasariListesi } from "../components/basarilar";
 import { DayTimeline, WeekChart } from "../components/charts";
@@ -42,6 +42,7 @@ import { CorrectionForm, DUZELTME_TURU } from "./correction";
 import { bugun, gunEkle, GUN_DURUMU, oran, saat, sure, tarihKisa, tarihUzun, yerelAn, yerelTarih, zamanDamgasi } from "../format";
 import type { Yetkim } from "../manage";
 import { acilisGunu } from "../nav";
+import { AcikIslerKarti, BasariKarti, SorularKarti } from "./ana-ekran";
 import { YildizRozeti } from "./basari";
 
 type FieldDays = z.infer<typeof FieldDaysListResponse>;
@@ -77,10 +78,16 @@ function StatsSkeleton() {
  * (yöneticinin atadıkları önce) ve akşam raporu. Bugün, gün kapanmadan işler işaretlenir, yeni iş eklenir;
  * kendi açtığın işin adı değişir ya da iptal edilir. Plan ve rapor son 7 gün için de girilir.
  */
-function GunlukIsler({ tarih, onTarih, onKapandi }: { tarih: string; onTarih: (t: string) => void; onKapandi: () => void }) {
-  const state = useApi<Work>(`me/day/${tarih}/work`);
+function GunlukIsler({ tarih, state, son, setSon, onTarih, onKapandi }: {
+  tarih: string;
+  state: Loaded<Work>;
+  /** Son işaretleme ya da eklemenin yanıtı (listenin yenisi); yoksa `state` geçerlidir. */
+  son: Work | null;
+  setSon: (w: Work | null) => void;
+  onTarih: (t: string) => void;
+  onKapandi: () => void;
+}) {
   const plan = useApi<PlanResponse>(planAcik(tarih) ? `me/day/${tarih}/plan` : null);
-  const [son, setSon] = useState<Work | null>(null);
   const [bekleyen, setBekleyen] = useState<string | null>(null);
   const [planDuzenle, setPlanDuzenle] = useState(false);
   const [rapor, setRapor] = useState(false);
@@ -94,7 +101,8 @@ function GunlukIsler({ tarih, onTarih, onKapandi }: { tarih: string; onTarih: (t
         <ErrorState error={state.error} onRetry={state.reload} />
       </Card>
     );
-  const w = son ?? state.data;
+  // Gün değişince eski günün listesi yeni gün gelene kadar görünmesin.
+  const w = son ?? (state.data?.tarih === tarih ? state.data : null);
   if (!w) return <Skeleton className="h-40" />;
 
   const bugunMu = tarih === bugun();
@@ -117,7 +125,7 @@ function GunlukIsler({ tarih, onTarih, onKapandi }: { tarih: string; onTarih: (t
   return (
     <Card
       title={planFormu ? (w.plan_girildi ? "Planı düzenle" : "Sabah planı: bugün ne yapacaksın?") : "Günlük işlerim"}
-      action={!planFormu && w.isler.length > 0 && <Badge tone={yapilan === w.isler.length ? "good" : "neutral"}>{yapilan}/{w.isler.length} yapıldı</Badge>}
+      action={!planFormu && w.isler.length > 0 && yapilan === w.isler.length && <Badge tone="good">Hepsi tamam, eline sağlık!</Badge>}
       bilgi={
         <>
           <p>Sabah planını yerel saatinle 11:00'e kadar gir; çalışma beklenen bir günde girilmezse yöneticin bunu istisna olarak görür.</p>
@@ -166,6 +174,17 @@ function GunlukIsler({ tarih, onTarih, onKapandi }: { tarih: string; onTarih: (t
         <Empty title="Bu gün için plan girilmemiş">Plan ve rapor son 7 gün için girilebilir.</Empty>
       ) : (
         <div className="-mx-5 -my-5">
+          {w.isler.length > 0 && (
+            <div className="space-y-2 border-b border-hairline px-5 py-4">
+              <div className="flex items-baseline gap-2">
+                <span className="text-3xl font-semibold tracking-tight">
+                  {yapilan}/{w.isler.length}
+                </span>
+                <span className="text-sm text-ink-2">iş tamamlandı</span>
+              </div>
+              <Meter value={yapilan / w.isler.length} />
+            </div>
+          )}
           <ul className="divide-y divide-hairline">
             {w.isler.map((i) => (
               <IsSatiri
@@ -740,15 +759,30 @@ function SahaBildirimi({ yetki, gun }: { yetki: Yetkim; gun: string }) {
 }
 
 export function MyDayPage({ yetki }: { yetki: Yetkim }) {
-  const [tarih, setTarih] = useState(acilisGunu);
+  const [tarih, setGun] = useState(acilisGunu);
   const state = useApi<MyDayResponse>(`me/day/${tarih}`);
+  const isler = useApi<Work>(`me/day/${tarih}/work`);
+  const [sonIsler, setSonIsler] = useState<Work | null>(null);
+  const setTarih = (t: string) => {
+    setSonIsler(null);
+    setGun(t);
+  };
+  const bugunMu = tarih === bugun();
+  const work = sonIsler ?? (isler.data?.tarih === tarih ? isler.data : null);
+  const [tik, setTik] = useState(0);
+  const yenile = () => {
+    setSonIsler(null);
+    isler.reload();
+    state.reload();
+    setTik((t) => t + 1);
+  };
   const [duzelt, setDuzelt] = useState(false);
   const [saha, setSaha] = useState(false);
   return (
     <>
       <PageHeader
         title="Bugünüm"
-        description="Günün planı, işlerin, özeti ve zaman çizelgesi. Gün sürerken değerler o ana kadardır. Yanlış görünen bir şey varsa düzeltme iste; talep yöneticine gider."
+        description="Bugünün işleri, puanın, kupaların, açık işler ve sorular. Geliş-çıkış ve süreler aşağıdaki “Saatlerim”de; yanlış görünen bir şey varsa düzeltme iste, talep yöneticine gider."
         bilgi={
           <>
             <p>
@@ -763,7 +797,7 @@ export function MyDayPage({ yetki }: { yetki: Yetkim }) {
         }
       >
         <DateNav value={tarih} onChange={setTarih} />
-        <RefreshButton onClick={state.reload} loading={state.loading} />
+        <RefreshButton onClick={yenile} loading={state.loading || isler.loading} />
         <Button onClick={() => setSaha(true)}>
           <MapPin size={15} /> Saha bildir
         </Button>
@@ -792,163 +826,189 @@ export function MyDayPage({ yetki }: { yetki: Yetkim }) {
         {saha && <SahaBildirimi yetki={yetki} gun={tarih < bugun() ? bugun() : tarih} />}
       </Drawer>
       <div className="space-y-6">
-        <GunlukIsler key={tarih} tarih={tarih} onTarih={setTarih} onKapandi={state.reload} />
-        <Async state={state} skeleton={<StatsSkeleton />}>
-          {(d) => {
-            const o = d.ozet;
-            const doluluk = o.beklenen_sn > 0 ? o.net_calisma_sn / o.beklenen_sn : 0;
-            return (
-              <div className="space-y-6">
-                <div className="flex flex-wrap items-center gap-2">
-                  <Badge tone={o.gun_durumu === "NORMAL" ? "neutral" : "info"}>{GUN_DURUMU[o.gun_durumu]}</Badge>
-                  {o.devam_ediyor && (
-                    <Badge tone="good" icon={<span className="h-1.5 w-1.5 animate-pulse rounded-full bg-good" />}>
-                      Gün sürüyor
-                    </Badge>
-                  )}
-                  {o.kesin && <Badge tone="neutral">Kesinleşti</Badge>}
-                  {o.ofis && <Badge tone="neutral">{o.ofis}</Badge>}
-                  {o.gunluk_sinir_asildi && <Badge tone="critical">Günlük 11 saat sınırı aşıldı</Badge>}
-                </div>
-                <div className="grid grid-cols-2 gap-4 md:grid-cols-5">
-                  <Stat
-                    label="Geliş"
-                    value={saat(o.gelis)}
-                    bilgi={
-                      <>
-                        <p>
-                          Günün ilk gerçek çalışması: bilgisayar açıldıktan sonraki 10 dakikada en az 2 dakika kullanılmalı; kendiliğinden uyanan bilgisayar
-                          sayılmaz.
-                        </p>
-                        <p>Onaylı saha bildirimi daha erken başlıyorsa geliş o saattir. Onaylanan geliş düzeltmesi bu saatin yerine geçer.</p>
-                      </>
-                    }
-                  />
-                  <Stat
-                    label="Çıkış"
-                    value={o.devam_ediyor ? <span className="text-ink-2">Sürüyor</span> : saat(o.cikis)}
-                    hint={!o.devam_ediyor && o.tahmini_cikis ? "Tahmini (son sinyalden)" : undefined}
-                    tone="warning"
-                    bilgi={
-                      <>
-                        <p>Son girdi anı: bilgisayarı kilitlediğin, oturumu kapattığın, uykuya aldığın ya da boşta bıraktığın an.</p>
-                        <p>
-                          Bu olay gelmezse (uygulama kapandı, bağlantı kesildi) son sinyal esas alınır ve çıkış tahmini yazılır. Gün kapandığında çıkış hâlâ
-                          tahminiyse yöneticin bunu istisna olarak görür.
-                        </p>
-                      </>
-                    }
-                  />
-                  <Stat
-                    label="Net çalışma"
-                    value={sure(o.net_calisma_sn)}
-                    hint={
-                      o.beklenen_sn > 0 ? (
-                        <div className="space-y-1.5">
-                          <Meter value={doluluk} />
-                          <div>Beklenen {sure(o.beklenen_sn)}</div>
-                        </div>
+        {state.data?.ozet.gunluk_sinir_asildi && <Notice tone="critical">Günlük 11 saatlik çalışma sınırı aşıldı; dinlenmeyi unutma.</Notice>}
+        <div className={bugunMu ? "grid items-start gap-6 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]" : ""}>
+          <div className="space-y-6">
+            <GunlukIsler key={tarih} tarih={tarih} state={isler} son={sonIsler} setSon={setSonIsler} onTarih={setTarih} onKapandi={state.reload} />
+            {bugunMu && work && <AcikIslerKarti key={tik} yetki={yetki} work={work} onWork={setSonIsler} />}
+          </div>
+          {bugunMu && (
+            <div className="space-y-6">
+              <BasariKarti key={`bp-${tik}`} yetki={yetki} />
+              <SorularKarti key={`soru-${tik}`} />
+            </div>
+          )}
+        </div>
+        {state.data && state.data.duzeltmeler.length > 0 && <Duzeltmelerim duzeltmeler={state.data.duzeltmeler} />}
+        {/* Geliş-çıkış ve süreler isteyince açılır; geçmiş bir güne bakan kişi zaten kaydını görmek ister: açık gelir. */}
+        <details key={tarih} open={!bugunMu} className="group rounded-xl bg-surface shadow-sm ring-1 ring-black/5 dark:ring-white/10">
+          <summary className="flex cursor-pointer items-center gap-2 px-5 py-3 text-sm font-semibold select-none">
+            <ChevronRight size={15} className="transition-transform group-open:rotate-90" />
+            Saatlerim ve günün akışı
+            <span className="font-normal text-ink-2">geliş, çıkış, net çalışma, zaman çizelgesi</span>
+          </summary>
+          <div className="border-t border-hairline p-5">
+            <Async state={state} skeleton={<StatsSkeleton />}>
+              {(d) => {
+                const o = d.ozet;
+                const doluluk = o.beklenen_sn > 0 ? o.net_calisma_sn / o.beklenen_sn : 0;
+                return (
+                  <div className="space-y-6">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Badge tone={o.gun_durumu === "NORMAL" ? "neutral" : "info"}>{GUN_DURUMU[o.gun_durumu]}</Badge>
+                      {o.devam_ediyor && (
+                        <Badge tone="good" icon={<span className="h-1.5 w-1.5 animate-pulse rounded-full bg-good" />}>
+                          Gün sürüyor
+                        </Badge>
+                      )}
+                      {o.kesin && <Badge tone="neutral">Kesinleşti</Badge>}
+                      {o.ofis && <Badge tone="neutral">{o.ofis}</Badge>}
+                      {o.gunluk_sinir_asildi && <Badge tone="critical">Günlük 11 saat sınırı aşıldı</Badge>}
+                    </div>
+                    <div className="grid grid-cols-2 gap-4 md:grid-cols-5">
+                      <Stat
+                        label="Geliş"
+                        value={saat(o.gelis)}
+                        bilgi={
+                          <>
+                            <p>
+                              Günün ilk gerçek çalışması: bilgisayar açıldıktan sonraki 10 dakikada en az 2 dakika kullanılmalı; kendiliğinden uyanan bilgisayar
+                              sayılmaz.
+                            </p>
+                            <p>Onaylı saha bildirimi daha erken başlıyorsa geliş o saattir. Onaylanan geliş düzeltmesi bu saatin yerine geçer.</p>
+                          </>
+                        }
+                      />
+                      <Stat
+                        label="Çıkış"
+                        value={o.devam_ediyor ? <span className="text-ink-2">Sürüyor</span> : saat(o.cikis)}
+                        hint={!o.devam_ediyor && o.tahmini_cikis ? "Tahmini (son sinyalden)" : undefined}
+                        tone="warning"
+                        bilgi={
+                          <>
+                            <p>Son girdi anı: bilgisayarı kilitlediğin, oturumu kapattığın, uykuya aldığın ya da boşta bıraktığın an.</p>
+                            <p>
+                              Bu olay gelmezse (uygulama kapandı, bağlantı kesildi) son sinyal esas alınır ve çıkış tahmini yazılır. Gün kapandığında çıkış hâlâ
+                              tahminiyse yöneticin bunu istisna olarak görür.
+                            </p>
+                          </>
+                        }
+                      />
+                      <Stat
+                        label="Net çalışma"
+                        value={sure(o.net_calisma_sn)}
+                        hint={
+                          o.beklenen_sn > 0 ? (
+                            <div className="space-y-1.5">
+                              <Meter value={doluluk} />
+                              <div>Beklenen {sure(o.beklenen_sn)}</div>
+                            </div>
+                          ) : (
+                            "Bugün çalışma beklenmiyor"
+                          )
+                        }
+                        bilgi={
+                          <>
+                            <p>Geliş ile çıkış arası, molalar düşülerek. Toplantı, saha ve açıklanmamış süre dahildir.</p>
+                            <p>
+                              Beklenen süre o günkü mesai ya da vardiya saatlerinden tatil, izin ve rapor saatleri düşülerek bulunur. Net çalışma 11 saati aşarsa
+                              yöneticin ve İK uyarı görür.
+                            </p>
+                          </>
+                        }
+                      />
+                      <Stat
+                        label="Aktif"
+                        value={sure(o.aktif_sn)}
+                        hint={`Toplantı ${sure(o.toplanti_sn)} · Mola ${sure(o.mola_sn)}`}
+                        bilgi={
+                          <>
+                            <p>Bilgisayar başında geçen süre, görev açık olsun ya da olmasın. 15 dakikadan kısa aralar aktif sayılır.</p>
+                            <p>
+                              Toplantı ve mola aktif süreye girmez. Ofisinin öğle arası penceresinde başlayan ilk ve 30 dakikadan uzun boşta kalma ya da kilit
+                              sorulmadan mola sayılır; mola net çalışmadan düşülür.
+                            </p>
+                          </>
+                        }
+                      />
+                      <Stat
+                        label="Görev oranı"
+                        value={oran(o.gorev_orani)}
+                        hint={o.aciklanmamis_sn > 0 ? `Açıklanmamış ${sure(o.aciklanmamis_sn)}` : "Açıklanmamış süre yok"}
+                        tone={o.aciklanmamis_sn > 3600 ? "warning" : undefined}
+                        bilgi={
+                          <>
+                            <p>Aktif sürenin, zamanlayıcıda bir görev açıkken geçen payı.</p>
+                            <p>
+                              Açıklanmamış süre, 15 dakikadan uzun ve hiçbir şey olarak işaretlenmemiş boşta kalma ya da kilittir. Net çalışmaya dahildir; günde 60
+                              dakikayı aşarsa yöneticin istisna olarak görür.
+                            </p>
+                          </>
+                        }
+                      />
+                    </div>
+                    <Card
+                      title="Günün akışı"
+                      bilgi={
+                        <>
+                          <p>
+                            Günün her dakikası tek bir türe yazılır. Çakışmada sıra şöyledir: toplantı, mola, saha, diğer, görev, görevsiz aktif, açıklanmamış.
+                          </p>
+                          <p>
+                            Bu çizelgeyi sen ve o tarihteki yönetici zincirin (vekil dahil) görebilir. Yöneticin baktığında gerekçe yazmak zorundadır; bakış
+                            “Verimi kim gördü” sayfanda görünür.
+                          </p>
+                        </>
+                      }
+                    >
+                      {d.zaman_cizelgesi.length === 0 ? (
+                        <Empty title="Bu gün için kayıt yok">Ajan olay gönderdikçe zaman çizelgesi burada oluşur.</Empty>
                       ) : (
-                        "Bugün çalışma beklenmiyor"
-                      )
-                    }
-                    bilgi={
-                      <>
-                        <p>Geliş ile çıkış arası, molalar düşülerek. Toplantı, saha ve açıklanmamış süre dahildir.</p>
-                        <p>
-                          Beklenen süre o günkü mesai ya da vardiya saatlerinden tatil, izin ve rapor saatleri düşülerek bulunur. Net çalışma 11 saati aşarsa
-                          yöneticin ve İK uyarı görür.
-                        </p>
-                      </>
-                    }
-                  />
-                  <Stat
-                    label="Aktif"
-                    value={sure(o.aktif_sn)}
-                    hint={`Toplantı ${sure(o.toplanti_sn)} · Mola ${sure(o.mola_sn)}`}
-                    bilgi={
-                      <>
-                        <p>Bilgisayar başında geçen süre, görev açık olsun ya da olmasın. 15 dakikadan kısa aralar aktif sayılır.</p>
-                        <p>
-                          Toplantı ve mola aktif süreye girmez. Ofisinin öğle arası penceresinde başlayan ilk ve 30 dakikadan uzun boşta kalma ya da kilit
-                          sorulmadan mola sayılır; mola net çalışmadan düşülür.
-                        </p>
-                      </>
-                    }
-                  />
-                  <Stat
-                    label="Görev oranı"
-                    value={oran(o.gorev_orani)}
-                    hint={o.aciklanmamis_sn > 0 ? `Açıklanmamış ${sure(o.aciklanmamis_sn)}` : "Açıklanmamış süre yok"}
-                    tone={o.aciklanmamis_sn > 3600 ? "warning" : undefined}
-                    bilgi={
-                      <>
-                        <p>Aktif sürenin, zamanlayıcıda bir görev açıkken geçen payı.</p>
-                        <p>
-                          Açıklanmamış süre, 15 dakikadan uzun ve hiçbir şey olarak işaretlenmemiş boşta kalma ya da kilittir. Net çalışmaya dahildir; günde 60
-                          dakikayı aşarsa yöneticin istisna olarak görür.
-                        </p>
-                      </>
-                    }
-                  />
-                </div>
-                <Card
-                  title="Günün akışı"
-                  bilgi={
-                    <>
-                      <p>
-                        Günün her dakikası tek bir türe yazılır. Çakışmada sıra şöyledir: toplantı, mola, saha, diğer, görev, görevsiz aktif, açıklanmamış.
-                      </p>
-                      <p>
-                        Bu çizelgeyi sen ve o tarihteki yönetici zincirin (vekil dahil) görebilir. Yöneticin baktığında gerekçe yazmak zorundadır; bakış
-                        “Verimi kim gördü” sayfanda görünür.
-                      </p>
-                    </>
-                  }
-                >
-                  {d.zaman_cizelgesi.length === 0 ? (
-                    <Empty title="Bu gün için kayıt yok">Ajan olay gönderdikçe zaman çizelgesi burada oluşur.</Empty>
-                  ) : (
-                    <DayTimeline entries={d.zaman_cizelgesi} />
-                  )}
-                </Card>
-                {d.duzeltmeler.length > 0 && (
-                  <Card
-                    title="Düzeltme taleplerim"
-                    bilgi={
-                      <>
-                        <p>Talep doğrudan yöneticinin onayına gider; etkin bir vekili varsa vekile, yöneticin izindeyse ve vekili yoksa bir üst kademeye.</p>
-                        <p>Onaylanan düzeltme ayrı bir kayıt olarak eklenir ve gün yeniden hesaplanır; bilgisayarından gelen ham kayıt değişmez.</p>
-                      </>
-                    }
-                  >
-                    <Table stack head={["Tür", "Gerekçe", "Durum", "Talep"]}>
-                      {d.duzeltmeler.map((c) => (
-                        <tr key={c.id}>
-                          <Td className="whitespace-nowrap font-medium">{DUZELTME_TURU[c.tur]}</Td>
-                          <Td className="max-w-md">
-                            {c.gerekce}
-                            {c.karar_gerekcesi && <div className="text-xs text-ink-2">Karar: {c.karar_gerekcesi}</div>}
-                          </Td>
-                          <Td>
-                            <Badge tone={c.durum === "ONAYLANDI" ? "good" : c.durum === "REDDEDILDI" ? "critical" : "warning"}>
-                              {c.durum === "ONAYLANDI" ? "Onaylandı" : c.durum === "REDDEDILDI" ? "Reddedildi" : "Bekliyor"}
-                            </Badge>
-                          </Td>
-                          <Td label="Talep" className="text-ink-2">
-                            {zamanDamgasi(c.talep_zamani)}
-                          </Td>
-                        </tr>
-                      ))}
-                    </Table>
-                  </Card>
-                )}
-              </div>
-            );
-          }}
-        </Async>
+                        <DayTimeline entries={d.zaman_cizelgesi} />
+                      )}
+                    </Card>
+                  </div>
+                );
+              }}
+            </Async>
+          </div>
+        </details>
       </div>
     </>
+  );
+}
+
+function Duzeltmelerim({ duzeltmeler }: { duzeltmeler: MyDayResponse["duzeltmeler"] }) {
+  return (
+    <Card
+      title="Düzeltme taleplerim"
+      bilgi={
+        <>
+          <p>Talep doğrudan yöneticinin onayına gider; etkin bir vekili varsa vekile, yöneticin izindeyse ve vekili yoksa bir üst kademeye.</p>
+          <p>Onaylanan düzeltme ayrı bir kayıt olarak eklenir ve gün yeniden hesaplanır; bilgisayarından gelen ham kayıt değişmez.</p>
+        </>
+      }
+    >
+      <Table stack head={["Tür", "Gerekçe", "Durum", "Talep"]}>
+        {duzeltmeler.map((c) => (
+          <tr key={c.id}>
+            <Td className="whitespace-nowrap font-medium">{DUZELTME_TURU[c.tur]}</Td>
+            <Td className="max-w-md">
+              {c.gerekce}
+              {c.karar_gerekcesi && <div className="text-xs text-ink-2">Karar: {c.karar_gerekcesi}</div>}
+            </Td>
+            <Td>
+              <Badge tone={c.durum === "ONAYLANDI" ? "good" : c.durum === "REDDEDILDI" ? "critical" : "warning"}>
+                {c.durum === "ONAYLANDI" ? "Onaylandı" : c.durum === "REDDEDILDI" ? "Reddedildi" : "Bekliyor"}
+              </Badge>
+            </Td>
+            <Td label="Talep" className="text-ink-2">
+              {zamanDamgasi(c.talep_zamani)}
+            </Td>
+          </tr>
+        ))}
+      </Table>
+    </Card>
   );
 }
 

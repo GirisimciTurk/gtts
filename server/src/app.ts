@@ -299,6 +299,7 @@ export async function buildApp(db: Db, opts: FastifyServerOptions = {}, deps: Ap
           await web.register(workRoutes(db, deps.userAuth ?? null));
           await web.register(presenceRoutes(db, deps.userAuth ?? null));
           await web.register(recognitionRoutes(db, deps.userAuth ?? null));
+          await web.register(questionRoutes(db, deps.userAuth ?? null));
           await web.register(achievementRoutes(db, deps.userAuth ?? null));
           await web.register(meRoutes(db, deps.userAuth ?? null, deps.webPanelUrl ?? null));
         },

@@ -142,6 +142,18 @@ export async function setWorkDone(
   });
 }
 
+/** Bugünün plan satırını (yoksa açıp) kilitler ve kimliğini verir; gün kapatıldıysa 409. */
+async function todaysPlan(tx: Executor, emp: EmployeeRow, tarih: string): Promise<string> {
+  await tx.execute(sql`
+    INSERT INTO daily_plans (id, employee_id, is_gunu) VALUES (${randomUUID()}, ${emp.id}, ${tarih}::date)
+    ON CONFLICT (employee_id, is_gunu) DO NOTHING`);
+  const plan = (
+    await tx.execute(sql`SELECT id, onaylandi FROM daily_plans WHERE employee_id = ${emp.id} AND is_gunu = ${tarih}::date FOR UPDATE`)
+  ).rows[0] as { id: string; onaylandi: boolean };
+  if (plan.onaylandi) throw new HttpError(409, "Gün kapatıldı; iş eklenemez");
+  return plan.id;
+}
+
 /**
  * Hızlı ekleme: çalışan kendine görev açar ve bugünün planının sonuna ekler. Plan satırı yoksa açılır;
  * plan henüz girilmediyse bu iş planı başlatır (plan_zamani). Gün kapatıldıysa 409.
@@ -149,19 +161,31 @@ export async function setWorkDone(
 export async function addWork(db: Db, emp: EmployeeRow, tarih: string, baslik: string, now: Date): Promise<void> {
   if (tarih !== businessDayOf(now, emp.saatDilimi)) throw new HttpError(400, "İş yalnızca bugünün listesine eklenir");
   await db.transaction(async (tx) => {
-    await tx.execute(sql`
-      INSERT INTO daily_plans (id, employee_id, is_gunu) VALUES (${randomUUID()}, ${emp.id}, ${tarih}::date)
-      ON CONFLICT (employee_id, is_gunu) DO NOTHING`);
-    const plan = (
-      await tx.execute(sql`SELECT id, onaylandi FROM daily_plans WHERE employee_id = ${emp.id} AND is_gunu = ${tarih}::date FOR UPDATE`)
-    ).rows[0] as { id: string; onaylandi: boolean };
-    if (plan.onaylandi) throw new HttpError(409, "Gün kapatıldı; iş eklenemez");
+    const plan = await todaysPlan(tx, emp, tarih);
     const taskId = randomUUID();
     await tx.execute(sql`
       INSERT INTO tasks (id, atanan_id, olusturan_id, baslik, olusturma_zamani)
       VALUES (${taskId}, ${emp.id}, ${emp.id}, ${baslik}, ${now.toISOString()})`);
-    await tx.execute(sql`INSERT INTO daily_plan_items (plan_id, task_id, planli) VALUES (${plan.id}, ${taskId}, true)`);
-    await tx.execute(sql`UPDATE daily_plans SET plan_zamani = coalesce(plan_zamani, now()) WHERE id = ${plan.id}`);
+    await tx.execute(sql`INSERT INTO daily_plan_items (plan_id, task_id, planli) VALUES (${plan}, ${taskId}, true)`);
+    await tx.execute(sql`UPDATE daily_plans SET plan_zamani = coalesce(plan_zamani, now()) WHERE id = ${plan}`);
+  });
+}
+
+/**
+ * Açık bir görevi bugüne alır: kişiye atanmış, henüz tamamlanmamış görev bugünün planına eklenir (ana ekrandaki
+ * "Açık işlerim"). Zaten plandaysa bir şey değişmez; plan girilmediyse bu iş planı başlatır. Gün kapatıldıysa 409.
+ */
+export async function planOpenTask(db: Db, emp: EmployeeRow, tarih: string, taskId: string, now: Date): Promise<void> {
+  if (tarih !== businessDayOf(now, emp.saatDilimi)) throw new HttpError(400, "İş yalnızca bugünün listesine eklenir");
+  await db.transaction(async (tx) => {
+    const t = (await tx.execute(sql`SELECT durum FROM tasks WHERE id = ${taskId} AND atanan_id = ${emp.id} FOR UPDATE`)).rows[0] as { durum: string } | undefined;
+    if (!t || t.durum === "IPTAL") throw new HttpError(404, "Görev bulunamadı");
+    if (t.durum !== "ACIK") throw new HttpError(409, "Bu görev zaten tamamlandı");
+    const plan = await todaysPlan(tx, emp, tarih);
+    await tx.execute(sql`
+      INSERT INTO daily_plan_items (plan_id, task_id, planli) VALUES (${plan}, ${taskId}, true)
+      ON CONFLICT (plan_id, task_id) DO UPDATE SET planli = true`);
+    await tx.execute(sql`UPDATE daily_plans SET plan_zamani = coalesce(plan_zamani, now()) WHERE id = ${plan}`);
   });
 }
 

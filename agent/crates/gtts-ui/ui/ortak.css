@@ -26,6 +26,8 @@ h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: G
 .etiket { font-size: 11px; padding: 1px 6px; border-radius: 10px; background: color-mix(in srgb, #2563eb 14%, Canvas); color: #1d4ed8; white-space: nowrap; }
 .etiket.gri { background: color-mix(in srgb, CanvasText 6%, Canvas); color: GrayText; }
 .etiket.uyari { background: color-mix(in srgb, #d97706 16%, Canvas); color: #92400e; }
+/* Koyu temada etiket yazıları açık tonda (koyu zeminde koyu yazı okunmuyordu). */
+@media (prefers-color-scheme: dark) { .etiket { color: #93c5fd; } .etiket.uyari { color: #fcd34d; } }
 .bilgi { padding: 8px 10px; border-radius: 6px; background: color-mix(in srgb, #d97706 12%, Canvas); margin-bottom: 12px; display: flex; gap: 8px; align-items: center; justify-content: space-between; }
 .sure { color: GrayText; white-space: nowrap; font-variant-numeric: tabular-nums; }
 select, input[type=text] { font: inherit; padding: 4px 6px; }

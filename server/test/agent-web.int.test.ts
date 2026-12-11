@@ -113,6 +113,30 @@ describe.skipIf(!url)("masaüstünden web rotaları", () => {
     expect(await gorunen(cihaz.ik)).toEqual(Object.values(id).sort());
   });
 
+  it("ana ekran: sorular okunur ve yanıtlanır, açık görev ilanları görünür; anonim soru masaüstünden sorulmaz", async () => {
+    const soru = await call(cihaz.ali, "POST", "/questions", { baslik: "Yazıcı hangi katta?", metin: "", anonim: false });
+    expect(soru.statusCode, soru.body).toBe(201);
+    const soruId = soru.json().soru.id as string;
+    expect((await call(cihaz.can, "GET", "/questions?durum=yanitsiz&limit=3")).json().sorular).toEqual([expect.objectContaining({ id: soruId, benim: false })]);
+    const yanit = await call(cihaz.can, "POST", `/questions/${soruId}/answers`, { metin: "İkinci katta, mutfağın yanında" });
+    expect(yanit.statusCode, yanit.body).toBe(201);
+    expect((await call(cihaz.ali, "GET", `/questions/${soruId}`)).json().yanitlar).toEqual([
+      expect.objectContaining({ id: yanit.json().id, yazan: expect.objectContaining({ employee_id: id.can }) }),
+    ]);
+    // Cihaz bağlantısı bilgisayarın görülme anını tutar: anonim soru masaüstünden ne sorulur ne izlenir.
+    const once = (await pool.query(`SELECT count(*) FROM questions`)).rows[0].count;
+    expect((await call(cihaz.ali, "POST", "/questions", { baslik: "Maaşlar ne zaman?", metin: "", anonim: true })).statusCode).toBe(400);
+    expect((await call(cihaz.ali, "POST", "/questions/mine", { anahtarlar: ["x".repeat(43)] })).statusCode).toBe(400);
+    expect((await call(cihaz.ali, "POST", `/questions/${soruId}/accept`, { yanit_id: yanit.json().id, anahtar: "x".repeat(43) })).statusCode).toBe(400);
+    expect((await pool.query(`SELECT count(*) FROM questions`)).rows[0].count).toBe(once);
+
+    const ilan = randomUUID();
+    const yayin = await call(cihaz.lider, "POST", "/bounties", { id: ilan, baslik: "Arşivi taşı", aciklama: "", story_point: 3, odul: 100, para_birimi: "USD" });
+    expect(yayin.statusCode, yayin.body).toBe(201);
+    expect((await call(cihaz.ali, "GET", "/bounties?liste=ACIK&limit=3")).json().ilanlar).toEqual([expect.objectContaining({ id: ilan, ustlenebilir: false })]);
+    expect((await call(cihaz.ali, "GET", "/achievements/hall")).json().rozet).toEqual({ yildiz: null, mvp: null });
+  });
+
   it("OpenAPI belgesine ikinci kez yazılmaz", async () => {
     const doc = app.swagger() as { paths: Record<string, unknown> };
     expect(Object.keys(doc.paths).some((p) => p.includes("/agent/web"))).toBe(false);

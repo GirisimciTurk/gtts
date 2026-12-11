@@ -170,6 +170,9 @@ pub const ALLOWED_API_PREFIXES: &[&str] = &[
     "/agent/web/presence/live",
     "/agent/web/recognitions",
     "/agent/web/me/achievements",
+    "/agent/web/achievements/hall",
+    "/agent/web/questions",
+    "/agent/web/bounties",
     "/agent/web/me/week",
     "/agent/web/me/access-log",
     // Tepsi ve pencerelerin hataları: sunucuya gitmez, ajan kendi hata kaydına alır ve dakikada bir gönderir.
@@ -253,6 +256,13 @@ mod tests {
         assert!(api_path_allowed("GET", "/agent/web/presence/live"));
         assert!(api_path_allowed("POST", "/agent/web/recognitions"));
         assert!(api_path_allowed("GET", "/agent/web/me/access-log"));
+        // Ana ekran: sorular ve yanıtları, açık görev ilanları, günün yıldızı.
+        assert!(api_path_allowed("GET", "/agent/web/questions/merak"));
+        assert!(api_path_allowed("GET", "/agent/web/questions?durum=yanitsiz&limit=3"));
+        assert!(api_path_allowed("POST", "/agent/web/questions/0b8e7c1e-3f5a-4a7e-9a0e-0d6f2a1b2c3d/answers"));
+        assert!(api_path_allowed("GET", "/agent/web/bounties?liste=ACIK&limit=3"));
+        assert!(api_path_allowed("GET", "/agent/web/achievements/hall"));
+        assert!(!api_path_allowed("GET", "/agent/web/achievements/awards?ay=2026-12"));
         // Web'in geri kalanı (dışa aktarma, hesap, diğer kişilerin bakiyesi) masaüstünden açılmaz.
         assert!(!api_path_allowed("GET", "/agent/web/me/export"));
         assert!(!api_path_allowed("GET", "/agent/web/leave-balances/0b8e7c1e-3f5a-4a7e-9a0e-0d6f2a1b2c3d"));

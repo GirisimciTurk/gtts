@@ -87,6 +87,10 @@ export type WorkResponse = z.infer<typeof WorkResponse>;
  */
 export const WorkAddRequest = z.object({ baslik: z.string().trim().min(1).max(200) });
 
+/**
+ * PUT …/work/{task_id} (işaret) ve POST …/work/{task_id} (açık görevi bugüne al: kişiye atanmış, tamamlanmamış
+ * görev bugünün planına eklenir; gövdesi yoktur, yanıtı GET …/work ile aynıdır).
+ */
 export const WorkItemParams = DayParams.extend({ task_id: z.uuid() });
 
 /**

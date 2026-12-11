@@ -63,47 +63,88 @@
 
   <main>
     <!-- ───────────── Bugün ───────────── -->
+    <!-- Ana ekran işi öne alır: bugünün işleri ve tamamlananlar, puan ve kupalar, açık işler, sorular. Geliş,
+         çıkış ve süreler burada gösterilmez; Geçmiş'teki "Saatlerim" bölümündedir (11 Aralık 2026). -->
     <section class="sekme" id="bugun">
+      <button type="button" class="yildiz" id="yildiz" hidden></button>
+      <p class="bilgi" id="sinir-uyari" hidden>Bugün 11 saatlik günlük çalışma sınırını aştın; dinlenmeyi unutma.</p>
       <div class="iki">
-        <div class="kart">
-          <div class="buyuk"><strong id="net">—</strong><span id="beklenen"></span></div>
-          <div class="cubuk" id="cubuk"><div></div></div>
-          <dl class="degerler">
-            <dt>Geliş</dt><dd id="gelis">—</dd>
-            <dt>Çıkış</dt><dd id="cikis">—</dd>
-            <dt>Toplantı</dt><dd id="toplanti">—</dd>
-            <dt>Mola</dt><dd id="mola">—</dd>
-            <dt>Açıklanmamış</dt><dd id="aciklanmamis">—</dd>
-          </dl>
-          <div class="plan-uyari" id="plan-uyari" hidden>
-            <span>Bugünün sabah planı henüz girilmedi.</span>
-            <button class="ana" data-ac="plan">Plan gir</button>
-          </div>
-          <!-- Bu haftanın toplamı ve günleri (web'deki "Haftam"). -->
-          <div class="hafta" id="hafta" hidden>
-            <h2>Bu hafta</h2>
-            <div class="buyuk"><strong id="hafta-net">—</strong><span id="hafta-beklenen"></span></div>
-            <div class="cubuk" id="hafta-cubuk"><div></div></div>
-            <div class="hafta-gunler" id="hafta-gunler"></div>
-          </div>
-        </div>
         <div>
-          <h2>Günlük işlerim <span class="etiket gri" id="is-sayac" hidden></span></h2>
-          <div class="liste isler" id="isler"></div>
-          <!-- Hızlı ekleme listenin dışında: 30 sn'lik yenileme yazılan metni silmesin. -->
-          <div class="yeni" id="is-ekle-alani" hidden>
-            <input type="text" id="yeni-is" maxlength="200" placeholder="Yeni iş (Enter ile ekle)" aria-label="Yeni iş">
-            <button type="button" id="yeni-is-ekle">Ekle</button>
+          <div class="kart isler-karti">
+            <h2>Günlük işlerim</h2>
+            <div id="is-ilerleme" hidden>
+              <div class="buyuk yan-yana"><strong id="is-orani">—</strong><span id="is-durumu"></span></div>
+              <div class="cubuk" id="is-cubugu"><div></div></div>
+            </div>
+            <div class="liste isler" id="isler"></div>
+            <!-- Hızlı ekleme listenin dışında: 30 sn'lik yenileme yazılan metni silmesin. -->
+            <div class="yeni" id="is-ekle-alani" hidden>
+              <input type="text" id="yeni-is" maxlength="200" placeholder="Yeni iş (Enter ile ekle)" aria-label="Yeni iş">
+              <button type="button" id="yeni-is-ekle">Ekle</button>
+            </div>
+            <p class="not" id="is-ipucu" hidden></p>
           </div>
-          <p class="not" id="is-ipucu" hidden></p>
+          <div id="acik-isler-blok" hidden>
+            <h2>Açık işler</h2>
+            <div class="liste" id="acik-isler"></div>
+            <div id="pazar-blok" hidden>
+              <p class="not pazar-notu">Açık Görev Pazarı: serbest uzmanların üstlenebileceği ilanlar.</p>
+              <div class="liste" id="pazar-ilanlari"></div>
+            </div>
+          </div>
           <h2>Bugünkü toplantılar</h2>
           <div class="liste" id="bugun-toplantilar"></div>
+        </div>
+        <div>
+          <div class="kart basari-karti" id="basari-karti" hidden>
+            <h2>Başarı Puanım</h2>
+            <div class="buyuk yan-yana"><strong id="bp-toplam">—</strong><span id="bp-kademe"></span><span class="etiket onay" id="bp-bugun" hidden></span></div>
+            <div class="cubuk" id="bp-cubugu"><div></div></div>
+            <p class="not" id="bp-sonraki"></p>
+            <h2>Kupalarım</h2>
+            <div class="kupa-rafi" id="kupa-rafi"></div>
+            <blockquote class="son-kupa" id="son-kupa" hidden></blockquote>
+            <button type="button" class="kucuk" id="takdire-git">Kupa ver, hepsini gör</button>
+          </div>
+          <div id="sorular-blok" hidden>
+            <h2>Sorular</h2>
+            <div class="liste" id="sorular"></div>
+            <div class="yeni">
+              <input type="text" id="yeni-soru" minlength="5" maxlength="200" placeholder="Takıldığın bir şeyi sor (adınla)" aria-label="Yeni soru">
+              <button type="button" id="yeni-soru-sor">Sor</button>
+            </div>
+          </div>
         </div>
       </div>
     </section>
 
     <!-- ───────────── Geçmiş ───────────── -->
     <section class="sekme" id="gecmis" hidden>
+      <!-- Bugünün ve bu haftanın saatleri: ana ekranda değil, isteyince burada. -->
+      <details class="saatlerim" id="saatlerim">
+        <summary>Saatlerim: bugün ve bu hafta</summary>
+        <div class="iki">
+          <div>
+            <h2>Bugün</h2>
+            <div class="buyuk"><strong id="net">—</strong><span id="beklenen"></span></div>
+            <div class="cubuk" id="cubuk"><div></div></div>
+            <dl class="degerler">
+              <dt>Geliş</dt><dd id="gelis">—</dd>
+              <dt>Çıkış</dt><dd id="cikis">—</dd>
+              <dt>Toplantı</dt><dd id="toplanti">—</dd>
+              <dt>Mola</dt><dd id="mola">—</dd>
+              <dt>Açıklanmamış</dt><dd id="aciklanmamis">—</dd>
+            </dl>
+          </div>
+          <!-- Bu haftanın toplamı ve günleri (web'deki "Haftam"). -->
+          <div id="hafta" hidden>
+            <h2>Bu hafta</h2>
+            <div class="buyuk"><strong id="hafta-net">—</strong><span id="hafta-beklenen"></span></div>
+            <div class="cubuk" id="hafta-cubuk"><div></div></div>
+            <div class="hafta-gunler" id="hafta-gunler"></div>
+          </div>
+        </div>
+      </details>
       <div class="ay-secici">
         <button id="ay-geri" aria-label="Önceki ay">‹</button>
         <strong id="ay-adi"></strong>

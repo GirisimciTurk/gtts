@@ -12,6 +12,7 @@
  */
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { sql } from "drizzle-orm";
+import type { FastifyRequest } from "fastify";
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
 import {
   Answer,
@@ -52,6 +53,13 @@ const security = [{ crmKullanici: [] }];
 const errors = { 400: ErrorResponse, 401: ErrorResponse, 403: ErrorResponse, 404: ErrorResponse, 409: ErrorResponse, 503: ErrorResponse };
 /** Anonim soruya dokunan rotalar: hata kaydına kişi eklenmez (istek günlüğü bütün rotalarda kapalı). */
 const ANONIM = { config: { anonim: true } } as const;
+/**
+ * Masaüstünden (/agent/web/questions) anonim soru sorulmaz, anahtarla da işlem yapılmaz: cihaz kimliğiyle gelen
+ * bağlantıda bilgisayarın son görülme anı tutulur, sorunun zamanıyla eşleşip soranı ele verebilirdi.
+ */
+function anonimMasaustundenOlmaz(req: FastifyRequest): void {
+  if (req.cihazKullanicisi) throw new HttpError(400, "Anonim sorular yalnızca web hesabından sorulur ve izlenir");
+}
 /** Merak sorusunun haftası İstanbul takvimiyle. */
 const MERAK_TZ = "Europe/Istanbul";
 const merakHaftasi = sql`date_trunc('week', now() AT TIME ZONE ${MERAK_TZ})::date`;
@@ -261,6 +269,7 @@ export const questionRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPlu
       async (req, reply) => {
         const user = req.authUser!;
         const b = req.body;
+        if (b.anonim) anonimMasaustundenOlmaz(req);
         const id = randomUUID();
         const anahtar = b.anonim ? randomBytes(32).toString("base64url") : null;
         await db.execute(sql`
@@ -287,6 +296,7 @@ export const questionRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPlu
         },
       },
       async (req) => {
+        anonimMasaustundenOlmaz(req);
         const ozetler = new Map(req.body.anahtarlar.map((a) => [anahtarOzeti(a).toString("hex"), a]));
         if (ozetler.size === 0) return { sorular: [] };
         const eslesen = await queryRows<{ id: string; ozet: string }>(
@@ -377,6 +387,7 @@ export const questionRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPlu
         const user = req.authUser!;
         const { id } = req.params;
         const { yanit_id, anahtar } = req.body;
+        if (anahtar !== undefined) anonimMasaustundenOlmaz(req);
         await db.transaction(async (tx) => {
           const [q] = await rowsOf<{ tur: string; baslik: string; anonim: boolean; soran_id: string | null; ozet: Buffer | null; secilen: boolean; gizli: boolean }>(
             tx,
