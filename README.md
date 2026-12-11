@@ -247,7 +247,7 @@ güvenli bir yere alınır.
 Ürünü CRM olmadan uçtan uca denemek için sunucuda **deneme CRM'i** (`tools/dev-crm`, compose profili
 `deneme`) çalıştırılır: ajan girişi (cihaz akışı), token ve JWKS, ilk kurulumda organizasyon dosyasından
 personel ve ofis aktarımı, `https://<alan>/deneme-crm/panel/` altında **deneme paneli** (`tools/deneme-panel`,
-React + Vite + Tailwind; telefonda da kullanılır): Bugünüm (sabah planı, Günlük işlerim, akşam raporu, saha
+React + Vite + Tailwind; telefonda da kullanılır): Bugünüm (sabah planı, Günlük işlerim, “Bugün ne başardın?” sorusuyla akşam raporu, saha
 bildirimi, düzeltme talebi), Haftam, İzinlerim (talep, geri çekme, bakiye), Canlı durum, Ekip planları, Günlük
 özetler (ekip ve kişi süzgeci, CSV, gerekçeyle dakika düzeyinde çizelge), Bildirimler (okundu, ilgili ekrana
 gitme), Görevler, **Kupa ve alkış** (takdir jetonları, şirket içi kupa akışı), **Soru Sor** (adıyla ya da anonim soru, Haftanın Merak Sorusu), **Açık Görev Pazarı** (ilan, üstlenme); serbest uzmana **İş beyanım** (haftalık süre ve teslim beyanı); herkese **Başarı Puanı** (aylık BP dökümü, kademe, onur listesi; Günün Yıldızına ana ekranda tebrik); İK ve muhasebeye **Başarı ödülleri** ve **Hakediş** (ödeme profilleri, ay sonu, CSV/Excel aktarımı); herkese **Hakedişim**, **Kahve Ruleti** ve **Demo Day**; yöneticiye ve İK'ya **İstisnalar** ve **Onay kuyruğu** (izin, zaman düzeltmesi, saha
@@ -674,8 +674,9 @@ yeniden başlatmaz (orada tepsi yalnızca oturum açılışında gelir).
 
 **Pencereler (`gtts-ui`):** mola penceresi (ajan servisinin `siniflandir` bildirimiyle), sabah planı ve
 akşam raporu. Plan ve raporun ne zaman açılacağına sunucu karar verir: `/agent/events` yanıtındaki
-`pencereler` (PLAN: günün ilk LOGON/UNLOCK/WAKE'i ve plan yok; RAPOR: mesai sonrası 15 dk'dan uzun
-kilitten dönüş ve rapor onaylanmamış; tatil/izin günlerinde gelmez). Tepsi menüsünden de açılır
+`pencereler` (PLAN: günün ilk LOGON/UNLOCK/WAKE'i ve plan yok; RAPOR, rapor onaylanmamışsa: mesai bitince
+gelen ilk HEARTBEAT, kişi o sırada başında değilse mesai sonrası 15 dk'dan uzun kilitten dönüş; plan girilmemiş
+olsa da gelir; tatil/izin günlerinde gelmez). Tepsi menüsünden de açılır
 (`/agent/day/bugun/...`). "Ertele" ile kapanan plan penceresi (çıkış kodu 10) 30 dk sonra bir kez daha açılır.
 
 **Çıkış:** mesai penceresinde (iş günlerinde mesai başlangıcından 1 saat önce – bitişinden 2 saat sonra;
@@ -933,7 +934,7 @@ Yapılan:
 - Ajan kimliği: cihaz akışıyla giriş, `/agent/register`, cihaz CA'sı, Caddy mTLS, token yenileme
 - Linux toplayıcısı (logind): LOGON/LOGOFF, LOCK/UNLOCK, SLEEP/WAKE; HEARTBEAT yalnızca kullanıcı başındayken; systemd servisi
 - Tepsi kanalı (Unix soketi), `gtts-tray` (StatusNotifierItem tepsi, toplantı düğmesi, Wayland/GNOME/X11 boşta algılama)
-- `gtts-ui` pencereleri: mola, sabah planı (yöneticinin atadıkları işaretli gelir, kişi kendi işlerini tek tek ekler; ertele, zamanlayıcı), akşam raporu (durumlar, dağıtım, onay); sunucunun pencere ipuçları
+- `gtts-ui` pencereleri: mola, sabah planı (yöneticinin atadıkları işaretli gelir, kişi kendi işlerini tek tek ekler; ertele, zamanlayıcı), akşam raporu (“Bugün ne başardın?”: en az bir somut örnek; durumlar, dağıtım, onay); sunucunun pencere ipuçları
 - RLS (kullanıcı bağlamı, kapsam fonksiyonları, politikalar) ve aylık bölüm işi
 - Düzeltme talepleri (`GET/POST /corrections`, `POST /corrections/{id}/decision`): SINIFLANDIRMA, GOREV, SAHA ("müşterideydim" → onaylı saha günü), MESAI (geliş/çıkış; hesaplama onaylı son düzeltmeyi esas alır); eski değer sunucuda Benim günüm'ün gösterdiği kayıttan doldurulur (kapanmamış günde canlı çizelge), onaylanan düzeltme ayrı kayıt olarak eklenir, RLS: çalışan ve yönetici zinciri. `GET /me/day/{tarih}` düzeltme bağlamını da verir: günün talepleri ve kararları, aralığın en geç anı, GOREV için seçilebilen görevler
 - Ekler (`POST/GET /attachments`, `GET /attachments/{id}`, `/verify`, `/withdraw`): tür içerikten (JPG, PNG, HEIC, PDF, DOCX, XLSX; 25 MB), ClamAV taraması (zararlı → karantina, indirilemez; tarayıcı yoksa yükleme reddedilir), SHA-256 ham dosyadan, EXIF çekim zamanı ve 24 saat farkı uyarısı, belgeler zstd, sağlık raporu ayrı anahtarla AES-256-GCM, S3 nesne kilidi (yönetişim, 1 yıl; CI'da RustFS 1.0.7 ve gerçek ClamAV ile test edilir) ya da geliştirmede klasör deposu; görünürlük RLS'de kayıt türüne göre; her indirme access_log'a, yükleme ve geri çekme denetim kaydına
@@ -993,7 +994,8 @@ Yapılan:
 - Sabah planı ve akşam raporu: `GET/PUT /agent/day/{tarih}/plan`, Günlük işlerim `GET /agent/day/{tarih}/work`, `PUT /agent/day/{tarih}/work/{task_id}`, hızlı ekleme `POST /agent/day/{tarih}/work`, `GET /agent/day/{tarih}/report` (ön doldurulmuş),
   `POST /agent/day/{tarih}/close` (durumlar, dağıtım, sınıflandırma, günü kapatma; yalnızca bugün ve önceki 7 gün). Panel aynılarını
   `/me/day/{tarih}/…` altında kullanır (`server/src/day-plan.ts`, `server/src/daily-work.ts`). Saha bildirimi `GET/POST /agent/field-days`
-  (gerçekleşen saatler planlanan günde ve ±3 saat içinde, en geç 7 gün sonra; onaylıda 60 dakikadan fazla taşma yeniden onaya düşer)
+  (gerçekleşen saatler planlanan günde ve ±3 saat içinde, en geç 7 gün sonra; onaylıda 60 dakikadan fazla taşma yeniden onaya düşer).
+  Rapor “Bugün ne başardın?” diye sorar (`basarilar`: 1–10 örnek, her biri 15–300 karakter; `daily_plans.basarilar`). Yanıtlar kişinin kapanan gününde ve ekip kartında (`GET /plans`) görünür; masaüstü ve panel zorunlu tutar, alanı göndermeyen eski sürüm de günü kapatabilir.
 - Bütün hatalar ortak `{ hata, ayrinti? }` biçiminde döner
 - Hata kaydı (panelde Sistem → Hatalar; `server/src/error-log.ts`, migration 0042): uygulamanın kendi
   hataları kendiliğinden toplanır, çalışan bir şey yazmaz (o "Sorun bildir"dir). Kaynaklar: ajan servisi

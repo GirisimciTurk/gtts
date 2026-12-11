@@ -12,6 +12,7 @@ import { CheckCircle2, Clock3, MapPin, Moon, PencilLine, Plus, Send, Sunrise, Tr
 import { useId, useState, type FormEvent } from "react";
 import { send, useApi } from "../api";
 import { Feedback, useAction } from "../components/action";
+import { BasariListesi } from "../components/basarilar";
 import { DayTimeline, WeekChart } from "../components/charts";
 import {
   Async,
@@ -83,6 +84,8 @@ function GunlukIsler({ tarih, onTarih, onKapandi }: { tarih: string; onTarih: (t
   const [bekleyen, setBekleyen] = useState<string | null>(null);
   const [planDuzenle, setPlanDuzenle] = useState(false);
   const [rapor, setRapor] = useState(false);
+  // "Ne başardın?" yanıtları burada durur: rapor çekmecesi yanlışlıkla kapanırsa yazılanlar kaybolmaz.
+  const [basarilar, setBasarilar] = useState<string[]>(() => ORNEKLER.map(() => ""));
   const isaret = useAction();
 
   if (state.error)
@@ -119,8 +122,8 @@ function GunlukIsler({ tarih, onTarih, onKapandi }: { tarih: string; onTarih: (t
         <>
           <p>Sabah planını yerel saatinle 11:00'e kadar gir; çalışma beklenen bir günde girilmezse yöneticin bunu istisna olarak görür.</p>
           <p>
-            İşaretlediğin iş görev olarak da tamamlanır, yöneticin de tamamlandı görür; gün kapanana kadar geri alabilirsin. Akşam raporu günü kapatır;
-            sonrasında değişiklik ancak düzeltme talebiyle olur.
+            İşaretlediğin iş görev olarak da tamamlanır, yöneticin de tamamlandı görür; gün kapanana kadar geri alabilirsin. Akşam raporu o gün ne
+            başardığını somut örneklerle sorar ve günü kapatır; sonrasında değişiklik ancak düzeltme talebiyle olur.
           </p>
           <p>Plan ve rapor ekip arkadaşlarına süreler olmadan, yönetici zincirine sürelerle görünür.</p>
         </>
@@ -132,18 +135,33 @@ function GunlukIsler({ tarih, onTarih, onKapandi }: { tarih: string; onTarih: (t
         ) : !plan.data ? (
           <Skeleton className="h-40" />
         ) : (
-          <PlanFormu
-            key={plan.data.plan?.plan_zamani ?? "yeni"}
-            tarih={tarih}
-            p={plan.data}
-            onTarih={onTarih}
-            onKaydedildi={() => {
-              setPlanDuzenle(false);
-              yenile();
-            }}
-            onVazgec={w.plan_girildi ? () => setPlanDuzenle(false) : undefined}
-          />
+          <div className="space-y-4">
+            <PlanFormu
+              key={plan.data.plan?.plan_zamani ?? "yeni"}
+              tarih={tarih}
+              p={plan.data}
+              onTarih={onTarih}
+              onKaydedildi={() => {
+                setPlanDuzenle(false);
+                yenile();
+              }}
+              onVazgec={w.plan_girildi ? () => setPlanDuzenle(false) : undefined}
+            />
+            {!w.plan_girildi && (
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-hairline pt-3 text-sm text-ink-2">
+                Gün bittiyse plan girmeden de ne başardığını yazabilirsin.
+                <Button onClick={() => setRapor(true)}>
+                  <Moon size={15} /> Akşam raporu
+                </Button>
+              </div>
+            )}
+          </div>
         )
+      ) : !w.plan_girildi && w.gun_kapali ? (
+        <div className="space-y-3">
+          <Basardiklarin tarih={tarih} />
+          <div className="text-xs text-ink-2">Gün akşam raporuyla kapandı; sabah planı girilmemişti.</div>
+        </div>
       ) : !w.plan_girildi ? (
         <Empty title="Bu gün için plan girilmemiş">Plan ve rapor son 7 gün için girilebilir.</Empty>
       ) : (
@@ -165,7 +183,10 @@ function GunlukIsler({ tarih, onTarih, onKapandi }: { tarih: string; onTarih: (t
           <div className="space-y-3 border-t border-hairline px-5 py-3">
             {isaret.error && <Notice tone="critical">{isaret.error}</Notice>}
             {w.gun_kapali ? (
-              <div className="text-xs text-ink-2">Gün akşam raporuyla kapandı; işler ve işaretler değişmez.</div>
+              <>
+                <Basardiklarin tarih={tarih} />
+                <div className="text-xs text-ink-2">Gün akşam raporuyla kapandı; işler ve işaretler değişmez.</div>
+              </>
             ) : (
               duzenlenir && (
                 <div className="flex flex-wrap justify-end gap-2">
@@ -185,6 +206,8 @@ function GunlukIsler({ tarih, onTarih, onKapandi }: { tarih: string; onTarih: (t
         {rapor && (
           <AksamRaporu
             tarih={tarih}
+            basarilar={basarilar}
+            onBasarilar={setBasarilar}
             onKapandi={() => {
               setRapor(false);
               yenile();
@@ -455,16 +478,33 @@ const DURUM_SECENEK: { value: Durum; label: string }[] = [
   { value: "BLOKE", label: "Bloke" },
 ];
 
-function AksamRaporu({ tarih, onKapandi }: { tarih: string; onKapandi: () => void }) {
-  const state = useApi<ReportResponse>(`me/day/${tarih}/report`);
-  return <Async state={state}>{(r) => <RaporFormu tarih={tarih} r={r} onKapandi={onKapandi} />}</Async>;
+// Sınırlar sunucuyla aynı (packages/api day.ts: ACHIEVEMENT_*).
+const ORNEK_EN_AZ = 15;
+const ORNEK_EN_COK = 10;
+const ORNEKLER = [
+  "Örn. 3 müşteriye teklif gönderdim, biri onayladı",
+  "Örn. Fatura ekranındaki yuvarlama hatasını düzelttim, yayına aldım",
+  "Örn. Yeni personelin eğitimini bitirdim, artık tek başına çalışıyor",
+];
+
+type RaporProps = { tarih: string; basarilar: string[]; onBasarilar: (b: string[]) => void; onKapandi: () => void };
+
+function AksamRaporu(p: RaporProps) {
+  const state = useApi<ReportResponse>(`me/day/${p.tarih}/report`);
+  return <Async state={state}>{(r) => <RaporFormu {...p} r={r} />}</Async>;
+}
+
+/** Kapanmış günün "Ne başardın?" yanıtları; yanıt yoksa (eski raporlar) hiçbir şey görünmez. */
+function Basardiklarin({ tarih }: { tarih: string }) {
+  const { data } = useApi<ReportResponse>(`me/day/${tarih}/report`);
+  return <BasariListesi baslik="Başardıkların" basarilar={data?.basarilar ?? []} />;
 }
 
 /**
- * Akşam raporu: plandaki her işin durumu (gün içinde yapıldı işaretlenenler "Tamamlandı" gelir), bloke
+ * Akşam raporu: "Bugün ne başardın?" (en az bir somut örnek), plandaki her işin durumu (gün içinde yapıldı işaretlenenler "Tamamlandı" gelir), bloke
  * nedeni ve yarın için not. Panel boşta ve görevsiz süreyi dağıtmaz; onu masaüstü uygulamasının raporu yapar.
  */
-function RaporFormu({ tarih, r, onKapandi }: { tarih: string; r: ReportResponse; onKapandi: () => void }) {
+function RaporFormu({ tarih, r, basarilar, onBasarilar, onKapandi }: RaporProps & { r: ReportResponse }) {
   const [durum, setDurum] = useState<Record<string, { durum: Durum; neden: string }>>(() =>
     Object.fromEntries(r.planli.map((p) => [p.task_id, { durum: p.durum ?? "DEVAM", neden: p.bloke_nedeni ?? "" }])),
   );
@@ -472,6 +512,16 @@ function RaporFormu({ tarih, r, onKapandi }: { tarih: string; r: ReportResponse;
   const a = useAction();
   const set = (id: string, d: Partial<{ durum: Durum; neden: string }>) => setDurum((s) => ({ ...s, [id]: { ...s[id]!, ...d } }));
   const nedenEksik = r.planli.some((p) => durum[p.task_id]!.durum === "BLOKE" && !durum[p.task_id]!.neden.trim());
+  const yazilan = basarilar.map((b) => b.trim()).filter(Boolean);
+  const kisa = yazilan.some((b) => b.length < ORNEK_EN_AZ);
+  const eksik =
+    yazilan.length === 0
+      ? "Ne başardığını en az bir somut örnekle yaz."
+      : kisa
+        ? `Her örnek en az ${ORNEK_EN_AZ} karakter olsun: ne yaptın, sonucu ne oldu?`
+        : nedenEksik
+          ? "Bloke işler için neden yaz."
+          : null;
 
   if (r.gun_kapali) return <Notice tone="good">Bu günün raporu gönderildi; gün kapandı.</Notice>;
 
@@ -479,6 +529,7 @@ function RaporFormu({ tarih, r, onKapandi }: { tarih: string; r: ReportResponse;
     void a
       .run(() =>
         send("POST", `me/day/${tarih}/close`, {
+          basarilar: yazilan,
           durumlar: r.planli.map((p) => {
             const d = durum[p.task_id]!;
             return { task_id: p.task_id, durum: d.durum, ...(d.durum === "BLOKE" ? { bloke_nedeni: d.neden.trim() } : {}) };
@@ -491,8 +542,31 @@ function RaporFormu({ tarih, r, onKapandi }: { tarih: string; r: ReportResponse;
   const bosSure = r.gorevsiz_sn + r.aciklanmamis_sn;
   return (
     <div className="space-y-5">
+      <FieldGroup
+        label={tarih === bugun() ? "Bugün ne başardın?" : "O gün ne başardın?"}
+        hint="En az bir örnek gerekli; ekibin ve yöneticin görür. Bitmiş bir sonuç yoksa neyin ilerlediğini ya da neyin engellediğini yaz."
+      >
+        <p className="text-sm text-ink-2">Somut örnekler yaz: ne yaptın, sonucu ne oldu?</p>
+        <div className="space-y-2">
+          {basarilar.map((b, i) => (
+            <Textarea
+              key={i}
+              aria-label={`${i + 1}. örnek`}
+              maxLength={300}
+              placeholder={ORNEKLER[i] ?? "Bir somut örnek daha"}
+              value={b}
+              onChange={(e) => onBasarilar(basarilar.map((x, j) => (j === i ? e.target.value : x)))}
+            />
+          ))}
+        </div>
+        {basarilar.length < ORNEK_EN_COK && (
+          <Button variant="ghost" onClick={() => onBasarilar([...basarilar, ""])}>
+            <Plus size={15} /> Bir örnek daha
+          </Button>
+        )}
+      </FieldGroup>
       {r.planli.length === 0 ? (
-        <Notice tone="info">Planda iş yok; yalnızca yarın için not gönderebilirsin.</Notice>
+        <Notice tone="info">Planda iş yok; başardıklarını ve yarın için notunu yazman yeterli.</Notice>
       ) : (
         <ul className="divide-y divide-hairline">
           {r.planli.map((p) => {
@@ -547,11 +621,11 @@ function RaporFormu({ tarih, r, onKapandi }: { tarih: string; r: ReportResponse;
       </Field>
       <Feedback a={{ ...a, done: null }} />
       <div className="flex justify-end">
-        <Button variant="primary" disabled={nedenEksik || a.busy} onClick={kapat}>
+        <Button variant="primary" disabled={eksik !== null || a.busy} onClick={kapat}>
           <Moon size={15} /> {a.busy ? "Gönderiliyor…" : "Raporu gönder, günü kapat"}
         </Button>
       </div>
-      {nedenEksik && <p className="text-right text-xs text-ink-2">Bloke işler için neden yaz.</p>}
+      {eksik && <p className="text-right text-xs text-ink-2">{eksik}</p>}
     </div>
   );
 }

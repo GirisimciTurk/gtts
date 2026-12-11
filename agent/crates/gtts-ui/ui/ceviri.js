@@ -310,6 +310,20 @@ export const EN = {
   "Bu günün raporu onaylandı; plan değiştirilemez.": "This day's report is approved; the plan can no longer be changed.",
 
   // Akşam raporu
+  "Bugün ne başardın?": "What did you achieve today?",
+  "O gün ne başardın?": "What did you achieve that day?",
+  "Somut örnekler yaz: ne yaptın, sonucu ne oldu? En az bir örnek gerekli; ekibin ve yöneticin görür. Bitmiş bir sonuç yoksa neyin ilerlediğini ya da neyin engellediğini yaz.":
+    "Give concrete examples: what did you do, and what came of it? At least one is required; your team and your manager can see them. If nothing was finished, write what moved forward or what got in the way.",
+  "Örn. 3 müşteriye teklif gönderdim, biri onayladı": "E.g. Sent quotes to 3 customers; one accepted",
+  "Örn. Fatura ekranındaki yuvarlama hatasını düzelttim, yayına aldım": "E.g. Fixed the rounding error on the invoice screen and released it",
+  "Örn. Yeni personelin eğitimini bitirdim, artık tek başına çalışıyor": "E.g. Finished training the new hire, who now works independently",
+  "Bir somut örnek daha": "One more concrete example",
+  "{n}. örnek": "Example {n}",
+  "+ Bir örnek daha": "+ Another example",
+  "Başardıkların": "What you achieved",
+  "Başardıkların: {n} örnek": "What you achieved: {n} examples",
+  "Ne başardığını en az bir somut örnekle yaz.": "Write what you achieved with at least one concrete example.",
+  "Bu örneği biraz daha aç (en az {n} karakter): ne yaptın, sonucu ne oldu?": "Say a little more here (at least {n} characters): what did you do, and what came of it?",
   "Neden bloke?": "Why is it blocked?",
   "Kategori": "Category",
   "Bir işe yaz": "Assign to an item",

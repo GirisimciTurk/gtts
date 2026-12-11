@@ -5958,6 +5958,12 @@
                         "additionalProperties": false
                       }
                     },
+                    "basarilar": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
                     "yarin_notu": {
                       "type": [
                         "string",
@@ -5977,6 +5983,7 @@
                     "aciklanmamis",
                     "aciklanmamis_sn",
                     "saha",
+                    "basarilar",
                     "yarin_notu"
                   ],
                   "additionalProperties": false
@@ -6238,6 +6245,16 @@
                         "bitis",
                         "secim"
                       ]
+                    }
+                  },
+                  "basarilar": {
+                    "minItems": 1,
+                    "maxItems": 10,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 15,
+                      "maxLength": 300
                     }
                   },
                   "yarin_notu": {
@@ -17528,6 +17545,12 @@
                         "additionalProperties": false
                       }
                     },
+                    "basarilar": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
                     "yarin_notu": {
                       "type": [
                         "string",
@@ -17547,6 +17570,7 @@
                     "aciklanmamis",
                     "aciklanmamis_sn",
                     "saha",
+                    "basarilar",
                     "yarin_notu"
                   ],
                   "additionalProperties": false
@@ -17785,6 +17809,16 @@
                         "bitis",
                         "secim"
                       ]
+                    }
+                  },
+                  "basarilar": {
+                    "minItems": 1,
+                    "maxItems": 10,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 15,
+                      "maxLength": 300
                     }
                   },
                   "yarin_notu": {
@@ -21481,6 +21515,12 @@
                               "null"
                             ]
                           },
+                          "basarilar": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
                           "gorevler": {
                             "type": "array",
                             "items": {
@@ -21608,6 +21648,7 @@
                           "rapor_girildi",
                           "plan_notu",
                           "yarin_notu",
+                          "basarilar",
                           "gorevler",
                           "sureler"
                         ],

@@ -94,7 +94,7 @@ describe.skipIf(!url)("pencere ipuçları", () => {
     expect(await prompts([await ev("UNLOCK", "18:40")], "18:41")).toEqual([]);
   });
 
-  describe("mesaiden 30 dk sonraki ilk HEARTBEAT", () => {
+  describe("mesai bitince ilk HEARTBEAT (“Bugün ne başardın?”)", () => {
     const planla = (onaylandi = false) =>
       pool.query(`INSERT INTO daily_plans (id, employee_id, is_gunu, plan_zamani, onaylandi) VALUES ($1, $2, $3, now(), $4)`, [
         randomUUID(),
@@ -103,12 +103,12 @@ describe.skipIf(!url)("pencere ipuçları", () => {
         onaylandi,
       ]);
 
-    it("plan girilmiş günde mesai bitişi + 30 dk'dan sonraki ilk nabızda RAPOR ister, öncesinde ve sonrakilerde istemez", async () => {
+    it("mesai bitişinden sonraki ilk nabızda RAPOR ister, öncesinde ve sonrakilerde istemez", async () => {
       await planla();
       await ev("UNLOCK", "08:50");
-      expect(await prompts([await ev("HEARTBEAT", "18:29")], "18:29")).toEqual([]);
-      expect(await prompts([await ev("HEARTBEAT", "18:31")], "18:31")).toEqual([{ tur: "RAPOR", tarih: GUN }]);
-      expect(await prompts([await ev("HEARTBEAT", "18:41")], "18:41")).toEqual([]);
+      expect(await prompts([await ev("HEARTBEAT", "17:57")], "17:57")).toEqual([]);
+      expect(await prompts([await ev("HEARTBEAT", "18:02")], "18:02")).toEqual([{ tur: "RAPOR", tarih: GUN }]);
+      expect(await prompts([await ev("HEARTBEAT", "18:07")], "18:07")).toEqual([]);
     });
 
     it("aynı partide birden çok nabız gelirse bir kez ister", async () => {
@@ -117,8 +117,8 @@ describe.skipIf(!url)("pencere ipuçları", () => {
       expect(await prompts(batch, "18:46")).toEqual([{ tur: "RAPOR", tarih: GUN }]);
     });
 
-    it("rapor onaylanmışsa ya da plan girilmemişse istemez", async () => {
-      expect(await prompts([await ev("HEARTBEAT", "18:31")], "18:31")).toEqual([]);
+    it("sabah planı girilmemiş olsa da ister; rapor onaylanmışsa istemez", async () => {
+      expect(await prompts([await ev("HEARTBEAT", "18:02")], "18:02")).toEqual([{ tur: "RAPOR", tarih: GUN }]);
       await pool.query(`DELETE FROM agent_events`);
       await planla(true);
       expect(await prompts([await ev("HEARTBEAT", "18:31")], "18:31")).toEqual([]);

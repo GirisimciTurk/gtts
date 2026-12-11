@@ -23,6 +23,7 @@ interface CardRow {
   employee_id: string;
   plan_notu: string | null;
   yarin_notu: string | null;
+  basarilar: string[] | null;
   plan_girildi: boolean;
   rapor_girildi: boolean;
   task_id: string | null;
@@ -98,7 +99,7 @@ export const planRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPluginA
           const ids = sql.param(people.map((p) => p.id));
           const [rows, taskSecs, totals] = await Promise.all([
             queryRows<CardRow>(v, sql`
-              SELECT employee_id, plan_notu, yarin_notu, plan_girildi, rapor_girildi, task_id, gorev_basligi,
+              SELECT employee_id, plan_notu, yarin_notu, basarilar, plan_girildi, rapor_girildi, task_id, gorev_basligi,
                      gorev_durumu, planli, durum, bloke_nedeni
               FROM plan_kartlari WHERE is_gunu = ${tarih}::date AND employee_id = ANY(${ids}::uuid[])
               ORDER BY planli DESC NULLS LAST, gorev_basligi`),
@@ -132,6 +133,7 @@ export const planRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPluginA
               rapor_girildi: head?.rapor_girildi ?? false,
               plan_notu: head?.plan_notu ?? null,
               yarin_notu: head?.yarin_notu ?? null,
+              basarilar: head?.basarilar ?? [],
               gorevler: own
                 .filter((r) => r.task_id !== null)
                 .map((r) => ({

@@ -377,6 +377,7 @@ describe.skipIf(!url)("plan, rapor ve saha", () => {
       expect(r.toplanti_sn).toBe(3600);
       expect(r.aciklanmamis).toEqual([{ baslangic: at("13:00"), bitis: at("14:00") }]);
       expect(r.aciklanmamis_sn).toBe(3600);
+      expect(r.basarilar).toEqual([]);
       expect(r.gorevsiz_sn).toBe(8 * 3600 - 3 * 3600); // 09–17 = 8 sa; −1 görev −1 toplantı −1 açıklanmamış
     });
 
@@ -404,6 +405,15 @@ describe.skipIf(!url)("plan, rapor ve saha", () => {
       ).toBe(400);
     });
 
+    it("“Ne başardın?” yanıtı somut olmalı: çok kısa, boş ve fazla sayıda örnek reddedilir", async () => {
+      const durumlar = [{ task_id: task.kendi, durum: "TAMAMLANDI" }, { task_id: task.atanan, durum: "DEVAM" }];
+      const ornek = "Teklifi müşteriye gönderdim";
+      for (const basarilar of [[], ["çalıştım"], [ornek, "              x              "], [ornek + "x".repeat(300)], Array.from({ length: 11 }, () => ornek)]) {
+        expect((await call(ali, "POST", `/agent/day/${GECMIS}/close`, { durumlar, basarilar })).statusCode).toBe(400);
+      }
+      expect((await call(ali, "GET", `/agent/day/${GECMIS}/report`)).json().gun_kapali).toBe(false);
+    });
+
     it("onay günü kapatır: durumlar, dağıtım ve sınıflandırma yazılır; ikinci onay 409", async () => {
       const res = await call(ali, "POST", `/agent/day/${GECMIS}/close`, {
         durumlar: [
@@ -412,6 +422,7 @@ describe.skipIf(!url)("plan, rapor ve saha", () => {
         ],
         dagitimlar: [{ baslangic: at("11:00"), bitis: at("12:00"), task_id: task.dunden }],
         siniflandirmalar: [{ baslangic: at("13:00"), bitis: at("14:00"), secim: "MOLA" }],
+        basarilar: ["  3 müşteriye teklif gönderdim, biri onayladı ", "Fatura ekranındaki yuvarlama hatasını düzelttim; \"1,5\" artık doğru"],
         yarin_notu: "Müşteriyi ara",
       });
       expect(res.statusCode).toBe(200);
@@ -436,6 +447,7 @@ describe.skipIf(!url)("plan, rapor ve saha", () => {
       expect(r.plan_disi).toEqual([{ task_id: task.dunden, baslik: "Dünden kalan", sure_sn: 3600 }]);
       expect(r.aciklanmamis_sn).toBe(0);
       expect(r.yarin_notu).toBe("Müşteriyi ara");
+      expect(r.basarilar).toEqual(["3 müşteriye teklif gönderdim, biri onayladı", "Fatura ekranındaki yuvarlama hatasını düzelttim; \"1,5\" artık doğru"]);
 
       const again = await call(ali, "POST", `/agent/day/${GECMIS}/close`, { durumlar: [] });
       expect(again.statusCode).toBe(409);
@@ -445,7 +457,9 @@ describe.skipIf(!url)("plan, rapor ve saha", () => {
       const eski = await call(ayse, "POST", `/agent/day/${addDays(bugun, -8)}/close`, { durumlar: [] });
       expect(eski.statusCode).toBe(400);
       expect(eski.json().hata).toBe("Gün yalnızca bugün ve önceki 7 gün için kapatılabilir; daha eskisi için düzeltme talebi gerekir");
+      // Alanı bilmeyen eski sürüm de günü kapatabilir.
       expect((await call(ayse, "POST", `/agent/day/${addDays(bugun, -7)}/close`, { durumlar: [] })).statusCode).toBe(200);
+      expect((await call(ayse, "GET", `/agent/day/${addDays(bugun, -7)}/report`)).json()).toMatchObject({ gun_kapali: true, basarilar: [] });
     });
   });
 
@@ -605,13 +619,14 @@ describe.skipIf(!url)("plan, rapor ve saha", () => {
           { task_id: task.atanan, durum: "TAMAMLANDI" },
           { task_id: task.dunden, durum: "DEVAM" },
         ],
+        basarilar: ["Panelden girilen somut bir sonuç"],
         yarin_notu: "Panelden kapattım",
       });
       expect(res.statusCode).toBe(200);
       expect(res.json().tarih).toBe(bugun);
 
-      const plan = await pool.query(`SELECT onaylandi, yarin_notu FROM daily_plans WHERE employee_id = $1 AND is_gunu = $2`, [id.ali, bugun]);
-      expect(plan.rows).toEqual([{ onaylandi: true, yarin_notu: "Panelden kapattım" }]);
+      const plan = await pool.query(`SELECT onaylandi, yarin_notu, basarilar FROM daily_plans WHERE employee_id = $1 AND is_gunu = $2`, [id.ali, bugun]);
+      expect(plan.rows).toEqual([{ onaylandi: true, yarin_notu: "Panelden kapattım", basarilar: ["Panelden girilen somut bir sonuç"] }]);
       const son = await pool.query(
         `SELECT task_id, device_id FROM timer_events WHERE employee_id = $1 ORDER BY cihaz_zamani DESC, id DESC LIMIT 1`,
         [id.ali],

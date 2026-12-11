@@ -45,7 +45,7 @@ describe.skipIf(!url)("GET /plans", () => {
     await pool.query(`INSERT INTO tasks (id, atanan_id, olusturan_id, baslik) VALUES ($1, $2, $3, 'Teklif hazırla')`, [gorev, id.ayse, id.mudur]);
     const plan = randomUUID();
     await pool.query(
-      `INSERT INTO daily_plans (id, employee_id, is_gunu, plan_notu, yarin_notu, plan_zamani, rapor_zamani) VALUES ($1, $2, $3, 'Müşteri günü', 'Fiyatı sor', '2026-11-25T06:00Z', '2026-11-25T15:30Z')`,
+      `INSERT INTO daily_plans (id, employee_id, is_gunu, plan_notu, yarin_notu, basarilar, plan_zamani, rapor_zamani) VALUES ($1, $2, $3, 'Müşteri günü', 'Fiyatı sor', ARRAY['Teklifin ilk taslağını çıkardım'], '2026-11-25T06:00Z', '2026-11-25T15:30Z')`,
       [plan, id.ayse, GUN],
     );
     await pool.query(`INSERT INTO daily_plan_items (plan_id, task_id, planli, durum, bloke_nedeni) VALUES ($1, $2, true, 'BLOKE', 'Fiyat bekleniyor')`, [plan, gorev]);
@@ -73,7 +73,7 @@ describe.skipIf(!url)("GET /plans", () => {
     expect(body.ekip).toEqual({ crm_birim_id: "B-A", ad: "Ekip A" });
     expect(body.kartlar.map((k: { crm_personel_id: string }) => k.crm_personel_id)).toEqual(["P-ALI", "P-AYSE"]);
     const [ali, ayse] = body.kartlar;
-    expect(ali).toMatchObject({ plan_durumu: "PLAN_YOK", rapor_girildi: false, gorevler: [], sureler: null });
+    expect(ali).toMatchObject({ plan_durumu: "PLAN_YOK", rapor_girildi: false, basarilar: [], gorevler: [], sureler: null });
     expect(ayse).toEqual({
       employee_id: id.ayse,
       crm_personel_id: "P-AYSE",
@@ -82,6 +82,7 @@ describe.skipIf(!url)("GET /plans", () => {
       rapor_girildi: true,
       plan_notu: "Müşteri günü",
       yarin_notu: "Fiyatı sor",
+      basarilar: ["Teklifin ilk taslağını çıkardım"],
       gorevler: [{ task_id: gorev, baslik: "Teklif hazırla", gorev_durumu: "ACIK", planli: true, durum: "BLOKE", bloke_nedeni: "Fiyat bekleniyor", sure_sn: null }],
       sureler: null,
     });

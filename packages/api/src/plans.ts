@@ -41,6 +41,8 @@ export const PlanCard = z.object({
   plan_notu: z.string().nullable(),
   /** Akşam raporundaki "yarın için not". */
   yarin_notu: z.string().nullable(),
+  /** Akşam raporundaki "Bugün ne başardın?" yanıtları; verilmediyse boş. */
+  basarilar: z.array(z.string()),
   gorevler: z.array(PlanCardTask),
   /** Gün toplamları; ekip arkadaşına ve kapanmamış güne null. */
   sureler: z

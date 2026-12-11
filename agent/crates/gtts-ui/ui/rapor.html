@@ -10,17 +10,23 @@
   .rapor .satir .baslik { flex: 1 1 150px; }
   .rapor .satir input[type=text] { flex: 1 1 100%; box-sizing: border-box; }
   .rapor section .alt { margin: -2px 0 6px; font-size: 12px; }
+  .rapor .basarilar { display: grid; gap: 6px; }
+  .rapor .basarilar textarea { min-height: 44px; resize: vertical; }
+  .rapor .basarilar textarea.eksik { outline: 2px solid #b91c1c; outline-offset: -1px; }
+  .rapor .basarilar + button { margin-top: 6px; }
+  .rapor ul.yazilan { margin: 0 0 12px; padding-left: 20px; }
+  .rapor ul.yazilan li { overflow-wrap: anywhere; white-space: pre-wrap; }
 </style>
 </head>
 <body>
   <div class="acilis" id="acilis" role="status"><img src="isaret.svg" alt="SyncHUB"><div class="acilis-cubuk"><span></span></div><p>Sunucuya bağlanılıyor…</p></div>
-  <h1>Akşam raporu</h1>
+  <h1 id="baslik">Akşam raporu</h1>
   <p class="alt" id="tarih">…</p>
   <div id="icerik" class="rapor"></div>
   <script type="module">
     import { pencereVerisi, kapat, api, saatMetni, tarihMetni, sure, el, ham, ekBolumu, t, hataMetni, escIslemi, ipucu } from "./ortak.js";
 
-    // Şartname v2 → Akşam raporu: ön doldurulmuş; planlı işlere durum (Bloke ise neden), bir işe yazılmamış
+    // Şartname v2 → Akşam raporu: önce "Bugün ne başardın?" (en az bir somut örnek); gerisi ön doldurulmuş: planlı işlere durum (Bloke ise neden), bir işe yazılmamış
     // ve açıklanmamış sürenin işlere ya da kategorilere dağıtımı, yarın için not, onay. Onaydan önce özet
     // gösterilir; yarım kalan rapor bilgisayarda taslak olarak saklanır (pencere kapanınca kaybolmaz).
     const veri = (await pencereVerisi()) ?? {};
@@ -33,13 +39,21 @@
     escIslemi(bitir);
 
     const DUZELTME = "Sonradan bir yanlışlık fark edersen düzeltme isteyebilirsin: geliş ve çıkış saatleri için ana penceredeki Geçmiş sekmesinde o güne tıkla; işler ve süre dağılımı için web panelindeki Bugünüm sayfasını kullan (pencerenin sağ kenarındaki “Web hesabım”). Düzeltme yöneticinin onayına gider.";
+    // Sınırlar sunucuyla aynı (packages/api day.ts: ACHIEVEMENT_*).
+    const EN_AZ_HARF = 15, EN_COK_ORNEK = 10;
+    const ORNEKLER = [
+      "Örn. 3 müşteriye teklif gönderdim, biri onayladı",
+      "Örn. Fatura ekranındaki yuvarlama hatasını düzelttim, yayına aldım",
+      "Örn. Yeni personelin eğitimini bitirdim, artık tek başına çalışıyor",
+    ];
+    const yazilanlar = (liste) => (liste?.length ? [el("h2", {}, "Başardıkların"), el("ul", { class: "yazilan" }, liste.map((b) => el("li", {}, ham(b))))] : []);
     const KATEGORILER = [["MOLA", "Mola"], ["TOPLANTI", "Toplantı"], ["TELEFON", "Telefon görüşmesi"], ["BILGISAYAR_DISI", "Bilgisayar dışı iş"], ["DIGER", "Diğer"]];
     const aralik = (a) => `${saatMetni(a.baslangic)} – ${saatMetni(a.bitis)}`;
     const saniye = (a) => (new Date(a.bitis) - new Date(a.baslangic)) / 1000;
     const eylemler = (...dugmeler) => el("div", { class: "eylemler" }, hata, el("div", { class: "dugmeler" }, ...dugmeler));
 
     // ───────────── Taslak ─────────────
-    // Gün başına localStorage'da: { durum: {task_id: {v, s, neden}}, dagitim: {"bas|bit": v}, yarin: {v, s} }.
+    // Gün başına localStorage'da: { basari: [metin], durum: {task_id: {v, s, neden}}, dagitim: {"bas|bit": v}, yarin: {v, s} }.
     // `s`, taslak yazılırken sunucunun verdiği değerdir: sunucudaki değer o zamandan beri değiştiyse (ör. iş
     // Günlük işlerim'de yapıldı işaretlendi) sunucunun değeri geçerli olur.
     const TASLAK = "gtts.rapor.taslak.";
@@ -67,11 +81,32 @@
         taslakSil(rp.tarih);
         icerik.replaceChildren(
           el("p", {}, "Bu günün raporu onaylandı; gün kapandı."),
+          ...yazilanlar(rp.basarilar),
           el("p", { class: "alt" }, DUZELTME),
           eylemler(el("button", { class: "ana", onclick: bitir }, planaDon ? "Sabah planına geç" : "Kapat")));
         return;
       }
       const taslak = taslakOku(rp.tarih);
+
+      // "Bugün ne başardın?": sabahki "Bugün ne yapacaksın?" sorusunun akşamki karşılığı. İş günü 05:00'te döner.
+      const bugunMu = rp.tarih === new Date(Date.now() - 5 * 3_600_000).toLocaleDateString("sv-SE");
+      const soru = bugunMu ? "Bugün ne başardın?" : "O gün ne başardın?";
+      document.getElementById("baslik").textContent = t(soru);
+      const basariListesi = el("div", { class: "basarilar" });
+      const basariAlanlari = () => [...basariListesi.children];
+      const basariYaz = () => basariAlanlari().map((a) => a.value.trim()).filter(Boolean);
+      const basariEkle = (deger = "") => {
+        const n = basariListesi.children.length;
+        const alan = el("textarea", { maxlength: "300", rows: "2", placeholder: ORNEKLER[n] ?? "Bir somut örnek daha", "aria-label": t("{n}. örnek", { n: n + 1 }), "data-taslak": "1",
+          oninput: () => alan.classList.remove("eksik") });
+        alan.value = deger;
+        basariListesi.append(alan);
+        baskaOrnek.hidden = basariListesi.children.length >= EN_COK_ORNEK;
+        return alan;
+      };
+      const baskaOrnek = el("button", { type: "button", class: "kucuk", onclick: () => basariEkle().focus() }, "+ Bir örnek daha");
+      const oncekiler = Array.isArray(taslak?.basari) ? taslak.basari.filter((b) => typeof b === "string" && b.trim()).slice(0, EN_COK_ORNEK) : [];
+      for (let i = 0; i < Math.max(ORNEKLER.length, oncekiler.length); i++) basariEkle(oncekiler[i]);
 
       // Süre dağıtılabilecek işler: planlılar, plan dışı çalışılanlar ve açık işler.
       const gorevler = new Map();
@@ -120,6 +155,7 @@
       const geriYuklendi = !!taslak;
       function taslakKaydet() {
         const v = {
+          basari: basariYaz(),
           durum: Object.fromEntries(durumlar.map((d) => [d.x.task_id, { v: d.sec.value, s: d.sunucu, neden: d.neden.value }])),
           dagitim: Object.fromEntries([...gorevsiz, ...aciklanmamis, ...saha].filter((d) => d.sec.value).map((d) => [`${d.a.baslangic}|${d.a.bitis}`, d.sec.value])),
           yarin: { v: yarin.value, s: sunucuNotu },
@@ -129,6 +165,9 @@
 
       const bolum = (baslik, ...cocuklar) => el("section", {}, el("h2", {}, baslik), ...cocuklar);
       const parcalar = [];
+      parcalar.push(el("section", {},
+        el("p", { class: "alt" }, "Somut örnekler yaz: ne yaptın, sonucu ne oldu? En az bir örnek gerekli; ekibin ve yöneticin görür. Bitmiş bir sonuç yoksa neyin ilerlediğini ya da neyin engellediğini yaz."),
+        basariListesi, baskaOrnek));
       parcalar.push(bolum("Sabah planındaki işler",
         durumlar.length ? el("div", { class: "liste" }, durumlar.map((d) => d.satir)) : el("p", { class: "bos" }, "Bu gün için plan girilmemiş.")));
       if (rp.plan_disi.length) {
@@ -162,7 +201,7 @@
           else if (tur === "kat") kategoriye += saniye(d.a);
         }
         for (const d of aciklanmamis) if (!d.sec.value) kalan += saniye(d.a);
-        const s = [];
+        const s = [t("Başardıkların: {n} örnek", { n: basariYaz().length })];
         if (!durumlar.length) s.push(t("Sabah planı girilmemiş."));
         if (say.TAMAMLANDI) s.push(t("Tamamlandı: {n} iş", { n: say.TAMAMLANDI }));
         if (say.DEVAM) s.push(t("Devam ediyor: {n} iş", { n: say.DEVAM }));
@@ -176,6 +215,7 @@
 
       async function gonder() {
         const govde = {
+          basarilar: basariYaz(),
           durumlar: durumlar.map((d) => ({ task_id: d.x.task_id, durum: d.sec.value, ...(d.sec.value === "BLOKE" ? { bloke_nedeni: d.neden.value.trim() } : {}) })),
           dagitimlar: [],
           siniflandirmalar: [],
@@ -225,6 +265,15 @@
 
       const onayla = el("button", { class: "ana", onclick: () => {
         hata.textContent = "";
+        const kisa = basariAlanlari().find((a) => a.value.trim() && a.value.trim().length < EN_AZ_HARF) ?? (basariYaz().length ? null : basariAlanlari()[0]);
+        if (kisa) {
+          hata.textContent = kisa.value.trim()
+            ? t("Bu örneği biraz daha aç (en az {n} karakter): ne yaptın, sonucu ne oldu?", { n: EN_AZ_HARF })
+            : t("Ne başardığını en az bir somut örnekle yaz.");
+          kisa.classList.add("eksik");
+          kisa.focus();
+          return;
+        }
         const eksik = durumlar.find((d) => d.sec.value === "BLOKE" && !d.neden.value.trim());
         if (eksik) {
           hata.textContent = t("Bloke işler için kısa bir neden yaz.");
@@ -241,11 +290,12 @@
       icerik.addEventListener("change", taslakKaydet);
       icerik.addEventListener("input", taslakKaydet);
       if (geriYuklendi) ipucu(t("Yarım kalan raporun geri yüklendi."));
-      (icerik.querySelector("select, textarea") ?? onayla).focus({ preventScroll: true });
+      (basariAlanlari().find((a) => !a.value) ?? onayla).focus({ preventScroll: true });
     }
 
     /** Gün kapandı: nasıl düzeltileceği söylenir; plan akışından gelindiyse sabah planına geçilir. */
     function bitti() {
+      document.getElementById("baslik").textContent = t("Akşam raporu");
       icerik.replaceChildren(
         el("p", {}, el("strong", {}, "Rapor kaydedildi, gün kapandı.")),
         el("p", { class: "alt" }, DUZELTME),

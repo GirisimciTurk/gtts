@@ -6,9 +6,9 @@
  * PLAN: o iş gününün ilk LOGON, UNLOCK ya da WAKE olayı ve plan girilmemiş.
  * RAPOR (rapor onaylanmamışsa), iki tetikleyiciden biri:
  *   - mesai bitişinden sonra 15 dakikadan uzun süren bir kilitten dönüş (UNLOCK);
- *   - plan girilmiş günde, mesai bitişinden 30 dakika sonra ya da daha geç gelen günün ilk HEARTBEAT'i
- *     (mesaiden sonra kilitlemeden çalışmayı sürdüren de raporu görür). "İlk": çalışanın
- *     [mesai bitişi + 30 dk, olay) aralığında daha önce HEARTBEAT'i yok; durum tutulmaz.
+ *   - mesai bitişinde ya da sonrasında gelen günün ilk HEARTBEAT'i: sabah plan sorulduğu gibi akşam da
+ *     "Bugün ne başardın?" sorulur; sabah planı girilmemiş olsa da (11 Aralık 2026). "İlk": çalışanın
+ *     [mesai bitişi, olay) aralığında daha önce HEARTBEAT'i yok; durum tutulmaz.
  *   Mesai bitişi olmayan (esnek, mesaisi girilmemiş) çalışana rapor kendiliğinden açılmaz.
  *   (Mesai sonrası LOGOFF/SLEEP'te çalışan bilgisayar başında olmadığı için rapor ertesi sabah, plan
  *   penceresinden önce gösterilir: PlanResponse.kapanmamis_rapor.)
@@ -25,8 +25,6 @@ import { loadDayCalendar, loadEmployee } from "../compute/recompute.js";
 import { businessDayOf, businessDayWindow } from "../compute/tz.js";
 
 export const REPORT_LOCK_MIN_MS = 15 * 60 * 1000;
-/** Mesai bitişinden bu kadar sonra gelen ilk HEARTBEAT raporu açtırır. */
-export const REPORT_AFTER_HOURS_MS = 30 * 60 * 1000;
 const NO_WORK = new Set(["TATIL", "IZIN", "RAPORLU", "HAFTA_TATILI"]);
 const OPENING = new Set<AgentEventType>(["LOGON", "UNLOCK", "WAKE"]);
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -94,15 +92,14 @@ export async function windowPrompts(
       }
     }
 
-    // Mesaiden 30 dk sonra kilitlemeden süren çalışma: günün o andan sonraki ilk HEARTBEAT'i (plan girilmişse).
-    const esik = new Date(mesaiBitis.getTime() + REPORT_AFTER_HOURS_MS);
-    const hb = events.find((e) => e.tip === "HEARTBEAT" && e.zaman >= esik);
-    if (hb && plan?.plan_zamani && !prompts.some((p) => p.tur === "RAPOR")) {
+    // Mesai bitti, kişi hâlâ bilgisayarın başında: o andan sonraki ilk HEARTBEAT.
+    const hb = events.find((e) => e.tip === "HEARTBEAT" && e.zaman >= mesaiBitis);
+    if (hb && !prompts.some((p) => p.tur === "RAPOR")) {
       const [earlier] = await queryRows<{ n: number }>(
         db,
         sql`SELECT count(*)::int AS n FROM agent_events
             WHERE employee_id = ${employeeId} AND tip = 'HEARTBEAT'
-              AND cihaz_zamani >= ${esik.toISOString()} AND cihaz_zamani < ${hb.zaman.toISOString()}
+              AND cihaz_zamani >= ${mesaiBitis.toISOString()} AND cihaz_zamani < ${hb.zaman.toISOString()}
               AND sunucu_zamani >= ${alindi}`,
       );
       if (earlier?.n === 0) prompts.push({ tur: "RAPOR", tarih });

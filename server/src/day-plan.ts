@@ -5,7 +5,8 @@
  * Akşam raporu ön doldurulmuş gelir: süreler günün canlı hesabından okunur. Onay günü kapatır
  * (daily_plans.onaylandi); sonraki değişiklikler düzeltme talebiyle yapılır. Gün yalnızca bugün ve önceki
  * 7 gün için kapatılabilir; daha eski günler düzeltme talebiyle değişir. Bugün kapatılınca çalışan
- * zamanlayıcı durur. Panelden kapatmada cihaz yoktur: sınıflandırmalar cihazsız yazılır, kişisel cihazın
+ * zamanlayıcı durur. Rapor "Bugün ne başardın?" diye de sorar; yanıtlar somut örneklerdir
+ * (daily_plans.basarilar) ve ekip kartında görünür. Panelden kapatmada cihaz yoktur: sınıflandırmalar cihazsız yazılır, kişisel cihazın
  * "Günü kapat" etkisi (olay toplamayı durdurma) yalnızca ajandan kapatmada uygulanır.
  */
 import { randomUUID } from "node:crypto";
@@ -36,6 +37,7 @@ interface PlanRow {
   id: string;
   plan_notu: string | null;
   yarin_notu: string | null;
+  basarilar: string[] | null;
   plan_zamani: Date | null;
   rapor_zamani: Date | null;
   onaylandi: boolean;
@@ -54,7 +56,7 @@ const sec = (msValue: number) => Math.round(msValue / 1000);
 export async function planRow(db: Db, employeeId: string, tarih: string): Promise<PlanRow | undefined> {
   const [row] = await queryRows<PlanRow>(
     db,
-    sql`SELECT id, plan_notu, yarin_notu, plan_zamani, rapor_zamani, onaylandi FROM daily_plans
+    sql`SELECT id, plan_notu, yarin_notu, basarilar, plan_zamani, rapor_zamani, onaylandi FROM daily_plans
         WHERE employee_id = ${employeeId} AND is_gunu = ${tarih}::date`,
   );
   return row;
@@ -232,6 +234,7 @@ export async function buildReport(db: Db, emp: EmployeeRow, tarih: string, now: 
     aciklanmamis: aciklanmamis.map(rangeOf),
     aciklanmamis_sn: total(aciklanmamis),
     saha: pick("SAHA").map(rangeOf),
+    basarilar: plan?.basarilar ?? [],
     yarin_notu: plan?.yarin_notu ?? null,
   };
 }
@@ -329,7 +332,8 @@ export async function closeDay(
     }
     const updated = (
       await tx.execute(sql`
-        UPDATE daily_plans SET onaylandi = true, rapor_zamani = now(), yarin_notu = ${body.yarin_notu ?? null}
+        UPDATE daily_plans SET onaylandi = true, rapor_zamani = now(), yarin_notu = ${body.yarin_notu ?? null},
+               basarilar = ${sql.param(body.basarilar ?? null)}::text[]
         WHERE id = ${row.id} RETURNING rapor_zamani`)
     ).rows[0] as { rapor_zamani: string };
     if (tarih === bugun) {

@@ -37,6 +37,7 @@ import {
 import { useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { api, csvBlob, saveBlob, send, useApi, type Me } from "../api";
 import { Feedback, useAction } from "../components/action";
+import { BasariListesi } from "../components/basarilar";
 import { DayTimeline } from "../components/charts";
 import { Async, Avatar, Badge, Bilgi, Button, Card, cx, DateNav, Drawer, Empty, Field, Input, Meter, PageHeader, RefreshButton, Segmented, Select, Table, Td, tiklanirSatir, type Tone } from "../components/ui";
 import { bugun, goreli, GUN_DURUMU, gunEkle, oran, saat, sure, tarihKisa, tarihUzun, yerelSaat, zamanDamgasi } from "../format";
@@ -244,6 +245,7 @@ export function PlansPage({ yetki }: { yetki: Yetkim }) {
                             ))}
                           </ul>
                         )}
+                        <BasariListesi baslik="Ne başardı?" basarilar={k.basarilar} />
                         {(k.plan_notu || k.yarin_notu) && (
                           <div className="space-y-1.5 rounded-lg bg-ink/4 p-3 text-sm">
                             {k.plan_notu && (

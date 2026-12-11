@@ -105,6 +105,14 @@ export const PlanRequest = z.object({
   not_metni: z.string().max(500).optional(),
 });
 
+/**
+ * Akşam raporundaki "Bugün ne başardın?": her öğe somut bir örnektir (ne yapıldı, sonucu ne oldu). Alt sınır
+ * "çalıştım", "işler iyi" gibi içi boş yanıtları eler; pencereler aynı sınırları kullanır.
+ */
+export const ACHIEVEMENT_MIN_CHARS = 15;
+export const ACHIEVEMENT_MAX_CHARS = 300;
+export const ACHIEVEMENT_MAX_COUNT = 10;
+
 const TaskTime = z.object({ task_id: z.uuid(), baslik: z.string(), sure_sn: z.number().int() });
 
 /** GET /agent/day/{tarih}/report — akşam raporu için ön doldurulmuş veri. */
@@ -123,6 +131,8 @@ export const ReportResponse = z.object({
   aciklanmamis_sn: z.number().int(),
   /** Saha aralıkları (görevlere dağıtılabilir). */
   saha: z.array(Range),
+  /** "Bugün ne başardın?" yanıtları; rapor onaylanmadıysa ya da yanıt verilmediyse boş. */
+  basarilar: z.array(z.string()),
   yarin_notu: z.string().nullable(),
 });
 export type ReportResponse = z.infer<typeof ReportResponse>;
@@ -151,6 +161,11 @@ export const CloseRequest = z.object({
     .array(Range.extend({ secim: z.enum(["MOLA", "TOPLANTI", "TELEFON", "BILGISAYAR_DISI", "DIGER"]), not_metni: z.string().max(500).optional() }))
     .max(100)
     .default([]),
+  /**
+   * "Bugün ne başardın?": en az bir somut örnek. Masaüstü ve panel zorunlu tutar; alanı bilmeyen eski
+   * sürümler günü kapatabilsin diye sunucu eksikliğini kabul eder.
+   */
+  basarilar: z.array(z.string().trim().min(ACHIEVEMENT_MIN_CHARS).max(ACHIEVEMENT_MAX_CHARS)).min(1).max(ACHIEVEMENT_MAX_COUNT).optional(),
   yarin_notu: z.string().max(500).optional(),
 });
 export type CloseRequest = z.infer<typeof CloseRequest>;
