@@ -332,3 +332,6 @@ button.tehlike { background: var(--kirmizi); border-color: var(--kirmizi); color
   .kupalar { grid-template-columns: 1fr; }
   .karar .gerekce { width: 180px; }
 }
+
+/* Açık Görev kartının etiketleri (Günlük işlerim): satırda yan yana. */
+.etiketler { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 2px; }

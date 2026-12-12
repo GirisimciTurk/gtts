@@ -10,8 +10,10 @@
  *   vermez. Ret gerekçelidir ve serbest uzmana bildirilir.
  * - Teslim fikri mülkiyet devri onayı ister; onaylanan teslim kartı tamamlar, story point'i beyana kilitler,
  *   Açık Görev kartında Açık Görev Kupası verir.
- * - İlanı Pod Lideri (bir birimin yöneticisi ya da GOREV_ATA yetkisi olan) yayımlar; yalnızca serbest uzman
- *   üstlenir. Üstlenen, teslimini beyan etmeden vazgeçebilir; yayımlayan, teslim beyan edilmeden iptal eder.
+ * - İlanı Pod Lideri (bir birimin yöneticisi ya da GOREV_ATA yetkisi olan) yayımlar; serbest uzman ve tam zamanlı
+ *   üstlenir (tam zamanlı 12 Aralık 2026'dan beri; pazarlamacı üstlenmez). Serbest uzman teslimi haftalık beyanla,
+ *   tam zamanlı "Teslim et"le bildirir (src/bounty-delivery.ts). Üstlenen, teslimini beyan etmeden vazgeçebilir;
+ *   yayımlayan, teslim beyan edilmeden iptal eder.
  */
 import { randomUUID } from "node:crypto";
 import { sql, type SQL } from "drizzle-orm";
@@ -49,6 +51,7 @@ import { loadPreferences } from "../preferences.js";
 import { managedUnits } from "../reports/time-by.js";
 import { managersOf } from "../jobs/notifications.js";
 import { awardSystemKupa } from "./recognitions.js";
+import { deliverBounty, withdrawDelivery } from "../bounty-delivery.js";
 
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 type Writer = Pick<Tx, "execute">;
@@ -185,7 +188,7 @@ const bountySelect = (where: SQL) => sql`
   LEFT JOIN employees a ON a.id = b.alan_id
   WHERE ${where}`;
 
-function toBounty(r: BountyRow, me: string, serbest: boolean, bugun: string): Bounty {
+function toBounty(r: BountyRow, me: string, ustlenir: boolean, bugun: string): Bounty {
   return {
     id: r.id,
     baslik: r.baslik,
@@ -202,7 +205,7 @@ function toBounty(r: BountyRow, me: string, serbest: boolean, bugun: string): Bo
     durum: r.durum,
     yayimladim: r.yayimlayan_id === me,
     benim: r.alan_id === me,
-    ustlenebilir: serbest && r.durum === "ACIK" && (r.son_tarih === null || r.son_tarih >= bugun),
+    ustlenebilir: ustlenir && r.durum === "ACIK" && r.yayimlayan_id !== me && (r.son_tarih === null || r.son_tarih >= bugun),
   };
 }
 
@@ -543,6 +546,13 @@ export const workRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPluginA
       await tx.execute(sql`
         UPDATE work_declarations SET durum = 'REDDEDILDI', karar_veren_id = ${me}, karar_zamani = now(), red_gerekcesi = ${gerekce!}, guncelleme = now()
         WHERE id = ${id}`);
+      // Tam zamanlının reddedilen Açık Görev teslimi: Günlük işlerim'deki işaret kalkar, iş yeniden teslim edilebilir.
+      const tamZamanli = d.bounty_id && !(await serbestMi(d.employee_id));
+      if (tamZamanli && d.teslim) {
+        await tx.execute(sql`
+          UPDATE daily_plan_items i SET durum = NULL FROM daily_plans p
+          WHERE p.id = i.plan_id AND NOT p.onaylandi AND i.task_id = ${d.task_id} AND i.durum = 'TAMAMLANDI'`);
+      }
       await audit(tx, me, "BEYAN_RED", `work_declaration:${id}`, { employee_id: d.employee_id, hafta: d.hafta, gerekce });
       const ad = await adOf(me);
       await notify(
@@ -554,7 +564,7 @@ export const workRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPluginA
           en
             ? { baslik: `Declaration rejected: ${d.baslik}`, govde: `${ad}: ${gerekce}` }
             : { baslik: `Beyan reddedildi: ${d.baslik}`, govde: `${ad}: ${gerekce}` },
-        { ekran: "beyan", hafta: d.hafta },
+        tamZamanli ? { ekran: "pazar" } : { ekran: "beyan", hafta: d.hafta },
       );
     }
 
@@ -603,15 +613,20 @@ export const workRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPluginA
     );
 
     // ───────────── Açık Görev Pazarı ─────────────
+    /** İlan üstlenebilen: serbest uzman ve tam zamanlı (dış pazarlamacı değil). */
+    async function ustlenirMi(id: string): Promise<boolean> {
+      const [r] = await queryRows<{ u: boolean }>(db, sql`SELECT calisma_turu IN ('SERBEST', 'TAM_ZAMANLI') AS u FROM employees WHERE id = ${id}`);
+      return r?.u ?? false;
+    }
     async function bountyContext(user: AuthUser) {
-      const [serbest, gun] = [await serbestMi(user.employeeId), businessDayOf(new Date(), user.saatDilimi)];
-      return { serbest, gun };
+      const [ustlenir, gun] = [await ustlenirMi(user.employeeId), businessDayOf(new Date(), user.saatDilimi)];
+      return { ustlenir, gun };
     }
     async function loadBounty(user: AuthUser, id: string): Promise<Bounty | undefined> {
       const [r] = await queryRows<BountyRow>(db, bountySelect(sql`b.id = ${id}`));
       if (!r) return undefined;
       const c = await bountyContext(user);
-      return toBounty(r, user.employeeId, c.serbest, c.gun);
+      return toBounty(r, user.employeeId, c.ustlenir, c.gun);
     }
 
     app.get(
@@ -620,7 +635,7 @@ export const workRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPluginA
         schema: {
           tags: ["acik-gorev"],
           summary: "Açık Görev Pazarı: ilanlar",
-          description: "İlanlar şirket içinde herkese açıktır. Yalnızca serbest uzman üstlenir; Pod Lideri yayımlar.",
+          description: "İlanlar şirket içinde herkese açıktır. Serbest uzman ve tam zamanlı üstlenir; Pod Lideri yayımlar.",
           security,
           querystring: BountiesQuery,
           response: { 200: BountiesResponse, ...errors },
@@ -638,7 +653,7 @@ export const workRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPluginA
         }[q.liste];
         const rows = await queryRows<BountyRow>(db, sql`${bountySelect(filtre)} LIMIT ${q.limit}`);
         const c = await bountyContext(user);
-        return { ilanlar: rows.map((r) => toBounty(r, me, c.serbest, c.gun)), yayimlayabilir: await podLideri(user) };
+        return { ilanlar: rows.map((r) => toBounty(r, me, c.ustlenir, c.gun)), yayimlayabilir: await podLideri(user) };
       },
     );
 
@@ -719,8 +734,10 @@ export const workRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPluginA
       {
         schema: {
           tags: ["acik-gorev"],
-          summary: "Açık görevi üstlenir (serbest uzman)",
-          description: "Üstlenene görev kartı açılır (açan: ilanı yayımlayan; puan ilandan). Yayımlayana bildirim gider.",
+          summary: "Açık görevi üstlenir (serbest uzman ya da tam zamanlı)",
+          description:
+            "Üstlenene görev kartı açılır (açan: ilanı yayımlayan; puan ilandan). Yayımlayana bildirim gider. Serbest uzman " +
+            "teslimi iş beyanıyla, tam zamanlı POST /bounties/{id}/deliver ile (ya da Günlük işlerim'de kartı işaretleyerek) bildirir.",
           security,
           params: BountyParams,
           response: { 200: Bounty, ...errors },
@@ -729,7 +746,7 @@ export const workRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPluginA
       async (req) => {
         const user = req.authUser!;
         const me = user.employeeId;
-        if (!(await serbestMi(me))) throw new HttpError(403, "Açık görevi yalnızca serbest uzmanlar üstlenir");
+        if (!(await ustlenirMi(me))) throw new HttpError(403, "Açık görevi şirket çalışanları ve serbest uzmanlar üstlenir");
         // Son tarih takvim günüdür: 05:00'te başlayan iş günü gece yarısından sonra bir önceki günü sayardı.
         const y = localParts(new Date(), user.saatDilimi);
         const bugun = `${y.year}-${String(y.month).padStart(2, "0")}-${String(y.day).padStart(2, "0")}`;
@@ -755,6 +772,72 @@ export const workRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPluginA
               en ? { baslik: `Open task claimed: ${b.baslik}`, govde: `${ad} claimed this task` } : { baslik: `Açık görev üstlenildi: ${b.baslik}`, govde: `${ad} bu işi üstlendi` },
             { ekran: "pazar" },
           );
+        });
+        return (await loadBounty(user, req.params.id))!;
+      },
+    );
+
+    /** İlanın kartını okur: isteyen üstlenmiş olmalı (değilse 403). */
+    async function ustlendigimKart(user: AuthUser, id: string): Promise<string> {
+      const [b] = await queryRows<{ alan_id: string | null; task_id: string | null; iptal: boolean }>(
+        db,
+        sql`SELECT alan_id, task_id, iptal_zamani IS NOT NULL AS iptal FROM bounties WHERE id = ${id}`,
+      );
+      if (!b) throw new HttpError(404, "İlan bulunamadı");
+      if (b.alan_id !== user.employeeId || b.iptal || !b.task_id) throw new HttpError(403, "Yalnızca işi üstlenen teslim eder");
+      return b.task_id;
+    }
+    const calisanOf = async (user: AuthUser) => {
+      const [e] = await queryRows<{ id: string; saatDilimi: string }>(db, sql`SELECT id, saat_dilimi AS "saatDilimi" FROM employees WHERE id = ${user.employeeId}`);
+      return e!;
+    };
+
+    app.post(
+      "/bounties/:id/deliver",
+      {
+        schema: {
+          tags: ["acik-gorev"],
+          summary: "Üstlendiği açık görevi teslim eder (tam zamanlı)",
+          description:
+            "Kartın süresiz teslim beyanı ilanı yayımlayanın onayına düşer, ona bildirim gider; onay kartı tamamlar. Teslim zaten " +
+            "onay bekliyorsa bir şey değişmez. Fikri mülkiyet iş sözleşmesiyle şirkettedir (ayrı devir onayı istenmez). Serbest " +
+            "uzman teslimi iş beyanıyla bildirir (409). Günlük işlerim'de kartı yapıldı işaretlemek de aynı işi yapar.",
+          security,
+          params: BountyParams,
+          response: { 200: Bounty, ...errors },
+        },
+      },
+      async (req) => {
+        const user = req.authUser!;
+        const taskId = await ustlendigimKart(user, req.params.id);
+        const emp = await calisanOf(user);
+        await db.transaction((tx) => deliverBounty(tx, emp, taskId, { kati: true, now: new Date() }));
+        return (await loadBounty(user, req.params.id))!;
+      },
+    );
+
+    app.post(
+      "/bounties/:id/withdraw",
+      {
+        schema: {
+          tags: ["acik-gorev"],
+          summary: "Onay bekleyen teslimini geri çeker (tam zamanlı)",
+          description: "Kart yeniden üstlenilmiş duruma döner. Onaylanan teslim geri alınmaz (409).",
+          security,
+          params: BountyParams,
+          response: { 200: Bounty, ...errors },
+        },
+      },
+      async (req) => {
+        const user = req.authUser!;
+        const taskId = await ustlendigimKart(user, req.params.id);
+        const emp = await calisanOf(user);
+        await db.transaction(async (tx) => {
+          await withdrawDelivery(tx, emp, taskId);
+          // Günlük işlerim'deki işaret de kalkar: teslim geri çekilen iş yapılmamış görünür.
+          await tx.execute(sql`
+            UPDATE daily_plan_items i SET durum = NULL FROM daily_plans p
+            WHERE p.id = i.plan_id AND NOT p.onaylandi AND i.task_id = ${taskId} AND i.durum = 'TAMAMLANDI'`);
         });
         return (await loadBounty(user, req.params.id))!;
       },

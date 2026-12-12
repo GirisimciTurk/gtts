@@ -66,7 +66,8 @@ export async function payoutSources(db: Executor, kesim: string, kisi: string | 
       -- İK'nın gizlediği kupa ödenmez (puandan da düşer).
       WHERE a.tur IN ('KUPA', 'BILGELIK') AND r.gizlenme IS NULL
       UNION ALL
-      SELECT d.employee_id, 'SERBEST', 'ACIK_GOREV', b.id, (d.karar_zamani AT TIME ZONE e.saat_dilimi)::date, b.baslik, 1,
+      -- Tam zamanlının ödülü performans primi olarak bordroya girer (12 Aralık 2026).
+      SELECT d.employee_id, e.calisma_turu, 'ACIK_GOREV', b.id, (d.karar_zamani AT TIME ZONE e.saat_dilimi)::date, b.baslik, 1,
              b.odul, b.odul, b.para_birimi
       FROM bounties b
       JOIN work_declarations d ON d.task_id = b.task_id AND d.teslim AND d.durum = 'ONAYLANDI'

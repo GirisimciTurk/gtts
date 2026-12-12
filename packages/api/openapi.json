@@ -4901,6 +4901,24 @@
                                 "type": "null"
                               }
                             ]
+                          },
+                          "acik_gorev": {
+                            "type": "boolean"
+                          },
+                          "teslim": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "BEKLIYOR",
+                                  "ONAYLANDI",
+                                  "REDDEDILDI"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
                           }
                         },
                         "required": [
@@ -4910,7 +4928,9 @@
                           "kendi",
                           "atayan",
                           "tamamlandi",
-                          "tamamlanma_zamani"
+                          "tamamlanma_zamani",
+                          "acik_gorev",
+                          "teslim"
                         ],
                         "additionalProperties": false
                       }
@@ -5214,6 +5234,24 @@
                                 "type": "null"
                               }
                             ]
+                          },
+                          "acik_gorev": {
+                            "type": "boolean"
+                          },
+                          "teslim": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "BEKLIYOR",
+                                  "ONAYLANDI",
+                                  "REDDEDILDI"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
                           }
                         },
                         "required": [
@@ -5223,7 +5261,9 @@
                           "kendi",
                           "atayan",
                           "tamamlandi",
-                          "tamamlanma_zamani"
+                          "tamamlanma_zamani",
+                          "acik_gorev",
+                          "teslim"
                         ],
                         "additionalProperties": false
                       }
@@ -5519,6 +5559,24 @@
                                 "type": "null"
                               }
                             ]
+                          },
+                          "acik_gorev": {
+                            "type": "boolean"
+                          },
+                          "teslim": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "BEKLIYOR",
+                                  "ONAYLANDI",
+                                  "REDDEDILDI"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
                           }
                         },
                         "required": [
@@ -5528,7 +5586,9 @@
                           "kendi",
                           "atayan",
                           "tamamlandi",
-                          "tamamlanma_zamani"
+                          "tamamlanma_zamani",
+                          "acik_gorev",
+                          "teslim"
                         ],
                         "additionalProperties": false
                       }
@@ -5840,6 +5900,24 @@
                                 "type": "null"
                               }
                             ]
+                          },
+                          "acik_gorev": {
+                            "type": "boolean"
+                          },
+                          "teslim": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "BEKLIYOR",
+                                  "ONAYLANDI",
+                                  "REDDEDILDI"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
                           }
                         },
                         "required": [
@@ -5849,7 +5927,9 @@
                           "kendi",
                           "atayan",
                           "tamamlandi",
-                          "tamamlanma_zamani"
+                          "tamamlanma_zamani",
+                          "acik_gorev",
+                          "teslim"
                         ],
                         "additionalProperties": false
                       }
@@ -15789,6 +15869,24 @@
                                 "type": "null"
                               }
                             ]
+                          },
+                          "acik_gorev": {
+                            "type": "boolean"
+                          },
+                          "teslim": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "BEKLIYOR",
+                                  "ONAYLANDI",
+                                  "REDDEDILDI"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
                           }
                         },
                         "required": [
@@ -15798,7 +15896,9 @@
                           "kendi",
                           "atayan",
                           "tamamlandi",
-                          "tamamlanma_zamani"
+                          "tamamlanma_zamani",
+                          "acik_gorev",
+                          "teslim"
                         ],
                         "additionalProperties": false
                       }
@@ -16078,6 +16178,24 @@
                                 "type": "null"
                               }
                             ]
+                          },
+                          "acik_gorev": {
+                            "type": "boolean"
+                          },
+                          "teslim": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "BEKLIYOR",
+                                  "ONAYLANDI",
+                                  "REDDEDILDI"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
                           }
                         },
                         "required": [
@@ -16087,7 +16205,9 @@
                           "kendi",
                           "atayan",
                           "tamamlandi",
-                          "tamamlanma_zamani"
+                          "tamamlanma_zamani",
+                          "acik_gorev",
+                          "teslim"
                         ],
                         "additionalProperties": false
                       }
@@ -16376,6 +16496,24 @@
                                 "type": "null"
                               }
                             ]
+                          },
+                          "acik_gorev": {
+                            "type": "boolean"
+                          },
+                          "teslim": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "BEKLIYOR",
+                                  "ONAYLANDI",
+                                  "REDDEDILDI"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
                           }
                         },
                         "required": [
@@ -16385,7 +16523,9 @@
                           "kendi",
                           "atayan",
                           "tamamlandi",
-                          "tamamlanma_zamani"
+                          "tamamlanma_zamani",
+                          "acik_gorev",
+                          "teslim"
                         ],
                         "additionalProperties": false
                       }
@@ -16655,6 +16795,24 @@
                                 "type": "null"
                               }
                             ]
+                          },
+                          "acik_gorev": {
+                            "type": "boolean"
+                          },
+                          "teslim": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "BEKLIYOR",
+                                  "ONAYLANDI",
+                                  "REDDEDILDI"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
                           }
                         },
                         "required": [
@@ -16664,7 +16822,9 @@
                           "kendi",
                           "atayan",
                           "tamamlandi",
-                          "tamamlanma_zamani"
+                          "tamamlanma_zamani",
+                          "acik_gorev",
+                          "teslim"
                         ],
                         "additionalProperties": false
                       }
@@ -38413,7 +38573,7 @@
         "tags": [
           "acik-gorev"
         ],
-        "description": "İlanlar şirket içinde herkese açıktır. Yalnızca serbest uzman üstlenir; Pod Lideri yayımlar.",
+        "description": "İlanlar şirket içinde herkese açıktır. Serbest uzman ve tam zamanlı üstlenir; Pod Lideri yayımlar.",
         "parameters": [
           {
             "schema": {
@@ -39384,11 +39544,717 @@
     },
     "/bounties/{id}/claim": {
       "post": {
-        "summary": "Açık görevi üstlenir (serbest uzman)",
+        "summary": "Açık görevi üstlenir (serbest uzman ya da tam zamanlı)",
         "tags": [
           "acik-gorev"
         ],
-        "description": "Üstlenene görev kartı açılır (açan: ilanı yayımlayan; puan ilandan). Yayımlayana bildirim gider.",
+        "description": "Üstlenene görev kartı açılır (açan: ilanı yayımlayan; puan ilandan). Yayımlayana bildirim gider. Serbest uzman teslimi iş beyanıyla, tam zamanlı POST /bounties/{id}/deliver ile (ya da Günlük işlerim'de kartı işaretleyerek) bildirir.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "crmKullanici": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "baslik": {
+                      "type": "string"
+                    },
+                    "aciklama": {
+                      "type": "string"
+                    },
+                    "story_point": {
+                      "type": "number",
+                      "enum": [
+                        1,
+                        2,
+                        3,
+                        5,
+                        8,
+                        13
+                      ]
+                    },
+                    "odul": {
+                      "type": "number"
+                    },
+                    "para_birimi": {
+                      "type": "string",
+                      "enum": [
+                        "USD",
+                        "EUR",
+                        "TRY"
+                      ]
+                    },
+                    "son_tarih": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "format": "date",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "yayimlayan": {
+                      "type": "object",
+                      "properties": {
+                        "employee_id": {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        },
+                        "ad_soyad": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "sehir": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "employee_id",
+                        "ad_soyad",
+                        "sehir"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "zaman": {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                    },
+                    "alan": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "employee_id": {
+                              "type": "string",
+                              "format": "uuid",
+                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                            },
+                            "ad_soyad": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "sehir": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "employee_id",
+                            "ad_soyad",
+                            "sehir"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "alinma_zamani": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "task_id": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "durum": {
+                      "type": "string",
+                      "enum": [
+                        "ACIK",
+                        "ALINDI",
+                        "TESLIM_BEKLIYOR",
+                        "TAMAMLANDI",
+                        "IPTAL"
+                      ]
+                    },
+                    "yayimladim": {
+                      "type": "boolean"
+                    },
+                    "benim": {
+                      "type": "boolean"
+                    },
+                    "ustlenebilir": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "baslik",
+                    "aciklama",
+                    "story_point",
+                    "odul",
+                    "para_birimi",
+                    "son_tarih",
+                    "yayimlayan",
+                    "zaman",
+                    "alan",
+                    "alinma_zamani",
+                    "task_id",
+                    "durum",
+                    "yayimladim",
+                    "benim",
+                    "ustlenebilir"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "hata": {
+                      "type": "string"
+                    },
+                    "kod": {
+                      "type": "string"
+                    },
+                    "ayrinti": {}
+                  },
+                  "required": [
+                    "hata"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "hata": {
+                      "type": "string"
+                    },
+                    "kod": {
+                      "type": "string"
+                    },
+                    "ayrinti": {}
+                  },
+                  "required": [
+                    "hata"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "hata": {
+                      "type": "string"
+                    },
+                    "kod": {
+                      "type": "string"
+                    },
+                    "ayrinti": {}
+                  },
+                  "required": [
+                    "hata"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "hata": {
+                      "type": "string"
+                    },
+                    "kod": {
+                      "type": "string"
+                    },
+                    "ayrinti": {}
+                  },
+                  "required": [
+                    "hata"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "hata": {
+                      "type": "string"
+                    },
+                    "kod": {
+                      "type": "string"
+                    },
+                    "ayrinti": {}
+                  },
+                  "required": [
+                    "hata"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "hata": {
+                      "type": "string"
+                    },
+                    "kod": {
+                      "type": "string"
+                    },
+                    "ayrinti": {}
+                  },
+                  "required": [
+                    "hata"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/bounties/{id}/deliver": {
+      "post": {
+        "summary": "Üstlendiği açık görevi teslim eder (tam zamanlı)",
+        "tags": [
+          "acik-gorev"
+        ],
+        "description": "Kartın süresiz teslim beyanı ilanı yayımlayanın onayına düşer, ona bildirim gider; onay kartı tamamlar. Teslim zaten onay bekliyorsa bir şey değişmez. Fikri mülkiyet iş sözleşmesiyle şirkettedir (ayrı devir onayı istenmez). Serbest uzman teslimi iş beyanıyla bildirir (409). Günlük işlerim'de kartı yapıldı işaretlemek de aynı işi yapar.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "crmKullanici": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "baslik": {
+                      "type": "string"
+                    },
+                    "aciklama": {
+                      "type": "string"
+                    },
+                    "story_point": {
+                      "type": "number",
+                      "enum": [
+                        1,
+                        2,
+                        3,
+                        5,
+                        8,
+                        13
+                      ]
+                    },
+                    "odul": {
+                      "type": "number"
+                    },
+                    "para_birimi": {
+                      "type": "string",
+                      "enum": [
+                        "USD",
+                        "EUR",
+                        "TRY"
+                      ]
+                    },
+                    "son_tarih": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "format": "date",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "yayimlayan": {
+                      "type": "object",
+                      "properties": {
+                        "employee_id": {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        },
+                        "ad_soyad": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "sehir": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "employee_id",
+                        "ad_soyad",
+                        "sehir"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "zaman": {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                    },
+                    "alan": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "employee_id": {
+                              "type": "string",
+                              "format": "uuid",
+                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                            },
+                            "ad_soyad": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "sehir": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "employee_id",
+                            "ad_soyad",
+                            "sehir"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "alinma_zamani": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "task_id": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "durum": {
+                      "type": "string",
+                      "enum": [
+                        "ACIK",
+                        "ALINDI",
+                        "TESLIM_BEKLIYOR",
+                        "TAMAMLANDI",
+                        "IPTAL"
+                      ]
+                    },
+                    "yayimladim": {
+                      "type": "boolean"
+                    },
+                    "benim": {
+                      "type": "boolean"
+                    },
+                    "ustlenebilir": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "baslik",
+                    "aciklama",
+                    "story_point",
+                    "odul",
+                    "para_birimi",
+                    "son_tarih",
+                    "yayimlayan",
+                    "zaman",
+                    "alan",
+                    "alinma_zamani",
+                    "task_id",
+                    "durum",
+                    "yayimladim",
+                    "benim",
+                    "ustlenebilir"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "hata": {
+                      "type": "string"
+                    },
+                    "kod": {
+                      "type": "string"
+                    },
+                    "ayrinti": {}
+                  },
+                  "required": [
+                    "hata"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "hata": {
+                      "type": "string"
+                    },
+                    "kod": {
+                      "type": "string"
+                    },
+                    "ayrinti": {}
+                  },
+                  "required": [
+                    "hata"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "hata": {
+                      "type": "string"
+                    },
+                    "kod": {
+                      "type": "string"
+                    },
+                    "ayrinti": {}
+                  },
+                  "required": [
+                    "hata"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "hata": {
+                      "type": "string"
+                    },
+                    "kod": {
+                      "type": "string"
+                    },
+                    "ayrinti": {}
+                  },
+                  "required": [
+                    "hata"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "hata": {
+                      "type": "string"
+                    },
+                    "kod": {
+                      "type": "string"
+                    },
+                    "ayrinti": {}
+                  },
+                  "required": [
+                    "hata"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "hata": {
+                      "type": "string"
+                    },
+                    "kod": {
+                      "type": "string"
+                    },
+                    "ayrinti": {}
+                  },
+                  "required": [
+                    "hata"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/bounties/{id}/withdraw": {
+      "post": {
+        "summary": "Onay bekleyen teslimini geri çeker (tam zamanlı)",
+        "tags": [
+          "acik-gorev"
+        ],
+        "description": "Kart yeniden üstlenilmiş duruma döner. Onaylanan teslim geri alınmaz (409).",
         "parameters": [
           {
             "schema": {

@@ -236,7 +236,7 @@ async function isSerbest(w: Writer, id: string): Promise<boolean> {
   return k?.serbest ?? false;
 }
 
-const TESLIMLE_TAMAMLANIR = "Serbest uzmanın ve Açık Görevin kartı, teslimi iş beyanında onaylanınca tamamlanır";
+const TESLIMLE_TAMAMLANIR = "Serbest uzmanın ve Açık Görevin kartı, teslimi onaylanınca tamamlanır";
 
 const isUniqueViolation = (e: unknown) => (e as { code?: string; cause?: { code?: string } }).code === "23505" || (e as { cause?: { code?: string } }).cause?.code === "23505";
 

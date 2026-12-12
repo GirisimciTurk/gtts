@@ -240,6 +240,13 @@ function GunlukIsler({ tarih, state, son, setSon, onTarih, onKapandi }: {
 }
 
 /** Plandaki bir iş: işaret kutusu; kendi işinse adını değiştir ya da iptal et. */
+/** Açık Görev kartının teslimi: işaretlemek teslim eder, kartı ilanı yayımlayanın onayı tamamlar. */
+const TESLIM: Record<NonNullable<WorkItem["teslim"]>, { ad: string; tone: "info" | "good" | "critical" }> = {
+  BEKLIYOR: { ad: "teslim onay bekliyor", tone: "info" },
+  ONAYLANDI: { ad: "teslim onaylandı", tone: "good" },
+  REDDEDILDI: { ad: "teslim geri döndü", tone: "critical" },
+};
+
 function IsSatiri({ i, isaretlenir, duzenlenir, bekleyen, onIsaret, onDegisti }: {
   i: WorkItem;
   isaretlenir: boolean;
@@ -280,7 +287,9 @@ function IsSatiri({ i, isaretlenir, duzenlenir, bekleyen, onIsaret, onDegisti }:
         {ad === null ? (
           <label htmlFor={id} className={`flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1 ${isaretlenir ? "cursor-pointer" : ""}`}>
             <span className={i.tamamlandi ? "text-ink-2 line-through" : ""}>{i.baslik}</span>
-            {i.atandi && <Badge tone="info">{i.atayan?.ad_soyad ?? "Yönetici"} atadı</Badge>}
+            {i.atandi && !i.acik_gorev && <Badge tone="info">{i.atayan?.ad_soyad ?? "Yönetici"} atadı</Badge>}
+            {i.acik_gorev && <Badge tone="warning">Açık görev</Badge>}
+            {i.teslim && <Badge tone={TESLIM[i.teslim].tone}>{TESLIM[i.teslim].ad}</Badge>}
             {i.tamamlandi && i.tamamlanma_zamani && (
               <span className="inline-flex items-center gap-1 text-xs text-ink-2">
                 <CheckCircle2 size={13} /> {saat(i.tamamlanma_zamani)}

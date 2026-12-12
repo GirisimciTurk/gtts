@@ -335,8 +335,19 @@ function isleriCiz(w) {
   $("is-ipucu").textContent = t("Şu an üzerinde çalıştığın işin ▶ düğmesine bas: bilgisayar başında geçen süre o işe yazılır.");
 }
 
+/** Açık Görev kartının teslim durumu: [metin, etiket sınıfı]. */
+const TESLIM = {
+  BEKLIYOR: ["teslim onay bekliyor", "gri"],
+  ONAYLANDI: ["teslim onaylandı", "onay"],
+  REDDEDILDI: ["teslim geri döndü", "uyari"],
+};
+
 function isSatiri(i, w, calisan) {
-  const kutu = el("input", { type: "checkbox", checked: i.tamamlandi, disabled: w.gun_kapali });
+  const kutu = el("input", {
+    type: "checkbox", checked: i.tamamlandi, disabled: w.gun_kapali || i.teslim === "ONAYLANDI",
+    // Açık Görev kartı: işaret teslim eder, kartı ilanı yayımlayanın onayı tamamlar.
+    title: i.acik_gorev ? t("İşaretlemek işi teslim eder; ilanı yayımlayan onaylayınca tamamlanır") : null,
+  });
   kutu.addEventListener("change", () => isaretle(i, kutu));
   const calisiyor = !i.tamamlandi && i.task_id === calisan;
   const satir = el("div", {
@@ -345,7 +356,11 @@ function isSatiri(i, w, calisan) {
   },
     el("label", { class: "is-kutu" }, kutu,
       el("span", { class: "baslik" }, el("span", { class: "ad" }, ham(i.baslik)),
-        i.atandi ? el("small", {}, t("{ad} atadı", { ad: i.atayan?.ad_soyad ?? t("Yönetici") })) : null,
+        i.atandi && !i.acik_gorev ? el("small", {}, t("{ad} atadı", { ad: i.atayan?.ad_soyad ?? t("Yönetici") })) : null,
+        i.acik_gorev
+          ? el("small", { class: "etiketler" }, el("span", { class: "etiket uyari" }, t("Açık görev")),
+            i.teslim ? el("span", { class: `etiket ${TESLIM[i.teslim][1]}` }, t(TESLIM[i.teslim][0])) : null)
+          : null,
         calisiyor ? el("small", { class: "zaman-notu" }, t("Şu an bunun üzerindesin")) : null)));
   if (w.gun_kapali || i.tamamlandi) return satir;
   satir.append(zamanDugmesi(calisiyor ? null : i.task_id));
@@ -492,10 +507,29 @@ async function yukleIlanlar() {
   ilanZamani = Date.now();
   const { ilanlar } = r.govde;
   $("pazar-blok").hidden = !ilanlar.length;
-  $("pazar-ilanlari").replaceChildren(...ilanlar.map((b) => el("div", { class: "satir" },
-    el("span", { class: "baslik" }, ham(b.baslik),
-      el("small", {}, ham([b.yayimlayan.ad_soyad, b.son_tarih && t("son tarih {t}", { t: kisaTarihMetni(`${b.son_tarih}T12:00:00`) })].filter(Boolean).join(" · ")))),
-    el("span", { class: "etiket gri" }, ham(`${b.story_point} SP`)))));
+  $("pazar-ilanlari").replaceChildren(...ilanlar.map((b) => {
+    const al = b.ustlenebilir ? el("button", { type: "button", class: "kucuk", title: "Üstlen: iş senin olur, açık işlerine düşer" }, "Üstlen") : null;
+    al?.addEventListener("click", () => ilanUstlen(b.id, al));
+    return el("div", { class: "satir" },
+      el("span", { class: "baslik" }, ham(b.baslik),
+        el("small", {}, ham([b.yayimlayan.ad_soyad, b.son_tarih && t("son tarih {t}", { t: kisaTarihMetni(`${b.son_tarih}T12:00:00`) })].filter(Boolean).join(" · ")))),
+      b.odul > 0 ? el("span", { class: "etiket onay" }, ham(paraMetni(b.odul, { bolge: tercih.bolge, para_birimi: b.para_birimi }))) : null,
+      el("span", { class: "etiket gri" }, ham(`${b.story_point} SP`)),
+      al);
+  }));
+}
+
+/** İlanı üstlenir (tam zamanlı da üstlenir, 12 Aralık 2026): kart açık işlere düşer, oradan bugüne alınır. */
+async function ilanUstlen(id, dugme) {
+  dugme.disabled = true;
+  const r = await api("POST", `/agent/web/bounties/${id}/claim`);
+  if (r.durum !== 200) {
+    dugme.disabled = false;
+    return durumYaz(r, "İlan üstlenilemedi.");
+  }
+  durumYaz(null);
+  ilanZamani = 0;
+  await yukleAcikIsler();
 }
 
 // ───────────── Başarı Puanı ve kupalar (ana ekran) ─────────────

@@ -21,6 +21,7 @@ import { businessDayOf, businessDayWindow } from "./compute/tz.js";
 import { HttpError } from "./http-error.js";
 import { audit } from "./audit.js";
 import { taskQuery, toTask, type TaskRow } from "./agent/shared.js";
+import { deliverBounty, withdrawDelivery } from "./bounty-delivery.js";
 
 type Executor = Pick<Db, "execute">;
 
@@ -43,6 +44,8 @@ interface WorkRow {
   ad_soyad: string | null;
   tamamlandi: boolean;
   tamamlanma_zamani: Date | null;
+  acik_gorev: boolean;
+  teslim: WorkResponse["isler"][number]["teslim"];
 }
 
 /**
@@ -83,8 +86,12 @@ export async function loadWork(db: Db, emp: EmployeeRow, tarih: string, now = ne
     ? await queryRows<WorkRow>(
         db,
         sql`SELECT t.id AS task_id, t.baslik, t.olusturan_id, t.atanan_id, e.ad_soyad,
-                   (i.durum IS NOT DISTINCT FROM 'TAMAMLANDI' OR t.durum = 'TAMAMLANDI') AS tamamlandi, t.tamamlanma_zamani
+                   (i.durum IS NOT DISTINCT FROM 'TAMAMLANDI' OR t.durum = 'TAMAMLANDI') AS tamamlandi, t.tamamlanma_zamani,
+                   b.id IS NOT NULL AS acik_gorev,
+                   (SELECT x.durum FROM work_declarations x WHERE x.task_id = t.id AND x.teslim
+                    ORDER BY x.guncelleme DESC, x.id LIMIT 1) AS teslim
             FROM daily_plan_items i JOIN tasks t ON t.id = i.task_id LEFT JOIN employees e ON e.id = t.olusturan_id
+            LEFT JOIN bounties b ON b.task_id = t.id
             WHERE i.plan_id = ${plan.id} AND i.planli
             ORDER BY (t.olusturan_id <> t.atanan_id) DESC, t.olusturma_zamani, t.id`,
       )
@@ -105,6 +112,8 @@ export async function loadWork(db: Db, emp: EmployeeRow, tarih: string, now = ne
         atayan: atandi ? { employee_id: r.olusturan_id, ad_soyad: r.ad_soyad } : null,
         tamamlandi: r.tamamlandi,
         tamamlanma_zamani: r.tamamlandi ? (r.tamamlanma_zamani?.toISOString() ?? null) : null,
+        acik_gorev: r.acik_gorev,
+        teslim: r.acik_gorev ? r.teslim : null,
       };
     }),
   };
@@ -112,7 +121,8 @@ export async function loadWork(db: Db, emp: EmployeeRow, tarih: string, now = ne
 
 /**
  * İşi yapıldı işaretler ya da işareti kaldırır (yalnızca bugünün planındaki işler, gün kapanmadan).
- * Zamanlayıcı bu işte çalışıyorsa yapıldı işaretiyle durur.
+ * Zamanlayıcı bu işte çalışıyorsa yapıldı işaretiyle durur. Açık Görev kartında işaret işi teslim eder (onay
+ * bekleyen teslimi kaldırmak geri çeker); kartı ilanı yayımlayanın onayı tamamlar (src/bounty-delivery.ts).
  */
 export async function setWorkDone(
   db: Db,
@@ -134,10 +144,13 @@ export async function setWorkDone(
       UPDATE daily_plan_items SET durum = ${done ? "TAMAMLANDI" : null}, bloke_nedeni = NULL
       WHERE plan_id = ${plan.id} AND task_id = ${taskId} AND planli`);
     if (!item.rowCount) throw new HttpError(404, "Bu iş bugünkü planında yok");
-    // tamamlanma_zamani tetikleyiciyle (0027).
-    const durum = done ? "TAMAMLANDI" : "ACIK";
-    await tx.execute(sql`
-      UPDATE tasks SET durum = ${durum} WHERE id = ${taskId} AND atanan_id = ${emp.id} AND durum <> ${durum} AND durum <> 'IPTAL'`);
+    const acikGorev = done ? await deliverBounty(tx, emp, taskId, { kati: true, now }) : await withdrawDelivery(tx, emp, taskId);
+    if (!acikGorev) {
+      // tamamlanma_zamani tetikleyiciyle (0027).
+      const durum = done ? "TAMAMLANDI" : "ACIK";
+      await tx.execute(sql`
+        UPDATE tasks SET durum = ${durum} WHERE id = ${taskId} AND atanan_id = ${emp.id} AND durum <> ${durum} AND durum <> 'IPTAL'`);
+    }
     if (done) await stopTimer(tx, emp, now, deviceId, taskId);
   });
 }

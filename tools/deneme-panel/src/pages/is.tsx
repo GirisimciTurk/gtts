@@ -1,13 +1,13 @@
 import type { BountiesResponse, Bounty, MyDeclarationsResponse, SabitUcret, WorkDeclaration } from "@gtts/api";
 import { BP_KURALI, SP_PRIMI_USD, STORY_POINTS } from "@gtts/api";
 import type { z } from "zod";
-import { Ban, ChevronLeft, ChevronRight, FileClock, Hand, Pencil, Send, Store, Trash2, Undo2 } from "lucide-react";
+import { Ban, ChevronLeft, ChevronRight, FileClock, Hand, PackageCheck, Pencil, Send, Store, Trash2, Undo2 } from "lucide-react";
 import { useState, type FormEvent, type ReactNode } from "react";
 import { send, useApi } from "../api";
 import { Async, Badge, Button, Card, Empty, Field, Input, Notice, PageHeader, RefreshButton, Segmented, Select, Stat, Table, Td, Textarea, type Tone } from "../components/ui";
 import { Feedback, useAction } from "../components/action";
 import { gunEkle, tarihKisa, zamanDamgasi } from "../format";
-import { serbestMi, type Yetkim } from "../manage";
+import { pazarlamaciMi, serbestMi, type Yetkim } from "../manage";
 import { git, hashParam } from "../nav";
 
 type Mine = z.infer<typeof MyDeclarationsResponse>;
@@ -282,12 +282,14 @@ function BeyanFormu({ veri, duzenlenen, onDone }: { veri: Mine; duzenlenen: Work
 
 export function PazarPage({ yetki }: { yetki: Yetkim }) {
   const serbest = serbestMi(yetki);
-  const [liste, setListe] = useState<Liste>(serbest ? "ACIK" : "HEPSI");
+  // Serbest uzman ve tam zamanlı üstlenir (12 Aralık 2026); dış pazarlamacı yalnızca görür.
+  const ustlenir = !pazarlamaciMi(yetki);
+  const [liste, setListe] = useState<Liste>(ustlenir ? "ACIK" : "HEPSI");
   const state = useApi<Bounties>(`bounties?liste=${liste}`);
   const yayimlayabilir = state.data?.yayimlayabilir ?? false;
   const secenekler: { value: Liste; label: string }[] = [
     { value: "ACIK", label: "Açık ilanlar" },
-    ...(serbest ? [{ value: "BENIM" as const, label: "Üstlendiklerim" }] : []),
+    ...(ustlenir ? [{ value: "BENIM" as const, label: "Üstlendiklerim" }] : []),
     ...(yayimlayabilir ? [{ value: "YAYIMLADIGIM" as const, label: "Yayımladıklarım" }] : []),
     { value: "HEPSI", label: "Tümü" },
   ];
@@ -295,12 +297,17 @@ export function PazarPage({ yetki }: { yetki: Yetkim }) {
     <>
       <PageHeader
         title="Açık Görev Pazarı"
-        description="Acil ya da ek işler. Pod Liderleri ödül ve story point ile yayımlar, serbest uzmanlar tek tıkla üstlenir. Teslim İş beyanım ekranından, fikri mülkiyet devri onayıyla yapılır; yayımlayan onaylayınca ödül hakedişe girer ve Açık Görev Kupası (+20) verilir."
+        description="Acil ya da ek işler. Pod Liderleri ödül ve story point ile yayımlar; çalışanlar ve serbest uzmanlar tek tıkla üstlenir. Yayımlayan teslimi onaylayınca ödül hakedişe girer ve Açık Görev Kupası (+20) verilir."
         bilgi={
           <>
             <p>
               İlanları şirket içinde herkes görür; birim yöneticileri ve görev atama yetkisi olanlar yayımlar. Bir ilanı tek kişi üstlenir; son tarihi geçen
               ilan ve kendi yayımladığın iş üstlenilmez.
+            </p>
+            <p>
+              Tam zamanlı çalışan işi bitince “Teslim et”e basar ya da Bugünüm'deki Günlük işlerim'de kartı işaretler; ödül hakedişine performans primi
+              olarak girer, işin hakları iş sözleşmesiyle zaten şirkettedir. Serbest uzman teslimi İş beyanım ekranından, fikri mülkiyet devri onayıyla
+              yapar; ödül hizmet bedeline eklenir.
             </p>
             <p>
               Teslim beyan edilmeden ve onay bekleyen bir beyan yokken üstlenen vazgeçebilir: kart iptal olur, ilan yeniden açılır, yayımlayana bildirim gider.
@@ -326,7 +333,7 @@ export function PazarPage({ yetki }: { yetki: Yetkim }) {
           ) : (
             <div className="grid gap-4 md:grid-cols-2">
               {d.ilanlar.map((b) => (
-                <IlanKarti key={b.id} b={b} onChanged={state.reload} onClaimed={() => (liste === "BENIM" ? state.reload() : setListe("BENIM"))} />
+                <IlanKarti key={b.id} b={b} serbest={serbest} onChanged={state.reload} onClaimed={() => (liste === "BENIM" ? state.reload() : setListe("BENIM"))} />
               ))}
             </div>
           )
@@ -336,7 +343,7 @@ export function PazarPage({ yetki }: { yetki: Yetkim }) {
   );
 }
 
-function IlanKarti({ b, onChanged, onClaimed }: { b: Bounty; onChanged: () => void; onClaimed: () => void }) {
+function IlanKarti({ b, serbest, onChanged, onClaimed }: { b: Bounty; serbest: boolean; onChanged: () => void; onClaimed: () => void }) {
   const a = useAction();
   const durum = ILAN_DURUMU[b.durum];
   const yap = (yol: string, ok: string) => void a.run(() => send("POST", `bounties/${b.id}/${yol}`), ok).then((r) => r && (yol === "claim" ? onClaimed() : onChanged()));
@@ -366,18 +373,42 @@ function IlanKarti({ b, onChanged, onClaimed }: { b: Bounty; onChanged: () => vo
       </div>
       {b.benim && b.durum === "ALINDI" && (
         <div className="mt-3">
-          <Notice tone="info">
-            Bu iş senin. Kart İş beyanım ekranında: süreyi ve teslimi oradan beyan et.{" "}
-            <button type="button" className="font-medium underline" onClick={() => git("beyan")}>
-              İş beyanıma git
-            </button>
-          </Notice>
+          {serbest ? (
+            <Notice tone="info">
+              Bu iş senin. Kart İş beyanım ekranında: süreyi ve teslimi oradan beyan et.{" "}
+              <button type="button" className="font-medium underline" onClick={() => git("beyan")}>
+                İş beyanıma git
+              </button>
+            </Notice>
+          ) : (
+            <Notice tone="info">
+              Bu iş senin. Kart Bugünüm'de açık işlerinde; bitince “Teslim et”e bas ya da Günlük işlerim'de işaretle.{" "}
+              <button type="button" className="font-medium underline" onClick={() => git("bugun")}>
+                Bugünüm'e git
+              </button>
+            </Notice>
+          )}
+        </div>
+      )}
+      {b.benim && b.durum === "TESLIM_BEKLIYOR" && !serbest && (
+        <div className="mt-3">
+          <Notice tone="info">Teslim ettin; {b.yayimlayan.ad_soyad ?? "yayımlayan"} onaylayınca kart tamamlanır, ödül ve Açık Görev Kupası gelir.</Notice>
         </div>
       )}
       <div className="mt-4 flex flex-wrap justify-end gap-2">
         {b.ustlenebilir && (
-          <Button variant="primary" disabled={a.busy} onClick={() => yap("claim", "İş senin; kartı İş beyanım ekranında")}>
+          <Button variant="primary" disabled={a.busy} onClick={() => yap("claim", serbest ? "İş senin; kartı İş beyanım ekranında" : "İş senin; kart Bugünüm'de açık işlerinde")}>
             <Hand size={14} /> Üstlen
+          </Button>
+        )}
+        {b.benim && b.durum === "ALINDI" && !serbest && (
+          <Button variant="primary" disabled={a.busy} onClick={() => yap("deliver", "Teslim ettin; yayımlayanın onayına gitti")}>
+            <PackageCheck size={14} /> Teslim et
+          </Button>
+        )}
+        {b.benim && b.durum === "TESLIM_BEKLIYOR" && !serbest && (
+          <Button disabled={a.busy} onClick={() => yap("withdraw", "Teslimi geri çektin")}>
+            <Undo2 size={14} /> Teslimi geri çek
           </Button>
         )}
         {b.benim && b.durum === "ALINDI" && (
@@ -415,7 +446,7 @@ function IlanFormu({ onDone }: { onDone: () => void }) {
           para_birimi: f.para_birimi,
           ...(f.son_tarih ? { son_tarih: f.son_tarih } : {}),
         }),
-      "İlan yayımlandı; serbest uzmanlar görüyor",
+      "İlan yayımlandı; şirkette herkes görüyor",
     );
     if (ok) {
       setF(bos);
@@ -444,7 +475,7 @@ function IlanFormu({ onDone }: { onDone: () => void }) {
           <Textarea rows={2} maxLength={4000} value={f.aciklama} placeholder="Beklenen çıktı, teslim biçimi, bağlantılar" onChange={(e) => setF({ ...f, aciklama: e.target.value })} />
         </Field>
         <div className="flex items-center justify-between gap-3 md:col-span-5">
-          <div className="text-xs text-ink-2">Yalnızca serbest uzmanlar üstlenir; teslimi sen onaylarsın.</div>
+          <div className="text-xs text-ink-2">Çalışanlar ve serbest uzmanlar üstlenir; teslimi sen onaylarsın. Tam zamanlıya ödül performans primi olarak ödenir.</div>
           <Button type="submit" variant="primary" disabled={a.busy || f.baslik.trim().length < 5 || !f.odul}>
             <Store size={14} /> Yayımla
           </Button>

@@ -9,7 +9,7 @@ import type {
   WorkResponse,
 } from "@gtts/api";
 import type { z } from "zod";
-import { CalendarPlus, ChevronRight } from "lucide-react";
+import { CalendarPlus, ChevronRight, Hand } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { send, useApi } from "../api";
 import { useAction } from "../components/action";
@@ -18,6 +18,7 @@ import { bugun, goreli, tarihKisa } from "../format";
 import type { Yetkim } from "../manage";
 import { git } from "../nav";
 import { KADEME } from "./basari";
+import { para } from "./is";
 import { KUPA } from "./takdir";
 
 /**
@@ -46,6 +47,12 @@ export function AcikIslerKarti({ yetki, work, onWork }: { yetki: Yetkim; work: W
   const bekleyen = gorevler.data.gorevler.filter((g) => !bugunku.has(g.id));
   const alinir = work.plan_girildi && !work.gun_kapali;
   const pazar = ilanlar.data?.ilanlar ?? [];
+  const ustlen = (id: string) =>
+    void a.run(async () => {
+      await send("POST", `bounties/${id}/claim`);
+      ilanlar.reload();
+      gorevler.reload(); // kart açık işlere düşer
+    });
   return (
     <Card
       title="Açık işler"
@@ -57,7 +64,8 @@ export function AcikIslerKarti({ yetki, work, onWork }: { yetki: Yetkim; work: W
         {(hepsi ? bekleyen : bekleyen.slice(0, ACIK_IS_SINIRI)).map((g) => (
           <li key={g.id} className="flex min-h-11 items-center gap-3 py-2 text-sm">
             <span className="min-w-0 flex-1">
-              {g.baslik} {g.atandi && <Badge tone="info">{g.olusturan.ad_soyad ?? "Yönetici"} atadı</Badge>}
+              {g.baslik}{" "}
+              {g.acik_gorev_id ? <Badge tone="warning">Açık görev</Badge> : g.atandi && <Badge tone="info">{g.olusturan.ad_soyad ?? "Yönetici"} atadı</Badge>}
             </span>
             {alinir && (
               <Button disabled={a.busy} onClick={() => void a.run(async () => onWork(await send<Work>("POST", `me/day/${work.tarih}/work/${g.id}`)))}>
@@ -76,17 +84,25 @@ export function AcikIslerKarti({ yetki, work, onWork }: { yetki: Yetkim; work: W
       {pazar.length > 0 && (
         <div className="mt-4 border-t border-hairline pt-3">
           <div className="mb-1 flex items-center justify-between gap-2 text-xs text-ink-2">
-            Açık Görev Pazarı: serbest uzmanların üstlenebileceği ilanlar
+            Açık Görev Pazarı: ödüllü ek işler
             <Git ekran="pazar">Pazar</Git>
           </div>
           <ul className="space-y-1.5 text-sm">
             {pazar.map((b) => (
-              <li key={b.id} className="flex items-center justify-between gap-3">
+              <li key={b.id} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
                 <span className="min-w-0">
                   {b.baslik}
                   {b.son_tarih && <span className="text-xs text-ink-2"> · son tarih {tarihKisa(b.son_tarih)}</span>}
                 </span>
-                <Badge tone="neutral">{b.story_point} SP</Badge>
+                <span className="flex shrink-0 items-center gap-1.5">
+                  {b.odul > 0 && <Badge tone="good">{para(b.odul, b.para_birimi)}</Badge>}
+                  <Badge tone="neutral">{b.story_point} SP</Badge>
+                  {b.ustlenebilir && (
+                    <Button disabled={a.busy} onClick={() => ustlen(b.id)}>
+                      <Hand size={14} /> Üstlen
+                    </Button>
+                  )}
+                </span>
               </li>
             ))}
           </ul>

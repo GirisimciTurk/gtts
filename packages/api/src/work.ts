@@ -30,6 +30,12 @@ export const IP_DEVRI_METNI =
   "teslimin onaylanmasıyla ve ödemenin karşılığı olarak şirkete devrediyorum. Çıktıların özgün olduğunu, " +
   "üçüncü kişilerin haklarını ihlal etmediğini ve gizlilik sözleşmesine uygun olarak paylaşıldığını beyan ederim.";
 
+/**
+ * Tam zamanlının Açık Görev teslimine yazılan fikri mülkiyet işareti: iş sözleşmesiyle üretilen işin hakları zaten
+ * şirkettedir, ayrı devir metni onaylatılmaz (12 Aralık 2026, server/src/bounty-delivery.ts).
+ */
+export const IP_IS_SOZLESMESI = "IS-SOZLESMESI";
+
 export const BEYAN_DURUMLARI = ["TASLAK", "BEKLIYOR", "ONAYLANDI", "REDDEDILDI"] as const;
 export const BeyanDurumu = z.enum(BEYAN_DURUMLARI);
 
@@ -128,7 +134,7 @@ export const Bounty = z.object({
   son_tarih: z.iso.date().nullable(),
   yayimlayan: Kisi,
   zaman: Timestamp,
-  /** Üstlenen serbest uzman; imha edilen kişide null. */
+  /** Üstlenen kişi (serbest uzman ya da tam zamanlı); imha edilen kişide null. */
   alan: Kisi.nullable(),
   alinma_zamani: Timestamp.nullable(),
   /** Üstlenilince açılan görev kartı. */
@@ -138,7 +144,7 @@ export const Bounty = z.object({
   yayimladim: z.boolean(),
   /** İsteyen bu işi üstlendi. */
   benim: z.boolean(),
-  /** İsteyen bu işi şimdi üstlenebilir (serbest uzman, ilan açık, son tarih geçmemiş). */
+  /** İsteyen bu işi şimdi üstlenebilir (serbest uzman ya da tam zamanlı, ilan açık, son tarih geçmemiş). */
   ustlenebilir: z.boolean(),
 });
 export type Bounty = z.infer<typeof Bounty>;

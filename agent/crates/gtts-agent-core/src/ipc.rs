@@ -261,6 +261,7 @@ mod tests {
         assert!(api_path_allowed("GET", "/agent/web/questions?durum=yanitsiz&limit=3"));
         assert!(api_path_allowed("POST", "/agent/web/questions/0b8e7c1e-3f5a-4a7e-9a0e-0d6f2a1b2c3d/answers"));
         assert!(api_path_allowed("GET", "/agent/web/bounties?liste=ACIK&limit=3"));
+        assert!(api_path_allowed("POST", "/agent/web/bounties/0b8e7c1e-3f5a-4a7e-9a0e-0d6f2a1b2c3d/claim"));
         assert!(api_path_allowed("GET", "/agent/web/achievements/hall"));
         assert!(!api_path_allowed("GET", "/agent/web/achievements/awards?ay=2026-12"));
         // Web'in geri kalanı (dışa aktarma, hesap, diğer kişilerin bakiyesi) masaüstünden açılmaz.

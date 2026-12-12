@@ -63,6 +63,13 @@ export const WorkItem = z.object({
   atayan: z.object({ employee_id: z.uuid(), ad_soyad: z.string().nullable() }).nullable(),
   tamamlandi: z.boolean(),
   tamamlanma_zamani: Timestamp.nullable(),
+  /**
+   * Açık Görev Pazarı'ndan üstlenilen kart: yapıldı işareti işi teslim eder, kart ilanı yayımlayan onaylayınca
+   * tamamlanır; işareti kaldırmak onay bekleyen teslimi geri çeker.
+   */
+  acik_gorev: z.boolean(),
+  /** Açık Görev kartının son teslimi: onay bekliyor, onaylandı ya da reddedildi; teslim edilmediyse null. */
+  teslim: z.enum(["BEKLIYOR", "ONAYLANDI", "REDDEDILDI"]).nullable(),
 });
 export const WorkResponse = z.object({
   tarih: z.iso.date(),

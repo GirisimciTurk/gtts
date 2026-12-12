@@ -402,8 +402,14 @@ export const EN: Record<string, string> = {
     "An open task card cannot be reassigned; the listing reopens when the claimant releases it",
   "Açık Görev kartının story point'i ilandan gelir; değişmez": "An open task card's story points come from the listing and cannot change",
   "Teslimi onaylanan kartın story point'i değişmez": "Story points cannot change once the card's delivery is approved",
-  "Serbest uzmanın ve Açık Görevin kartı, teslimi iş beyanında onaylanınca tamamlanır":
-    "A freelancer's card and an Open Task card are completed when their delivery is approved in the work declaration",
+  "Serbest uzmanın ve Açık Görevin kartı, teslimi onaylanınca tamamlanır":
+    "A freelancer's card and an Open Task card are completed when their delivery is approved",
+  "Bu Açık Görev artık senin değil; teslim edilemez": "This open task is no longer yours; it cannot be delivered",
+  "Serbest uzman teslimi İş beyanım ekranından, fikri mülkiyet devri onayıyla bildirir":
+    "Freelancers report delivery from the work declaration screen, with the IP transfer confirmation",
+  "Bu işin teslimi onaylandı": "This task's delivery has been approved",
+  "Teslimi onaylanan iş geri alınamaz": "A task whose delivery was approved cannot be undone",
+  "Yalnızca işi üstlenen teslim eder": "Only the person who claimed the task can deliver it",
   "İş beyanı serbest uzmanlar içindir; tam zamanlı çalışmanın süresi ajandan gelir":
     "Work declarations are for freelance specialists; full-time work time comes from the desktop app",
   "Beyan bu haftaya ya da önceki dört haftaya yazılır": "Declarations can be written for this week or the previous four weeks",
@@ -459,7 +465,7 @@ export const EN: Record<string, string> = {
   "Açık görevi yalnızca Pod Liderleri yayımlar": "Only Pod Leads can publish open tasks",
   "Son tarih geçmiş bir gün olamaz": "The deadline cannot be in the past",
   "Bu ilan kimliği başka bir kayıtta kullanılmış": "This listing ID is used by another record",
-  "Açık görevi yalnızca serbest uzmanlar üstlenir": "Only freelance specialists can claim open tasks",
+  "Açık görevi şirket çalışanları ve serbest uzmanlar üstlenir": "Open tasks can be claimed by employees and freelance specialists",
   "İlan iptal edildi": "The listing was cancelled",
   "Bu işi zaten üstlendin": "You have already claimed this task",
   "Bu işi başka biri üstlendi": "Someone else has claimed this task",

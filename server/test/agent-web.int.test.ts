@@ -133,7 +133,11 @@ describe.skipIf(!url)("masaüstünden web rotaları", () => {
     const ilan = randomUUID();
     const yayin = await call(cihaz.lider, "POST", "/bounties", { id: ilan, baslik: "Arşivi taşı", aciklama: "", story_point: 3, odul: 100, para_birimi: "USD" });
     expect(yayin.statusCode, yayin.body).toBe(201);
-    expect((await call(cihaz.ali, "GET", "/bounties?liste=ACIK&limit=3")).json().ilanlar).toEqual([expect.objectContaining({ id: ilan, ustlenebilir: false })]);
+    // Tam zamanlı da üstlenir (12 Aralık 2026): masaüstündeki “Üstlen”.
+    expect((await call(cihaz.ali, "GET", "/bounties?liste=ACIK&limit=3")).json().ilanlar).toEqual([expect.objectContaining({ id: ilan, ustlenebilir: true })]);
+    const al = await call(cihaz.ali, "POST", `/bounties/${ilan}/claim`);
+    expect(al.statusCode, al.body).toBe(200);
+    expect(al.json()).toMatchObject({ durum: "ALINDI", benim: true });
     expect((await call(cihaz.ali, "GET", "/achievements/hall")).json().rozet).toEqual({ yildiz: null, mvp: null });
   });
 

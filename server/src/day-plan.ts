@@ -21,6 +21,7 @@ import { addDays, businessDayOf, businessDayWindow, zonedToUtc } from "./compute
 import type { TimeEntry } from "./compute/day.js";
 import { HttpError } from "./http-error.js";
 import { stopTimer } from "./daily-work.js";
+import { deliverBounty } from "./bounty-delivery.js";
 
 /** Bu saate kadar plan girilmemişse gün "plan yok" sayılır (çalışanın yerel saati). */
 export const PLAN_DEADLINE_LOCAL = "11:00";
@@ -306,17 +307,22 @@ export async function closeDay(
     }
     // İptal edilmiş görevin durumu rapordan değişmez.
     const done = body.durumlar.filter((d) => d.durum === "TAMAMLANDI").map((d) => d.task_id);
+    // Açık Görev kartı rapordan tamamlanmaz, teslim edilir: ilanı yayımlayan onaylayınca tamamlanır
+    // (src/bounty-delivery.ts; teslim edilemeyen kart günü kapatmayı engellemez).
+    for (const taskId of done) await deliverBounty(tx, emp, taskId, { kati: false, now });
     if (done.length > 0) {
       await tx.execute(sql`
         UPDATE tasks SET durum = 'TAMAMLANDI'
-        WHERE id = ANY(${sql.param(done)}::uuid[]) AND atanan_id = ${emp.id} AND durum <> 'IPTAL'`);
+        WHERE id = ANY(${sql.param(done)}::uuid[]) AND atanan_id = ${emp.id} AND durum <> 'IPTAL'
+          AND NOT EXISTS (SELECT 1 FROM bounties b WHERE b.task_id = tasks.id)`);
     }
     // Gün içinde yapıldı işaretlenip raporda "devam" ya da "bloke" seçilen iş yeniden açılır.
     const notDone = body.durumlar.filter((d) => d.durum !== "TAMAMLANDI").map((d) => d.task_id);
     if (notDone.length > 0) {
       await tx.execute(sql`
         UPDATE tasks SET durum = 'ACIK'
-        WHERE id = ANY(${sql.param(notDone)}::uuid[]) AND atanan_id = ${emp.id} AND durum = 'TAMAMLANDI'`);
+        WHERE id = ANY(${sql.param(notDone)}::uuid[]) AND atanan_id = ${emp.id} AND durum = 'TAMAMLANDI'
+          AND NOT EXISTS (SELECT 1 FROM bounties b WHERE b.task_id = tasks.id)`);
     }
     for (const a of body.dagitimlar) {
       await tx.execute(sql`

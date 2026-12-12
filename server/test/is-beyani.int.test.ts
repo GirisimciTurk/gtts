@@ -7,10 +7,12 @@
 import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { IP_DEVRI_SURUM } from "@gtts/api";
+import { IP_DEVRI_SURUM, IP_IS_SOZLESMESI } from "@gtts/api";
 import { buildApp } from "../src/app.js";
 import { createDb } from "../src/db/client.js";
 import { migrate } from "../src/db/migrate.js";
+import { businessDayOf } from "../src/compute/tz.js";
+import { payoutSources } from "../src/payouts.js";
 import { appRolePool } from "./helpers/app-role.js";
 import { createTestAuth, type TestAuth } from "./helpers/auth.js";
 
@@ -26,7 +28,7 @@ describe.skipIf(!url)("İş beyanı ve Açık Görev Pazarı (SynergyHub 4. aşa
   const birim = { pod1: randomUUID(), pod2: randomUUID() };
   const hafta = { john: "", jan: "" };
 
-  const call = async (kim: string, method: "GET" | "POST" | "PATCH" | "DELETE", path: string, payload?: unknown) =>
+  const call = async (kim: string, method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE", path: string, payload?: unknown) =>
     app.inject({
       method,
       url: `/api/v1${path}`,
@@ -234,9 +236,10 @@ describe.skipIf(!url)("İş beyanı ve Açık Görev Pazarı (SynergyHub 4. aşa
     const johnListe = (await call("P-JOHN", "GET", "/bounties")).json();
     expect(johnListe.yayimlayabilir).toBe(false);
     expect(johnListe.ilanlar).toMatchObject([{ id: ilanId, ustlenebilir: true, yayimlayan: { employee_id: id.lider2, sehir: "Berlin" } }]);
-    expect((await call("P-LIDER", "GET", "/bounties")).json()).toMatchObject({ yayimlayabilir: true, ilanlar: [{ ustlenebilir: false }] });
-
-    expect((await call("P-AYSE", "POST", `/bounties/${ilanId}/claim`)).json().hata).toBe("Açık görevi yalnızca serbest uzmanlar üstlenir");
+    // Tam zamanlı da üstlenir (12 Aralık 2026); yayımlayan kendi ilanını üstlenmez.
+    expect((await call("P-LIDER", "GET", "/bounties")).json()).toMatchObject({ yayimlayabilir: true, ilanlar: [{ ustlenebilir: true }] });
+    expect((await call("P-AYSE", "GET", "/bounties")).json().ilanlar).toMatchObject([{ ustlenebilir: true }]);
+    expect((await call("P-LIDER2", "POST", `/bounties/${ilanId}/claim`)).json().hata).toBe("Kendi yayımladığın işi üstlenemezsin");
     const al = await call("P-JOHN", "POST", `/bounties/${ilanId}/claim`);
     expect(al.statusCode, al.body).toBe(200);
     expect(al.json()).toMatchObject({ durum: "ALINDI", benim: true, alan: { employee_id: id.john } });
@@ -319,6 +322,108 @@ describe.skipIf(!url)("İş beyanı ve Açık Görev Pazarı (SynergyHub 4. aşa
     expect((await call("P-LIDER", "POST", `/bounties/${ilanId}/cancel`)).json().hata).toBe("İlan zaten iptal edildi");
     expect((await call("P-JAN", "POST", `/bounties/${ilanId}/claim`)).json().hata).toBe("İlan iptal edildi");
     expect((await beyan("P-JOHN", ikinci, hafta.john)).json().hata).toBe("İptal edilen karta beyan yazılmaz");
+  });
+
+  it("tam zamanlı da üstlenir: kartı işaretlemek ya da “Teslim et” teslim eder, yayımlayan onaylayınca kart tamamlanır", async () => {
+    const ilanId = randomUUID();
+    const ilan = { id: ilanId, baslik: "Fatura PDF şablonunu yenile", story_point: 3, odul: 2000, para_birimi: "TRY" };
+    expect((await call("P-LIDER", "POST", "/bounties", ilan)).statusCode).toBe(201);
+    const al = await call("P-AYSE", "POST", `/bounties/${ilanId}/claim`);
+    expect(al.statusCode, al.body).toBe(200);
+    expect(al.json()).toMatchObject({ durum: "ALINDI", benim: true, alan: { employee_id: id.ayse } });
+    const kart = al.json().task_id as string;
+    const gun = businessDayOf(new Date(), "Europe/Istanbul");
+    const is = async () => {
+      const w = await call("P-AYSE", "GET", `/me/day/${gun}/work`);
+      expect(w.statusCode, w.body).toBe(200);
+      return w.json().isler.find((i: { task_id: string }) => i.task_id === kart);
+    };
+    const durum = async () => (await call("P-AYSE", "GET", "/bounties?liste=BENIM")).json().ilanlar.find((b: { id: string }) => b.id === ilanId).durum;
+    const isaretle = (tamamlandi: boolean) => call("P-AYSE", "PUT", `/me/day/${gun}/work/${kart}`, { tamamlandi });
+
+    // Kart açık işlerden bugüne alınır; Açık Görev kartı olarak görünür.
+    expect((await call("P-AYSE", "POST", `/me/day/${gun}/work/${kart}`)).statusCode).toBe(200);
+    expect(await is()).toMatchObject({ acik_gorev: true, teslim: null, tamamlandi: false });
+
+    // Yapıldı işareti teslim eder: kart açık kalır, teslim yayımlayanın onayına düşer.
+    const t1 = await isaretle(true);
+    expect(t1.statusCode, t1.body).toBe(200);
+    expect(await is()).toMatchObject({ tamamlandi: true, teslim: "BEKLIYOR" });
+    expect(await durum()).toBe("TESLIM_BEKLIYOR");
+    expect((await pool.query(`SELECT durum FROM tasks WHERE id = $1`, [kart])).rows[0].durum).toBe("ACIK");
+    expect((await pool.query(`SELECT dakika, teslim, ip_devri_surum, durum FROM work_declarations WHERE task_id = $1`, [kart])).rows).toEqual([
+      { dakika: 0, teslim: true, ip_devri_surum: IP_IS_SOZLESMESI, durum: "BEKLIYOR" },
+    ]);
+    expect((await bildirimler(id.lider, "BEYAN")).at(-1)).toEqual({
+      baslik: `Açık görev teslim edildi: ${ilan.baslik}`,
+      govde: "Ayşe bu işi teslim etti; onayını bekliyor",
+      baglanti: { ekran: "onaylar" },
+    });
+
+    // İşareti kaldırmak onay bekleyen teslimi geri çeker.
+    expect((await isaretle(false)).statusCode).toBe(200);
+    expect(await is()).toMatchObject({ tamamlandi: false, teslim: null });
+    expect(await durum()).toBe("ALINDI");
+
+    // Ret: işaret kalkar, iş yeniden teslim edilir; bildirim Pazar'a götürür.
+    await isaretle(true);
+    let kuyruk = (await call("P-LIDER", "GET", "/declarations")).json().beyanlar;
+    expect(kuyruk).toMatchObject([{ gorev: { id: kart, acik_gorev_id: ilanId }, teslim: true, dakika: 0, karar_verebilir: true }]);
+    const ret = await call("P-LIDER", "POST", `/declarations/${kuyruk[0].id}/decision`, { karar: "REDDET", gerekce: "Logo eksik" });
+    expect(ret.statusCode, ret.body).toBe(200);
+    expect(await is()).toMatchObject({ tamamlandi: false, teslim: "REDDEDILDI" });
+    expect((await bildirimler(id.ayse, "BEYAN")).at(-1)).toMatchObject({ govde: "Leyla Lider: Logo eksik", baglanti: { ekran: "pazar" } });
+
+    // “Teslim et” ve “Teslimi geri çek” (Pazar); ikinci teslim bir şey değiştirmez.
+    expect((await call("P-JOHN", "POST", `/bounties/${ilanId}/deliver`)).json().hata).toBe("Yalnızca işi üstlenen teslim eder");
+    const tes = await call("P-AYSE", "POST", `/bounties/${ilanId}/deliver`);
+    expect(tes.statusCode, tes.body).toBe(200);
+    expect(tes.json().durum).toBe("TESLIM_BEKLIYOR");
+    expect((await call("P-AYSE", "POST", `/bounties/${ilanId}/deliver`)).statusCode).toBe(200);
+    expect((await pool.query(`SELECT count(*) FROM work_declarations WHERE task_id = $1`, [kart])).rows[0].count).toBe("1");
+    expect((await call("P-AYSE", "POST", `/bounties/${ilanId}/withdraw`)).json().durum).toBe("ALINDI");
+    expect((await call("P-AYSE", "POST", `/bounties/${ilanId}/release`)).statusCode).toBe(200);
+    expect((await call("P-AYSE", "POST", `/bounties/${ilanId}/claim`)).statusCode).toBe(200);
+    const kart2 = (await call("P-AYSE", "GET", "/bounties?liste=BENIM")).json().ilanlar.find((b: { id: string }) => b.id === ilanId).task_id;
+    expect((await call("P-AYSE", "POST", `/bounties/${ilanId}/deliver`)).json().durum).toBe("TESLIM_BEKLIYOR");
+
+    // Onay: kart tamamlanır, Açık Görev Kupası verilir, ödül tam zamanlının hakedişine (performans primi) girer.
+    kuyruk = (await call("P-LIDER", "GET", "/declarations")).json().beyanlar;
+    const onay = await call("P-LIDER", "POST", `/declarations/${kuyruk[0].id}/decision`, { karar: "ONAYLA" });
+    expect(onay.statusCode, onay.body).toBe(200);
+    expect((await pool.query(`SELECT durum FROM tasks WHERE id = $1`, [kart2])).rows[0].durum).toBe("TAMAMLANDI");
+    expect(await durum()).toBe("TAMAMLANDI");
+    expect((await pool.query(`SELECT kupa, kaynak FROM recognitions WHERE alan_id = $1`, [id.ayse])).rows).toEqual([
+      { kupa: "ACIK_GOREV", kaynak: `bounty:${ilanId}` },
+    ]);
+    const kalemler = await payoutSources(db, "2099-12-31", id.ayse);
+    expect(kalemler.filter((k) => k.kalem === "ACIK_GOREV")).toMatchObject([{ tur: "TAM_ZAMANLI", kaynak_id: ilanId, tutar: "2000.00", para_birimi: "TRY" }]);
+    expect((await call("P-AYSE", "POST", `/bounties/${ilanId}/withdraw`)).json().hata).toBe("Teslimi onaylanan iş geri alınamaz");
+
+    // Serbest uzman teslimi iş beyanıyla bildirir.
+    const ilan2 = randomUUID();
+    await call("P-LIDER", "POST", "/bounties", { id: ilan2, baslik: "İkon setini dışa aktar", story_point: 1, odul: 0, para_birimi: "USD" });
+    expect((await call("P-JAN", "POST", `/bounties/${ilan2}/claim`)).statusCode).toBe(200);
+    expect((await call("P-JAN", "POST", `/bounties/${ilan2}/deliver`)).json().hata).toBe(
+      "Serbest uzman teslimi İş beyanım ekranından, fikri mülkiyet devri onayıyla bildirir",
+    );
+  });
+
+  it("akşam raporunda tamamlandı seçilen Açık Görev kartı tamamlanmaz, teslim edilir", async () => {
+    const ilanId = randomUUID();
+    await call("P-LIDER", "POST", "/bounties", { id: ilanId, baslik: "Destek makrolarını gözden geçir", story_point: 2, odul: 50, para_birimi: "USD" });
+    const kart = (await call("P-AYSE", "POST", `/bounties/${ilanId}/claim`)).json().task_id as string;
+    const gun = businessDayOf(new Date(), "Europe/Istanbul");
+    const plan = (await call("P-AYSE", "POST", `/me/day/${gun}/work/${kart}`)).json().isler as { task_id: string }[];
+    const kapat = await call("P-AYSE", "POST", `/me/day/${gun}/close`, {
+      durumlar: plan.map((i) => ({ task_id: i.task_id, durum: i.task_id === kart ? "TAMAMLANDI" : "DEVAM" })),
+      basarilar: ["Destek makrolarının yarısını yeniden yazdım"],
+    });
+    expect(kapat.statusCode, kapat.body).toBe(200);
+    expect((await pool.query(`SELECT durum FROM tasks WHERE id = $1`, [kart])).rows[0].durum).toBe("ACIK");
+    expect((await call("P-AYSE", "GET", "/bounties?liste=BENIM")).json().ilanlar.find((b: { id: string }) => b.id === ilanId).durum).toBe(
+      "TESLIM_BEKLIYOR",
+    );
   });
 
   it("pod'u olmayan serbest uzmanın haftası gönderilmez: onaylayacak kimse yok", async () => {
