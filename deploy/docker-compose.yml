@@ -186,7 +186,7 @@ services:
     mem_limit: 512m
 
   clamav:
-    image: clamav/clamav:1.5-debian13-slim@sha256:5d5e5c417136d53eb326985c8cb7b39427e8cd70f1d8d1ab039622d80322e7cf
+    image: clamav/clamav:1.5-debian13-slim@sha256:486d0e5f2f54efe773304043ea26b74b1e4d64d7d22c54b32e596ad3634c58fd
     restart: unless-stopped
     volumes:
       - clamavdb:/var/lib/clamav
