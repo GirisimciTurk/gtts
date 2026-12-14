@@ -45,7 +45,7 @@ import {
 import { Fragment, useEffect, useState, type FormEvent, type ReactNode } from "react";
 import isaret from "./assets/isaret.svg";
 import logo from "./assets/logo.jpg";
-import { api, ApiError, cikisNedeni, getMe, login, logout, ULASILAMADI, useApi, type Me } from "./api";
+import { api, ApiError, cikisNedeni, EKYP_GIRIS_ADRESI, ekypGirisi, getMe, login, logout, signedOutOnPurpose, ULASILAMADI, useApi, type Me } from "./api";
 import { can, canAny, pazarlamaciMi, serbestMi, tamZamanliMi, yonetirYaDaIk, type Yetkim } from "./manage";
 import { hashParcalari, rozetDinle } from "./nav";
 import { PermissionsPage, PersonnelPage, TasksPage, UnitsPage } from "./pages/manage";
@@ -237,6 +237,46 @@ function Logo() {
   );
 }
 
+/**
+ * Sign-in with the EKYP account: without a session the app goes straight to EKYP (a browser with an open
+ * EKYP session comes back signed in without seeing anything). Only after a deliberate sign-out, or when the
+ * session ended for a reason worth showing, does it wait for a click.
+ */
+function EkypLoginPage() {
+  const [neden] = useState(cikisNedeni);
+  const [cikti] = useState(() => signedOutOnPurpose());
+  const otomatik = !neden && !cikti;
+  useEffect(() => {
+    if (otomatik) window.location.replace(EKYP_GIRIS_ADRESI);
+  }, [otomatik]);
+  if (otomatik) return <Acilis />;
+  return (
+    <div className="grid min-h-screen place-items-center px-4">
+      <div className="w-full max-w-sm">
+        <div className="mb-8 flex flex-col items-center gap-3">
+          <img src={logo} alt="SyncHUB" className="h-28 w-28 rounded-3xl shadow-sm ring-1 ring-black/10 dark:ring-white/10" />
+        </div>
+        <div className="space-y-4 rounded-2xl bg-surface p-7 ring-1 ring-black/5 shadow-sm dark:ring-white/10">
+          <div>
+            <h1 className="text-lg font-semibold">Giriş yap</h1>
+            <p className="mt-1 text-sm text-ink-2">SyncHUB'a EKYP hesabınla girersin; ayrı bir şifre yok.</p>
+          </div>
+          {neden ? <Notice tone="info">{neden}</Notice> : cikti ? <Notice tone="info">SyncHUB'dan çıktın.</Notice> : null}
+          <Button
+            variant="primary"
+            onClick={() => {
+              signedOutOnPurpose(false);
+              window.location.assign(EKYP_GIRIS_ADRESI);
+            }}
+          >
+            EKYP hesabınla gir
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function LoginPage({ onDone }: { onDone: () => void }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -394,7 +434,10 @@ function Shell({ me, reloadMe }: { me: Me; reloadMe: () => void }) {
         aria-label="Çıkış"
         title="Çıkış"
         className="grid h-8 w-8 place-items-center rounded-lg text-ink-2 hover:bg-ink/5 hover:text-ink"
-        onClick={() => void logout().finally(() => window.location.reload())}
+        onClick={() => {
+          if (ekypGirisi()) signedOutOnPurpose(true);
+          void logout().finally(() => window.location.reload());
+        }}
       >
         <LogOut size={16} />
       </button>
@@ -492,8 +535,12 @@ export function App() {
   useEffect(() => {
     void load();
   }, []);
+  // Signed in again: a later expiry may sign in with EKYP on its own.
+  useEffect(() => {
+    if (me && typeof me === "object" && "crm_personel_id" in me) signedOutOnPurpose(false);
+  }, [me]);
   if (me === null) return <Acilis />;
-  if (me === "giris") return <LoginPage onDone={() => void load()} />;
+  if (me === "giris") return ekypGirisi() ? <EkypLoginPage /> : <LoginPage onDone={() => void load()} />;
   if ("hata" in me)
     return (
       <Ulasilamadi

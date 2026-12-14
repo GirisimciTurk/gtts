@@ -341,6 +341,69 @@ CRM bağlanınca: `.env`'den `COMPOSE_PROFILES` satırı silinir, `CRM_*` gerçe
 olur). Alan adı değişince de ajanlarda `GTTS_SERVER_URL` / `GTTS_CRM_ISSUER` güncellenip yeniden kayıt
 yapılır.
 
+### EKYP ile giriş (verimx7 → SyncHUB)
+
+14 Aralık 2026 kararı: SyncHUB, EKYP web uygulamasının içinde (verimx7 → SyncHUB, `/verimx7/synchub`) çerçevede
+açılır ve kişi EKYP hesabıyla, ekran görmeden girer. Kimliği EKYP'nin OpenID Connect sağlayıcısı verir (Ekip
+verimx7 = Vikunja ile aynı sağlayıcı, ikinci istemci); SyncHUB'da şifre tutulmaz.
+
+- **Kim girer:** EKYP tarafında verimx7 erişimi olan hesap (kurucu ya da EKYP panelinden yetki verilen) ve
+  e-postası doğrulanmış olmalı; erişimi olmayan EKYP'nin yetkilendirme ekranında reddedilir. SyncHUB tarafında
+  EKYP'nin doğruladığı e-posta, **etkin bir çalışanın** e-postasıyla eşleşmeli (büyük-küçük harf fark etmez);
+  eşleşmeyen "SyncHUB'da personel olarak kayıtlı değil" görür. Yani kişiyi Personel ekranından EKYP
+  e-postasıyla işe almak girişini açar; işten çıkarmak kapatır.
+- **Ne görür:** roller ve yetkiler eskisi gibi SyncHUB'dan gelir (genel müdür, birim yöneticisi, yetki
+  şablonları; dosyadaki token rolleri). EKYP SyncHUB'da hiçbir yetki vermez; grup bilgisi de gelmez.
+- **Akış:** deneme CRM'i (ağ geçidi) EKYP'nin gizli istemcisidir (authorization code, `client_secret_basic`).
+  `GET /panel/sso/giris` EKYP'ye yönlendirir (state çerezi + nonce), `GET /panel/sso/donus` kodu değiştirir,
+  ID token'ı EKYP'nin JWKS'iyle doğrular (iss, aud, nonce, süre) ve panel oturumunu açar. Zaman Servisi
+  değişmez: yine yalnızca ağ geçidinin anahtarına (`CRM_ISSUER`/JWKS) güvenir, istek başına kısa token
+  üretilir; EKYP'nin token'ı Zaman Servisine hiç gitmez.
+- **Çerçeve ve çıkış:** panel yalnızca `EKYP_SSO_WEB_ORIGIN` tarafından çerçevelenebilir (`frame-ancestors`).
+  EKYP her açılışta `…/panel/sso/giris`'i açar (çerçevede hep o anki EKYP kullanıcısı); EKYP'den çıkınca gizli
+  çerçevede `…/panel/sso/cikis` açılır ve panel oturumu kapanır. EKYP oturumu yoksa panel EKYP'nin giriş
+  ekranına gider.
+- **Masaüstü ajanı:** cihaz sayfası (`/device`) yalnızca kodu sorar, "EKYP ile devam et" EKYP girişine gider;
+  dönüşte Onayla / Reddet adımı açılır (aynı e-posta eşleşmesi).
+- **Şifre ekranları:** bu kipte panelde şifre alanı yoktur (işe alma, toplu aktarım, şifre sıfırlama, Hesabım);
+  `/panel/giris`, `/panel/sifre`, `/panel/personel-sifre` 403 döner. `src/sifre.ts` kurtarma komutu gereksizdir.
+
+Ortam (deneme CRM'i; dördü birlikte ya da hiç, hiçbiri yoksa eski şifreli giriş):
+
+| Değişken | Örnek (canlı) | Not |
+| --- | --- | --- |
+| `EKYP_SSO_ISSUER` | `https://api.ekyp.tr/oidc` | keşif: `<issuer>/.well-known/openid-configuration` |
+| `EKYP_SSO_CLIENT_ID` | `synchub` | EKYP'de `OIDC_SYNCHUB_CLIENT_ID` |
+| `EKYP_SSO_CLIENT_SECRET_FILE` | `/run/gtts/ekyp-sso-secret` | en az 32 karakter; EKYP'de `OIDC_SYNCHUB_CLIENT_SECRET` |
+| `EKYP_SSO_WEB_ORIGIN` | `https://ekyp.tr` | çerçeveleyen ve çıkış mesajının gideceği köken |
+
+Dönüş adresi sabittir: `<DEV_CRM_ISSUER>/panel/sso/donus` (canlıda `https://<alan>/deneme-crm/panel/sso/donus`);
+EKYP'de `OIDC_SYNCHUB_REDIRECT_URIS`'e birebir yazılır.
+
+**Canlıya alma (henüz yapılmadı) — yapılacaklar:**
+
+1. Alan adı: SyncHUB'ı EKYP ile **aynı site** altında açın (ör. `synchub.ekyp.tr`). Panel çerezi
+   `SameSite=Strict`; başka bir alan adında (ör. `sirket-synchub.com`) EKYP'nin çerçevesinde üçüncü taraf çerez
+   sayılır ve tarayıcı göndermez, çerçevede oturum açılmaz.
+2. Sırlar: `openssl rand -base64 48 > deploy/secrets/ekyp-sso-secret` (`chown 1000:1000`); aynı değer EKYP
+   sunucusunun `.env`'ine `OIDC_SYNCHUB_CLIENT_SECRET` olarak (Vikunja'nın sırrından farklı olmalı, EKYP
+   açılışta denetler). Sır dosyası `docker-compose.override.yml` ile bağlanır:
+   `services: { deneme-crm: { volumes: ["./secrets/ekyp-sso-secret:/run/gtts/ekyp-sso-secret:ro"] } }`.
+3. SyncHUB `.env`: `COMPOSE_PROFILES=deneme`, `EKYP_SSO_*` (yukarıdaki tablo), `WEB_PANEL_URL=https://<alan>/deneme-crm/panel/`.
+4. EKYP backend `.env`: `OIDC_SYNCHUB_CLIENT_ID=synchub`, `OIDC_SYNCHUB_CLIENT_SECRET`, `OIDC_SYNCHUB_REDIRECT_URIS`.
+5. EKYP Caddyfile: `ekyp.tr`'nin CSP'sinde `frame-src`'e SyncHUB kökeni; `/oidc/authorize`'ın
+   `frame-ancestors`'ına SyncHUB kökeni eklenir (çerçeve zinciri ekyp.tr → SyncHUB → ekyp.tr/oidc/authorize).
+6. EKYP web `.env.production`: `VITE_SYNCHUB_URL=https://<alan>/deneme-crm/panel`.
+7. İlk kurulum: organizasyon dosyasında (`secrets/deneme-crm.json`) genel müdürün e-postası EKYP kurucusunun
+   doğrulanmış e-postası olmalı; diğer herkes panelden EKYP e-postasıyla işe alınır. Kişinin EKYP'de verimx7
+   erişimi de açılmalı (EKYP paneli → verimx7).
+8. Ajanlar: `GTTS_CRM_ISSUER=https://<alan>/deneme-crm` aynı kalır; kayıt artık EKYP girişiyle olur.
+
+Yerelde (14 Aralık 2026, uçtan uca denendi): EKYP API :8080 (`OIDC_SYNCHUB_*`), EKYP web :5173
+(`VITE_SYNCHUB_URL=http://localhost:9100/panel`), Zaman Servisi :8790, deneme CRM'i :9100
+(`DEV_CRM_ISSUER=http://localhost:9100`, `EKYP_SSO_ISSUER=http://localhost:8080/oidc`,
+`EKYP_SSO_WEB_ORIGIN=http://localhost:5173`).
+
 ## Veritabanı kuralları
 
 - Şemanın kaynağı `server/migrations/*.sql` dosyalarıdır. Uygulanmış bir dosya değiştirilmez;

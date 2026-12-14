@@ -31,7 +31,7 @@ import {
   Users,
 } from "lucide-react";
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
-import { randomPassword, send, setPersonPassword, useApi } from "../api";
+import { ekypGirisi, randomPassword, send, setPersonPassword, useApi } from "../api";
 import { TemporaryPassword } from "../components/password";
 import {
   Async,
@@ -353,7 +353,7 @@ export function PersonnelPage({ yetki }: { yetki: Yetkim }) {
           onDone={(k, sifre) => {
             setYeni(false);
             reload();
-            setIlkSifre({ id: k.id, sifre });
+            if (sifre) setIlkSifre({ id: k.id, sifre });
             setSecili(k);
           }}
         />
@@ -407,8 +407,10 @@ function HireDrawer({ yetki, units, offices, onClose, onDone }: {
     calisma_gunleri: [1, 2, 3, 4, 5],
     ise_giris: bugun(),
     gunluk_mola_dk: "",
-    sifre: randomPassword(),
+    sifre: ekypGirisi() ? "" : randomPassword(),
   });
+  // EKYP sign-in: no first password; the person signs in with the EKYP account of this email.
+  const ekyp = ekypGirisi();
   const set = (p: Partial<typeof f>) => setF((x) => ({ ...x, ...p }));
   const a = useAction();
   const submit = async (e: FormEvent) => {
@@ -431,7 +433,7 @@ function HireDrawer({ yetki, units, offices, onClose, onDone }: {
         ise_giris: f.ise_giris,
         gunluk_mola_dk: serbest || f.gunluk_mola_dk === "" ? null : Number(f.gunluk_mola_dk),
         // Deneme CRM'inde kalır, Zaman Servisine gitmez.
-        sifre: f.sifre,
+        ...(ekyp ? {} : { sifre: f.sifre }),
       });
     });
     if (k) onDone(k, f.sifre);
@@ -441,19 +443,25 @@ function HireDrawer({ yetki, units, offices, onClose, onDone }: {
       open
       onClose={onClose}
       title="İşe al"
-      subtitle={`Kişi kaydedildiği anda ${f.calisma_turu === "TAM_ZAMANLI" ? "panele ve ajana" : "web paneline"} bu e-posta ve şifreyle giriş yapabilir.`}
+      subtitle={
+        ekyp
+          ? `Kişi kaydedildiği anda ${f.calisma_turu === "TAM_ZAMANLI" ? "panele ve ajana" : "web paneline"} bu e-postaya ait EKYP hesabıyla giriş yapabilir.`
+          : `Kişi kaydedildiği anda ${f.calisma_turu === "TAM_ZAMANLI" ? "panele ve ajana" : "web paneline"} bu e-posta ve şifreyle giriş yapabilir.`
+      }
     >
       <form onSubmit={submit} className="space-y-4">
         <TurSecimi value={f.calisma_turu} onChange={(v) => set({ calisma_turu: v })} />
         <Field label="Ad soyad">
           <Input required autoFocus value={f.ad_soyad} onChange={(e) => set({ ad_soyad: e.target.value })} />
         </Field>
-        <Field label="Şirket e-postası" hint="Giriş kimliği">
+        <Field label="Şirket e-postası" hint={ekyp ? "Giriş kimliği: kişinin EKYP hesabındaki doğrulanmış e-posta" : "Giriş kimliği"}>
           <Input required type="email" value={f.eposta} onChange={(e) => set({ eposta: e.target.value })} />
         </Field>
-        <Field label="İlk şifre" hint="En az 8 karakter. Kişiye iletin; ilk girişte Hesabım'dan kendi şifresini belirlemesi istenir.">
-          <TemporaryPassword required value={f.sifre} onChange={(v) => set({ sifre: v })} />
-        </Field>
+        {!ekyp && (
+          <Field label="İlk şifre" hint="En az 8 karakter. Kişiye iletin; ilk girişte Hesabım'dan kendi şifresini belirlemesi istenir.">
+            <TemporaryPassword required value={f.sifre} onChange={(v) => set({ sifre: v })} />
+          </Field>
+        )}
         <div className="grid grid-cols-2 gap-3">
           <Field label="Birim">
             <Select value={f.birim_id} onChange={(v) => set({ birim_id: v })} options={secenek} />
@@ -512,7 +520,8 @@ function PersonDrawer({ kisi, yetki, units, offices, ilkSifre, onClose, onChange
   const yetkiVer = !ben && !kisi.genel_mudur && kisi.aktif && can(yetki, "YETKI_VER", birim);
   const cikar = !ben && !dokunulmaz && can(yetki, "PERSONEL_CIKAR", birim);
   // Kendi şifresini Hesabım'dan değiştirir; genel müdürün ve ayrılanın şifresi verilmez (deneme CRM'i de denetler).
-  const sifreVer = !ben && !dokunulmaz && can(yetki, "PERSONEL_DUZENLE", birim);
+  // EKYP sign-in: passwords live in EKYP, there is nothing to reset here.
+  const sifreVer = !ekypGirisi() && !ben && !dokunulmaz && can(yetki, "PERSONEL_DUZENLE", birim);
   const [tab, setTab] = useState<PersonTab>("kart");
   /** İşten çıkarma ya da çıkışın iptali sonrası bilgi (kart sekmesinde gösterilir). */
   const [bilgi, setBilgi] = useState<string | null>(null);

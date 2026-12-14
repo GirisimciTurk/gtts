@@ -44,6 +44,12 @@ export interface SayfaOptions {
   /** SyncHUB logosu (img src: panelin derlenmiş logosu ya da veri adresi). */
   logo: string;
   favicon: string;
+  /** Extra form-action source (the EKYP origin the device page's form redirects to). */
+  formAction?: string;
+  /** Subtitle under the logo (default "Bilgisayar kaydı"). */
+  altBaslik?: string;
+  /** CSP frame-ancestors value (default 'none'; EKYP sign-in pages may open inside the EKYP frame). */
+  frameAncestors?: string;
 }
 
 export function sayfa(res: http.ServerResponse, o: SayfaOptions, govde: string, ek: Record<string, string> = {}, durum = 200): void {
@@ -53,13 +59,14 @@ export function sayfa(res: http.ServerResponse, o: SayfaOptions, govde: string, 
       "cache-control": "no-store",
       "x-content-type-options": "nosniff",
       "referrer-policy": "no-referrer",
-      "content-security-policy": "default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
+      // form-action: the device page's EKYP step redirects the form submission to EKYP's sign-in.
+      "content-security-policy": `default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; form-action 'self'${o.formAction ? ` ${o.formAction}` : ""}; frame-ancestors ${o.frameAncestors ?? "'none'"}; base-uri 'none'`,
       ...ek,
     })
     .end(
       `<!doctype html><html lang="tr"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">` +
-        `<title>SyncHUB · Bilgisayar kaydı</title>${o.favicon}<style>${STIL}</style>` +
-        `<main><div class="ust">${o.logo ? `<img src="${esc(o.logo)}" alt="SyncHUB">` : "<strong>SyncHUB</strong>"}<span>Bilgisayar kaydı</span></div>` +
+        `<title>SyncHUB · ${esc(o.altBaslik ?? "Bilgisayar kaydı")}</title>${o.favicon}<style>${STIL}</style>` +
+        `<main><div class="ust">${o.logo ? `<img src="${esc(o.logo)}" alt="SyncHUB">` : "<strong>SyncHUB</strong>"}<span>${esc(o.altBaslik ?? "Bilgisayar kaydı")}</span></div>` +
         `<div class="kart">${govde}</div>` +
         `<p class="alt">SyncHUB saati çalışma süreni ve görevlerini kaydeder.</p></main></html>`,
     );
@@ -76,6 +83,18 @@ export function girisFormu(o: { csrf: string; kod: string; eposta?: string; uyar
       <label><span>E-posta</span><input name="email" type="email" value="${esc(o.eposta ?? "")}" required autocomplete="username" ${o.kod && !o.eposta ? "autofocus" : ""}></label>
       <label><span>Şifre</span><input name="password" type="password" required autocomplete="current-password" ${o.kod && o.eposta ? "autofocus" : ""}></label>
       <button class="birincil">Devam</button>
+    </form>`;
+}
+
+/** Device page with EKYP sign-in: only the code; who approves is decided by the EKYP sign-in that follows. */
+export function ekypKodFormu(o: { csrf: string; kod: string; uyari?: string }): string {
+  return `<div><h1>Bilgisayarını kaydet</h1>
+    <p class="ikincil">SyncHUB kurulumunun gösterdiği kodu gir. Sonra EKYP hesabınla giriş yapar ve kaydı onaylarsın.</p></div>
+    ${o.uyari ? `<p class="uyari" role="alert">${esc(o.uyari)}</p>` : ""}
+    <form method="post" class="form">
+      <input type="hidden" name="adim" value="giris"><input type="hidden" name="csrf" value="${esc(o.csrf)}">
+      <label><span>Kod</span><input name="user_code" value="${esc(o.kod)}" required autocomplete="off" autocapitalize="characters" spellcheck="false" autofocus></label>
+      <button class="birincil">EKYP ile devam et</button>
     </form>`;
 }
 
@@ -102,6 +121,8 @@ export const sonucSayfasi = {
   reddedildi: () =>
     `<div><h1>Kayıt reddedildi</h1></div>
      <p>Bu kodu isteyen bilgisayar kaydedilmedi. Kodu sana başkası verdiyse yöneticine haber ver.</p>`,
+  girisHatasi: (metin: string, yeniden: string) =>
+    `<div><h1>Giriş yapılamadı</h1></div><p class="uyari" role="alert">${esc(metin)}</p><p><a href="${esc(yeniden)}">Yeniden dene</a></p>`,
   hata: (metin: string, yeniden: string) =>
     `<div><h1>Kayıt tamamlanmadı</h1></div><p class="uyari" role="alert">${esc(metin)}</p><p><a href="${esc(yeniden)}">Baştan başla</a></p>`,
 };

@@ -46,7 +46,8 @@ import { fileURLToPath } from "node:url";
 import * as x509 from "@peculiar/x509";
 import type { SyncPeopleResponse } from "@gtts/api";
 import { pushToTimeService, type CrmData } from "./data.js";
-import { girisFormu, onayFormu, sayfa, sonucSayfasi } from "./device-page.js";
+import { ekypKodFormu, girisFormu, onayFormu, sayfa, sonucSayfasi } from "./device-page.js";
+import { EkypSso, SSO_MESSAGES, ekypSsoConfigFromEnv } from "./ekyp-sso.js";
 import { SYNC_CLIENT, issuer, signingKey } from "./keys.js";
 import { beklemeMetni, girisSiniri, istemciIp } from "./limits.js";
 import { panelHandler, type GirisSonucu } from "./panel.js";
@@ -105,6 +106,11 @@ const USERS = new Map<string, { sub: string; roller: string[] }>(
 const NAMES = new Map<string, string>((DATA?.personel ?? []).map((p) => [p.crm_personel_id, p.ad_soyad]));
 /** Dosyadaki token rolleri (IK, MUHASEBE, SISTEM_YONETICISI); SyncHUB'da işe alınanlarda yok. */
 const FILE_ROLES = new Map<string, string[]>((DATA?.personel ?? []).map((p) => [p.crm_personel_id, p.roller ?? []]));
+
+/** Sign-in with the EKYP account (ekyp-sso.ts); null = email + password kept here. */
+const EKYP_SSO = ekypSsoConfigFromEnv(process.env, ISSUER);
+if (EKYP_SSO && !process.env.DEV_CRM_API_URL) throw new Error("EKYP sign-in needs the panel (DEV_CRM_API_URL)");
+const SSO = EKYP_SSO ? new EkypSso(EKYP_SSO) : null;
 
 const file = (name: string) => path.join(DEV_DIR, name);
 const rand = (n = 32) => randomBytes(n).toString("base64url");
@@ -280,6 +286,34 @@ function sifresizUyarisi(kaynak: string) {
 const SIFRESIZ = "Şifren tanımlı değil; yöneticinden ya da İK'dan geçici şifre iste.";
 const siniri = girisSiniri();
 
+/**
+ * EKYP sign-in finished for a device code (panel.ts, /panel/sso/donus): the verified email must be an
+ * active employee; then the approval step opens on the device page, bound to a fresh CSRF cookie.
+ */
+function ekypDeviceSignIn(findUser: FindUser) {
+  const cookiePath = new URL(`${ISSUER}/device`).pathname;
+  const secure = ISSUER.startsWith("https://") ? "; Secure" : "";
+  return async (_req: http.IncomingMessage, res: http.ServerResponse, deviceCode: string, email: string): Promise<void> => {
+    const grant = grants.get(deviceCode);
+    if (!grant || grant.expires < Date.now() || grant.sub || grant.denied) {
+      return sayfa(res, SAYFA, sonucSayfasi.hata("Kodun süresi dolmuş ya da kod kullanılmış. SyncHUB kurulumunda yeni kod al.", `${ISSUER}/device`), {}, 400);
+    }
+    const user = await findUser(email);
+    if (!user) {
+      console.log("device sign-in refused: no active employee with this EKYP email");
+      return sayfa(res, SAYFA, sonucSayfasi.hata(SSO_MESSAGES.notEmployee, `${ISSUER}/device`), {}, 403);
+    }
+    const onay = rand(24);
+    const csrf = rand(24);
+    approvals.set(onay, { deviceCode, sub: user.sub, eposta: email, csrf, expires: Date.now() + 300_000 });
+    const cookies = [res.getHeader("set-cookie"), `${CSRF_COOKIE}=${csrf}; Path=${cookiePath}; HttpOnly; SameSite=Lax; Max-Age=1800${secure}`]
+      .flat()
+      .filter((c): c is string => typeof c === "string");
+    res.setHeader("set-cookie", cookies);
+    res.writeHead(303, { location: `${ISSUER}/device?onay=${onay}`, "cache-control": "no-store" }).end();
+  };
+}
+
 // ───────────── Cihaz onayı sayfası ─────────────
 
 type FindUser = (email: string | null | undefined) => Promise<{ sub: string; roller: string[] } | undefined>;
@@ -303,7 +337,29 @@ function deviceHandler(findUser: FindUser) {
   const yeniden = (kod?: string | null) => `device${kod ? `?user_code=${encodeURIComponent(kodBicimi(kod))}` : ""}`;
   const gelistirme = () => (DATA ? undefined : `Geliştirme CRM'i. Kullanıcılar: ${[...USERS.keys()].join(", ")}`);
 
+  const csrfCookie = (csrf: string) => `${CSRF_COOKIE}=${csrf}; Path=${cookiePath}; HttpOnly; SameSite=Strict; Max-Age=1800${secure}`;
+  // The code form redirects to EKYP's authorization screen, which lives in the EKYP web app.
+  const ssoSayfa = SSO ? { ...SAYFA, formAction: SSO.cfg.webOrigin } : SAYFA;
+
   return async (req: http.IncomingMessage, res: http.ServerResponse, url: URL): Promise<void> => {
+    // EKYP sign-in, back from EKYP (ekypDeviceSignIn): the approval step, bound to this browser's CSRF cookie.
+    if (SSO && req.method === "GET" && url.searchParams.has("onay")) {
+      const a = approvals.get(url.searchParams.get("onay") ?? "");
+      const csrf = csrfOf(req);
+      if (!a || a.expires < Date.now() || !csrf || !ayni(a.csrf, csrf)) {
+        return sayfa(res, SAYFA, sonucSayfasi.hata("Onay adımının süresi doldu. Kodu yeniden gir.", yeniden()), {}, 400);
+      }
+      const g = grants.get(a.deviceCode);
+      return sayfa(
+        res,
+        SAYFA,
+        onayFormu({ csrf, onay: url.searchParams.get("onay")!, adSoyad: NAMES.get(a.sub) ?? a.sub, eposta: a.eposta, ...(g?.cihazAdi ? { cihazAdi: g.cihazAdi } : {}), ...(g?.platform ? { platform: g.platform } : {}) }),
+      );
+    }
+    if (SSO && req.method === "GET") {
+      const csrf = csrfOf(req) ?? rand(24);
+      return sayfa(res, ssoSayfa, ekypKodFormu({ csrf, kod: kodBicimi(url.searchParams.get("user_code") ?? "") }), { "set-cookie": csrfCookie(csrf) });
+    }
     if (req.method === "GET") {
       const csrf = csrfOf(req) ?? rand(24);
       return sayfa(res, SAYFA, girisFormu({ csrf, kod: kodBicimi(url.searchParams.get("user_code") ?? ""), gelistirme: gelistirme() }), {
@@ -343,6 +399,24 @@ function deviceHandler(findUser: FindUser) {
     }
 
     const kod = kodBicimi(form.get("user_code") ?? "");
+    if (SSO) {
+      // Code first (limited per IP like wrong logins), then EKYP decides who is approving.
+      const tekrarKod = (uyari: string, durum: number, ek: Record<string, string> = {}) =>
+        sayfa(res, ssoSayfa, ekypKodFormu({ csrf, kod, uyari }), ek, durum);
+      const bekle = siniri.bekle("", ip);
+      if (bekle > 0) return tekrarKod(beklemeMetni(bekle), 429, { "retry-after": String(bekle) });
+      const kayit = [...grants.entries()].find(([, g]) => g.userCode === kod);
+      if (!kayit || kayit[1].expires < Date.now() || kayit[1].sub || kayit[1].denied) {
+        siniri.hata(null, ip);
+        return tekrarKod("Kod geçersiz ya da süresi dolmuş. SyncHUB kurulumunun gösterdiği kodu gir; süresi dolduysa kurulumda yeni kod al.", 400);
+      }
+      try {
+        const { location, cookie } = await SSO.begin({ kind: "device", deviceCode: kayit[0] });
+        return void res.writeHead(303, { location, "set-cookie": cookie, "cache-control": "no-store" }).end();
+      } catch {
+        return tekrarKod(SSO_MESSAGES.unreachable, 502);
+      }
+    }
     const eposta = (form.get("email") ?? "").trim().slice(0, 254);
     const tekrar = (uyari: string, durum: number, ek: Record<string, string> = {}) =>
       sayfa(res, SAYFA, girisFormu({ csrf, kod, eposta, uyari, gelistirme: gelistirme() }), ek, durum);
@@ -427,6 +501,7 @@ async function main() {
         passwords,
         limit: siniri,
         issue: (sub, roller) => issue(sub, { roller }, "10m"),
+        sso: SSO ? { client: SSO, page: SAYFA, onDeviceSignIn: ekypDeviceSignIn(findUser) } : null,
       })
     : null;
   // Süresi dolan cihaz kodları ve onay adımları bellekte birikmesin.
@@ -527,6 +602,7 @@ async function main() {
   // e-postası değişen kişiler) SyncHUB'dan ilk liste gelene kadar bile giriş yapamasın.
   if (API_URL && DATA && existsSync(file("ilk-aktarim-tamam"))) USERS.clear();
   crm.listen(CRM_PORT, CRM_HOST);
+  if (SSO) console.log(`EKYP sign-in: ${SSO.cfg.issuer} (client ${SSO.cfg.clientId}, framed by ${SSO.cfg.webOrigin}); passwords are not used`);
   console.log(
     `sahte CRM:  ${ISSUER}  (${USERS.size} kullanıcı${SHARED_PASSWORD_ENABLED ? `: ${[...USERS.keys()].join(", ")}, ortak şifre: ${PASSWORD}` : ""})`,
   );

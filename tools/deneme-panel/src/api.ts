@@ -9,6 +9,32 @@ export interface Me {
   kisiler: Record<string, string>;
   /** Yöneticinin verdiği şifreyle giriyor: kendi şifresini Hesabım'dan belirlemeli. */
   sifre_gecici?: boolean;
+  /** How people sign in: "ekyp" = with the EKYP account (no passwords in SyncHUB), "sifre" = email + password. */
+  giris?: "ekyp" | "sifre";
+}
+
+/**
+ * Sign-in with the EKYP account: the gateway marks index.html with <meta name="gtts-giris" content="ekyp">,
+ * so the app knows it before any session exists. Then there are no passwords anywhere in the panel.
+ */
+export function ekypGirisi(): boolean {
+  return typeof document !== "undefined" && document.querySelector('meta[name="gtts-giris"]')?.getAttribute("content") === "ekyp";
+}
+
+/** Starts the EKYP sign-in (relative to /panel/). */
+export const EKYP_GIRIS_ADRESI = "sso/giris";
+
+const CIKTI = "gtts-ekyp-cikti";
+
+/** The person signed out of SyncHUB on purpose: do not sign them straight back in with EKYP. */
+export function signedOutOnPurpose(set?: boolean): boolean {
+  try {
+    if (set === true) sessionStorage.setItem(CIKTI, "1");
+    if (set === false) sessionStorage.removeItem(CIKTI);
+    return sessionStorage.getItem(CIKTI) === "1";
+  } catch {
+    return false;
+  }
 }
 
 export class ApiError extends Error {

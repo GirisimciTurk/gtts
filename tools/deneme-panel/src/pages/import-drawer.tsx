@@ -1,7 +1,7 @@
 import type { EmployeeImportResponse, ManagedOffice, ManagedUnit } from "@gtts/api";
 import { CheckCircle2, Copy, Download, FileUp, KeyRound, UserPlus } from "lucide-react";
 import { useState } from "react";
-import { ApiError, csvBlob, randomPassword, saveBlob, send } from "../api";
+import { ApiError, csvBlob, ekypGirisi, randomPassword, saveBlob, send } from "../api";
 import { Feedback, useAction } from "../components/action";
 import { Badge, Button, Notice, Table, Td } from "../components/ui";
 import { parseTable, sablonCsv, toRows, type ImportRow } from "../import";
@@ -67,15 +67,21 @@ export function ImportPanel({ units, offices, onDone }: { units: ManagedUnit[]; 
   const hataSayisi = satirlar.filter((r) => r.hata || sunucu.get(r.satir)?.durum === "HATA").length;
   const hazir = satirlar.length > 0 && eksik.length === 0 && hataSayisi === 0 && sunucu.size === satirlar.length;
 
+  // EKYP sign-in: nobody gets a password; people sign in with the EKYP account of the same email.
+  const ekyp = ekypGirisi();
   const ekle = async () => {
-    const sifreler = gecerli.map(() => randomPassword(12));
+    const sifreler = ekyp ? [] : gecerli.map(() => randomPassword(12));
     const ok = await a.run(async () => {
-      const r = await istek(true, sifreler);
+      const r = ekyp
+        ? await send<EmployeeImportResponse>("POST", "manage/employees/import", { kisiler: gecerli.map((x) => x.kisi), uygula: true })
+        : await istek(true, sifreler);
       setSunucu(eslestir(r));
       if (!r.uygulandi) throw new ApiError(409, "Bazı satırlar artık geçerli değil; tabloya bakın");
       const no = new Map(r.satirlar.map((s) => [s.sira, s.personel_no]));
-      setGirisler(gecerli.map((x, i) => ({ ad: x.ham.ad_soyad ?? "", eposta: x.ham.eposta ?? "", personelNo: no.get(i) ?? null, sifre: sifreler[i]! })));
-    }, `${gecerli.length} kişi eklendi. Geçici şifreleri aşağıdan kopyala ya da indir; bu ekran kapanınca bir daha gösterilmez.`);
+      if (!ekyp) setGirisler(gecerli.map((x, i) => ({ ad: x.ham.ad_soyad ?? "", eposta: x.ham.eposta ?? "", personelNo: no.get(i) ?? null, sifre: sifreler[i]! })));
+    }, ekyp
+      ? `${gecerli.length} kişi eklendi. Her biri SyncHUB'a bu e-postaya ait EKYP hesabıyla girer.`
+      : `${gecerli.length} kişi eklendi. Geçici şifreleri aşağıdan kopyala ya da indir; bu ekran kapanınca bir daha gösterilmez.`);
     if (ok) {
       setEklendi(true);
       onDone();
@@ -102,8 +108,10 @@ export function ImportPanel({ units, offices, onDone }: { units: ManagedUnit[]; 
           zorunlu; Ofis, Mesai başlangıç, Mesai bitiş, Çalışma günleri (ör. Pzt-Cum), İşe giriş (ör. 01.12.2026), Günlük mola (dk) isteğe bağlı.
         </p>
         <p>
-          Boş bırakılan alanlar varsayılanı alır: 09:00–18:00, Pazartesi–Cuma, işe giriş bugün. Bir satır bile hatalıysa kimse eklenmez. Her kişiye
-          ayrı bir geçici şifre üretilir; ekleme bitince listesini alırsın, kişi ilk girişte kendi şifresini belirler.
+          Boş bırakılan alanlar varsayılanı alır: 09:00–18:00, Pazartesi–Cuma, işe giriş bugün. Bir satır bile hatalıysa kimse eklenmez.{" "}
+          {ekyp
+            ? "Kişiler SyncHUB'a e-postalarına ait EKYP hesabıyla girer; şifre üretilmez."
+            : "Her kişiye ayrı bir geçici şifre üretilir; ekleme bitince listesini alırsın, kişi ilk girişte kendi şifresini belirler."}
         </p>
       </div>
       <div className="flex flex-wrap gap-2">

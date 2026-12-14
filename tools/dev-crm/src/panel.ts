@@ -29,6 +29,8 @@ import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import type http from "node:http";
 import path from "node:path";
+import { sayfa, sonucSayfasi, type SayfaOptions } from "./device-page.js";
+import { SSO_MESSAGES, SsoError, type EkypSso } from "./ekyp-sso.js";
 import { beklemeMetni, istemciIp, type GirisSiniri } from "./limits.js";
 import { passwordProblem, type Passwords } from "./passwords.js";
 
@@ -50,6 +52,18 @@ interface PanelOptions {
   passwords: Passwords;
   limit: GirisSiniri;
   issue: (sub: string, roller: string[]) => Promise<string>;
+  /**
+   * Sign-in with the EKYP account (ekyp-sso.ts). Set = the panel has no password login: /panel/sso/giris
+   * starts the EKYP sign-in, password endpoints answer 403 and first passwords given while hiring are
+   * dropped (people sign in with the EKYP account of the same email).
+   */
+  sso?: {
+    client: EkypSso;
+    /** Page look (logo, favicon) for the sign-in error pages. */
+    page: SayfaOptions;
+    /** The sign-in was started on the device page: continue there with the verified email. */
+    onDeviceSignIn: (req: http.IncomingMessage, res: http.ServerResponse, deviceCode: string, email: string) => Promise<void>;
+  } | null;
 }
 
 interface Session {
@@ -160,19 +174,92 @@ export function panelHandler(o: PanelOptions) {
   const serveStatic = async (res: http.ServerResponse, rel: string) => {
     const file = path.resolve(root, rel);
     if (!file.startsWith(root + path.sep) || !existsSync(file)) return void res.writeHead(404).end();
+    let icerik = await readFile(file);
+    // The app learns the sign-in method before any session exists (its login screen differs).
+    if (rel === "index.html" && sso) icerik = Buffer.from(icerik.toString("utf8").replace("<head>", '<head><meta name="gtts-giris" content="ekyp">'));
     res.writeHead(200, {
       "content-type": TYPES[path.extname(file)] ?? "application/octet-stream",
       "cache-control": rel.startsWith("assets/") ? "public, max-age=31536000, immutable" : "no-cache",
       "x-content-type-options": "nosniff",
       ...(rel === "index.html"
-        ? { "content-security-policy": "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'" }
+        ? { "content-security-policy": `default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; frame-ancestors ${frameAncestors}` }
         : {}),
     });
-    res.end(await readFile(file));
+    res.end(icerik);
   };
+
+  const sso = o.sso ?? null;
+  /** Framing: only the EKYP web app may embed the panel (EKYP sign-in); otherwise nobody. */
+  const frameAncestors = sso ? `'self' ${sso.client.cfg.webOrigin}` : "'none'";
+  const newSession = (sub: string, roller: string[]): string => {
+    const id = randomBytes(24).toString("base64url");
+    sessions.set(id, { sub, roller, expires: Date.now() + SESSION_MS });
+    return `${COOKIE}=${id}; Path=${basePath}; HttpOnly; SameSite=Strict; Max-Age=${SESSION_MS / 1000}${secure}`;
+  };
+  const ssoErrorPage = (res: http.ServerResponse, err: unknown) => {
+    if (!(err instanceof SsoError)) console.error(err);
+    const metin = err instanceof SsoError ? err.message : SSO_MESSAGES.failed;
+    const durum = err instanceof SsoError ? err.status : 500;
+    sayfa(res, { ...sso!.page, altBaslik: "EKYP ile giriş", frameAncestors }, sonucSayfasi.girisHatasi(metin, `${base}/sso/giris`), {}, durum);
+  };
+  const SSO_ONLY = "SyncHUB'a EKYP hesabınla girilir; şifre kullanılmaz.";
 
   return async (req: http.IncomingMessage, res: http.ServerResponse, url: URL): Promise<void> => {
     const p = url.pathname;
+
+    if (sso && req.method === "GET" && p === "/panel/sso/giris") {
+      try {
+        const { location, cookie } = await sso.client.begin({ kind: "panel" });
+        return void res.writeHead(303, { location, "set-cookie": cookie, "cache-control": "no-store" }).end();
+      } catch (err) {
+        return ssoErrorPage(res, err);
+      }
+    }
+
+    if (sso && req.method === "GET" && p === "/panel/sso/donus") {
+      res.setHeader("set-cookie", sso.client.clearStateCookie());
+      let sonuc: Awaited<ReturnType<EkypSso["finish"]>>;
+      try {
+        sonuc = await sso.client.finish(req, url);
+      } catch (err) {
+        return ssoErrorPage(res, err);
+      }
+      if (sonuc.purpose.kind === "device") return sso.onDeviceSignIn(req, res, sonuc.purpose.deviceCode, sonuc.email);
+      const user = await o.findUser(sonuc.email);
+      if (!user) {
+        console.log("EKYP sign-in refused: no active employee with this email");
+        return ssoErrorPage(res, new SsoError(SSO_MESSAGES.notEmployee, 403));
+      }
+      // The previous session of this browser (maybe another person's) ends here.
+      const eski = cookieId(req);
+      if (eski) sessions.delete(eski);
+      console.log(`EKYP sign-in: ${user.sub}`);
+      res.setHeader("set-cookie", [sso.client.clearStateCookie(), newSession(user.sub, user.roller)]);
+      return void res.writeHead(303, { location: `${base}/`, "cache-control": "no-store" }).end();
+    }
+
+    // Sign-out from EKYP: the EKYP web app opens this in a hidden frame when the person signs out of EKYP,
+    // so the panel session ends with the EKYP one. The script tells the EKYP page it is done.
+    if (sso && req.method === "GET" && p === "/panel/sso/cikis") {
+      const id = cookieId(req);
+      if (id) sessions.delete(id);
+      res.writeHead(200, {
+        "content-type": "text/html; charset=utf-8",
+        "cache-control": "no-store",
+        "x-content-type-options": "nosniff",
+        "set-cookie": clearCookie,
+        "content-security-policy": `default-src 'none'; script-src 'self'; frame-ancestors ${frameAncestors}; base-uri 'none'`,
+      });
+      return void res.end(
+        `<!doctype html><html lang="tr" data-ekyp-origin="${sso.client.cfg.webOrigin.replace(/[&<>"']/g, "")}"><meta charset="utf-8"><title>SyncHUB</title><script src="cikis.js"></script></html>`,
+      );
+    }
+    if (sso && req.method === "GET" && p === "/panel/sso/cikis.js") {
+      res.writeHead(200, { "content-type": "text/javascript; charset=utf-8", "cache-control": "no-cache", "x-content-type-options": "nosniff" });
+      return void res.end(
+        `(function(){var o=document.documentElement.getAttribute("data-ekyp-origin");if(o&&window.parent!==window)window.parent.postMessage({synchub:"cikis"},o);})();`,
+      );
+    }
 
     // Göreli adresler (./assets, ./ben) /panel/ altında çözülsün.
     if (p === "/panel") return void res.writeHead(308, { location: `${base}/` }).end();
@@ -184,6 +271,7 @@ export function panelHandler(o: PanelOptions) {
     }
 
     if (p === "/panel/giris" && req.method === "POST") {
+      if (sso) return json(res, 403, { hata: SSO_ONLY });
       let body: { email?: unknown; password?: unknown };
       try {
         body = JSON.parse(await readBody(req)) as typeof body;
@@ -204,11 +292,7 @@ export function panelHandler(o: PanelOptions) {
         return json(res, 401, { hata: sonuc === "sifresiz" ? SIFRESIZ : "E-posta ya da şifre hatalı" });
       }
       o.limit.basari(hesap);
-      const id = randomBytes(24).toString("base64url");
-      sessions.set(id, { sub: user.sub, roller: user.roller, expires: Date.now() + SESSION_MS });
-      return json(res, 200, { tamam: true }, {
-        "set-cookie": `${COOKIE}=${id}; Path=${basePath}; HttpOnly; SameSite=Strict; Max-Age=${SESSION_MS / 1000}${secure}`,
-      });
+      return json(res, 200, { tamam: true }, { "set-cookie": newSession(user.sub, user.roller) });
     }
 
     if (p === "/panel/cikis" && req.method === "POST") {
@@ -227,13 +311,16 @@ export function panelHandler(o: PanelOptions) {
         roller: s.roller,
         kisiler: Object.fromEntries(o.names),
         // Ortak şifreyle girmiş (geçiş kipi) kişi de geçici şifreli sayılır: Hesabım'dan kendi şifresini belirlesin.
-        sifre_gecici: o.passwords.temporary(s.sub) || (o.ortakSifreGecisi && !o.passwords.has(s.sub)),
+        sifre_gecici: !sso && (o.passwords.temporary(s.sub) || (o.ortakSifreGecisi && !o.passwords.has(s.sub))),
+        // How people sign in: "ekyp" = with the EKYP account (no passwords here), "sifre" = email + password.
+        giris: sso ? "ekyp" : "sifre",
       });
     }
 
     // Şifre işlemleri: oturum, panel başlığı ve JSON gövde.
     const sifreIstegi = async (): Promise<Record<string, unknown> | null> => {
       if (!s) return (json(res, 401, { hata: "Oturum yok" }), null);
+      if (sso) return (json(res, 403, { hata: SSO_ONLY }), null);
       if (req.headers["x-gtts-panel"] !== "1") return (json(res, 403, { hata: "Panel başlığı eksik" }), null);
       if (!isJson(req)) return (json(res, 415, { hata: "JSON bekleniyor" }), null);
       try {
@@ -361,6 +448,11 @@ export function panelHandler(o: PanelOptions) {
       }
       const yanit = Buffer.from(await up.arrayBuffer());
       if (etkinDegil(s, up.status, yanit)) return json(res, 401, { hata: KAPANDI }, { "set-cookie": clearCookie });
+      // EKYP sign-in: nobody has a password here; a first password sent while hiring is dropped.
+      if (sso) {
+        ilkSifre = undefined;
+        topluSifre = undefined;
+      }
       if (ilkSifre && up.status === 201) {
         const yeni = JSON.parse(yanit.toString("utf8")) as { crm_personel_id: string };
         try {

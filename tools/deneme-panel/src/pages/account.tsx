@@ -2,7 +2,7 @@ import type { AccountResponse as AccountSchema } from "@gtts/api";
 import type { z } from "zod";
 import { Copy, Download, KeyRound, Laptop, Monitor } from "lucide-react";
 import { useState, type FormEvent, type ReactNode } from "react";
-import { changeMyPassword, download, useApi } from "../api";
+import { changeMyPassword, download, ekypGirisi, useApi } from "../api";
 import { Feedback, useAction } from "../components/action";
 import { Async, Badge, Button, Card, Empty, Field, Input, Notice, PageHeader, RefreshButton, Skeleton } from "../components/ui";
 import { zamanDamgasi } from "../format";
@@ -170,12 +170,23 @@ export function AccountPage({ sifreGecici, onPasswordChanged }: { sifreGecici?: 
                 </ul>
               )}
             </Card>
-            <Sifre gecici={sifreGecici} onChanged={onPasswordChanged} />
+            {ekypGirisi() ? <EkypGirisi /> : <Sifre gecici={sifreGecici} onChanged={onPasswordChanged} />}
             <Verilerim />
           </div>
         )}
       </Async>
     </>
+  );
+}
+
+/** Sign-in with the EKYP account: SyncHUB keeps no password; it is changed in EKYP. */
+function EkypGirisi() {
+  return (
+    <Card title="Giriş" className="lg:col-span-2">
+      <p className="text-sm text-ink-2">
+        SyncHUB'a EKYP hesabınla girersin; burada ayrı bir şifre yok. Şifreni EKYP'de değiştirirsin. EKYP'den çıkınca SyncHUB oturumun da kapanır.
+      </p>
+    </Card>
   );
 }
 
