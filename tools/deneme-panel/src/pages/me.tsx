@@ -11,6 +11,7 @@ import type { z } from "zod";
 import { CheckCircle2, ChevronRight, Clock3, MapPin, Moon, PencilLine, Plus, Send, Sunrise, Trash2 } from "lucide-react";
 import { useId, useState, type FormEvent } from "react";
 import { send, useApi, type Loaded } from "../api";
+import { usePersonal } from "../personal";
 import { Feedback, useAction } from "../components/action";
 import { BasariListesi } from "../components/basarilar";
 import { DayTimeline, WeekChart } from "../components/charts";
@@ -90,6 +91,7 @@ function GunlukIsler({ tarih, state, son, setSon, onTarih, onKapandi }: {
   const plan = useApi<PlanResponse>(planAcik(tarih) ? `me/day/${tarih}/plan` : null);
   const [bekleyen, setBekleyen] = useState<string | null>(null);
   const [planDuzenle, setPlanDuzenle] = useState(false);
+  const kisisel = usePersonal();
   const [rapor, setRapor] = useState(false);
   // "Ne başardın?" yanıtları burada durur: rapor çekmecesi yanlışlıkla kapanırsa yazılanlar kaybolmaz.
   const [basarilar, setBasarilar] = useState<string[]>(() => ORNEKLER.map(() => ""));
@@ -128,12 +130,12 @@ function GunlukIsler({ tarih, state, son, setSon, onTarih, onKapandi }: {
       action={!planFormu && w.isler.length > 0 && yapilan === w.isler.length && <Badge tone="good">Hepsi tamam, eline sağlık!</Badge>}
       bilgi={
         <>
-          <p>Sabah planını yerel saatinle 11:00'e kadar gir; çalışma beklenen bir günde girilmezse yöneticin bunu istisna olarak görür.</p>
+          {!kisisel && <p>Sabah planını yerel saatinle 11:00'e kadar gir; çalışma beklenen bir günde girilmezse yöneticin bunu istisna olarak görür.</p>}
           <p>
-            İşaretlediğin iş görev olarak da tamamlanır, yöneticin de tamamlandı görür; gün kapanana kadar geri alabilirsin. Akşam raporu o gün ne
-            başardığını somut örneklerle sorar ve günü kapatır; sonrasında değişiklik ancak düzeltme talebiyle olur.
+            İşaretlediğin iş görev olarak da tamamlanır{!kisisel && ", yöneticin de tamamlandı görür"}; gün kapanana kadar geri alabilirsin. Akşam raporu o gün ne
+            başardığını somut örneklerle sorar ve günü kapatır{!kisisel && "; sonrasında değişiklik ancak düzeltme talebiyle olur"}.
           </p>
-          <p>Plan ve rapor ekip arkadaşlarına süreler olmadan, yönetici zincirine sürelerle görünür.</p>
+          {!kisisel && <p>Plan ve rapor ekip arkadaşlarına süreler olmadan, yönetici zincirine sürelerle görünür.</p>}
         </>
       }
     >
@@ -388,6 +390,7 @@ function PlanFormu({ tarih, p, onTarih, onKaydedildi, onVazgec }: {
   onKaydedildi: () => void;
   onVazgec?: () => void;
 }) {
+  const kisisel = usePersonal();
   const [adaylar, setAdaylar] = useState<Aday[]>(() =>
     p.aday_gorevler.map((g) => ({
       id: g.id,
@@ -440,7 +443,7 @@ function PlanFormu({ tarih, p, onTarih, onKaydedildi, onVazgec }: {
           </span>
         </Notice>
       )}
-      {p.plan_yok && !p.plan && <Notice tone="critical">Plan 11:00'e kadar girilmedi; yöneticin istisna olarak görür. Şimdi girebilirsin.</Notice>}
+      {p.plan_yok && !p.plan && !kisisel && <Notice tone="critical">Plan 11:00'e kadar girilmedi; yöneticin istisna olarak görür. Şimdi girebilirsin.</Notice>}
       {p.dunku_not && (
         <div className="rounded-lg bg-ink/4 p-3 text-sm">
           <span className="text-xs font-medium text-ink-2">Dünkü notun · </span>
@@ -452,7 +455,7 @@ function PlanFormu({ tarih, p, onTarih, onKaydedildi, onVazgec }: {
           {p.toplantilar.length} toplantın var: {p.toplantilar.map((t) => `${saat(t.baslangic)}${t.bitis ? `–${saat(t.bitis)}` : ""}`).join(", ")}
         </div>
       )}
-      <FieldGroup label="Yapacağın işler" hint="Yöneticinin atadıkları ve dünden kalanlar işaretli gelir; en az bir iş seç.">
+      <FieldGroup label="Yapacağın işler" hint={`${kisisel ? "Dünden" : "Yöneticinin atadıkları ve dünden"} kalanlar işaretli gelir; en az bir iş seç.`}>
         {adaylar.length === 0 ? (
           <div className="rounded-lg bg-ink/4 px-3 py-4 text-center text-sm text-ink-2">Açık işin yok; aşağıdan ekle.</div>
         ) : (
@@ -482,7 +485,7 @@ function PlanFormu({ tarih, p, onTarih, onKaydedildi, onVazgec }: {
         </div>
         {ekle.error && <div className="mt-1.5 text-xs text-critical-ink">{ekle.error}</div>}
       </form>
-      <Field label="Not (isteğe bağlı)" hint="Yöneticin ekip planlarında görür.">
+      <Field label="Not (isteğe bağlı)" hint={kisisel ? undefined : "Yöneticin ekip planlarında görür."}>
         <Textarea maxLength={500} value={not} onChange={(e) => setNot(e.target.value)} />
       </Field>
       <Feedback a={{ ...kaydet, done: null }} />
@@ -533,6 +536,7 @@ function Basardiklarin({ tarih }: { tarih: string }) {
  * nedeni ve yarın için not. Panel boşta ve görevsiz süreyi dağıtmaz; onu masaüstü uygulamasının raporu yapar.
  */
 function RaporFormu({ tarih, r, basarilar, onBasarilar, onKapandi }: RaporProps & { r: ReportResponse }) {
+  const kisisel = usePersonal();
   const [durum, setDurum] = useState<Record<string, { durum: Durum; neden: string }>>(() =>
     Object.fromEntries(r.planli.map((p) => [p.task_id, { durum: p.durum ?? "DEVAM", neden: p.bloke_nedeni ?? "" }])),
   );
@@ -572,7 +576,7 @@ function RaporFormu({ tarih, r, basarilar, onBasarilar, onKapandi }: RaporProps 
     <div className="space-y-5">
       <FieldGroup
         label={tarih === bugun() ? "Bugün ne başardın?" : "O gün ne başardın?"}
-        hint="En az bir örnek gerekli; ekibin ve yöneticin görür. Bitmiş bir sonuç yoksa neyin ilerlediğini ya da neyin engellediğini yaz."
+        hint={`En az bir örnek gerekli${kisisel ? "" : "; ekibin ve yöneticin görür"}. Bitmiş bir sonuç yoksa neyin ilerlediğini ya da neyin engellediğini yaz.`}
       >
         <p className="text-sm text-ink-2">Somut örnekler yaz: ne yaptın, sonucu ne oldu?</p>
         <div className="space-y-2">
@@ -612,7 +616,7 @@ function RaporFormu({ tarih, r, basarilar, onBasarilar, onKapandi }: RaporProps 
                     aria-label={`${p.baslik}: bloke nedeni`}
                     required
                     maxLength={300}
-                    placeholder="Neden ilerleyemedin? (yöneticin görür)"
+                    placeholder={kisisel ? "Neden ilerleyemedin?" : "Neden ilerleyemedin? (yöneticin görür)"}
                     value={d.neden}
                     onChange={(e) => set(p.task_id, { neden: e.target.value })}
                   />
@@ -768,6 +772,7 @@ function SahaBildirimi({ yetki, gun }: { yetki: Yetkim; gun: string }) {
 }
 
 export function MyDayPage({ yetki }: { yetki: Yetkim }) {
+  const kisisel = usePersonal();
   const [tarih, setGun] = useState(acilisGunu);
   const state = useApi<MyDayResponse>(`me/day/${tarih}`);
   const isler = useApi<Work>(`me/day/${tarih}/work`);
@@ -791,26 +796,33 @@ export function MyDayPage({ yetki }: { yetki: Yetkim }) {
     <>
       <PageHeader
         title="Bugünüm"
-        description="Bugünün işleri, puanın, kupaların, açık işler ve sorular. Geliş-çıkış ve süreler aşağıdaki “Saatlerim”de; yanlış görünen bir şey varsa düzeltme iste, talep yöneticine gider."
+        description={
+          kisisel
+            ? "Bugünün işleri. Geliş-çıkış ve süreler aşağıdaki “Saatlerim”de; yalnızca sen görürsün."
+            : "Bugünün işleri, puanın, kupaların, açık işler ve sorular. Geliş-çıkış ve süreler aşağıdaki “Saatlerim”de; yanlış görünen bir şey varsa düzeltme iste, talep yöneticine gider."
+        }
         bilgi={
           <>
             <p>
               İş günü yerel saatinle 05:00'te başlar, ertesi sabah 05:00'te biter; gece yarısından sonraki çalışma aynı güne yazılır. Gün bittikten en erken
-              yarım saat sonra hesap kesinleşir; onaylanan bir düzeltme günü yeniden hesaplatır.
+              yarım saat sonra hesap kesinleşir{!kisisel && "; onaylanan bir düzeltme günü yeniden hesaplatır"}.
             </p>
-            <p>
+            {!kisisel && <p>
               Toplantı, mola, görev ve aktif süre ayrıntılarını yalnızca sen ve yönetici zincirin görür. İK geliş-çıkışı, net çalışmayı ve beklenen süreyi
               görür; ekip arkadaşlarına süre gösterilmez.
-            </p>
+            </p>}
           </>
         }
       >
         <DateNav value={tarih} onChange={setTarih} />
         <RefreshButton onClick={yenile} loading={state.loading || isler.loading} />
-        <Button onClick={() => setSaha(true)}>
-          <MapPin size={15} /> Saha bildir
-        </Button>
-        {state.data?.duzeltme_baglami.acik && (
+        {/* Both go to a manager for approval; a personal space has none. */}
+        {!kisisel && (
+          <Button onClick={() => setSaha(true)}>
+            <MapPin size={15} /> Saha bildir
+          </Button>
+        )}
+        {!kisisel && state.data?.duzeltme_baglami.acik && (
           <Button onClick={() => setDuzelt(true)}>
             <PencilLine size={15} /> Düzeltme iste
           </Button>
@@ -836,12 +848,12 @@ export function MyDayPage({ yetki }: { yetki: Yetkim }) {
       </Drawer>
       <div className="space-y-6">
         {state.data?.ozet.gunluk_sinir_asildi && <Notice tone="critical">Günlük 11 saatlik çalışma sınırı aşıldı; dinlenmeyi unutma.</Notice>}
-        <div className={bugunMu ? "grid items-start gap-6 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]" : ""}>
+        <div className={bugunMu && !kisisel ? "grid items-start gap-6 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]" : ""}>
           <div className="space-y-6">
             <GunlukIsler key={tarih} tarih={tarih} state={isler} son={sonIsler} setSon={setSonIsler} onTarih={setTarih} onKapandi={state.reload} />
-            {bugunMu && work && <AcikIslerKarti key={tik} yetki={yetki} work={work} onWork={setSonIsler} />}
+            {bugunMu && !kisisel && work && <AcikIslerKarti key={tik} yetki={yetki} work={work} onWork={setSonIsler} />}
           </div>
-          {bugunMu && (
+          {bugunMu && !kisisel && (
             <div className="space-y-6">
               <BasariKarti key={`bp-${tik}`} yetki={yetki} />
               <SorularKarti key={`soru-${tik}`} />
@@ -897,8 +909,8 @@ export function MyDayPage({ yetki }: { yetki: Yetkim }) {
                           <>
                             <p>Son girdi anı: bilgisayarı kilitlediğin, oturumu kapattığın, uykuya aldığın ya da boşta bıraktığın an.</p>
                             <p>
-                              Bu olay gelmezse (uygulama kapandı, bağlantı kesildi) son sinyal esas alınır ve çıkış tahmini yazılır. Gün kapandığında çıkış hâlâ
-                              tahminiyse yöneticin bunu istisna olarak görür.
+                              Bu olay gelmezse (uygulama kapandı, bağlantı kesildi) son sinyal esas alınır ve çıkış tahmini yazılır.
+                              {!kisisel && " Gün kapandığında çıkış hâlâ tahminiyse yöneticin bunu istisna olarak görür."}
                             </p>
                           </>
                         }
@@ -920,8 +932,8 @@ export function MyDayPage({ yetki }: { yetki: Yetkim }) {
                           <>
                             <p>Geliş ile çıkış arası, molalar düşülerek. Toplantı, saha ve açıklanmamış süre dahildir.</p>
                             <p>
-                              Beklenen süre o günkü mesai ya da vardiya saatlerinden tatil, izin ve rapor saatleri düşülerek bulunur. Net çalışma 11 saati aşarsa
-                              yöneticin ve İK uyarı görür.
+                              Beklenen süre o günkü mesai ya da vardiya saatlerinden tatil, izin ve rapor saatleri düşülerek bulunur.
+                              {!kisisel && " Net çalışma 11 saati aşarsa yöneticin ve İK uyarı görür."}
                             </p>
                           </>
                         }
@@ -949,8 +961,8 @@ export function MyDayPage({ yetki }: { yetki: Yetkim }) {
                           <>
                             <p>Aktif sürenin, zamanlayıcıda bir görev açıkken geçen payı.</p>
                             <p>
-                              Açıklanmamış süre, 15 dakikadan uzun ve hiçbir şey olarak işaretlenmemiş boşta kalma ya da kilittir. Net çalışmaya dahildir; günde 60
-                              dakikayı aşarsa yöneticin istisna olarak görür.
+                              Açıklanmamış süre, 15 dakikadan uzun ve hiçbir şey olarak işaretlenmemiş boşta kalma ya da kilittir. Net çalışmaya dahildir
+                              {!kisisel && "; günde 60 dakikayı aşarsa yöneticin istisna olarak görür"}.
                             </p>
                           </>
                         }
@@ -963,10 +975,10 @@ export function MyDayPage({ yetki }: { yetki: Yetkim }) {
                           <p>
                             Günün her dakikası tek bir türe yazılır. Çakışmada sıra şöyledir: toplantı, mola, saha, diğer, görev, görevsiz aktif, açıklanmamış.
                           </p>
-                          <p>
+                          {!kisisel && <p>
                             Bu çizelgeyi sen ve o tarihteki yönetici zincirin (vekil dahil) görebilir. Yöneticin baktığında gerekçe yazmak zorundadır; bakış
                             “Verimi kim gördü” sayfanda görünür.
-                          </p>
+                          </p>}
                         </>
                       }
                     >
@@ -1022,6 +1034,7 @@ function Duzeltmelerim({ duzeltmeler }: { duzeltmeler: MyDayResponse["duzeltmele
 }
 
 export function MyWeekPage() {
+  const kisisel = usePersonal();
   const [tarih, setTarih] = useState(bugun());
   const state = useApi<MyWeekResponse>(`me/week?tarih=${tarih}`);
   return (
@@ -1032,10 +1045,10 @@ export function MyWeekPage() {
         bilgi={
           <>
             <p>Bugün o ana kadarki değerlerle sayılır; geçmiş günler kapanınca kesinleşir.</p>
-            <p>
+            {!kisisel && <p>
               Türkiye'deki çalışanlarda haftalık net çalışmanın 45 saati aşan kısmı fazla çalışmadır. Hafta bitince yöneticinin onayına gider; puantaja
               onaylanan süre yazılır.
-            </p>
+            </p>}
           </>
         }
       >

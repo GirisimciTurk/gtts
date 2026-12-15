@@ -48,6 +48,7 @@ import logo from "./assets/logo.jpg";
 import { api, ApiError, cikisNedeni, EKYP_GIRIS_ADRESI, ekypGirisi, getMe, login, logout, signedOutOnPurpose, ULASILAMADI, useApi, type Me, type Setup } from "./api";
 import { can, canAny, pazarlamaciMi, serbestMi, tamZamanliMi, yonetirYaDaIk, type Yetkim } from "./manage";
 import { hashParcalari, rozetDinle } from "./nav";
+import { PersonalContext } from "./personal";
 import { PermissionsPage, PersonnelPage, TasksPage, UnitsPage } from "./pages/manage";
 import { BeyanPage, PazarPage } from "./pages/is";
 import { BasariPage, OdullerPage } from "./pages/basari";
@@ -96,7 +97,6 @@ const KISISEL_EKRANLARI = new Map([
   ["bugun", null],
   ["hafta", null],
   ["hesap", null],
-  ["erisim", null],
   ["bildirimler", null],
   ["gorevler", null],
   ["personel", "Çalışma saatlerim"],
@@ -377,7 +377,7 @@ function Shell({ me, reloadMe }: { me: Me; reloadMe: () => void }) {
   const kisisel = yetki.sirket.tur === "KISISEL";
   const routes = ROUTES.filter(
     (r) => (pazarlamaciMi(yetki) ? PAZARLAMACI_EKRANLARI.has(r.id) : true) && (!kisisel || KISISEL_EKRANLARI.has(r.id)) && (!r.goster || r.goster(yetki)),
-  ).map((r) => ({ ...r, ad: (kisisel && KISISEL_EKRANLARI.get(r.id)) || r.ad }));
+  ).map((r) => (kisisel ? { ...r, grup: "Ben" as const, ad: KISISEL_EKRANLARI.get(r.id) ?? r.ad } : r));
   const logoAlti = yetki.sirket.ana || !yetki.sirket.ad ? undefined : yetki.sirket.ad;
   const [ekran, adres, go] = useHash();
   // Açılış ekranı: Bugünüm; serbest uzmanda (Bugünüm'ü yok) Kupa ve alkış; pazarlamacıda Satabileceğim işler.
@@ -519,7 +519,7 @@ function Shell({ me, reloadMe }: { me: Me; reloadMe: () => void }) {
             </Notice>
           </div>
         )}
-        {yetkiState.loading && !yetkiState.data ? <Skeleton className="h-40 w-full" /> : <Fragment key={adres}>{route.render(me, yetki, reloadMe)}</Fragment>}
+        {yetkiState.loading && !yetkiState.data ? <Skeleton className="h-40 w-full" /> : <Fragment key={adres}><PersonalContext.Provider value={kisisel}>{route.render(me, yetki, reloadMe)}</PersonalContext.Provider></Fragment>}
       </main>
       <FeedbackDrawer open={sorun} onClose={() => setSorun(false)} sayfa={route.ad} />
     </div>

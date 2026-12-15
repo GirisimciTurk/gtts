@@ -5,7 +5,7 @@ import { useState, type FormEvent, type ReactNode } from "react";
 import { answerInvite, createCompany, openCompany, send, useApi, type CompanyState, type Me, type Setup } from "../api";
 import { Feedback, useAction } from "../components/action";
 import { Badge, Button, Card, Drawer, Field, Input, Select } from "../components/ui";
-import { tarihKisa } from "../format";
+import { tarihKisa, yerelTarih } from "../format";
 import { can, canAny, unitOptions, type Yetkim } from "../manage";
 
 /**
@@ -31,7 +31,7 @@ function Invites({ davetler, onDeclined }: { davetler: PendingInvite[]; onDeclin
             <div className="min-w-0 flex-1">
               <div className="font-medium">{d.sirket_adi}</div>
               <p className="mt-0.5 text-sm text-ink-2">
-                {d.davet_eden} seni davet etti · {tarihKisa(d.bitis)} tarihine kadar geçerli
+                {d.davet_eden} seni davet etti · {tarihKisa(yerelTarih(d.bitis))} tarihine kadar geçerli
               </p>
               <p className="mt-2 text-sm text-ink-2">
                 Katılırsan yöneticilerin ve insan kaynakları, bilgisayarını bağladıktan sonraki çalışma saatlerini görür.
@@ -218,7 +218,7 @@ export function PendingInvites({ tick }: { tick: number }) {
             <div className="min-w-0 flex-1">
               <div className="truncate font-medium">{d.eposta}</div>
               <div className="text-xs text-ink-2">
-                {d.birim.ad} · {tarihKisa(d.bitis)} tarihine kadar
+                {d.birim.ad} · {tarihKisa(yerelTarih(d.bitis))} tarihine kadar
               </div>
             </div>
             <Button disabled={a.busy} onClick={() => void a.run(() => send("DELETE", `manage/invites/${d.id}`)).then((ok) => ok && state.reload())}>
