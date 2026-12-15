@@ -115,10 +115,11 @@ Write-Host "3b. Otomatik güncellemenin kurulum adımı: ajan imzayı denetler, 
 $guncellemeLog = Join-Path $state "guncelleme\msiexec-elle.log"
 & (Join-Path $bin "gtts-agent.exe") install-update $UpgradeMsi
 Check ($LASTEXITCODE -eq 0) "ajan kurulumu başlattı"
-$bitti = WaitFor { (Test-Path $guncellemeLog) -and (Select-String -Path $guncellemeLog -Pattern "Installation success or error status: \d+" -Quiet) } 300
+# The "Installation success" line follows the Windows display language; this one does not.
+$bitti = WaitFor { (Test-Path $guncellemeLog) -and (Select-String -Path $guncellemeLog -Pattern "MainEngineThread is returning \d+" -Quiet) } 300
 if (Test-Path $guncellemeLog) { Copy-Item $guncellemeLog (Join-Path $logDir "ajan-guncelleme.log") }
 Check $bitti "ajanın başlattığı kurulum bitti"
-Check (Select-String -Path $guncellemeLog -Pattern "Installation success or error status: 0" -Quiet) "ajanın başlattığı yükseltme başarılı"
+Check (Select-String -Path $guncellemeLog -Pattern "MainEngineThread is returning 0" -Quiet) "ajanın başlattığı yükseltme başarılı"
 Check (WaitFor { (Get-Service $svc).Status -eq "Running" }) "servis güncellemeden sonra çalışıyor"
 Check ((RegValue "HKLM:\SOFTWARE\GTTS" "ServerUrl") -eq $server2) "güncellemede sunucu adresi korundu"
 Check ((RegValue "HKLM:\SOFTWARE\GTTS" "Sahiplik") -eq "KISISEL") "güncellemede sahiplik korundu"
