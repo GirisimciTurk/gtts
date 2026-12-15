@@ -391,7 +391,7 @@ describe.skipIf(!url)("günlük hesaplama, Benim günüm, Canlı durum", () => {
     it("aktif, uzakta ve çevrimdışı durumlarını ayırır; süre döndürmez", async () => {
       const res = await get("/presence/live", "CRM-1");
       const kisi = res.json().kisiler.find((k: { crm_personel_id: string }) => k.crm_personel_id === "CRM-1");
-      expect(Object.keys(kisi).sort()).toEqual(["crm_personel_id", "durum", "employee_id", "gelis", "ofis_id"]);
+      expect(Object.keys(kisi).sort()).toEqual(["ad_soyad", "crm_personel_id", "durum", "employee_id", "gelis", "ofis_id"]);
       expect(await durumlar("CRM-1")).toEqual({ "CRM-1": "AKTIF", "CRM-2": "UZAKTA" });
     });
 
