@@ -15,6 +15,7 @@
  *   POST /panel/personel-sifre   {"employee_id","sifre"} → yönetici geçici şifre verir: yetkiyi Zaman Servisi
  *                                denetler, denetim kaydına yazar ve kişiye bildirir
  *                                (POST /manage/employees/{id}/password-reset); şifre yalnızca 200'de kaydedilir
+ *   POST /panel/sirket/sec|kur|davet   EKYP sign-in: switch company, create one (or the personal space), answer an invitation
  *   *    /panel/api/<yol>        Zaman Servisine /api/v1/<yol> (GET, POST, PATCH, PUT, DELETE)
  *
  * İşe alma (POST /panel/api/manage/employees) gövdesindeki `sifre` ve toplu aktarmadaki (POST
@@ -30,6 +31,7 @@ import { readFile } from "node:fs/promises";
 import type http from "node:http";
 import path from "node:path";
 import { sayfa, sonucSayfasi, type SayfaOptions } from "./device-page.js";
+import { CompanyError, HOME_COMPANY, companyClaim, type Account, type Companies } from "./companies.js";
 import { SSO_MESSAGES, SsoError, type EkypSso, type SsoSource } from "./ekyp-sso.js";
 import { beklemeMetni, istemciIp, type GirisSiniri } from "./limits.js";
 import { passwordProblem, type Passwords } from "./passwords.js";
@@ -51,7 +53,7 @@ interface PanelOptions {
   ortakSifreGecisi: boolean;
   passwords: Passwords;
   limit: GirisSiniri;
-  issue: (sub: string, roller: string[]) => Promise<string>;
+  issue: (sub: string, claims: { roller: string[]; sirket?: string }) => Promise<string>;
   /**
    * Sign-in with the EKYP account (ekyp-sso.ts). Set = the panel has no password login: /panel/sso/giris
    * starts the EKYP sign-in, password endpoints answer 403 and first passwords given while hiring are
@@ -62,18 +64,32 @@ interface PanelOptions {
     /** Page look (logo, favicon) for the sign-in error pages. */
     page: SayfaOptions;
     /** The sign-in was started on the device page: continue there with the verified email. */
-    onDeviceSignIn: (req: http.IncomingMessage, res: http.ServerResponse, deviceCode: string, email: string) => Promise<void>;
+    onDeviceSignIn: (req: http.IncomingMessage, res: http.ServerResponse, deviceCode: string, person: Person) => Promise<void>;
+    companies: Companies;
+    /** People without a company may create one or use SyncHUB alone; off = only invitations and employees get in. */
+    openSignUp: boolean;
   } | null;
 }
 
+/** Who EKYP says is signing in (verified email). */
+export interface Person {
+  email: string;
+  name: string;
+}
+
 interface Session {
-  sub: string;
-  roller: string[];
+  /** The company the session works in; null while the person has none yet (first run). */
+  hesap: Pick<Account, "id" | "sub" | "roller"> & Partial<Account> | null;
+  /** EKYP sign-in: lets the person switch company, create one or answer an invitation. */
+  kisi: Person | null;
   expires: number;
 }
+type Active = Session & { hesap: NonNullable<Session["hesap"]> };
+const active = (s: Session): s is Active => s.hesap !== null;
 
 const SESSION_MS = 12 * 3_600_000;
 const COOKIE = "gtts_deneme";
+const COMPANY_COOKIE = "gtts_sirket";
 /** Remembers that the panel was opened from the EKYP admin panel, for a later silent sign-in (session expired). */
 const SOURCE_COOKIE = "gtts_kaynak";
 const SIFRESIZ = "Şifren tanımlı değil; yöneticinden ya da İK'dan geçici şifre iste.";
@@ -142,17 +158,17 @@ export function panelHandler(o: PanelOptions) {
   };
   /** Şifre değişince kişinin (isteği yapan oturum dışındaki) panel oturumları kapanır. */
   const dropSessions = (sub: string, keep?: string) => {
-    for (const [id, x] of sessions) if (x.sub === sub && id !== keep) sessions.delete(id);
+    for (const [id, x] of sessions) if (x.hesap?.id === sub && id !== keep) sessions.delete(id);
   };
   // Kurtarma komutu (src/sifre.ts) şifre verince kişinin açık oturumları kapanır.
   o.passwords.watch((sub) => dropSessions(sub));
 
   /** Zaman Servisine kişinin adına istek (token burada üretilir; IP Hesabım'daki oturum bilgisi için iletilir). */
-  const upstream = async (s: Session, req: http.IncomingMessage, yol: string, init: { method?: string; body?: string } = {}) =>
+  const upstream = async (s: Active, req: http.IncomingMessage, yol: string, init: { method?: string; body?: string } = {}) =>
     fetch(`${o.apiUrl}/${yol}`, {
       method: init.method ?? "GET",
       headers: {
-        authorization: `Bearer ${await o.issue(s.sub, s.roller)}`,
+        authorization: `Bearer ${await o.issue(s.hesap.sub, { roller: s.hesap.roller, ...companyClaim(s.hesap.sirket ?? HOME_COMPANY) })}`,
         "x-forwarded-for": istemciIp(req),
         ...(init.body !== undefined ? { "content-type": "application/json" } : {}),
       },
@@ -160,7 +176,7 @@ export function panelHandler(o: PanelOptions) {
     });
 
   /** Yanıt "etkin çalışan değil" ise kişinin bütün oturumları kapanır ve true döner. */
-  const etkinDegil = (s: Session, status: number, govde: Buffer): boolean => {
+  const etkinDegil = (s: Active, status: number, govde: Buffer): boolean => {
     if (status !== 403) return false;
     try {
       const hata = (JSON.parse(govde.toString("utf8")) as { hata?: unknown }).hata;
@@ -168,8 +184,8 @@ export function panelHandler(o: PanelOptions) {
     } catch {
       return false;
     }
-    dropSessions(s.sub);
-    console.log(`oturum kapatıldı: ${s.sub} artık etkin çalışan değil`);
+    dropSessions(s.hesap.id);
+    console.log(`oturum kapatıldı: ${s.hesap.id} artık etkin çalışan değil`);
     return true;
   };
 
@@ -203,10 +219,27 @@ export function panelHandler(o: PanelOptions) {
     if (url.searchParams.has("devam")) return /(?:^|;\s*)gtts_kaynak=admin(?:;|$)/.test(req.headers.cookie ?? "") ? "admin" : "web";
     return url.searchParams.get("kaynak") === "admin" ? "admin" : "web";
   };
-  const newSession = (sub: string, roller: string[]): string => {
+  /** The company used last in this browser opens again. */
+  const lastCompany = (req: http.IncomingMessage) => /(?:^|;\s*)gtts_sirket=([0-9a-f-]{36})(?:;|$)/.exec(req.headers.cookie ?? "")?.[1];
+  const companyCookie = (sirket: string) => `${COMPANY_COOKIE}=${sirket}; Path=${basePath}; HttpOnly; SameSite=Lax; Max-Age=31536000${secure}`;
+  const newSession = (hesap: Session["hesap"], kisi: Person | null = null): string => {
     const id = randomBytes(24).toString("base64url");
-    sessions.set(id, { sub, roller, expires: Date.now() + SESSION_MS });
+    sessions.set(id, { hesap, kisi, expires: Date.now() + SESSION_MS });
     return `${COOKIE}=${id}; Path=${basePath}; HttpOnly; SameSite=Strict; Max-Age=${SESSION_MS / 1000}${secure}`;
+  };
+  /** The person's companies and open invitations; a failed lookup must not close an open session. */
+  const companyInfo = async (s: Session) => {
+    // Names by personnel number come from the first company; numbers mean other people elsewhere.
+    const kisiler = !s.hesap || (s.hesap.sirket ?? HOME_COMPANY) !== HOME_COMPANY ? {} : Object.fromEntries(o.names);
+    if (!sso || !s.kisi) return { kisiler };
+    const r = await sso.companies.of(s.kisi.email).catch(() => null);
+    return {
+      kisiler,
+      sirket_id: s.hesap?.sirket ?? null,
+      sirketler: r?.accounts.map((a) => ({ id: a.sirket, ad: a.sirketAdi, tur: a.tur })) ?? [],
+      davetler: r?.invites ?? [],
+      sirket_kurulabilir: sso.openSignUp,
+    };
   };
   const ssoErrorPage = (res: http.ServerResponse, err: unknown) => {
     if (!(err instanceof SsoError)) console.error(err);
@@ -238,17 +271,24 @@ export function panelHandler(o: PanelOptions) {
       } catch (err) {
         return ssoErrorPage(res, err);
       }
-      if (sonuc.purpose.kind === "device") return sso.onDeviceSignIn(req, res, sonuc.purpose.deviceCode, sonuc.email);
-      const user = await o.findUser(sonuc.email);
-      if (!user) {
+      const person: Person = { email: sonuc.email, name: sonuc.name?.trim() || sonuc.email.split("@")[0]! };
+      if (sonuc.purpose.kind === "device") return sso.onDeviceSignIn(req, res, sonuc.purpose.deviceCode, person);
+      let uye: Awaited<ReturnType<Companies["of"]>>;
+      try {
+        uye = await sso.companies.of(person.email);
+      } catch (err) {
+        return ssoErrorPage(res, err instanceof CompanyError ? new SsoError(err.message, err.status) : err);
+      }
+      const hesap = uye.accounts.find((a) => a.sirket === lastCompany(req)) ?? uye.accounts[0] ?? null;
+      if (!hesap && uye.invites.length === 0 && !sso.openSignUp) {
         console.log("EKYP sign-in refused: no active employee with this email");
         return ssoErrorPage(res, new SsoError(SSO_MESSAGES.notEmployee, 403));
       }
       // The previous session of this browser (maybe another person's) ends here.
       const eski = cookieId(req);
       if (eski) sessions.delete(eski);
-      console.log(`EKYP sign-in: ${user.sub}`);
-      res.setHeader("set-cookie", [sso.client.clearStateCookie(), newSession(user.sub, user.roller)]);
+      console.log(`EKYP sign-in: ${hesap?.id ?? "first run"}`);
+      res.setHeader("set-cookie", [sso.client.clearStateCookie(), newSession(hesap, person)]);
       return void res.writeHead(303, { location: `${base}/`, "cache-control": "no-store" }).end();
     }
 
@@ -308,7 +348,7 @@ export function panelHandler(o: PanelOptions) {
         return json(res, 401, { hata: sonuc === "sifresiz" ? SIFRESIZ : "E-posta ya da şifre hatalı" });
       }
       o.limit.basari(hesap);
-      return json(res, 200, { tamam: true }, { "set-cookie": newSession(user.sub, user.roller) });
+      return json(res, 200, { tamam: true }, { "set-cookie": newSession({ id: user.sub, sub: user.sub, roller: user.roller }) });
     }
 
     if (p === "/panel/cikis" && req.method === "POST") {
@@ -321,21 +361,61 @@ export function panelHandler(o: PanelOptions) {
 
     if (p === "/panel/ben" && req.method === "GET") {
       if (!s) return json(res, 401, { hata: "Oturum yok" });
+      const sirketBilgisi = await companyInfo(s);
+      if (!s.hesap) return json(res, 200, { kurulum: true, ad_soyad: s.kisi!.name, eposta: s.kisi!.email, giris: "ekyp", ...sirketBilgisi });
       return json(res, 200, {
-        crm_personel_id: s.sub,
-        ad_soyad: o.names.get(s.sub) ?? s.sub,
-        roller: s.roller,
-        kisiler: Object.fromEntries(o.names),
+        crm_personel_id: s.hesap.sub,
+        ad_soyad: s.hesap.adSoyad ?? o.names.get(s.hesap.sub) ?? s.hesap.sub,
+        roller: s.hesap.roller,
+        ...sirketBilgisi,
         // Ortak şifreyle girmiş (geçiş kipi) kişi de geçici şifreli sayılır: Hesabım'dan kendi şifresini belirlesin.
-        sifre_gecici: !sso && (o.passwords.temporary(s.sub) || (o.ortakSifreGecisi && !o.passwords.has(s.sub))),
+        sifre_gecici: !sso && (o.passwords.temporary(s.hesap.sub) || (o.ortakSifreGecisi && !o.passwords.has(s.hesap.sub))),
         // How people sign in: "ekyp" = with the EKYP account (no passwords here), "sifre" = email + password.
         giris: sso ? "ekyp" : "sifre",
       });
     }
 
+    // Companies: switch, create, answer an invitation. Only with the EKYP sign-in, for the signed-in person.
+    if (p.startsWith("/panel/sirket/") && req.method === "POST") {
+      if (!s) return json(res, 401, { hata: "Oturum yok" });
+      if (!sso || !s.kisi) return json(res, 403, { hata: "Şirketler yalnızca EKYP girişiyle kullanılır" });
+      if (req.headers["x-gtts-panel"] !== "1") return json(res, 403, { hata: "Panel başlığı eksik" });
+      if (!isJson(req)) return json(res, 415, { hata: "JSON bekleniyor" });
+      let b: Record<string, unknown>;
+      try {
+        b = JSON.parse(await readBody(req)) as Record<string, unknown>;
+      } catch {
+        return json(res, 400, { hata: "Geçersiz istek" });
+      }
+      const { email, name } = s.kisi;
+      try {
+        let hesap: Account | null = null;
+        if (p === "/panel/sirket/sec") {
+          hesap = (await sso.companies.of(email)).accounts.find((a) => a.sirket === b.sirket_id) ?? null;
+          if (!hesap) return json(res, 404, { hata: "Şirket bulunamadı" });
+        } else if (p === "/panel/sirket/kur") {
+          if (!sso.openSignUp) return json(res, 403, { hata: "Şirket kurma henüz açık değil" });
+          if (b.tur !== "SIRKET" && b.tur !== "KISISEL") return json(res, 400, { hata: "Geçersiz istek" });
+          const ad = typeof b.ad === "string" ? b.ad.trim() : "";
+          if (b.tur === "SIRKET" && (ad.length < 2 || ad.length > 120)) return json(res, 400, { hata: "Şirket adı 2 ile 120 karakter arasında olmalı" });
+          hesap = await sso.companies.create(email, name, b.tur, ad);
+        } else if (p === "/panel/sirket/davet") {
+          if (typeof b.id !== "string" || typeof b.kabul !== "boolean") return json(res, 400, { hata: "Geçersiz istek" });
+          hesap = await sso.companies.answer(email, name, b.id, b.kabul);
+        } else return json(res, 404, { hata: "Bulunamadı" });
+        if (!hesap) return json(res, 200, { tamam: true });
+        s.hesap = hesap;
+        console.log(`company opened: ${hesap.id}`);
+        return json(res, 200, { tamam: true }, { "set-cookie": companyCookie(hesap.sirket) });
+      } catch (err) {
+        if (err instanceof CompanyError) return json(res, err.status, { hata: err.message });
+        throw err;
+      }
+    }
+
     // Şifre işlemleri: oturum, panel başlığı ve JSON gövde.
     const sifreIstegi = async (): Promise<Record<string, unknown> | null> => {
-      if (!s) return (json(res, 401, { hata: "Oturum yok" }), null);
+      if (!s?.hesap) return (json(res, 401, { hata: "Oturum yok" }), null);
       if (sso) return (json(res, 403, { hata: SSO_ONLY }), null);
       if (req.headers["x-gtts-panel"] !== "1") return (json(res, 403, { hata: "Panel başlığı eksik" }), null);
       if (!isJson(req)) return (json(res, 415, { hata: "JSON bekleniyor" }), null);
@@ -348,27 +428,27 @@ export function panelHandler(o: PanelOptions) {
 
     if (p === "/panel/sifre" && req.method === "POST") {
       const b = await sifreIstegi();
-      if (!b || !s) return;
+      if (!b || !s || !active(s)) return;
       const ip = istemciIp(req);
-      const bekle = o.limit.bekle(s.sub, ip);
+      const bekle = o.limit.bekle(s.hesap.sub, ip);
       if (bekle > 0) return json(res, 429, { hata: beklemeMetni(bekle) }, { "retry-after": String(bekle) });
-      if (typeof b.mevcut !== "string" || (await o.checkPassword(s.sub, b.mevcut)) !== "tamam") {
-        o.limit.hata(s.sub, ip);
+      if (typeof b.mevcut !== "string" || (await o.checkPassword(s.hesap.sub, b.mevcut)) !== "tamam") {
+        o.limit.hata(s.hesap.sub, ip);
         await sleep(1000);
         return json(res, 403, { hata: "Mevcut şifre hatalı" });
       }
       const sorun = passwordProblem(b.yeni);
       if (sorun) return json(res, 400, { hata: sorun });
       if (b.yeni === b.mevcut) return json(res, 400, { hata: "Yeni şifre eskisiyle aynı olamaz" });
-      await o.passwords.set(s.sub, b.yeni as string, false);
-      dropSessions(s.sub, cookieId(req));
-      console.log(`şifre değişti: ${s.sub} (kendisi)`);
+      await o.passwords.set(s.hesap.sub, b.yeni as string, false);
+      dropSessions(s.hesap.sub, cookieId(req));
+      console.log(`şifre değişti: ${s.hesap.sub} (kendisi)`);
       return json(res, 200, { tamam: true });
     }
 
     if (p === "/panel/personel-sifre" && req.method === "POST") {
       const b = await sifreIstegi();
-      if (!b || !s) return;
+      if (!b || !s || !active(s)) return;
       const sorun = passwordProblem(b.sifre);
       if (sorun) return json(res, 400, { hata: sorun });
       if (typeof b.employee_id !== "string" || !/^[0-9a-f-]{36}$/i.test(b.employee_id)) return json(res, 400, { hata: "Geçersiz istek" });
@@ -405,12 +485,13 @@ export function panelHandler(o: PanelOptions) {
       const hedef = JSON.parse(govde.toString("utf8")) as { crm_personel_id: string };
       await o.passwords.set(hedef.crm_personel_id, b.sifre as string, true);
       dropSessions(hedef.crm_personel_id);
-      console.log(`geçici şifre verildi: ${hedef.crm_personel_id} (veren ${s.sub})`);
+      console.log(`geçici şifre verildi: ${hedef.crm_personel_id} (veren ${s.hesap.sub})`);
       return json(res, 200, { tamam: true });
     }
 
     if (p.startsWith("/panel/api/")) {
       if (!s) return json(res, 401, { hata: "Oturum yok" });
+      if (!active(s)) return json(res, 409, { hata: "Önce bir şirket seç" });
       const method = req.method ?? "GET";
       if (!["GET", "POST", "PATCH", "PUT", "DELETE"].includes(method)) return json(res, 405, { hata: "Desteklenmeyen yöntem" });
       if (SIFIRLAMA_YOLU.test(p)) return json(res, 403, { hata: "Şifre sıfırlama kişinin kartından yapılır" });
@@ -473,7 +554,7 @@ export function panelHandler(o: PanelOptions) {
         const yeni = JSON.parse(yanit.toString("utf8")) as { crm_personel_id: string };
         try {
           await o.passwords.set(yeni.crm_personel_id, ilkSifre, true);
-          console.log(`geçici şifre verildi: ${yeni.crm_personel_id} (işe alan ${s.sub})`);
+          console.log(`geçici şifre verildi: ${yeni.crm_personel_id} (işe alan ${s.hesap.sub})`);
         } catch (e) {
           console.error(e);
           return json(res, 500, { hata: "Personel eklendi ama şifresi kaydedilemedi; kartından yeniden şifre ver" });
@@ -493,7 +574,7 @@ export function panelHandler(o: PanelOptions) {
               kaydedilemeyen.push(r.personel_no);
             }
           }
-          console.log(`toplu aktarım: ${sonuc.satirlar.length} kişiye geçici şifre (aktaran ${s.sub})`);
+          console.log(`toplu aktarım: ${sonuc.satirlar.length} kişiye geçici şifre (aktaran ${s.hesap.sub})`);
           if (kaydedilemeyen.length > 0) {
             return json(res, 500, { hata: `Personel eklendi ama şu kişilerin şifresi kaydedilemedi; kartlarından yeniden şifre ver: ${kaydedilemeyen.join(", ")}` });
           }

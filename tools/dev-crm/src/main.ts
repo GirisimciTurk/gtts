@@ -45,12 +45,13 @@ import type { TLSSocket } from "node:tls";
 import { fileURLToPath } from "node:url";
 import * as x509 from "@peculiar/x509";
 import type { SyncPeopleResponse } from "@gtts/api";
+import { Companies, CompanyError, companyClaim, splitAccountId, type Account } from "./companies.js";
 import { pushToTimeService, type CrmData } from "./data.js";
 import { ekypKodFormu, girisFormu, onayFormu, sayfa, sonucSayfasi } from "./device-page.js";
 import { EkypSso, SSO_MESSAGES, ekypSsoConfigFromEnv } from "./ekyp-sso.js";
 import { SYNC_CLIENT, issuer, signingKey } from "./keys.js";
 import { beklemeMetni, girisSiniri, istemciIp } from "./limits.js";
-import { panelHandler, type GirisSonucu } from "./panel.js";
+import { panelHandler, type GirisSonucu, type Person } from "./panel.js";
 import { Passwords } from "./passwords.js";
 import { Yenilemeler } from "./yenileme.js";
 
@@ -111,6 +112,12 @@ const FILE_ROLES = new Map<string, string[]>((DATA?.personel ?? []).map((p) => [
 const EKYP_SSO = ekypSsoConfigFromEnv(process.env, ISSUER);
 if (EKYP_SSO && !process.env.DEV_CRM_API_URL) throw new Error("EKYP sign-in needs the panel (DEV_CRM_API_URL)");
 const SSO = EKYP_SSO ? new EkypSso(EKYP_SSO) : null;
+
+/**
+ * SYNCHUB_ACIK_KAYIT=1: anyone EKYP lets in may create a company or use SyncHUB alone. Off until SyncHUB opens to
+ * everybody: then only employees and invited people get in.
+ */
+const OPEN_SIGN_UP = process.env.SYNCHUB_ACIK_KAYIT === "1";
 
 const file = (name: string) => path.join(DEV_DIR, name);
 const rand = (n = 32) => randomBytes(n).toString("base64url");
@@ -174,6 +181,7 @@ interface DeviceGrant {
   /** Kodu isteyen bilgisayarın bildirdiği ad ve platform (ajan gönderirse; onay adımında gösterilir). */
   cihazAdi?: string;
   platform?: string;
+  /** Account id (companies.ts) the computer is approved for. */
   sub?: string;
   denied?: boolean;
 }
@@ -181,7 +189,8 @@ const grants = new Map<string, DeviceGrant>(); // device_code → grant
 /** Onay adımı: giriş doğrulandıktan sonraki Onayla/Reddet formu (5 dk, tek kullanımlık, CSRF çerezine bağlı). */
 interface DeviceApproval {
   deviceCode: string;
-  sub: string;
+  /** The person's accounts to choose from (one per company); the first is preselected. */
+  hesaplar: Pick<Account, "id" | "adSoyad" | "sirketAdi" | "tur">[];
   eposta: string;
   csrf: string;
   expires: number;
@@ -290,22 +299,28 @@ const siniri = girisSiniri();
  * EKYP sign-in finished for a device code (panel.ts, /panel/sso/donus): the verified email must be an
  * active employee; then the approval step opens on the device page, bound to a fresh CSRF cookie.
  */
-function ekypDeviceSignIn(findUser: FindUser) {
+function ekypDeviceSignIn(companies: Companies) {
   const cookiePath = new URL(`${ISSUER}/device`).pathname;
   const secure = ISSUER.startsWith("https://") ? "; Secure" : "";
-  return async (_req: http.IncomingMessage, res: http.ServerResponse, deviceCode: string, email: string): Promise<void> => {
+  return async (_req: http.IncomingMessage, res: http.ServerResponse, deviceCode: string, person: Person): Promise<void> => {
     const grant = grants.get(deviceCode);
     if (!grant || grant.expires < Date.now() || grant.sub || grant.denied) {
       return sayfa(res, SAYFA, sonucSayfasi.hata("Kodun süresi dolmuş ya da kod kullanılmış. SyncHUB kurulumunda yeni kod al.", `${ISSUER}/device`), {}, 400);
     }
-    const user = await findUser(email);
-    if (!user) {
-      console.log("device sign-in refused: no active employee with this EKYP email");
-      return sayfa(res, SAYFA, sonucSayfasi.hata(SSO_MESSAGES.notEmployee, `${ISSUER}/device`), {}, 403);
+    let hesaplar: Account[];
+    try {
+      ({ accounts: hesaplar } = await companies.of(person.email));
+    } catch (err) {
+      const metin = err instanceof CompanyError ? err.message : SSO_MESSAGES.failed;
+      return sayfa(res, SAYFA, sonucSayfasi.hata(metin, `${ISSUER}/device`), {}, 502);
+    }
+    if (!hesaplar.length) {
+      console.log("device sign-in refused: no company for this EKYP email");
+      return sayfa(res, SAYFA, sonucSayfasi.hata(OPEN_SIGN_UP ? SSO_MESSAGES.noCompany : SSO_MESSAGES.notEmployee, `${ISSUER}/device`), {}, 403);
     }
     const onay = rand(24);
     const csrf = rand(24);
-    approvals.set(onay, { deviceCode, sub: user.sub, eposta: email, csrf, expires: Date.now() + 300_000 });
+    approvals.set(onay, { deviceCode, hesaplar, eposta: person.email, csrf, expires: Date.now() + 300_000 });
     const cookies = [res.getHeader("set-cookie"), `${CSRF_COOKIE}=${csrf}; Path=${cookiePath}; HttpOnly; SameSite=Lax; Max-Age=1800${secure}`]
       .flat()
       .filter((c): c is string => typeof c === "string");
@@ -353,7 +368,7 @@ function deviceHandler(findUser: FindUser) {
       return sayfa(
         res,
         SAYFA,
-        onayFormu({ csrf, onay: url.searchParams.get("onay")!, adSoyad: NAMES.get(a.sub) ?? a.sub, eposta: a.eposta, ...(g?.cihazAdi ? { cihazAdi: g.cihazAdi } : {}), ...(g?.platform ? { platform: g.platform } : {}) }),
+        onayFormu({ csrf, onay: url.searchParams.get("onay")!, hesaplar: a.hesaplar, eposta: a.eposta, ...(g?.cihazAdi ? { cihazAdi: g.cihazAdi } : {}), ...(g?.platform ? { platform: g.platform } : {}) }),
       );
     }
     if (SSO && req.method === "GET") {
@@ -389,13 +404,15 @@ function deviceHandler(findUser: FindUser) {
       const karar = form.get("karar");
       if (karar === "reddet") {
         grant.denied = true;
-        console.log(`cihaz kaydı reddedildi: ${a.sub}${grant.cihazAdi ? ` (${grant.cihazAdi})` : ""}`);
+        console.log(`cihaz kaydı reddedildi: ${a.hesaplar[0]!.id}${grant.cihazAdi ? ` (${grant.cihazAdi})` : ""}`);
         return sayfa(res, SAYFA, sonucSayfasi.reddedildi());
       }
       if (karar !== "onayla") return sayfa(res, SAYFA, sonucSayfasi.hata("Onayla ya da Reddet'i seç.", yeniden()), {}, 400);
-      grant.sub = a.sub;
-      console.log(`cihaz onaylandı: ${a.sub}${grant.cihazAdi ? ` (${grant.cihazAdi})` : ""}`);
-      return sayfa(res, SAYFA, sonucSayfasi.onaylandi(NAMES.get(a.sub) ?? a.sub));
+      const hesap = a.hesaplar.length === 1 ? a.hesaplar[0]! : a.hesaplar.find((h) => h.id === form.get("hesap"));
+      if (!hesap) return sayfa(res, SAYFA, sonucSayfasi.hata("Bilgisayarın hangi şirkete kaydedileceğini seç.", yeniden()), {}, 400);
+      grant.sub = hesap.id;
+      console.log(`cihaz onaylandı: ${hesap.id}${grant.cihazAdi ? ` (${grant.cihazAdi})` : ""}`);
+      return sayfa(res, SAYFA, sonucSayfasi.onaylandi(hesap.adSoyad, hesap.sirketAdi));
     }
 
     const kod = kodBicimi(form.get("user_code") ?? "");
@@ -438,12 +455,13 @@ function deviceHandler(findUser: FindUser) {
     }
     siniri.basari(hesap);
     const onay = rand(24);
-    approvals.set(onay, { deviceCode: kayit[0], sub: user.sub, eposta, csrf, expires: Date.now() + 300_000 });
+    const hesaplar = [{ id: user.sub, adSoyad: NAMES.get(user.sub) ?? user.sub, sirketAdi: "", tur: "SIRKET" as const }];
+    approvals.set(onay, { deviceCode: kayit[0], hesaplar, eposta, csrf, expires: Date.now() + 300_000 });
     const g = kayit[1];
     return sayfa(
       res,
       SAYFA,
-      onayFormu({ csrf, onay, adSoyad: NAMES.get(user.sub) ?? user.sub, eposta, ...(g.cihazAdi ? { cihazAdi: g.cihazAdi } : {}), ...(g.platform ? { platform: g.platform } : {}) }),
+      onayFormu({ csrf, onay, hesaplar, eposta, ...(g.cihazAdi ? { cihazAdi: g.cihazAdi } : {}), ...(g.platform ? { platform: g.platform } : {}) }),
     );
   };
 }
@@ -456,10 +474,11 @@ async function main() {
 
   const issue = issuer(signer, ISSUER);
 
-  const tokenResponse = async (sub: string, refresh = yenilemeler.ver(sub)) => {
+  const tokenResponse = async (account: string, refresh = yenilemeler.ver(account)) => {
     saveRefreshTokens();
+    const { sub, sirket } = splitAccountId(account);
     return {
-      access_token: await issue(sub, { azp: AGENT_CLIENT }, "1h"),
+      access_token: await issue(sub, { azp: AGENT_CLIENT, ...companyClaim(sirket) }, "1h"),
       token_type: "Bearer",
       expires_in: 3600,
       refresh_token: refresh,
@@ -488,6 +507,7 @@ async function main() {
     return USERS.get(key);
   };
 
+  const companies = API_URL ? new Companies(API_URL, serviceToken, (sub) => FILE_ROLES.get(sub) ?? []) : null;
   const panel = API_URL
     ? panelHandler({
         issuer: ISSUER,
@@ -500,8 +520,8 @@ async function main() {
         ortakSifreGecisi: ORTAK_SIFRE_GECIS,
         passwords,
         limit: siniri,
-        issue: (sub, roller) => issue(sub, { roller }, "10m"),
-        sso: SSO ? { client: SSO, page: SAYFA, onDeviceSignIn: ekypDeviceSignIn(findUser) } : null,
+        issue: (sub, claims) => issue(sub, claims, "10m"),
+        sso: SSO && companies ? { client: SSO, page: SAYFA, onDeviceSignIn: ekypDeviceSignIn(companies), companies, openSignUp: OPEN_SIGN_UP } : null,
       })
     : null;
   // Süresi dolan cihaz kodları ve onay adımları bellekte birikmesin.
@@ -565,7 +585,8 @@ async function main() {
         if (grantType === "refresh_token") {
           const yeni = yenilemeler.dondur(form.get("refresh_token") ?? "");
           if (!yeni) return json(res, 400, { error: "invalid_grant" });
-          if (![...USERS.values()].some((u) => u.sub === yeni.sub)) {
+          // The list of people is the first company's. Elsewhere the Time Service itself turns away a person who left.
+          if (!yeni.sub.includes(":") && ![...USERS.values()].some((u) => u.sub === yeni.sub)) {
             yenilemeler.iptal(yeni.yeni);
             saveRefreshTokens();
             return json(res, 400, { error: "invalid_grant" }); // çalışan ayrıldı

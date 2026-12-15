@@ -265,7 +265,8 @@ jobs:
               Set-Content -Encoding utf8NoBOM (Join-Path (Split-Path $m) "surum.json")
           }
         env:
-          DENEME_ALAN: 179-67-227-16.sslip.io
+          # After the move to the EKYP server set the repository variable to synchub.ekyp.tr: new installs then go there.
+          DENEME_ALAN: ${{ vars.SYNCHUB_ALAN || '179-67-227-16.sslip.io' }}
       - name: Kurulum, yükseltme ve kaldırma denemesi
         run: |
           packaging/windows/test-msi.ps1 -Msi target/gtts-agent.msi -UpgradeMsi target/gtts-agent-yukseltme.msi `

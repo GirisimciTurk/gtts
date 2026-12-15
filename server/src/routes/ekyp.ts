@@ -30,6 +30,7 @@ import {
   ErrorResponse,
 } from "@gtts/api";
 import { accountStatus, disconnectDevice, setAccountTracking } from "../company-setup.js";
+import type { UpdateManifest } from "../agent/update-manifest.js";
 import { queryRows, type Db } from "../db/client.js";
 import { runInCompany } from "../db/company.js";
 import { requireDevice, type AgentAuthOptions } from "../auth/agent-auth.js";
@@ -144,7 +145,7 @@ async function apply(tx: Tx, body: EkypHookRequest) {
 }
 
 /** `secret` yoksa uç 503 döner (EKYP_HOOK_SECRET_FILE tanımlı değil). */
-export const ekypHookRoutes = (db: Db, secret: string | null): FastifyPluginAsyncZod =>
+export const ekypHookRoutes = (db: Db, secret: string | null, updates: UpdateManifest | null = null): FastifyPluginAsyncZod =>
   async (app) => {
     // İmza ham gövde üzerinden: JSON bu kapsamda metin olarak alınır, sonra ayrıştırılır.
     app.removeContentTypeParser("application/json");
@@ -222,7 +223,11 @@ export const ekypHookRoutes = (db: Db, secret: string | null): FastifyPluginAsyn
       async (req) => {
         if (req.body.cihaz_ayir) await disconnectDevice(db, req.body.eposta, req.body.cihaz_ayir);
         if (req.body.takip) await setAccountTracking(db, req.body.eposta, req.body.takip.sirket_id, req.body.takip.acik);
-        return accountStatus(db, req.body.eposta);
+        const windows = (await updates?.windows()) ?? null;
+        return {
+          ...(await accountStatus(db, req.body.eposta)),
+          indirme: { windows: windows && { surum: windows.surum, yol: windows.yol }, linux: (await updates?.linux()) ?? false },
+        };
       },
     );
   };

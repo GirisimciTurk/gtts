@@ -26,6 +26,11 @@ export class UpdateManifest {
     private readonly log?: { warn: (o: object, m: string) => void },
   ) {}
 
+  /** Is the signed Linux repository (apt, pacman) published: its public key sits at the root. */
+  linux(): Promise<boolean> {
+    return stat(join(this.dir, "gtts.asc")).then((s) => s.isFile(), () => false);
+  }
+
   /**
    * Windows için en son sürüm; dosya yoksa ya da bozuksa null. Her çağrıda yalnızca dosyanın değişme
    * zamanına bakılır (ajan saatte bir sorar); içerik değiştiyse yeniden okunur.

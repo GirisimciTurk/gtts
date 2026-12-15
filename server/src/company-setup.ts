@@ -129,9 +129,9 @@ export async function purgeInvites(db: Db, now: Date): Promise<void> {
 }
 
 /** The card in EKYP: the person's own companies, today's hours and computers. */
-export async function accountStatus(db: Db, email: string, now = new Date()): Promise<EkypAccountResponse> {
+export async function accountStatus(db: Db, email: string, now = new Date()): Promise<Omit<EkypAccountResponse, "indirme">> {
   const { uyelikler, davetler } = await membershipsOf(db, email);
-  const out: EkypAccountResponse = { uyelikler: [], davetler };
+  const out: Omit<EkypAccountResponse, "indirme"> = { uyelikler: [], davetler };
   for (const u of uyelikler) {
     out.uyelikler.push(
       await runInCompany(u.sirket_id, async () => {

@@ -1,7 +1,25 @@
+import type { CompanyKind, PendingInvite } from "@gtts/api";
 import { useCallback, useEffect, useState } from "react";
 
 /** Deneme CRM'inin panel uçları; panel /panel/ altında sunulduğu için adresler göreli. */
-export interface Me {
+export interface CompanyState {
+  /** Open company; null during the first run. */
+  sirket_id: string | null;
+  sirketler: { id: string; ad: string; tur: CompanyKind }[];
+  davetler: PendingInvite[];
+  /** May this account create a company or a personal space (SYNCHUB_ACIK_KAYIT). */
+  sirket_kurulabilir: boolean;
+}
+
+/** Signed in with EKYP, but the account has no company in SyncHUB yet. */
+export interface Setup extends CompanyState {
+  kurulum: true;
+  ad_soyad: string;
+  eposta: string;
+}
+
+/** Company fields come only with the EKYP sign-in. */
+export interface Me extends Partial<CompanyState> {
   crm_personel_id: string;
   ad_soyad: string;
   roller: string[];
@@ -119,7 +137,7 @@ async function request<T>(path: string, init?: RequestInit, opts: { oturum?: boo
 }
 
 /** Oturumdaki kişi; 401'de giriş ekranı gösterilir (sayfa yenilenmez). */
-export const getMe = () => request<Me>("ben", undefined, { oturum: false });
+export const getMe = () => request<Me | Setup>("ben", undefined, { oturum: false });
 
 /** Giriş ve çıkış da panel başlığı ve JSON gövdeyle (başka sitenin formu tetikleyemesin). */
 const PANEL = { "content-type": "application/json", "x-gtts-panel": "1" };
@@ -131,6 +149,11 @@ export async function login(email: string, password: string): Promise<void> {
 export async function logout(): Promise<void> {
   await request("cikis", { method: "POST", headers: PANEL, body: "{}" }, { oturum: false });
 }
+
+const companyRequest = (action: string, body: unknown) => request(`sirket/${action}`, { method: "POST", headers: PANEL, body: JSON.stringify(body) });
+export const openCompany = (sirket_id: string) => companyRequest("sec", { sirket_id });
+export const createCompany = (tur: CompanyKind, ad?: string) => companyRequest("kur", { tur, ad });
+export const answerInvite = (id: string, kabul: boolean) => companyRequest("davet", { id, kabul });
 
 /** Şifreler deneme CRM'inde tutulur (gerçek CRM bağlanınca girişi o yapar); Zaman Servisine gitmez. */
 const sifreIstegi = (yol: string, govde: unknown) => request(yol, { method: "POST", headers: PANEL, body: JSON.stringify(govde) });

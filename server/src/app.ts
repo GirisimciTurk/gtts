@@ -298,7 +298,7 @@ export async function buildApp(db: Db, opts: FastifyServerOptions = {}, deps: Ap
       await v1.register(passwordResetRoutes(db, deps.userAuth ?? null));
       await v1.register(inviteRoutes(db, deps.userAuth ?? null));
       await v1.register(platformRoutes(db, deps.userAuth ?? null));
-      await v1.register(ekypHookRoutes(db, deps.ekypHookSecret ?? null));
+      await v1.register(ekypHookRoutes(db, deps.ekypHookSecret ?? null, deps.agentUpdates ?? null));
       await v1.register(extRoutes(db, { allowPrivateTargets: deps.reportDeliveryAllowPrivate ?? false }));
       // Masaüstünden web rotaları (auth/device-user.ts): aynı rotalar, kişiyi cihaz kimliği belirler. OpenAPI'de
       // ayrıca yazılmaz (belgeleri web rotalarınınkiyle aynı); pencereler yalnızca ajanın izin verdiği yollara ulaşır.

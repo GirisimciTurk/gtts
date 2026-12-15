@@ -35,6 +35,14 @@ button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .form button{margin-top:.25rem}
 .uyari{border-radius:.5rem;padding:.5rem .75rem;font-size:.875rem;background:color-mix(in srgb,var(--critical-ink) 10%,transparent);color:var(--critical-ink)}
 .bilgi{border-radius:.5rem;padding:.75rem;font-size:.875rem;background:var(--page);box-shadow:inset 0 0 0 1px var(--ring)}
+.aydinlatma ul{margin:.375rem 0 0;padding-left:1.125rem}
+.aydinlatma p{margin-top:.5rem}
+.secim{border:0;margin:0;padding:0;display:grid;gap:.375rem}
+.secim legend{font-size:.875rem;font-weight:500;padding:0;margin-bottom:.375rem}
+.secim label{display:flex;align-items:center;gap:.625rem;border-radius:.5rem;padding:.5rem .75rem;box-shadow:inset 0 0 0 1px var(--ring);cursor:pointer}
+.secim label:has(input:checked){box-shadow:inset 0 0 0 2px var(--accent)}
+.secim input{width:auto;height:auto;box-shadow:none}
+.secim label span{margin:0}
 .tamam{color:var(--good-ink)}
 .alt{margin-top:1.5rem;text-align:center;font-size:.75rem;color:var(--ink-2)}
 a{color:var(--accent)}
@@ -98,16 +106,37 @@ export function ekypKodFormu(o: { csrf: string; kod: string; uyari?: string }): 
     </form>`;
 }
 
+/** What the agent records and who sees it, before the person approves. Keep in step with the agent (event types, MAC). */
+function aydinlatma(hesaplar: { sirketAdi: string; tur: "SIRKET" | "KISISEL" }[]): string {
+  const sirketler = hesaplar.filter((h) => h.tur === "SIRKET").map((h) => h.sirketAdi).filter(Boolean);
+  const kisisel = hesaplar.some((h) => h.tur === "KISISEL");
+  const gorenler = [
+    hesaplar.some((h) => h.tur === "SIRKET") ? `${sirketler.length ? `${sirketler.map(esc).join(", ")} içinde ` : ""}sen, yöneticilerin ve insan kaynakları` : "",
+    kisisel ? "kişisel alanında yalnızca sen" : "",
+  ].filter(Boolean).join("; ");
+  return `<div class="bilgi aydinlatma"><strong>Neler kaydedilir?</strong>
+      <ul><li>Bilgisayarı açtığın, kilitlediğin, uyuttuğun ve başında olmadığın anların saati</li>
+      <li>Ofiste olup olmadığını anlamak için bağlı olduğun ağın donanım adresi</li>
+      <li>Bilgisayarının adı ve işletim sistemi</li></ul>
+      <p><strong>Kaydedilmez:</strong> ekran görüntüsü, yazdıkların, açtığın siteler ve programlar.</p>
+      <p><strong>Kim görür?</strong> ${gorenler.charAt(0).toLocaleUpperCase("tr")}${gorenler.slice(1)}.</p>
+      <p>Kayıt mesainden bir saat önce başlar, iki saat sonra durur. İstediğin an saatin yanındaki simgeden takibi duraklatabilirsin.</p></div>`;
+}
+
 const PLATFORM: Record<string, string> = { windows: "Windows", linux: "Linux", macos: "macOS" };
 
-export function onayFormu(o: { csrf: string; onay: string; adSoyad: string; eposta: string; cihazAdi?: string; platform?: string }): string {
+export function onayFormu(o: { csrf: string; onay: string; hesaplar: { id: string; adSoyad: string; sirketAdi: string; tur: "SIRKET" | "KISISEL" }[]; eposta: string; cihazAdi?: string; platform?: string }): string {
+  const tek = o.hesaplar[0]!;
+  const coklu = o.hesaplar.length > 1;
   const platform = o.platform ? (PLATFORM[o.platform.toLowerCase()] ?? o.platform) : "";
   const kaynak = o.cihazAdi
     ? `Bu kod <strong>${esc(o.cihazAdi)}</strong>${platform ? ` (${esc(platform)})` : ""} bilgisayarından istendi; senin bilgisayarın değilse onaylama.`
     : `Bu kod${platform ? ` bir ${esc(platform)} bilgisayarından` : ""} istendi. Kodu kendi bilgisayarındaki SyncHUB kurulumundan almadıysan onaylama.`;
-  return `<div><h1>Kaydı onayla</h1><p class="ikincil">${esc(o.adSoyad)} · ${esc(o.eposta)}</p></div>
+  return `<div><h1>Kaydı onayla</h1><p class="ikincil">${esc(tek.adSoyad)} · ${esc(o.eposta)}</p></div>
     <p class="bilgi">${kaynak}</p>
     <form method="post" class="dugmeler">
+      ${coklu ? `<fieldset class="secim"><legend>Bu bilgisayar hangi şirkete kaydedilsin?</legend>${o.hesaplar.map((h, i) => `<label><input type="radio" name="hesap" value="${esc(h.id)}" ${i === 0 ? "checked" : ""} required><span>${esc(h.sirketAdi)}${h.tur === "KISISEL" ? " (yalnızca sen)" : ""}</span></label>`).join("")}</fieldset>` : ""}
+      ${aydinlatma(o.hesaplar)}
       <input type="hidden" name="adim" value="karar"><input type="hidden" name="csrf" value="${esc(o.csrf)}"><input type="hidden" name="onay" value="${esc(o.onay)}">
       <button class="birincil" name="karar" value="onayla" autofocus>Onayla</button>
       <button class="ikinci" name="karar" value="reddet">Reddet</button>
@@ -115,9 +144,9 @@ export function onayFormu(o: { csrf: string; onay: string; adSoyad: string; epos
 }
 
 export const sonucSayfasi = {
-  onaylandi: (adSoyad: string) =>
+  onaylandi: (adSoyad: string, sirketAdi = "") =>
     `<div><h1 class="tamam">Cihaz onaylandı</h1></div>
-     <p>Bu bilgisayar <strong>${esc(adSoyad)}</strong> adına kaydedildi. Bu sekmeyi kapatabilirsin; SyncHUB saatin yanındaki simgede çalışıyor.</p>`,
+     <p>Bu bilgisayar <strong>${esc(adSoyad)}</strong> adına${sirketAdi ? ` <strong>${esc(sirketAdi)}</strong> altında` : ""} kaydedildi. Bu sekmeyi kapatabilirsin; SyncHUB saatin yanındaki simgede çalışıyor.</p>`,
   reddedildi: () =>
     `<div><h1>Kayıt reddedildi</h1></div>
      <p>Bu kodu isteyen bilgisayar kaydedilmedi. Kodu sana başkası verdiyse yöneticine haber ver.</p>`,

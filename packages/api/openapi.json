@@ -22224,6 +22224,12 @@
                           "crm_personel_id": {
                             "type": "string"
                           },
+                          "ad_soyad": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
                           "ofis_id": {
                             "anyOf": [
                               {
@@ -22263,6 +22269,7 @@
                         "required": [
                           "employee_id",
                           "crm_personel_id",
+                          "ad_soyad",
                           "ofis_id",
                           "durum",
                           "gelis"
@@ -81433,11 +81440,48 @@
                         ],
                         "additionalProperties": false
                       }
+                    },
+                    "indirme": {
+                      "type": "object",
+                      "properties": {
+                        "windows": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "surum": {
+                                  "type": "string"
+                                },
+                                "yol": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "surum",
+                                "yol"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "linux": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "windows",
+                        "linux"
+                      ],
+                      "additionalProperties": false
                     }
                   },
                   "required": [
                     "uyelikler",
-                    "davetler"
+                    "davetler",
+                    "indirme"
                   ],
                   "additionalProperties": false
                 }

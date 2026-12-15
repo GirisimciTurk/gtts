@@ -45,7 +45,7 @@ import {
 import { Fragment, useEffect, useState, type FormEvent, type ReactNode } from "react";
 import isaret from "./assets/isaret.svg";
 import logo from "./assets/logo.jpg";
-import { api, ApiError, cikisNedeni, EKYP_GIRIS_ADRESI, ekypGirisi, getMe, login, logout, signedOutOnPurpose, ULASILAMADI, useApi, type Me } from "./api";
+import { api, ApiError, cikisNedeni, EKYP_GIRIS_ADRESI, ekypGirisi, getMe, login, logout, signedOutOnPurpose, ULASILAMADI, useApi, type Me, type Setup } from "./api";
 import { can, canAny, pazarlamaciMi, serbestMi, tamZamanliMi, yonetirYaDaIk, type Yetkim } from "./manage";
 import { hashParcalari, rozetDinle } from "./nav";
 import { PermissionsPage, PersonnelPage, TasksPage, UnitsPage } from "./pages/manage";
@@ -67,6 +67,7 @@ import { ShiftsPage, showShifts } from "./pages/shifts";
 import { ExceptionsPage, NotificationsPage, PlansPage, PresencePage, SummariesPage, TimesheetsPage } from "./pages/team";
 import { TakdirPage } from "./pages/takdir";
 import { SoruPage } from "./pages/soru";
+import { CompanySwitcher, SetupPage } from "./pages/company";
 import { IlanlarPage, MusterilerimPage, PazarlamaPage, SatisIslerimPage, SatislarimPage } from "./pages/pazarlama";
 
 interface Route {
@@ -89,6 +90,18 @@ const tamZamanli = tamZamanliMi;
  * gördü ve Bildirimler. Sunucu da diğer uç noktaları reddeder (PAZARLAMACI_ROTALARI).
  */
 const PAZARLAMACI_EKRANLARI = new Set(["satis-islerim", "ilanlar", "musterilerim", "satislarim", "hakedisim", "hesap", "erisim", "bildirimler"]);
+
+/** The personal space has no team: only the person's own day, tasks, hours and computers. */
+const KISISEL_EKRANLARI = new Map([
+  ["bugun", null],
+  ["hafta", null],
+  ["hesap", null],
+  ["erisim", null],
+  ["bildirimler", null],
+  ["gorevler", null],
+  ["personel", "Çalışma saatlerim"],
+  ["cihazlar", null],
+]);
 
 const ROUTES: Route[] = [
   { id: "bugun", ad: "Bugünüm", icon: <Sun size={16} />, grup: "Ben", goster: tamZamanli, render: (_m, y) => <MyDayPage yetki={y} /> },
@@ -158,7 +171,7 @@ const ROUTES: Route[] = [
   { id: "denetim", ad: "Denetim kaydı", icon: <ScrollText size={16} />, grup: "Yönetim", goster: showAudit, render: () => <AuditPage /> },
   { id: "cihazlar", ad: "Cihazlar", icon: <MonitorSmartphone size={16} />, grup: "Sistem", goster: sistem, render: () => <DevicesPage /> },
   { id: "ofisler", ad: "Ofisler", icon: <Building2 size={16} />, grup: "Sistem", goster: sistem, render: () => <OfficesPage /> },
-  { id: "saglik", ad: "Sistem sağlığı", icon: <HeartPulse size={16} />, grup: "Sistem", goster: sistem, render: () => <HealthPage /> },
+  { id: "saglik", ad: "Sistem sağlığı", icon: <HeartPulse size={16} />, grup: "Sistem", goster: (y) => sistem(y) && y.sirket.ana, render: () => <HealthPage /> },
   { id: "sorunlar", ad: "Sorun bildirimleri", icon: <MessageSquareWarning size={16} />, grup: "Sistem", goster: sistem, render: () => <IssueReportsPage /> },
   { id: "hatalar", ad: "Hatalar", icon: <Bug size={16} />, grup: "Sistem", goster: sistem, render: () => <ErrorsPage /> },
 ];
@@ -225,13 +238,13 @@ function Rozet({ n, ad }: { n: number; ad: string }) {
   );
 }
 
-function Logo() {
+function Logo({ alt = "Deneme paneli" }: { alt?: string }) {
   return (
     <div className="flex items-center gap-2.5">
       <img src={isaret} alt="" className="h-8 w-8" />
       <div className="leading-tight">
         <div className="text-sm font-semibold">SyncHUB</div>
-        <div className="text-[11px] text-ink-2">Deneme paneli</div>
+        <div className="max-w-40 truncate text-[11px] text-ink-2">{alt}</div>
       </div>
     </div>
   );
@@ -353,8 +366,19 @@ function LoginPage({ onDone }: { onDone: () => void }) {
 
 function Shell({ me, reloadMe }: { me: Me; reloadMe: () => void }) {
   const yetkiState = useApi<Yetkim>("manage/me");
-  const yetki: Yetkim = yetkiState.data ?? { employee_id: "", genel_mudur: false, calisma_turu: "TAM_ZAMANLI", yetkiler: [] };
-  const routes = ROUTES.filter((r) => (pazarlamaciMi(yetki) ? PAZARLAMACI_EKRANLARI.has(r.id) : true) && (!r.goster || r.goster(yetki)));
+  const acikSirket = me.sirketler?.find((s) => s.id === me.sirket_id);
+  const yetki: Yetkim = yetkiState.data ?? {
+    employee_id: "",
+    genel_mudur: false,
+    calisma_turu: "TAM_ZAMANLI",
+    yetkiler: [],
+    sirket: { id: "", ad: acikSirket?.ad ?? "", tur: acikSirket?.tur ?? "SIRKET", ana: false },
+  };
+  const kisisel = yetki.sirket.tur === "KISISEL";
+  const routes = ROUTES.filter(
+    (r) => (pazarlamaciMi(yetki) ? PAZARLAMACI_EKRANLARI.has(r.id) : true) && (!kisisel || KISISEL_EKRANLARI.has(r.id)) && (!r.goster || r.goster(yetki)),
+  ).map((r) => ({ ...r, ad: (kisisel && KISISEL_EKRANLARI.get(r.id)) || r.ad }));
+  const logoAlti = yetki.sirket.ana || !yetki.sirket.ad ? undefined : yetki.sirket.ad;
   const [ekran, adres, go] = useHash();
   // Açılış ekranı: Bugünüm; serbest uzmanda (Bugünüm'ü yok) Kupa ve alkış; pazarlamacıda Satabileceğim işler.
   const route =
@@ -416,7 +440,7 @@ function Shell({ me, reloadMe }: { me: Me; reloadMe: () => void }) {
         <Avatar name={me.ad_soyad} size={34} />
         <div className="min-w-0 flex-1 leading-tight">
           <div className="truncate text-sm font-medium">{me.ad_soyad}</div>
-          <div className="truncate text-[11px] text-ink-2">{unvan(yetkiState.data)}</div>
+          <div className="truncate text-[11px] text-ink-2">{kisisel ? "Kişisel alan" : unvan(yetkiState.data)}</div>
         </div>
       </button>
       <button
@@ -448,14 +472,17 @@ function Shell({ me, reloadMe }: { me: Me; reloadMe: () => void }) {
     <div className="min-h-screen lg:grid lg:grid-cols-[15.5rem_1fr]">
       <aside className="sticky top-0 hidden h-screen flex-col border-r border-hairline bg-surface px-3 py-5 lg:flex">
         <div className="px-3">
-          <Logo />
+          <Logo alt={logoAlti} />
         </div>
-        <div className="mt-8 flex-1 overflow-y-auto">{nav}</div>
+        <div className="mt-5">
+          <CompanySwitcher me={me} ad={yetki.sirket.ad} onReload={reloadMe} />
+        </div>
+        <div className="mt-5 flex-1 overflow-y-auto">{nav}</div>
         <div className="border-t border-hairline px-2 pt-4">{user}</div>
       </aside>
 
       <header className="sticky top-0 z-30 flex items-center justify-between border-b border-hairline bg-surface/90 px-4 py-3 backdrop-blur lg:hidden">
-        <Logo />
+        <Logo alt={logoAlti} />
         <button aria-label="Menü" aria-expanded={menu} className="relative grid h-9 w-9 place-items-center rounded-lg hover:bg-ink/5" onClick={() => setMenu((m) => !m)}>
           {menu ? <X size={18} /> : <Menu size={18} />}
           {!menu && rozet.bildirim + rozet.onay > 0 && <span className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-accent" />}
@@ -463,6 +490,9 @@ function Shell({ me, reloadMe }: { me: Me; reloadMe: () => void }) {
       </header>
       {menu && (
         <div className="fixed inset-x-0 top-[57px] bottom-0 z-20 flex flex-col bg-surface px-3 py-5 lg:hidden">
+          <div className="mb-5">
+            <CompanySwitcher me={me} ad={yetki.sirket.ad} onReload={reloadMe} />
+          </div>
           <div className="flex-1 overflow-y-auto">{nav}</div>
           <div className="border-t border-hairline px-2 pt-4">{user}</div>
         </div>
@@ -526,7 +556,7 @@ function Ulasilamadi({ hata, onRetry }: { hata: string; onRetry: () => void }) {
 }
 
 export function App() {
-  const [me, setMe] = useState<Me | null | "giris" | { hata: string }>(null);
+  const [me, setMe] = useState<Me | Setup | null | "giris" | { hata: string }>(null);
   const load = () =>
     getMe()
       .then(setMe)
@@ -548,6 +578,18 @@ export function App() {
         onRetry={() => {
           setMe(null);
           void load();
+        }}
+      />
+    );
+  if ("kurulum" in me)
+    return (
+      <SetupPage
+        setup={me}
+        logo={logo}
+        onReload={() => void load()}
+        onSignOut={() => {
+          signedOutOnPurpose(true);
+          void logout().finally(() => window.location.reload());
         }}
       />
     );

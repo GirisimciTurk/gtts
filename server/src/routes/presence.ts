@@ -18,6 +18,7 @@ export const AWAY_MAX_MS = 2 * 60 * 60 * 1000;
 interface Person {
   id: string;
   crm_personel_id: string;
+  ad_soyad: string | null;
   office_id: number | null;
   saat_dilimi: string;
 }
@@ -78,7 +79,7 @@ async function live(db: Db, app: Db, user: AuthUser, ofis: number | null) {
   const ids = await presenceVisibleEmployees(db, user, businessDayOf(now, user.saatDilimi));
 
   const people = await queryRows<Person>(db, sql`
-      SELECT id, crm_personel_id, office_id, saat_dilimi FROM employees
+      SELECT id, crm_personel_id, ad_soyad, office_id, saat_dilimi FROM employees
       WHERE id = ANY(${sql.param(ids)}::uuid[]) AND (${ofis}::smallint IS NULL OR office_id = ${ofis}::smallint)
         AND calisma_turu = 'TAM_ZAMANLI' -- serbest uzman izlenmez (0047_calisma_turu.sql)
       ORDER BY crm_personel_id`);
@@ -147,6 +148,7 @@ async function live(db: Db, app: Db, user: AuthUser, ofis: number | null) {
       return {
         employee_id: p.id,
         crm_personel_id: p.crm_personel_id,
+        ad_soyad: p.ad_soyad,
         ofis_id: p.office_id,
         durum: presenceState(runs, now, {
           izinli: izin.has(p.id),

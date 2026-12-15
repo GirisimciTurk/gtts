@@ -21,6 +21,7 @@ import {
   FileSpreadsheet,
   Crown,
   KeyRound,
+  Mail,
   Pencil,
   Plus,
   Search,
@@ -31,6 +32,7 @@ import {
   Users,
 } from "lucide-react";
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
+import { canInvite, InviteDrawer, PendingInvites } from "./company";
 import { ekypGirisi, randomPassword, send, setPersonPassword, useApi } from "../api";
 import { TemporaryPassword } from "../components/password";
 import {
@@ -162,6 +164,11 @@ export function PersonnelPage({ yetki }: { yetki: Yetkim }) {
   const [ilkSifre, setIlkSifre] = useState<{ id: string; sifre: string } | null>(null);
   const [yeni, setYeni] = useState(false);
   const [toplu, setToplu] = useState(false);
+  // Outside the first company people join only by accepting an invitation.
+  const davetli = !yetki.sirket.ana;
+  const kisisel = yetki.sirket.tur === "KISISEL";
+  const [davet, setDavet] = useState(false);
+  const [davetTick, setDavetTick] = useState(0);
 
   const filtered = (list: ManagedEmployee[]) => {
     const q = ara.trim().toLocaleLowerCase("tr");
@@ -182,10 +189,10 @@ export function PersonnelPage({ yetki }: { yetki: Yetkim }) {
   return (
     <>
       <PageHeader
-        title="Personel"
-        description="İşe alma, kart, çalışma türü, mesai, mola hakkı, yetkiler ve işten çıkarma. Gördüğün kişiler yetkinin kapsamındakilerdir."
+        title={kisisel ? "Çalışma saatlerim" : "Personel"}
+        description={kisisel ? "Adına dokununca kartın açılır: mesai saatlerin ve günlerin. Kayıt yalnızca mesain çevresinde yapılır." : "İşe alma, kart, çalışma türü, mesai, mola hakkı, yetkiler ve işten çıkarma. Gördüğün kişiler yetkinin kapsamındakilerdir."}
         bilgi={
-          <>
+          kisisel ? undefined : <>
             <p>
               Listede kendin ve “Personeli görüntüle” yetkinin kapsadığı birimlerdeki kişiler görünür; birim yöneticisi yönettiği birimi ve alt birimlerini
               kendiliğinden görür.
@@ -198,18 +205,24 @@ export function PersonnelPage({ yetki }: { yetki: Yetkim }) {
         }
       >
         <RefreshButton onClick={reload} loading={state.loading} />
-        {canAny(yetki, "PERSONEL_EKLE") && (
+        {!davetli && canAny(yetki, "PERSONEL_EKLE") && (
           <Button onClick={() => setToplu(true)}>
             <FileSpreadsheet size={15} /> Excel'den aktar
           </Button>
         )}
-        {canAny(yetki, "PERSONEL_EKLE") && (
+        {canInvite(yetki) && ekypGirisi() && (
+          <Button variant={davetli ? "primary" : "secondary"} onClick={() => setDavet(true)}>
+            <Mail size={15} /> Davet et
+          </Button>
+        )}
+        {!davetli && canAny(yetki, "PERSONEL_EKLE") && (
           <Button variant="primary" onClick={() => setYeni(true)}>
             <UserPlus size={15} /> İşe al
           </Button>
         )}
       </PageHeader>
-      <div className="mb-4 flex flex-wrap items-center gap-3">
+      {canInvite(yetki) && ekypGirisi() && <PendingInvites tick={davetTick} />}
+      <div className={cx("mb-4 flex-wrap items-center gap-3", kisisel ? "hidden" : "flex")}>
         <Segmented
           value={durum}
           onChange={setDurum}
@@ -357,6 +370,9 @@ export function PersonnelPage({ yetki }: { yetki: Yetkim }) {
             setSecili(k);
           }}
         />
+      )}
+      {davet && units.data && (
+        <InviteDrawer yetki={yetki} units={units.data.birimler} onClose={() => setDavet(false)} onDone={() => setDavetTick((t) => t + 1)} />
       )}
       <Drawer open={toplu} onClose={() => setToplu(false)} title="Excel'den personel aktar" subtitle="Toplu işe alma; önce doğrulanır, sonra hepsi birden eklenir">
         {toplu && units.data && offices.data && <ImportPanel units={units.data.birimler} offices={offices.data.ofisler} onDone={reload} />}

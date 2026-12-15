@@ -1,0 +1,181 @@
+import assert from "node:assert/strict";
+import { mkdtempSync } from "node:fs";
+import http from "node:http";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { after, before, beforeEach, describe, it } from "node:test";
+import { Companies, HOME_COMPANY, accountId, splitAccountId } from "./companies.js";
+import type { EkypSso } from "./ekyp-sso.js";
+import { girisSiniri } from "./limits.js";
+import { panelHandler } from "./panel.js";
+import { Passwords } from "./passwords.js";
+
+const OTHER = "11111111-2222-4333-8444-555555555555";
+const FRESH = "66666666-7777-4888-9999-aaaaaaaaaaaa";
+const membership = (sirket_id: string, sirket_adi: string, no = "P-0001", tur = "SIRKET") => ({ sirket_id, sirket_adi, tur, crm_personel_id: no, ad_soyad: "Deniz Test" });
+
+describe("account ids", () => {
+  it("keeps plain personnel numbers for the first company and qualifies the others", () => {
+    assert.equal(accountId(HOME_COMPANY, "CRM-1"), "CRM-1");
+    assert.deepEqual(splitAccountId("CRM-1"), { sub: "CRM-1", sirket: HOME_COMPANY });
+    assert.deepEqual(splitAccountId(accountId(OTHER, "P-0001")), { sub: "P-0001", sirket: OTHER });
+    // Not a company id in front: an odd personnel number stays a personnel number.
+    assert.deepEqual(splitAccountId("A:1"), { sub: "A:1", sirket: HOME_COMPANY });
+  });
+});
+
+describe("companies in the panel gateway", () => {
+  let server: http.Server;
+  let api: http.Server;
+  let base = "";
+  let open = false;
+  let memberships: ReturnType<typeof membership>[] = [];
+  let invites: { id: string; sirket_adi: string; davet_eden: string; bitis: string }[] = [];
+  let calls: { url: string; body: unknown; token: string }[] = [];
+  const issued: { sub: string; claims: { roller: string[]; sirket?: string } }[] = [];
+
+  before(async () => {
+    api = http.createServer((req, res) => {
+      const chunks: Buffer[] = [];
+      req.on("data", (c: Buffer) => chunks.push(c));
+      req.on("end", () => {
+        const body = chunks.length ? (JSON.parse(Buffer.concat(chunks).toString()) as Record<string, unknown>) : null;
+        calls.push({ url: req.url!, body, token: req.headers.authorization ?? "" });
+        const send = (status: number, b: unknown) => res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(b));
+        if (req.url === "/platform/memberships") return send(200, { uyelikler: memberships, davetler: invites });
+        if (req.url === "/platform/companies") {
+          if (body!.ad === "Dolu") return send(409, { hata: "En fazla 3 şirket kurabilirsin" });
+          memberships.push(membership(FRESH, String(body!.ad ?? "Kişisel alanım"), "P-0001", String(body!.tur)));
+          return send(201, memberships.at(-1));
+        }
+        if (req.url?.startsWith("/platform/invites/")) return send(200, { uyelik: body!.kabul ? membership(OTHER, "Davet AŞ", "P-0007") : null });
+        return send(200, { ok: true });
+      });
+    });
+    await new Promise<void>((r) => api.listen(0, "127.0.0.1", r));
+    const apiUrl = `http://127.0.0.1:${(api.address() as AddressInfo).port}`;
+    const dir = mkdtempSync(path.join(tmpdir(), "gtts-panel-"));
+    const companies = new Companies(apiUrl, async () => "service", (sub) => (sub === "CRM-1" ? ["IK"] : []));
+    // The sign-in itself is covered by ekyp-sso.test.ts: here EKYP always answers with the same person.
+    const client = {
+      cfg: { webOrigin: "http://localhost:5173", adminOrigin: null },
+      clearStateCookie: () => "gtts_sso=; Max-Age=0",
+      finish: async () => ({ purpose: { kind: "panel" }, email: "deniz@ornek.test", name: "Deniz Test" }),
+    } as unknown as EkypSso;
+    let handler: ReturnType<typeof panelHandler> | undefined;
+    server = http.createServer((req, res) => void handler!(req, res, new URL(req.url!, base)));
+    await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+    base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    handler = panelHandler({
+      issuer: base,
+      apiUrl,
+      staticDir: dir,
+      findUser: async () => undefined,
+      names: new Map([["CRM-1", "Deniz Test"], ["CRM-2", "Ayrı Kişi"]]),
+      fileRoles: new Map(),
+      checkPassword: async () => "yanlis",
+      ortakSifreGecisi: false,
+      passwords: new Passwords(dir),
+      limit: girisSiniri(),
+      issue: async (sub, claims) => (issued.push({ sub, claims }), "user-token"),
+      sso: { client, page: {} as never, onDeviceSignIn: async () => {}, companies, get openSignUp() { return open; } },
+    });
+  });
+  after(() => {
+    server.close();
+    api.close();
+  });
+  beforeEach(() => {
+    open = false;
+    memberships = [];
+    invites = [];
+    calls = [];
+    issued.length = 0;
+  });
+
+  const cookies = (res: Response) => res.headers.getSetCookie().map((c) => c.split(";")[0]!).filter((c) => !c.endsWith("="));
+  const signIn = async (cookie = "") => {
+    const res = await fetch(`${base}/panel/sso/donus?code=x&state=y`, { redirect: "manual", headers: { cookie } });
+    return { status: res.status, text: await res.text(), cookie: cookies(res).join("; ") };
+  };
+  const me = async (cookie: string) => (await fetch(`${base}/panel/ben`, { headers: { cookie } })).json() as Promise<Record<string, any>>;
+  const post = (p: string, cookie: string, body: unknown, headers: Record<string, string> = { "x-gtts-panel": "1" }) =>
+    fetch(`${base}/panel/${p}`, { method: "POST", headers: { "content-type": "application/json", cookie, ...headers }, body: JSON.stringify(body) });
+
+  it("turns away an account without a company or invitation while sign-up is closed", async () => {
+    const r = await signIn();
+    assert.equal(r.status, 403);
+    assert.ok(!r.cookie.includes("gtts_deneme"));
+  });
+
+  it("signs an employee of the first company in as before: plain number, file roles, no company claim", async () => {
+    memberships = [membership(HOME_COMPANY, "Ana", "CRM-1")];
+    const { cookie } = await signIn();
+    const m = await me(cookie);
+    assert.equal(m.crm_personel_id, "CRM-1");
+    assert.deepEqual(m.roller, ["IK"]);
+    assert.equal(m.kisiler["CRM-2"], "Ayrı Kişi");
+    await fetch(`${base}/panel/api/manage/me`, { headers: { cookie } });
+    assert.deepEqual(issued, [{ sub: "CRM-1", claims: { roller: ["IK"] } }]);
+  });
+
+  it("works in another company with its claim, without roles or names of the first company", async () => {
+    memberships = [membership(OTHER, "Başka AŞ")];
+    const { cookie } = await signIn();
+    const m = await me(cookie);
+    assert.deepEqual([m.sirket_id, m.roller, m.kisiler], [OTHER, [], {}]);
+    await fetch(`${base}/panel/api/manage/me`, { headers: { cookie } });
+    assert.deepEqual(issued, [{ sub: "P-0001", claims: { roller: [], sirket: OTHER } }]);
+  });
+
+  it("switches only to companies the person belongs to and opens the last one at the next sign-in", async () => {
+    memberships = [membership(HOME_COMPANY, "Ana", "CRM-1"), membership(OTHER, "Başka AŞ")];
+    const { cookie } = await signIn();
+    assert.equal((await post("sirket/sec", cookie, { sirket_id: FRESH })).status, 404);
+    const res = await post("sirket/sec", cookie, { sirket_id: OTHER });
+    assert.equal(res.status, 200);
+    assert.equal((await me(cookie)).sirket_id, OTHER);
+    const again = await signIn(cookies(res).join("; "));
+    assert.equal((await me(again.cookie)).sirket_id, OTHER);
+    // A remembered company the person left does not matter.
+    memberships = [membership(HOME_COMPANY, "Ana", "CRM-1")];
+    assert.equal((await me((await signIn(cookies(res).join("; "))).cookie)).sirket_id, HOME_COMPANY);
+  });
+
+  it("first run: an invited person sees the invitation, has no API access, and gets in by accepting", async () => {
+    invites = [{ id: FRESH, sirket_adi: "Davet AŞ", davet_eden: "Ece", bitis: "2026-12-29T00:00:00.000Z" }];
+    const { status, cookie } = await signIn();
+    assert.equal(status, 303);
+    const m = await me(cookie);
+    assert.deepEqual([m.kurulum, m.eposta, m.davetler.length, m.sirket_kurulabilir], [true, "deniz@ornek.test", 1, false]);
+    assert.equal((await fetch(`${base}/panel/api/manage/me`, { headers: { cookie } })).status, 409);
+    assert.equal(issued.length, 0);
+    assert.equal((await post("sirket/kur", cookie, { tur: "SIRKET", ad: "Yeni" })).status, 403);
+    assert.equal((await post("sirket/davet", cookie, { id: FRESH, kabul: true })).status, 200);
+    assert.equal((await me(cookie)).crm_personel_id, "P-0007");
+    // The gateway answers for the verified email, never for one in the request.
+    const answer = calls.find((c) => c.url.endsWith("/answer"))!;
+    assert.deepEqual(answer, { url: `/platform/invites/${FRESH}/answer`, body: { eposta: "deniz@ornek.test", ad_soyad: "Deniz Test", kabul: true }, token: "Bearer service" });
+  });
+
+  it("creates a company when sign-up is open and shows the server's refusal", async () => {
+    open = true;
+    const { cookie } = await signIn();
+    assert.equal((await me(cookie)).kurulum, true);
+    assert.equal((await post("sirket/kur", cookie, { tur: "SIRKET", ad: " x " })).status, 400);
+    assert.equal((await post("sirket/kur", cookie, { tur: "BASKA" })).status, 400);
+    const full = await post("sirket/kur", cookie, { tur: "SIRKET", ad: "Dolu" });
+    assert.equal(full.status, 409);
+    assert.match(((await full.json()) as { hata: string }).hata, /En fazla 3/);
+    assert.equal((await post("sirket/kur", cookie, { tur: "KISISEL" })).status, 200);
+    assert.equal((await me(cookie)).sirket_id, FRESH);
+  });
+
+  it("refuses company requests from other sites", async () => {
+    memberships = [membership(OTHER, "Başka AŞ")];
+    const { cookie } = await signIn();
+    assert.equal((await post("sirket/sec", cookie, { sirket_id: OTHER }, {})).status, 403);
+    assert.equal((await post("sirket/sec", "", { sirket_id: OTHER })).status, 401);
+  });
+});

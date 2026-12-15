@@ -96,5 +96,11 @@ export const EkypAccountResponse = z.object({
     }),
   ),
   davetler: z.array(PendingInvite),
+  /** What can be downloaded from the package repository now (paths on this server). */
+  indirme: z.object({
+    windows: z.object({ surum: z.string(), yol: z.string() }).nullable(),
+    /** Signed apt and pacman repository under /depo. */
+    linux: z.boolean(),
+  }),
 });
 export type EkypAccountResponse = z.infer<typeof EkypAccountResponse>;

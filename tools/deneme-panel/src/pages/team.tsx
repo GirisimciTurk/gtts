@@ -110,7 +110,7 @@ export function PresencePage({ me }: { me: Me }) {
       <Async state={state}>
         {(p) => {
           const kisiler = [...p.kisiler].sort(
-            (a, b) => DURUM_SIRASI.indexOf(a.durum) - DURUM_SIRASI.indexOf(b.durum) || (me.kisiler[a.crm_personel_id] ?? "").localeCompare(me.kisiler[b.crm_personel_id] ?? "", "tr"),
+            (a, b) => DURUM_SIRASI.indexOf(a.durum) - DURUM_SIRASI.indexOf(b.durum) || (a.ad_soyad ?? "").localeCompare(b.ad_soyad ?? "", "tr"),
           );
           const sayilar = DURUM_SIRASI.map((d) => ({ d, n: p.kisiler.filter((k) => k.durum === d).length })).filter((x) => x.n > 0);
           if (kisiler.length === 0) return <Card><Empty title="Görebildiğin kimse yok" /></Card>;
@@ -126,7 +126,7 @@ export function PresencePage({ me }: { me: Me }) {
               </div>
               <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
                 {kisiler.map((k) => {
-                  const ad = me.kisiler[k.crm_personel_id] ?? k.crm_personel_id;
+                  const ad = k.ad_soyad ?? k.crm_personel_id;
                   return (
                     <div key={k.employee_id} className="flex items-center gap-3 rounded-xl bg-surface p-4 ring-1 ring-black/5 shadow-sm dark:ring-white/10">
                       <div className="relative">

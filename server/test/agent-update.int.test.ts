@@ -87,6 +87,12 @@ describe.skipIf(!url)("ajan sürümü ve güncelleme", () => {
     await manifest({ surum: "0.1.42", dosya: "gtts-agent.msi", sha256: SHA });
   });
 
+  it("reports the Linux repository only once its public key is published", async () => {
+    expect(await new UpdateManifest(dir).linux()).toBe(false);
+    await writeFile(join(dir, "gtts.asc"), "key");
+    expect(await new UpdateManifest(dir).linux()).toBe(true);
+  });
+
   it("cihazın bildirdiği ajan sürümü kaydedilir ve Cihazlar sayfasında görünür", async () => {
     await config(win, "gtts-agent/0.1.40");
     await config(lin, "gtts-agent/0.1.41");

@@ -116,6 +116,7 @@ export const SSO_MESSAGES = {
   noEmail: "EKYP hesabının e-posta adresi doğrulanmamış; önce EKYP'de e-postanı doğrula.",
   notEmployee:
     "Bu EKYP hesabı SyncHUB'da personel olarak kayıtlı değil. Yöneticinden seni Personel ekranından EKYP e-postanla eklemesini iste.",
+  noCompany: "Önce SyncHUB'ı EKYP'den (Araçlar) bir kez aç ve nasıl kullanacağını seç: şirket kur, davetle katıl ya da tek başına kullan. Sonra kodu yeniden gir.",
   unreachable: "EKYP'ye ulaşılamadı; biraz sonra yeniden dene.",
 } as const;
 

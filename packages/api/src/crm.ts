@@ -151,6 +151,7 @@ export const PresenceQuery = z.object({
 export const PresenceItem = z.object({
   employee_id: z.uuid(),
   crm_personel_id: z.string(),
+  ad_soyad: z.string().nullable(),
   ofis_id: z.number().int().nullable(),
   durum: PresenceState,
   /** Bugünkü geliş; yalnızca saat, süre bilgisi verilmez. */

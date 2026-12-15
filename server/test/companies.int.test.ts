@@ -235,7 +235,7 @@ describe.skipIf(!url)("companies", () => {
       const ayir = await hook("/account", { eposta: "ada@acme.test", cihaz_ayir: mac.deviceId });
       expect(ayir.json().uyelikler[0].cihazlar).toEqual([]);
       expect((await app.inject({ method: "GET", url: "/api/v1/agent/account", headers: mac.headers })).statusCode).toBe(410);
-      expect((await hook("/account", { eposta: "kimse@yok.test" })).json()).toEqual({ uyelikler: [], davetler: [] });
+      expect((await hook("/account", { eposta: "kimse@yok.test" })).json()).toEqual({ uyelikler: [], davetler: [], indirme: { windows: null, linux: false } });
     });
   });
 
