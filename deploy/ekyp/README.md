@@ -23,6 +23,22 @@ sunucudaki yarım kurulum silinir. Tabloların satır sayıları iki tarafta kar
 
 Ardından EKYP web ve yönetim panelinin yeni sürümü yayına alınır: menüdeki SyncHUB bağlantısı ondan sonra görünür.
 
+EKYP'in Araçlar sayfasındaki durum kartı ve indirme sayfası, EKYP'in toplantı aktarımıyla aynı imzalı kancayı
+kullanır: `GTTS_WEBHOOK_URL`, `GTTS_WEBHOOK_SECRET` (EKYP) ve `secrets/ekyp-hook-secret` (SyncHUB) boşsa kart
+“alınamadı” der. Windows paketinin yeni adrese bağlanması için depo değişkeni `SYNCHUB_ALAN=synchub.ekyp.tr` ayarlanır
+ve paketler yeniden yayınlanır.
+
+## Herkese açma
+
+Taşımadan sonra SyncHUB yalnız verimx7 erişimi verilenlere ve şirketin personeline açıktır. Başka şirketlere ve tek
+başına kullananlara açmak iki ayardır; ikisi birlikte açılır:
+
+- EKYP: `OIDC_SYNCHUB_OPEN=true` (doğrulanmış her EKYP hesabı SyncHUB'a girebilir, Araçlar'da kartı görür).
+- SyncHUB: `/opt/synchub/.env` içinde `SYNCHUB_ACIK_KAYIT=1` (şirket kurma ve tek başına kullanma).
+
+Açmadan önce: Windows paketinin imza sertifikası, aydınlatma metni ve veri işleyen sözleşmesi hazır olmalı. Ek dosya
+kotası (`ATTACHMENT_QUOTA_GB`) bütün şirketlerin toplamıdır; şirket başına sınır yoktur.
+
 ## Veritabanı
 
 - `gtts_owner` şemanın sahibidir, süper kullanıcı değildir. EKYP'in rolü `synchub` şemasını, SyncHUB'ın rolleri
