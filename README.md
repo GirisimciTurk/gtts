@@ -345,7 +345,7 @@ yapılır.
 
 14 Aralık 2026 kararı: SyncHUB, EKYP web uygulamasının içinde (verimx7 → SyncHUB, `/verimx7/synchub`) çerçevede
 açılır ve kişi EKYP hesabıyla, ekran görmeden girer. Kimliği EKYP'nin OpenID Connect sağlayıcısı verir (Ekip
-verimx7 = Vikunja ile aynı sağlayıcı, ikinci istemci); SyncHUB'da şifre tutulmaz.
+verimx7 ile aynı sağlayıcı, ikinci istemci); SyncHUB'da şifre tutulmaz.
 
 - **Kim girer:** EKYP tarafında verimx7 erişimi olan hesap (kurucu ya da EKYP panelinden yetki verilen) ve
   e-postası doğrulanmış olmalı; erişimi olmayan EKYP'nin yetkilendirme ekranında reddedilir. SyncHUB tarafında
@@ -386,7 +386,7 @@ EKYP'de `OIDC_SYNCHUB_REDIRECT_URIS`'e birebir yazılır.
    `SameSite=Strict`; başka bir alan adında (ör. `sirket-synchub.com`) EKYP'nin çerçevesinde üçüncü taraf çerez
    sayılır ve tarayıcı göndermez, çerçevede oturum açılmaz.
 2. Sırlar: `openssl rand -base64 48 > deploy/secrets/ekyp-sso-secret` (`chown 1000:1000`); aynı değer EKYP
-   sunucusunun `.env`'ine `OIDC_SYNCHUB_CLIENT_SECRET` olarak (Vikunja'nın sırrından farklı olmalı, EKYP
+   sunucusunun `.env`'ine `OIDC_SYNCHUB_CLIENT_SECRET` olarak (verimx7'nin sırrından farklı olmalı, EKYP
    açılışta denetler). Sır dosyası `docker-compose.override.yml` ile bağlanır:
    `services: { deneme-crm: { volumes: ["./secrets/ekyp-sso-secret:/run/gtts/ekyp-sso-secret:ro"] } }`.
 3. SyncHUB `.env`: `COMPOSE_PROFILES=deneme`, `EKYP_SSO_*` (yukarıdaki tablo), `WEB_PANEL_URL=https://<alan>/deneme-crm/panel/`.

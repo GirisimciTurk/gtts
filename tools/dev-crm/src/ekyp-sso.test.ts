@@ -113,7 +113,7 @@ describe("EKYP sign-in", () => {
     await assert.rejects(s.finish(...callback(x.state, x.cookie)), SsoError);
 
     x = await start(s);
-    nextAudience = "vikunja";
+    nextAudience = "verimx7";
     nextClaims = { nonce: x.nonce, email: "a@b.c", email_verified: true };
     await assert.rejects(s.finish(...callback(x.state, x.cookie)), SsoError);
 

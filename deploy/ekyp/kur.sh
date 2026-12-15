@@ -40,7 +40,7 @@ denetle() {
 	kontrol "EKYP yedeği synchub şemasını atlıyor" "grep -q -- --exclude-schema=synchub $APP/backup.sh" "backend'in bu değişikliği içeren sürümü önce yayına alınmalı (yoksa EKYP yedeği bozulur)"
 	kontrol "son EKYP yedeği başarılı" "[ \"\$(systemctl show -p Result --value ekyptr-backup.service)\" = success ]" "önce yedek düzeltilmeli: journalctl -u ekyptr-backup"
 	kontrol "EKYP API'si SyncHUB'ı tek giriş istemcisi olarak tanıyor" "grep -q OIDC_SYNCHUB_CLIENT_ID $APP/ekyptr-api" "backend'in yeni sürümü önce yayına alınmalı"
-	kontrol "EKYP tek giriş sağlayıcısı açık" "[ -n \"\$(env_get $API_ENV OIDC_ISSUER)\" ]" "install-vikunja.sh çalıştırılmamış"
+	kontrol "EKYP tek giriş sağlayıcısı açık" "[ -n \"\$(env_get $API_ENV OIDC_ISSUER)\" ]" "install-verimx7.sh çalıştırılmamış"
 	kontrol "EKYP Caddyfile'ı $EK parçalarını okuyor" "grep -q '^import $EK/' $APP/Caddyfile" "backend'in yeni sürümü önce yayına alınmalı"
 	kontrol "$DOMAIN bu sunucuyu gösteriyor" "getent ahostsv4 $DOMAIN | awk '{print \$1}' | grep -qxF \"\$(ip -4 route get 1.1.1.1 | sed -n 's/.* src \([0-9.]*\).*/\1/p')\"" "DNS A kaydı eklenmeli"
 	for p in $PORTS; do kontrol "$p portu boş" "! ss -Hltn 'sport = :$p' | grep -q ." "başka bir program kullanıyor"; done
