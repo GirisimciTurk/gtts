@@ -50,7 +50,7 @@ pub async fn run(config: &Config, sahiplik: Ownership) -> anyhow::Result<()> {
     let oidc = Oidc::discover(http::crm_client(config)?, &config.crm_issuer).await?;
     let auth = oidc.start_device_flow().await?;
     println!();
-    println!("SyncHUB girişi: tarayıcıda şu adresi açın ve şirket e-postanız ile CRM şifrenizle giriş yapın:");
+    println!("SyncHUB girişi: tarayıcıda şu adresi açın ve EKYP hesabınızla onaylayın:");
     println!();
     println!("    {}", auth.verification_uri_complete.as_deref().unwrap_or(&auth.verification_uri));
     println!();

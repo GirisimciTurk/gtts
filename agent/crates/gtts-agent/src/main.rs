@@ -61,7 +61,7 @@ pub enum RunEnd {
 
 const USAGE: &str = "Kullanım:
   gtts-agent                          ajanı çalıştırır (önce kayıt gerekir)
-  gtts-agent register --sahiplik S    CRM'e giriş yapar ve cihazı kaydeder (S: SIRKET | KISISEL)
+  gtts-agent register --sahiplik S    EKYP hesabıyla giriş yapar, cihazı kaydeder (S: SIRKET | KISISEL)
   gtts-agent install-update DOSYA.msi (Windows) MSI'ın imzasını denetler ve sessiz kurulumu başlatır
 
 Ortam değişkenleri: GTTS_SERVER_URL, GTTS_CRM_ISSUER, GTTS_STATE_DIR, GTTS_SERVER_CA_FILE (geliştirme),
