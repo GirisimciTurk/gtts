@@ -18,7 +18,8 @@
  */
 import { sql } from "drizzle-orm";
 import type { FastifyBaseLogger } from "fastify";
-import { queryRows, type Db } from "../db/client.js";
+import { purgeInvites } from "../company-setup.js";
+import { queryRows, type Db, forEachCompany } from "../db/client.js";
 import { CLOSE_GRACE_MS, recomputeDay } from "../compute/recompute.js";
 import { accruals } from "../compute/leave.js";
 import { ensureUpcomingCalendars } from "../compute/holidays.js";
@@ -79,13 +80,34 @@ export async function runDailyCompute(
       return { calisti: false, kuyruga_eklenen: 0, hesaplanan: 0, hatali: 0, bildirim: 0, eposta: 0, rapor_gonderimi: 0, rapor_hatasi: 0, muhur: 0, damga: 0, basari_gunu: 0, basari_odulu: 0, kahve_grubu: 0 };
     }
     try {
-      return await runLocked(db, now, log, store ?? null, mailer ?? null, sender ?? null, tsa ?? null);
+      const results = await forEachCompany(
+        db,
+        () => runLocked(db, now, log, store ?? null, mailer ?? null, sender ?? null, tsa ?? null),
+        (err, sirket) => {
+          if (!log) throw err;
+          log.error({ err, sirket }, "şirketin günlük işi başarısız");
+        },
+      );
+      return sumResults(results);
     } finally {
       await lockClient.query("SELECT pg_advisory_unlock($1)", [LOCK_KEY]);
     }
   } finally {
     lockClient.release();
   }
+}
+
+/** One company's result stays as it is; several are added up. */
+function sumResults(results: RunResult[]): RunResult {
+  const [first, ...rest] = results;
+  if (!first) throw new Error("açık şirket yok");
+  const total = { ...first };
+  for (const r of rest) {
+    for (const k of Object.keys(r) as (keyof RunResult)[]) {
+      if (k !== "calisti") total[k] += r[k];
+    }
+  }
+  return total;
 }
 
 /** agent_events için bu ay ve sonraki iki ayın bölümleri (fonksiyon tablo sahibi yetkisiyle çalışır). */
@@ -188,6 +210,7 @@ async function runLocked(
   // Kahve Ruleti: haftanın (İstanbul) eşleşmesi yapılmadıysa yapılır (src/coffee.ts).
   const kahve = await adim("kahve_eslestirme", () => matchCoffee(db, now));
   await adim("kahve_tamamlama", () => sweepCoffee(db, now));
+  await adim("eski_davetler", () => purgeInvites(db, now));
   const bildirim = await adim("bildirimler", () =>
     generateNotifications(db, now, (err, employee_id) => log?.error({ err, employee_id }, "bildirimler üretilemedi")),
   );

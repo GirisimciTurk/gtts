@@ -11,6 +11,8 @@
  *   iat    zorunlu; token en fazla 15 dakikalık olabilir
  *   exp    zorunlu
  *   roller isteğe bağlı dizi: "IK", "MUHASEBE", "SISTEM_YONETICISI"
+ *   sirket isteğe bağlı: kişinin bu oturumdaki şirketi (companies.id); yoksa ilk şirket (HOME_COMPANY). Personel
+ *          numarası yalnızca şirketinde tekildir: ikisi birlikte okunur.
  *
  * Ajanın OAuth2 cihaz akışıyla aldığı erişim token'ı aynı anahtarlarla imzalanır; farkı
  * `azp` = "gtts-ajan" taşıması ve 1 saate kadar geçerli olabilmesidir (bkz. agent-auth.ts).
@@ -22,6 +24,7 @@ import { createRemoteJWKSet, jwtVerify, type JWTVerifyGetKey } from "jose";
 import { sql } from "drizzle-orm";
 import type { FastifyReply, FastifyRequest } from "fastify";
 import type { Db } from "../db/client.js";
+import { HOME_COMPANY, setCompany } from "../db/company.js";
 import { loadPermissions, ROLE_PERMISSION, type Permissions } from "./permissions.js";
 
 export const USER_ROLES = ["IK", "MUHASEBE", "SISTEM_YONETICISI"] as const;
@@ -30,8 +33,12 @@ export const MAX_TOKEN_AGE = "15m";
 
 export class TokenError extends Error {}
 
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+
 export interface VerifiedToken {
   sub: string;
+  /** Company of this session (claim `sirket`). */
+  sirket: string;
   roller: UserRole[];
   /** Token'ı alan OAuth2 istemcisi (ajan: gtts-ajan, CRM servis hesabı: CRM_SYNC_CLIENT_ID). */
   azp: string | null;
@@ -56,9 +63,14 @@ export async function verifyCrmToken(
     });
     if (check.azp !== undefined && payload.azp !== check.azp) throw new TokenError("azp uyuşmuyor");
     const raw = Array.isArray(payload.roller) ? payload.roller : [];
+    const sirket = payload.sirket ?? HOME_COMPANY;
+    if (typeof sirket !== "string" || !UUID.test(sirket)) throw new TokenError("sirket geçersiz");
     return {
       sub: payload.sub!,
-      roller: raw.filter((r): r is UserRole => (USER_ROLES as readonly unknown[]).includes(r)),
+      sirket: sirket.toLowerCase(),
+      // Token roles describe people of the first company's CRM. In every other company rights come only from
+      // SyncHUB itself (the founder heads the company, others are granted by them).
+      roller: sirket.toLowerCase() === HOME_COMPANY ? raw.filter((r): r is UserRole => (USER_ROLES as readonly unknown[]).includes(r)) : [],
       azp: typeof payload.azp === "string" ? payload.azp : null,
     };
   } catch (err) {
@@ -136,9 +148,11 @@ export function requireUser(db: Db, opts: UserAuthOptions | null, secenek: { izs
     let roller: UserRole[];
     try {
       let azp: string | null;
-      ({ sub, roller, azp } = await verifyCrmToken(opts, token));
+      let sirket: string;
+      ({ sub, roller, azp, sirket } = await verifyCrmToken(opts, token));
       // Servis hesabı token'ı kişi verisi okuyamaz (şartname: yalnızca kullanıcı bağlamı olmayan çağrılar).
       if (azp === (opts.syncClientId ?? DEFAULT_SYNC_CLIENT_ID)) throw new TokenError("servis hesabı");
+      setCompany(sirket);
     } catch {
       return reply.code(401).send({ hata: "Geçersiz ya da süresi dolmuş token" });
     }

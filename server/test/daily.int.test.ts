@@ -7,7 +7,7 @@ import pg from "pg";
 import type { FastifyBaseLogger } from "fastify";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { buildApp } from "../src/app.js";
-import { createDb, type Db } from "../src/db/client.js";
+import { CompanyPool, createDb, type Db } from "../src/db/client.js";
 import { migrate } from "../src/db/migrate.js";
 import { runDailyCompute } from "../src/jobs/daily-compute.js";
 import { zonedToUtc } from "../src/compute/tz.js";
@@ -75,7 +75,7 @@ describe.skipIf(!url)("günlük hesaplama, Benim günüm, Canlı durum", () => {
     await admin.end();
     await migrate(url!, () => {});
 
-    pool = new pg.Pool({ connectionString: url });
+    pool = new CompanyPool({ connectionString: url });
     db = createDb(pool);
     const q = (text: string, values: unknown[] = []) => pool.query(text, values);
 

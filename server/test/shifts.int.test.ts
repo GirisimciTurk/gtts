@@ -6,7 +6,7 @@ import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { buildApp } from "../src/app.js";
-import { createDb, type Db } from "../src/db/client.js";
+import { CompanyPool, createDb, type Db } from "../src/db/client.js";
 import { migrate } from "../src/db/migrate.js";
 import { loadDayCalendar, loadEmployee } from "../src/compute/recompute.js";
 import { workdayShares } from "../src/compute/holidays.js";
@@ -41,7 +41,7 @@ describe.skipIf(!url)("vardiyalar", () => {
     await admin.query("DROP SCHEMA public CASCADE; CREATE SCHEMA public;");
     await admin.end();
     await migrate(url!, () => {});
-    pool = new pg.Pool({ connectionString: url });
+    pool = new CompanyPool({ connectionString: url });
     for (const k of Object.keys(id) as (keyof typeof id)[]) {
       await pool.query(
         `INSERT INTO employees (id, crm_personel_id, ad_soyad, ulke, saat_dilimi, mesai_baslangic, mesai_bitis) VALUES ($1, $2, $3, 'TR', 'Europe/Istanbul', '09:00', '18:00')`,

@@ -6,7 +6,7 @@ import { inflateRawSync } from "node:zlib";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { buildApp } from "../src/app.js";
-import { createDb } from "../src/db/client.js";
+import { CompanyPool, createDb } from "../src/db/client.js";
 import { migrate } from "../src/db/migrate.js";
 import { createTestAuth, type TestAuth } from "./helpers/auth.js";
 
@@ -40,7 +40,7 @@ describe.skipIf(!url)("GET /crm-reports/payroll", () => {
     await admin.query("DROP SCHEMA public CASCADE; CREATE SCHEMA public;");
     await admin.end();
     await migrate(url!, () => {});
-    pool = new pg.Pool({ connectionString: url });
+    pool = new CompanyPool({ connectionString: url });
     await pool.query(`INSERT INTO offices (id, ad, kod) VALUES (1, 'İstanbul', 'IST'), (2, 'Boston', 'BOS')`);
     const kisi = (k: keyof typeof id, ad: string, ofis: number, ulke = "TR", tz = "Europe/Istanbul") =>
       pool.query(`INSERT INTO employees (id, crm_personel_id, ad_soyad, office_id, ulke, saat_dilimi) VALUES ($1, $2, $3, $4, $5, $6)`, [id[k], k, ad, ofis, ulke, tz]);

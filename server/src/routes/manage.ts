@@ -48,6 +48,7 @@ import {
   UnitCreate,
   UnitUpdate,
   type CalismaTuru,
+  type CompanyKind,
   type Permission,
 } from "@gtts/api";
 import { z } from "zod";
@@ -56,6 +57,8 @@ import { requireUser, type AuthUser, type UserAuthOptions } from "../auth/user-t
 import { covers, hasAny, isCompanyHead, loadPermissions, toScopes, type Permissions } from "../auth/permissions.js";
 import { HttpError } from "../http-error.js";
 import { audit } from "../audit.js";
+import { nextNumber } from "../numbers.js";
+import { HOME_COMPANY, currentCompany } from "../db/company.js";
 import { addDays, businessDayOf } from "../compute/tz.js";
 
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
@@ -198,6 +201,8 @@ async function checkHire(db: Db, u: AuthUser, b: EmployeeCreate): Promise<void> 
   if (!unit) throw new HttpError(404, "Birim bulunamadı");
   if (unit.tur === "SIRKET") throw new HttpError(400, "Çalışan doğrudan şirkete bağlanamaz; bir departman ya da ekip seçilmeli");
   if (!covers(u.yetki, "PERSONEL_EKLE", unit.id)) throw new HttpError(403, "Bu birime personel ekleme yetkin yok");
+  // Outside the first company nobody is made an employee without their consent: they accept an invitation.
+  if (currentCompany() !== HOME_COMPANY) throw new HttpError(403, "Bu şirkete kişiler davetle katılır; e-posta adresine davet gönder");
   if (!validTimeZone(b.saat_dilimi)) throw new HttpError(400, `Geçersiz saat dilimi: ${b.saat_dilimi}`);
   checkHours(b.mesai_baslangic, b.mesai_bitis);
 }
@@ -217,11 +222,7 @@ async function insertHire(tx: Tx, u: AuthUser, girdi: EmployeeCreate): Promise<{
   const ise = b.ise_giris ?? businessDayOf(new Date(), b.saat_dilimi);
   const id = randomUUID();
   const ofis = await officeId(tx, b.ofis_kodu);
-  let no: string;
-  do {
-    const r = await one<{ n: string }>(tx, sql`SELECT 'P-' || lpad(nextval('personel_no_seq')::text, 4, '0') AS n`);
-    no = r!.n;
-  } while (await one(tx, sql`SELECT 1 FROM employees WHERE crm_personel_id = ${no}`));
+  const no = await nextNumber(tx, "P");
   await tx.execute(sql`
     INSERT INTO employees (id, crm_personel_id, ad_soyad, eposta, office_id, calisma_turu, sehir, ulke, saat_dilimi,
       mesai_baslangic, mesai_bitis, calisma_gunleri, esnek_mesai, ise_giris, gunluk_mola_dk, aktif)
@@ -280,11 +281,13 @@ export const manageRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPlugi
       async (req) => {
         const u = req.authUser!;
         const kisi = await one<{ calisma_turu: CalismaTuru }>(db, sql`SELECT calisma_turu FROM employees WHERE id = ${u.employeeId}`);
+        const sirket = (await one<{ id: string; ad: string; tur: CompanyKind }>(db, sql`SELECT id, ad, tur FROM companies WHERE id = gtts_varsayilan_sirket()`))!;
         return {
           employee_id: u.employeeId,
           genel_mudur: u.yetki.genelMudur,
           calisma_turu: kisi?.calisma_turu ?? "TAM_ZAMANLI",
           yetkiler: toScopes(u.yetki),
+          sirket: { ...sirket, ana: sirket.id === HOME_COMPANY },
         };
       },
     );
@@ -490,6 +493,10 @@ export const manageRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPlugi
         const kart = b.ad_soyad !== undefined || b.eposta !== undefined || b.birim_id !== undefined || b.ofis_kodu !== undefined || b.sehir !== undefined;
         const mesai = b.mesai_baslangic !== undefined || b.mesai_bitis !== undefined || b.calisma_gunleri !== undefined || b.esnek_mesai !== undefined || b.ulke !== undefined || b.saat_dilimi !== undefined || b.calisma_turu !== undefined;
         if (kart) requireTarget(u, t, "PERSONEL_DUZENLE", { self: true });
+        // The email is the sign-in: outside the first company it only comes from an accepted invitation.
+        if (b.eposta !== undefined && b.eposta.toLowerCase() !== t.eposta?.toLowerCase() && currentCompany() !== HOME_COMPANY) {
+          throw new HttpError(403, "E-posta değiştirilemez; kişi yeni EKYP hesabıyla davet edilmeli");
+        }
         if (mesai) requireTarget(u, t, "MESAI_DUZENLE", { self: true });
         if (b.gunluk_mola_dk !== undefined) requireTarget(u, t, "MOLA_DUZENLE", { self: true });
 
@@ -724,7 +731,7 @@ export const manageRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPlugi
         const id = randomUUID();
         await db.transaction(async (tx) => {
           await requireManager(tx, b.yonetici_id);
-          const no = (await one<{ n: string }>(tx, sql`SELECT 'B-' || lpad(nextval('birim_no_seq')::text, 4, '0') AS n`))!.n;
+          const no = await nextNumber(tx, "B");
           await tx.execute(sql`
             INSERT INTO org_units (id, crm_birim_id, ad, tur, ust_birim_id, yonetici_id, gunluk_mola_dk ${b.bosta_esigi_sn !== undefined ? sql`, bosta_esigi_sn` : sql``})
             VALUES (${id}, ${no}, ${b.ad}, ${b.tur}, ${ust.id}, ${b.yonetici_id}, ${b.gunluk_mola_dk} ${b.bosta_esigi_sn !== undefined ? sql`, ${b.bosta_esigi_sn}` : sql``})`);

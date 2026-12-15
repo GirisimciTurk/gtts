@@ -65,6 +65,7 @@ fn translate(english: bool, metin: &'static str) -> &'static str {
         "SyncHUB: toplantıdasın ({saat}{ek} beri)" => "SyncHUB: in a meeting (since {saat})",
         "Bugünüm…" => "My day…",
         "Güne başla" => "Start the day",
+        "Takibi duraklat" => "Pause tracking",
         "Toplantıdan çıktım" => "I left the meeting",
         "Toplantıya giriyorum…" => "Entering a meeting…",
         "Sabah planı…" => "Morning plan…",
@@ -376,6 +377,8 @@ pub fn menu_entries(v: &View, baslik: &str, ayrinti: Option<&str>) -> Vec<MenuEn
     m.push(item("panel", tr("Bugünüm…").to_owned(), true));
     if can_start_day(v.status.as_ref()) {
         m.push(item("basla", tr("Güne başla").to_owned(), true));
+    } else if can_pause(v.status.as_ref()) {
+        m.push(item("duraklat", tr("Takibi duraklat").to_owned(), connected));
     }
     let toplanti = tr(if v.toplanti.is_some() { "Toplantıdan çıktım" } else { "Toplantıya giriyorum…" });
     m.extend([
@@ -402,6 +405,7 @@ pub fn command(id: &str) -> Option<TrayCommand> {
     Some(match id {
         "panel" => TrayCommand::Panel(None),
         "basla" => TrayCommand::StartDay,
+        "duraklat" => TrayCommand::Pause,
         "toplanti" => TrayCommand::ToggleMeeting,
         "plan" => TrayCommand::Plan,
         "rapor" => TrayCommand::Report,
@@ -451,6 +455,11 @@ pub fn tab_for(ekran: Option<&str>, tur: Option<&str>) -> &'static str {
 /// cihazda aynı (9 Aralık 2026).
 pub fn can_start_day(status: Option<&Status>) -> bool {
     status.is_some_and(|s| !s.hesap_kapali && !s.toplaniyor)
+}
+
+/// The person may pause tracking while events are being collected; "Güne başla" resumes it.
+pub fn can_pause(status: Option<&Status>) -> bool {
+    status.is_some_and(|s| !s.hesap_kapali && s.toplaniyor)
 }
 
 /// "Çıkış" yalnızca mesai penceresi dışında vardır: mesai içinde tepsi kapatılamaz, kapatılırsa
@@ -615,6 +624,10 @@ mod tests {
         assert_eq!(status_lines(&view(s.clone())).0, "SyncHUB: şu an kayıt yapılmıyor");
         // Şirket bilgisayarında da mesai dışında "Güne başla" vardır.
         assert!(render(&view(s.clone())).menu.contains(&MenuEntry::Item { id: "basla", label: "Güne başla".into(), enabled: true }));
+        assert!(!can_pause(Some(&s)), "zaten kayıt yapılmıyor");
+        s.toplaniyor = true;
+        assert!(render(&view(s.clone())).menu.contains(&MenuEntry::Item { id: "duraklat", label: "Takibi duraklat".into(), enabled: true }));
+        assert!(!can_start_day(Some(&s)));
         let kapaniyor = View { kapaniyor: Some(CloseReason::DevreDisi), ..view(s) };
         assert_eq!(status_lines(&kapaniyor).0, "SyncHUB bu bilgisayarda durduruldu");
     }

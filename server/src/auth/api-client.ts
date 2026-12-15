@@ -9,6 +9,7 @@ import type { FastifyReply, FastifyRequest } from "fastify";
 import { sql } from "drizzle-orm";
 import type { ExtReportType } from "@gtts/api";
 import { queryRows, type Db } from "../db/client.js";
+import { setCompany } from "../db/company.js";
 import { bearer } from "./user-token.js";
 
 export const API_KEY_PREFIX = "gtts_";
@@ -40,6 +41,9 @@ export function requireApiClient(db: Db) {
   return async (req: FastifyRequest, reply: FastifyReply) => {
     const anahtar = bearer(req.headers.authorization);
     if (!anahtar?.startsWith(API_KEY_PREFIX)) return reply.code(401).send({ hata: "API anahtarı gerekli" });
+    const [owner] = await queryRows<{ sirket: string | null }>(db, sql`SELECT gtts_api_sirketi(${keyDigest(anahtar)}) AS sirket`);
+    if (!owner?.sirket) return reply.code(401).send({ hata: "API anahtarı geçersiz ya da iptal edilmiş" });
+    setCompany(owner.sirket);
     const [c] = await queryRows<{ id: string; ad: string; birimler: string[]; rapor_turleri: ExtReportType[]; kisi_bazinda: boolean }>(
       db,
       sql`UPDATE api_clients SET son_kullanim = now()

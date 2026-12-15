@@ -232,7 +232,7 @@ fn accept_client_errors(govde: Option<&serde_json::Value>) -> usize {
 
 /// Başarılı yanıttan sonra ajan ayarlarını yenileyen çağrılar.
 fn refreshes_settings(path: &str) -> bool {
-    path == "/agent/device/ownership" || (path.starts_with("/agent/day/") && (path.ends_with("/start") || path.ends_with("/close")))
+    path == "/agent/device/ownership" || (path.starts_with("/agent/day/") && (path.ends_with("/start") || path.ends_with("/pause") || path.ends_with("/close")))
 }
 
 /// "Sorun bildir" gövdesi: `tanilama_ekle` true ise ajanın tanılama bilgisi `tanilama`ya eklenir
@@ -775,6 +775,7 @@ mod tests {
     fn ayarlari_yenileyen_cagrilar() {
         assert!(refreshes_settings("/agent/device/ownership"));
         assert!(refreshes_settings("/agent/day/bugun/start"));
+        assert!(refreshes_settings("/agent/day/bugun/pause"));
         assert!(refreshes_settings("/agent/day/2026-12-05/close"));
         assert!(!refreshes_settings("/agent/day/bugun/plan"));
         assert!(!refreshes_settings("/agent/tasks"));

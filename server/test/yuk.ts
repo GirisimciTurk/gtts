@@ -11,7 +11,7 @@ import { randomUUID } from "node:crypto";
 import { performance } from "node:perf_hooks";
 import pg from "pg";
 import { buildApp } from "../src/app.js";
-import { createDb } from "../src/db/client.js";
+import { CompanyPool, createDb } from "../src/db/client.js";
 import { migrate } from "../src/db/migrate.js";
 import { runDailyCompute } from "../src/jobs/daily-compute.js";
 import { runHealthChecks } from "../src/jobs/system-health.js";
@@ -83,7 +83,7 @@ async function main() {
   await admin.end();
   await migrate(url!, () => {});
 
-  const pool = new pg.Pool({ connectionString: url, max: 10 });
+  const pool = new CompanyPool({ connectionString: url, max: 10 });
   // Geçmiş aylar için olay bölümleri (canlı sistemde aylık iş açar).
   await pool.query(
     `SELECT gtts_ensure_month_partition((date_trunc('month', now()) - make_interval(months => m))::date)

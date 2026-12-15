@@ -16,6 +16,7 @@
 import { randomUUID } from "node:crypto";
 import { sql, type SQL } from "drizzle-orm";
 import { queryRows, type Db } from "../db/client.js";
+import { runInCompany } from "../db/company.js";
 import type { DestroyingStore } from "../attachments/store.js";
 
 /** Saklama süresi: ayrılıştan sonra 6 yıl. */
@@ -60,6 +61,12 @@ export const PERSON_PLAN: Step[] = [
         OR hedef IN (SELECT 'recognition:' || id FROM recognitions WHERE alan_id = ${p})
         OR hedef IN (SELECT 'demo_entry:' || id FROM demo_entries WHERE sahip_id = ${p})`,
     kolonlar: [],
+  },
+  {
+    // The invitation this person accepted (their e-mail address).
+    tablo: "company_invites",
+    sil: (p) => sql`DELETE FROM company_invites WHERE employee_id = ${p}`,
+    kolonlar: ["company_invites.employee_id"],
   },
   {
     tablo: "attachment_destructions",
@@ -175,6 +182,7 @@ export const PERSON_PLAN: Step[] = [
 export const KEPT: Record<string, string> = {
   "access_log.goruntuleyen": "başkasının verisini görüntülemesi: görüntülenen kişinin denetim kaydı",
   "audit_log.yapan": "başkaları için yaptığı işlem: o kişilerin denetim kaydı",
+  "company_invites.davet_eden": "gönderdiği davet: davet edilen kişinin kaydı",
   "attachments.yukleyen": "başkasının kaydına yüklediği ek: o kişinin kanıtı",
   "attachment_destructions.talep_eden": "başkasının ekinin imha emri: tutanak",
   "calendar_events.olusturan": "başkası için oluşturduğu toplantı kaydı",
@@ -221,6 +229,7 @@ export const KEPT: Record<string, string> = {
 
 export interface DuePerson {
   id: string;
+  sirket_id: string;
   crm_personel_id: string;
   ayrilis: string;
 }
@@ -229,7 +238,7 @@ export interface DuePerson {
 export async function duePersons(db: Db, now: Date): Promise<DuePerson[]> {
   return queryRows<DuePerson>(
     db,
-    sql`SELECT id, crm_personel_id, ayrilis::text AS ayrilis FROM employees
+    sql`SELECT id, sirket_id, crm_personel_id, ayrilis::text AS ayrilis FROM employees
         WHERE ayrilis IS NOT NULL AND imha_zamani IS NULL
           AND (ayrilis + make_interval(years => ${RETENTION_YEARS}))::date <= (${now.toISOString()}::timestamptz AT TIME ZONE saat_dilimi)::date
         ORDER BY ayrilis, id`,
@@ -252,7 +261,7 @@ export async function destroyPersons(db: Db, store: DestroyingStore, operator: s
   kaldirilan_bolumler: string[];
 }> {
   const kisiler: PersonDestructionResult[] = [];
-  for (const p of await duePersons(db, now)) kisiler.push(await destroyPerson(db, store, operator, p, now));
+  for (const p of await duePersons(db, now)) kisiler.push(await runInCompany(p.sirket_id, () => destroyPerson(db, store, operator, p, now)));
   // Bir önceki aydan eski, boşalmış ham olay bölümleri.
   const oncesi = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1)).toISOString().slice(0, 10);
   const bolumler = await queryRows<{ ad: string }>(db, sql`SELECT gtts_drop_empty_event_partitions(${oncesi}::date) AS ad`);

@@ -15,6 +15,7 @@
  */
 import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import { sql } from "drizzle-orm";
+import type { FastifyRequest } from "fastify";
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
 import {
   AgentEkypMeetingsQuery,
@@ -22,11 +23,15 @@ import {
   AgentMeetingLabel,
   AgentMeetingLabelParams,
   AgentMeetingLabelResponse,
+  EkypAccountRequest,
+  EkypAccountResponse,
   EkypHookRequest,
   EkypHookResponse,
   ErrorResponse,
 } from "@gtts/api";
+import { accountStatus, disconnectDevice, setAccountTracking } from "../company-setup.js";
 import { queryRows, type Db } from "../db/client.js";
+import { runInCompany } from "../db/company.js";
 import { requireDevice, type AgentAuthOptions } from "../auth/agent-auth.js";
 import { HttpError } from "../http-error.js";
 import { enqueueDays } from "../compute/queue.js";
@@ -65,19 +70,19 @@ async function apply(tx: Tx, body: EkypHookRequest) {
   const seri = t.seri_id ?? null;
 
   const yeni = await tx.execute(sql`INSERT INTO ekyp_hook_events (olay_id) VALUES (${body.olay_id}) ON CONFLICT DO NOTHING`);
-  if (!yeni.rowCount) return { durum: "YINELENEN" as const, eslesen: 0, eslesmeyen: 0 };
+  if (!yeni.rowCount) return { durum: "YINELENEN" as const, eslesen: 0, eslesmeyen: 0, davetli: 0 };
 
   await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`ekyp:${t.id}`}))`);
   // drizzle'ın execute'u zaman damgasını metin döndürür.
   const [onceki] = (await tx.execute(sql`SELECT degisiklik_zamani FROM ekyp_meetings WHERE harici_id = ${t.id}`)).rows as { degisiklik_zamani: string }[];
   if (onceki && new Date(onceki.degisiklik_zamani).getTime() > new Date(body.degisiklik_zamani).getTime()) {
-    return { durum: "ESKI" as const, eslesen: 0, eslesmeyen: 0 };
+    return { durum: "ESKI" as const, eslesen: 0, eslesmeyen: 0, davetli: 0 };
   }
   const iptal = body.tur === "IPTAL";
   await tx.execute(sql`
     INSERT INTO ekyp_meetings (harici_id, seri_id, baslangic, bitis, iptal, degisiklik_zamani)
     VALUES (${t.id}, ${seri}, ${baslangic.toISOString()}, ${bitis.toISOString()}, ${iptal}, ${body.degisiklik_zamani})
-    ON CONFLICT (harici_id) DO UPDATE SET seri_id = EXCLUDED.seri_id, baslangic = EXCLUDED.baslangic, bitis = EXCLUDED.bitis,
+    ON CONFLICT (sirket_id, harici_id) DO UPDATE SET seri_id = EXCLUDED.seri_id, baslangic = EXCLUDED.baslangic, bitis = EXCLUDED.bitis,
       iptal = EXCLUDED.iptal, degisiklik_zamani = EXCLUDED.degisiklik_zamani, alinma = now()`);
 
   // Davetliler: düzenleyen ve reddetmeyen katılımcılar (adres küçük harfle tekilleştirilir).
@@ -135,7 +140,7 @@ async function apply(tx: Tx, body: EkypHookRequest) {
       await enqueueDays(tx, employeeId, yeniAralik);
     }
   }
-  return { durum: "ISLENDI" as const, eslesen: hedef.size, eslesmeyen: iptal ? 0 : yanitlar.size - eslesen.length };
+  return { durum: "ISLENDI" as const, eslesen: hedef.size, eslesmeyen: iptal ? 0 : yanitlar.size - eslesen.length, davetli: iptal ? 0 : yanitlar.size };
 }
 
 /** `secret` yoksa uç 503 döner (EKYP_HOOK_SECRET_FILE tanımlı değil). */
@@ -152,15 +157,17 @@ export const ekypHookRoutes = (db: Db, secret: string | null): FastifyPluginAsyn
       }
     });
 
+    const signed = async (req: FastifyRequest) => {
+      if (!secret) throw new HttpError(503, "EKYP webhook'u yapılandırılmadı");
+      const h = req.headers;
+      verify(secret, h["x-ekyp-timestamp"] as string | undefined, h["x-ekyp-signature"] as string | undefined, (req as { rawBody?: string }).rawBody ?? "", new Date());
+    };
+
     app.post(
       "/hooks/ekyp",
       {
         // İmza, gövde şemasından önce: imzasız istek gövdesi hakkında bilgi almaz.
-        preValidation: async (req) => {
-          if (!secret) throw new HttpError(503, "EKYP webhook'u yapılandırılmadı");
-          const h = req.headers;
-          verify(secret, h["x-ekyp-timestamp"] as string | undefined, h["x-ekyp-signature"] as string | undefined, (req as { rawBody?: string }).rawBody ?? "", new Date());
-        },
+        preValidation: signed,
         schema: {
           tags: ["webhook"],
           summary: "EKYP toplantı değişiklikleri (oluşturma, değişiklik, iptal)",
@@ -178,9 +185,44 @@ export const ekypHookRoutes = (db: Db, secret: string | null): FastifyPluginAsyn
         const sure = new Date(t.bitis).getTime() - new Date(t.baslangic).getTime();
         if (sure <= 0) throw new HttpError(400, "Bitiş başlangıçtan sonra olmalı");
         if (sure > MAX_SURE_MS) throw new HttpError(400, "Toplantı en fazla 24 saat sürebilir");
-        const sonuc = await db.transaction((tx) => apply(tx, req.body));
+        // The participants may work in different companies: each one receives the meeting for its own people only.
+        // A company that already has this meeting is told too (everybody from it may have left the meeting).
+        const epostalar = [t.duzenleyen, ...t.katilimcilar.map((k) => k.eposta)].filter((e) => e != null).map((e) => e.toLowerCase());
+        const sirketler = (await queryRows<{ sirket: string }>(db, sql`
+          SELECT gtts_eposta_sirketleri(${sql.param([...new Set(epostalar)])}::text[]) AS sirket
+          UNION SELECT gtts_toplanti_sirketleri(${t.id})`)).map((r) => r.sirket);
+        const sonuclar = [];
+        for (const s of sirketler) sonuclar.push(await runInCompany(s, () => db.transaction((tx) => apply(tx, req.body))));
+        const islenen = sonuclar.filter((s) => s.durum === "ISLENDI");
+        const eslesen = islenen.reduce((n, s) => n + s.eslesen, 0);
+        const sonuc = {
+          durum: islenen.length || !sonuclar.length ? ("ISLENDI" as const) : sonuclar[0]!.durum,
+          eslesen,
+          // People found nowhere. With one company this is its own count.
+          eslesmeyen: islenen.length === 1 ? islenen[0]!.eslesmeyen : islenen.length ? Math.max(0, islenen[0]!.davetli - eslesen) : sonuclar.length || req.body.tur === "IPTAL" ? 0 : new Set(epostalar).size,
+        };
         req.log.info({ ekyp: t.id, olay: req.body.olay_id, ...sonuc }, "EKYP toplantısı alındı");
         return sonuc;
+      },
+    );
+
+    app.post(
+      "/hooks/ekyp/account",
+      {
+        preValidation: signed,
+        schema: {
+          tags: ["webhook"],
+          summary: "EKYP'deki durum kartı: kişinin şirketleri, bugünkü süresi, bilgisayarları ve davetleri",
+          description: "EKYP, oturumdaki kişinin doğrulanmış e-postasını gönderir; imza /hooks/ekyp ile aynıdır. `cihaz_ayir` kişinin kendi bilgisayarının bağlantısını keser, `takip` takibi duraklatır ya da sürdürür.",
+          security: [{ ekypImza: [] }],
+          body: EkypAccountRequest,
+          response: { 200: EkypAccountResponse, 400: ErrorResponse, 401: ErrorResponse, 404: ErrorResponse, 503: ErrorResponse },
+        },
+      },
+      async (req) => {
+        if (req.body.cihaz_ayir) await disconnectDevice(db, req.body.eposta, req.body.cihaz_ayir);
+        if (req.body.takip) await setAccountTracking(db, req.body.eposta, req.body.takip.sirket_id, req.body.takip.acik);
+        return accountStatus(db, req.body.eposta);
       },
     );
   };

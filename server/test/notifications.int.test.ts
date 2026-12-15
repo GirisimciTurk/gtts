@@ -9,7 +9,7 @@ import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { buildApp } from "../src/app.js";
-import { createDb, type Db } from "../src/db/client.js";
+import { CompanyPool, createDb, type Db } from "../src/db/client.js";
 import { migrate } from "../src/db/migrate.js";
 import { generateNotifications } from "../src/jobs/notifications.js";
 import { sendDigests, type MailMessage } from "../src/jobs/email-digest.js";
@@ -50,7 +50,7 @@ describe.skipIf(!url)("anlık bildirimler", () => {
     await admin.query("DROP SCHEMA public CASCADE; CREATE SCHEMA public;");
     await admin.end();
     await migrate(url!, () => {});
-    pool = new pg.Pool({ connectionString: url });
+    pool = new CompanyPool({ connectionString: url });
     db = createDb(pool);
     await pool.query(`INSERT INTO offices (id, ad, kod) VALUES (1, 'Merkez', 'IST')`);
     for (const k of kisiler) {

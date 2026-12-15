@@ -3,7 +3,7 @@
  * other integration tests' `public` is untouched. Skipped without TEST_DATABASE_URL.
  */
 import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { forSchema, migrate } from "../src/db/migrate.js";
 
 const url = process.env.TEST_DATABASE_URL;
@@ -20,6 +20,8 @@ describe("forSchema", () => {
 });
 
 describe.skipIf(!url)("shared database", () => {
+  // Two full migrations on a busy machine (the whole suite runs in parallel).
+  vi.setConfig({ hookTimeout: 60_000 });
   const shared = new URL(url ?? "postgres://x/x");
   shared.pathname = "/gtts_shared_schema_test";
   let admin: pg.Client;

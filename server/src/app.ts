@@ -12,6 +12,7 @@ import {
   type ZodTypeProvider,
 } from "fastify-type-provider-zod";
 import type { Db } from "./db/client.js";
+import { runInScope, type CompanyScope } from "./db/company.js";
 import { agentEventsRoutes } from "./routes/agent-events.js";
 import { healthRoutes, SERVICE_VERSION } from "./routes/health.js";
 import { meRoutes } from "./routes/me.js";
@@ -61,8 +62,16 @@ import { reportRoutes } from "./routes/reports.js";
 import { apiClientRoutes, extRoutes } from "./routes/ext.js";
 import { manageRoutes } from "./routes/manage.js";
 import { passwordResetRoutes } from "./routes/password-reset.js";
+import { inviteRoutes } from "./routes/invites.js";
+import { platformRoutes } from "./routes/platform.js";
 import type { UserAuthOptions } from "./auth/user-token.js";
 import type { AgentAuthOptions } from "./auth/agent-auth.js";
+
+declare module "fastify" {
+  interface FastifyRequest {
+    companyScope?: CompanyScope;
+  }
+}
 
 export interface AppDeps {
   /** Şimdiki an (testler için; varsayılan saat). Demo Day ve Kahve Ruleti süreleri buna göre işler. */
@@ -125,6 +134,10 @@ export async function buildApp(db: Db, opts: FastifyServerOptions = {}, deps: Ap
   app.addHook("onClose", async () => {
     await errorSink.close();
   });
+  // Company scope (db/company.ts): a request has none until authentication sets it. Reading the body can lose the
+  // async context, so it is entered again before the handlers.
+  app.addHook("onRequest", (req, _reply, done) => runInScope((req.companyScope = { company: null }), done));
+  app.addHook("preValidation", (req, _reply, done) => runInScope(req.companyScope!, done));
   app.setValidatorCompiler(validatorCompiler);
   app.setSerializerCompiler(serializerCompiler);
 
@@ -283,6 +296,8 @@ export async function buildApp(db: Db, opts: FastifyServerOptions = {}, deps: Ap
       await v1.register(apiClientRoutes(db, deps.userAuth ?? null));
       await v1.register(manageRoutes(db, deps.userAuth ?? null));
       await v1.register(passwordResetRoutes(db, deps.userAuth ?? null));
+      await v1.register(inviteRoutes(db, deps.userAuth ?? null));
+      await v1.register(platformRoutes(db, deps.userAuth ?? null));
       await v1.register(ekypHookRoutes(db, deps.ekypHookSecret ?? null));
       await v1.register(extRoutes(db, { allowPrivateTargets: deps.reportDeliveryAllowPrivate ?? false }));
       // Masaüstünden web rotaları (auth/device-user.ts): aynı rotalar, kişiyi cihaz kimliği belirler. OpenAPI'de

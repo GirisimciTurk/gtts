@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { CompanyKind } from "./company.js";
 
 /**
  * Yönetim (/manage/...) — 2026-12-04 kararı: personel, mesai, birimler, mola kuralları ve yetkiler
@@ -79,6 +80,8 @@ export const ManageMeResponse = z.object({
   /** Oturumdaki kişinin çalışma türü: serbest uzmana mesai, izin ve puantaj ekranları gösterilmez. */
   calisma_turu: CalismaTuru,
   yetkiler: z.array(PermissionScope),
+  /** Company of this session. `ana`: the first company, which also runs the server. */
+  sirket: z.object({ id: z.uuid(), ad: z.string(), tur: CompanyKind, ana: z.boolean() }),
 });
 export type ManageMeResponse = z.infer<typeof ManageMeResponse>;
 

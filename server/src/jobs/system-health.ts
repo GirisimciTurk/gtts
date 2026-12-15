@@ -19,7 +19,8 @@
 import { sql } from "drizzle-orm";
 import { purgeOldErrors } from "../error-log.js";
 import type { FastifyBaseLogger } from "fastify";
-import { queryRows, type Db } from "../db/client.js";
+import { queryRows, type Db, forEachCompany } from "../db/client.js";
+import { HOME_COMPANY } from "../db/company.js";
 import { loadDayCalendars, loadEmployees } from "../compute/recompute.js";
 import { subtract } from "../compute/intervals.js";
 import { businessDayOf, businessDayWindow, localRange, type Interval } from "../compute/tz.js";
@@ -167,6 +168,12 @@ export async function storageUsage(db: Db): Promise<number> {
   return Number(r?.bayt ?? 0);
 }
 
+/** All companies together: the disk is shared. */
+export async function totalStorageUsage(db: Db): Promise<number> {
+  const [r] = await queryRows<{ bayt: string }>(db, sql`SELECT gtts_depo_kullanimi()::text AS bayt`);
+  return Number(r?.bayt ?? 0);
+}
+
 export async function runHealthChecks(db: Db, opts: HealthOptions, now = new Date(), log?: FastifyBaseLogger): Promise<HealthRunResult> {
   const pool = db.$client;
   const lockClient = await pool.connect();
@@ -174,7 +181,19 @@ export async function runHealthChecks(db: Db, opts: HealthOptions, now = new Dat
     const { rows } = await lockClient.query<{ ok: boolean }>("SELECT pg_try_advisory_lock($1) AS ok", [LOCK_KEY]);
     if (!rows[0]?.ok) return { calisti: false, acilan: [], kapanan: [] };
     try {
-      return await runLocked(db, opts, now, log);
+      // Storage, scanner and backup belong to the server: checked once, in the first company. The alarm emails go to
+      // whoever runs the server, so another company's silent office is only shown in that company's panel.
+      const temizle = now.getTime() - lastErrorPurge >= 3_600_000;
+      if (temizle) lastErrorPurge = now.getTime();
+      const results = await forEachCompany(
+        db,
+        (sirket) => runLocked(db, sirket === HOME_COMPANY ? opts : { quotaBytes: 0 }, now, log, { sunucu: sirket === HOME_COMPANY, temizle }),
+        (err, sirket) => {
+          if (!log) throw err;
+          log.error({ err, sirket }, "şirketin sağlık denetimi başarısız");
+        },
+      );
+      return { calisti: true, acilan: results.flatMap((r) => r.acilan), kapanan: results.flatMap((r) => r.kapanan) };
     } finally {
       await lockClient.query("SELECT pg_advisory_unlock($1)", [LOCK_KEY]);
     }
@@ -192,11 +211,8 @@ interface OpenAlarm {
 /** Hata kaydı temizliği en fazla saatte bir (90 günden eski kayıtlar). */
 let lastErrorPurge = 0;
 
-async function runLocked(db: Db, opts: HealthOptions, now: Date, log: FastifyBaseLogger | undefined): Promise<HealthRunResult> {
-  if (now.getTime() - lastErrorPurge >= 3_600_000) {
-    lastErrorPurge = now.getTime();
-    await purgeOldErrors(db, now);
-  }
+async function runLocked(db: Db, opts: HealthOptions, now: Date, log: FastifyBaseLogger | undefined, kapsam: { sunucu: boolean; temizle: boolean }): Promise<HealthRunResult> {
+  if (kapsam.temizle) await purgeOldErrors(db, now);
   const open = await queryRows<OpenAlarm>(db, sql`SELECT id::text, tur, hedef FROM system_alarms WHERE bitis IS NULL`);
   const isOpen = (tur: AlarmType, hedef: string) => open.some((a) => a.tur === tur && a.hedef === hedef);
 
@@ -204,7 +220,7 @@ async function runLocked(db: Db, opts: HealthOptions, now: Date, log: FastifyBas
   for (const [kod, ayrinti] of await officeSilence(db, now)) {
     desired.set(`OFIS_SESSIZ|${kod}`, { tur: "OFIS_SESSIZ", hedef: kod, ayrinti });
   }
-  const used = await storageUsage(db);
+  const used = kapsam.sunucu ? await totalStorageUsage(db) : 0;
   const oran = opts.quotaBytes > 0 ? used / opts.quotaBytes : 0;
   const esik = isOpen("DEPO_DOLULUK", "ekler") ? STORAGE_CLEAR_RATIO : STORAGE_ALARM_RATIO;
   if (oran >= esik) {
@@ -251,7 +267,7 @@ async function runLocked(db: Db, opts: HealthOptions, now: Date, log: FastifyBas
       db,
       sql`INSERT INTO system_alarms (tur, hedef, baslangic, ayrinti)
           VALUES (${a.tur}, ${a.hedef}, ${now.toISOString()}::timestamptz, ${JSON.stringify(a.ayrinti)}::jsonb)
-          ON CONFLICT (tur, hedef) WHERE bitis IS NULL DO NOTHING
+          ON CONFLICT (sirket_id, tur, hedef) WHERE bitis IS NULL DO NOTHING
           RETURNING id::text`,
     );
     if (!inserted.length) continue;

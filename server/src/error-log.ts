@@ -11,6 +11,7 @@ import { createHash } from "node:crypto";
 import { sql } from "drizzle-orm";
 import type { ERROR_LEVELS, ERROR_SOURCES } from "@gtts/api";
 import { queryRows, type Db } from "./db/client.js";
+import { currentCompany, HOME_COMPANY, runInCompany } from "./db/company.js";
 
 export type ErrorSource = (typeof ERROR_SOURCES)[number];
 export type ErrorLevel = (typeof ERROR_LEVELS)[number];
@@ -109,7 +110,7 @@ export async function recordErrors(db: Db, origin: ErrorOrigin, records: ErrorRe
       VALUES (${iz}, ${r.kaynak}, ${r.duzey}, ${bilesen}, ${mesaj}, ${ayrinti}::jsonb, ${origin.anahtar}, ${origin.deviceId ?? null},
               ${origin.employeeId ?? null}, ${origin.surum ?? null}, ${origin.platform ?? null}, ${gun}::date,
               ${zaman.toISOString()}::timestamptz, ${zaman.toISOString()}::timestamptz, ${adet})
-      ON CONFLICT (parmak_izi, kaynak_anahtari, gun) DO UPDATE SET adet = error_reports.adet + EXCLUDED.adet,
+      ON CONFLICT (sirket_id, parmak_izi, kaynak_anahtari, gun) DO UPDATE SET adet = error_reports.adet + EXCLUDED.adet,
         mesaj = EXCLUDED.mesaj, ayrinti = EXCLUDED.ayrinti, son_zaman = greatest(error_reports.son_zaman, EXCLUDED.son_zaman)`);
     kabul++;
   }
@@ -124,6 +125,8 @@ export async function purgeOldErrors(db: Db, now = new Date()): Promise<number> 
 
 interface QueuedError extends ErrorRecord {
   origin: ErrorOrigin;
+  /** Company the error happened in; errors outside any company go to the first one, which runs the server. */
+  sirket: string;
 }
 
 /**
@@ -139,7 +142,7 @@ export class ServerErrorSink {
 
   record(r: ErrorRecord, origin: Partial<ErrorOrigin> = {}): void {
     if (this.queue.length >= this.maxQueue) return;
-    this.queue.push({ ...r, zaman: r.zaman ?? new Date(), origin: { anahtar: "sunucu", ...origin } });
+    this.queue.push({ ...r, zaman: r.zaman ?? new Date(), origin: { anahtar: "sunucu", ...origin }, sirket: currentCompany() ?? HOME_COMPANY });
     if (!this.timer) {
       this.timer = setTimeout(() => {
         this.timer = null;
@@ -154,9 +157,9 @@ export class ServerErrorSink {
     const batch = this.queue.splice(0);
     if (!batch.length) return;
     this.running = (async () => {
-      for (const { origin, ...r } of batch) {
+      for (const { origin, sirket, ...r } of batch) {
         try {
-          await recordErrors(this.db, origin, [r]);
+          await runInCompany(sirket, () => recordErrors(this.db, origin, [r]));
         } catch (e) {
           process.stderr.write(`hata kaydı yazılamadı: ${e instanceof Error ? e.message : String(e)}\n`);
         }

@@ -94,7 +94,7 @@ export const shiftRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPlugin
         const t = await db.transaction(async (tx) => {
           const res = await tx.execute<ShiftTemplate>(sql`
             INSERT INTO shift_templates (ad, baslangic, bitis) VALUES (${b.ad}, ${b.baslangic}::time, ${b.bitis}::time)
-            ON CONFLICT (ad) DO NOTHING
+            ON CONFLICT (sirket_id, ad) DO NOTHING
             RETURNING id, ad, to_char(baslangic, 'HH24:MI') AS baslangic, to_char(bitis, 'HH24:MI') AS bitis, aktif`);
           const row = res.rows[0];
           if (!row) throw new HttpError(409, "Bu adla bir vardiya şablonu var");

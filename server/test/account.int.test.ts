@@ -6,7 +6,7 @@ import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { AccountResponse } from "@gtts/api";
 import { buildApp } from "../src/app.js";
-import { createDb } from "../src/db/client.js";
+import { CompanyPool, createDb } from "../src/db/client.js";
 import { migrate } from "../src/db/migrate.js";
 import { createTestAuth, registerDevice, type RegisteredDevice, type TestAuth } from "./helpers/auth.js";
 import { openCollection } from "./helpers/toplama.js";
@@ -30,7 +30,7 @@ describe.skipIf(!url)("hesabım", () => {
     await admin.end();
     await migrate(url!, () => {});
 
-    pool = new pg.Pool({ connectionString: url });
+    pool = new CompanyPool({ connectionString: url });
     await pool.query(`INSERT INTO offices (id, kod, ad, ag_gecidi_maclari) VALUES (1, 'ANK', 'Ankara Ofis', '{aa:bb:cc:dd:ee:ff}')`);
     await pool.query(
       `INSERT INTO employees (id, crm_personel_id, ad_soyad, eposta, office_id) VALUES

@@ -144,6 +144,8 @@ pub enum TrayCommand {
     Report,
     /// Mesai dışında "Güne başla".
     StartDay,
+    /// Stop collecting until "Güne başla".
+    Pause,
     /// Saha bildirimi penceresi.
     FieldDay,
     /// "Yeniden giriş yap…": oturum sona erdi; giriş sayfası tarayıcıda açılır.
@@ -847,6 +849,16 @@ async fn main() {
                 tracing::info!(donus = ?donus, "çıkış: tepsi kapanıyor; ajan servisi arka planda çalışmayı sürdürüyor");
                 let govde = donus.map(return_notice);
                 close_app(tray.as_ref(), govde.as_deref().map(|g| (tr("SyncHUB kapatıldı"), g))).await;
+            }
+            TrayCommand::Pause => {
+                let c = client.clone();
+                tokio::spawn(async move {
+                    match c.api("POST", "/agent/day/bugun/pause", None).await {
+                        Ok((200, _)) => tracing::info!("takip duraklatıldı"),
+                        Ok((durum, govde)) => tracing::warn!(durum, %govde, "takip duraklatılamadı"),
+                        Err(e) => tracing::warn!(error = %e, "takip duraklatılamadı"),
+                    }
+                });
             }
             TrayCommand::StartDay => {
                 let c = client.clone();

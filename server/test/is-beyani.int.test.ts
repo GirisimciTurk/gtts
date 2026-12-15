@@ -9,7 +9,7 @@ import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { IP_DEVRI_SURUM, IP_IS_SOZLESMESI } from "@gtts/api";
 import { buildApp } from "../src/app.js";
-import { createDb } from "../src/db/client.js";
+import { CompanyPool, createDb } from "../src/db/client.js";
 import { migrate } from "../src/db/migrate.js";
 import { businessDayOf } from "../src/compute/tz.js";
 import { payoutSources } from "../src/payouts.js";
@@ -56,7 +56,7 @@ describe.skipIf(!url)("İş beyanı ve Açık Görev Pazarı (SynergyHub 4. aşa
     await admin.query("DROP SCHEMA public CASCADE; CREATE SCHEMA public;");
     await admin.end();
     await migrate(url!, () => {});
-    pool = new pg.Pool({ connectionString: url });
+    pool = new CompanyPool({ connectionString: url });
     appPool = appRolePool(url!);
     db = createDb(appPool);
     await pool.query(

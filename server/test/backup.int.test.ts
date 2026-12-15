@@ -14,7 +14,7 @@ import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { FsStore } from "../src/attachments/store.js";
 import { backupDue, checkRecipients, runBackup, type BackupOptions } from "../src/backup/backup.js";
-import { createDb } from "../src/db/client.js";
+import { CompanyPool, createDb } from "../src/db/client.js";
 import { migrate } from "../src/db/migrate.js";
 import { runHealthChecks } from "../src/jobs/system-health.js";
 
@@ -72,7 +72,7 @@ describe.skipIf(!url)("günlük şifreli yedek", () => {
     await c.query("DROP SCHEMA public CASCADE; CREATE SCHEMA public;");
     await c.end();
     await migrate(url!, () => {});
-    pool = new pg.Pool({ connectionString: url });
+    pool = new CompanyPool({ connectionString: url });
     await pool.query(`INSERT INTO employees (id, crm_personel_id, ad_soyad, eposta) VALUES ($1, 'CRM-1', 'Yedek Deneme', 'y@sirket.com')`, [randomUUID()]);
     identity = await generateIdentity();
     dir = await mkdtemp(join(tmpdir(), "gtts-yedek-"));

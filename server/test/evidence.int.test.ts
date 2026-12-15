@@ -10,7 +10,7 @@ import { join } from "node:path";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { buildApp } from "../src/app.js";
-import { createDb, type Db } from "../src/db/client.js";
+import { CompanyPool, createDb, type Db } from "../src/db/client.js";
 import { migrate } from "../src/db/migrate.js";
 import { GENESIS, hasProblems, sealDays, sealPreimage, sealRoot, verifySeals } from "../src/evidence/seal.js";
 import { parseCertificates, verifyTimestampToken } from "../src/evidence/tsa.js";
@@ -44,7 +44,7 @@ describe.skipIf(!url || !hasOpenssl())("günlük mühür", () => {
     await c.query("DROP SCHEMA public CASCADE; CREATE SCHEMA public;");
     await c.end();
     await migrate(url!, () => {});
-    pool = new pg.Pool({ connectionString: url });
+    pool = new CompanyPool({ connectionString: url });
     db = createDb(pool);
     tsa = await startTestTsa();
     await pool.query(

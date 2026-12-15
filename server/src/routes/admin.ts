@@ -28,6 +28,7 @@ import {
 } from "@gtts/api";
 import { queryRows, type Db } from "../db/client.js";
 import { requireUser, type UserAuthOptions } from "../auth/user-token.js";
+import { HOME_COMPANY, currentCompany } from "../db/company.js";
 import { HttpError } from "../http-error.js";
 import { audit } from "../audit.js";
 import type { RequestStats } from "../metrics.js";
@@ -83,6 +84,10 @@ export const adminRoutes = (db: Db, auth: UserAuthOptions | null, health: AdminH
     app.addHook("preHandler", requireUser(db, auth));
     app.addHook("preHandler", async (req) => {
       if (!req.authUser?.roller.has("SISTEM_YONETICISI")) throw new HttpError(403, "Bu işlem için sistem yöneticisi rolü gerekli");
+      // The server's own health (storage, backup, API load) covers every company: only the first one runs it.
+      if (req.routeOptions.url?.endsWith("/admin/health") && currentCompany() !== HOME_COMPANY) {
+        throw new HttpError(403, "Sistem sağlığını yalnızca SyncHUB'ı işleten şirket görür");
+      }
     });
 
     app.get(
@@ -461,7 +466,7 @@ export const adminRoutes = (db: Db, auth: UserAuthOptions | null, health: AdminH
           INSERT INTO offices (kod, ad, tur, ag_gecidi_maclari, ogle_baslangic, ogle_bitis, saat_dilimi, mudur_id)
           VALUES (${req.params.kod}, ${b.ad}, ${b.tur}, ${sql.param(macs)}::macaddr[], ${b.ogle_baslangic}::time, ${b.ogle_bitis}::time,
                   ${b.saat_dilimi}, ${mudurId})
-          ON CONFLICT (kod) DO UPDATE SET ad = EXCLUDED.ad, tur = EXCLUDED.tur, ag_gecidi_maclari = EXCLUDED.ag_gecidi_maclari,
+          ON CONFLICT (sirket_id, kod) DO UPDATE SET ad = EXCLUDED.ad, tur = EXCLUDED.tur, ag_gecidi_maclari = EXCLUDED.ag_gecidi_maclari,
             ogle_baslangic = EXCLUDED.ogle_baslangic, ogle_bitis = EXCLUDED.ogle_bitis, saat_dilimi = EXCLUDED.saat_dilimi,
             mudur_id = EXCLUDED.mudur_id`);
         await audit(db, req.authUser!.employeeId, "OFIS_KAYDET", `office:${req.params.kod}`, { ...b, ag_gecidi_maclari: macs });

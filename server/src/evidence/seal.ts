@@ -35,7 +35,8 @@ const ts = (col: ReturnType<typeof sql>) => sql`coalesce(to_char(${col} AT TIME 
 const txt = (col: ReturnType<typeof sql>) => sql`coalesce((${col})::text, '')`;
 
 /**
- * Bir günün mühür satırları, sıralı. Alanlar `|` ile ayrılır; satır biçimi değişirse eski mühürler
+ * Bir günün mühür satırları, sıralı. Each company has its own chain of seals; the company is named in the queries
+ * because the verification tool may run as the owner, past row security. Alanlar `|` ile ayrılır; satır biçimi değişirse eski mühürler
  * doğrulanamaz: yalnızca yeni alan eklemek için yeni bir satır türü açılmalıdır.
  */
 export async function sealLines(db: Db, gun: string): Promise<string[]> {
@@ -47,18 +48,18 @@ export async function sealLines(db: Db, gun: string): Promise<string[]> {
              id, event_uuid, device_id, tip, ${ts(sql`cihaz_zamani`)}, ${ts(sql`sunucu_zamani`)}, ${txt(sql`office_id`)},
              ${txt(sql`ag_eslesti`)}, saat_sapmasi, gecikmeli, zaman_dogrulandi, ${ts(sql`bildirilen_zaman`)}
            ), E'\\n' ORDER BY id), 'UTF8')), 'hex') AS satir
-    FROM agent_events WHERE sunucu_zamani >= ${bas} AND sunucu_zamani < ${son}
+    FROM agent_events WHERE sirket_id = gtts_varsayilan_sirket() AND sunucu_zamani >= ${bas} AND sunucu_zamani < ${son}
     GROUP BY employee_id
     UNION ALL
     SELECT 'denetim ' || id || ' ' || coalesce(nullif(replace(hedef, ' ', '_'), ''), '-') || ' ' ||
            encode(sha256(convert_to(concat_ws('|', id, yapan, islem, hedef, ${txt(sql`ayrinti`)}, ${ts(sql`zaman`)}), 'UTF8')), 'hex')
-    FROM audit_log WHERE zaman >= ${bas} AND zaman < ${son}
+    FROM audit_log WHERE sirket_id = gtts_varsayilan_sirket() AND zaman >= ${bas} AND zaman < ${son}
     UNION ALL
     SELECT 'ek ' || id || ' ' || employee_id || ' ' ||
            encode(sha256(convert_to(concat_ws('|', id, kayit_turu, kayit_id, employee_id, yukleyen, ${txt(sql`device_id`)},
              ${txt(sql`kaynak`)}, dosya_adi, mime, boyut_bayt, sha256, ${ts(sql`yukleme_zamani`)}, ${ts(sql`cekim_zamani`)},
              ozel_nitelikli), 'UTF8')), 'hex')
-    FROM attachments WHERE yukleme_zamani >= ${bas} AND yukleme_zamani < ${son}`);
+    FROM attachments WHERE sirket_id = gtts_varsayilan_sirket() AND yukleme_zamani >= ${bas} AND yukleme_zamani < ${son}`);
   return rows.map((r) => r.satir).sort();
 }
 
@@ -77,7 +78,7 @@ export interface SealRunResult {
 /** Mühürlenmemiş kapanmış günleri sırayla mühürler; TSA varsa damgası olmayanları damgalar. */
 export async function sealDays(db: Db, now: Date, tsa: TsaOptions | null, log?: FastifyBaseLogger): Promise<SealRunResult> {
   const sonGun = new Date(now.getTime() - SEAL_GRACE_MS - 24 * 3600 * 1000).toISOString().slice(0, 10);
-  const [son] = await queryRows<{ gun: string; kok: string }>(db, sql`SELECT gun::text AS gun, kok FROM evidence_seals ORDER BY gun DESC LIMIT 1`);
+  const [son] = await queryRows<{ gun: string; kok: string }>(db, sql`SELECT gun::text AS gun, kok FROM evidence_seals WHERE sirket_id = gtts_varsayilan_sirket() ORDER BY gun DESC LIMIT 1`);
   let baslangic: string | null;
   if (son) {
     baslangic = nextDay(son.gun);
@@ -85,9 +86,9 @@ export async function sealDays(db: Db, now: Date, tsa: TsaOptions | null, log?: 
     // İlk mühür: verinin olduğu ilk günden.
     const [ilk] = await queryRows<{ gun: string | null }>(db, sql`
       SELECT (least(
-        (SELECT min(sunucu_zamani) FROM agent_events),
-        (SELECT min(zaman) FROM audit_log),
-        (SELECT min(yukleme_zamani) FROM attachments)
+        (SELECT min(sunucu_zamani) FROM agent_events WHERE sirket_id = gtts_varsayilan_sirket()),
+        (SELECT min(zaman) FROM audit_log WHERE sirket_id = gtts_varsayilan_sirket()),
+        (SELECT min(yukleme_zamani) FROM attachments WHERE sirket_id = gtts_varsayilan_sirket())
       ) AT TIME ZONE 'UTC')::date::text AS gun`);
     baslangic = ilk?.gun ?? null;
   }
@@ -110,13 +111,13 @@ export async function sealDays(db: Db, now: Date, tsa: TsaOptions | null, log?: 
   let damga_hatasi = 0;
   if (tsa) {
     const bekleyen = await queryRows<{ gun: string; onceki_kok: string; icerik: string }>(db, sql`
-      SELECT gun::text AS gun, onceki_kok, icerik FROM evidence_seals WHERE zaman_damgasi IS NULL ORDER BY gun LIMIT ${MAX_DAYS_PER_RUN}`);
+      SELECT gun::text AS gun, onceki_kok, icerik FROM evidence_seals WHERE sirket_id = gtts_varsayilan_sirket() AND zaman_damgasi IS NULL ORDER BY gun LIMIT ${MAX_DAYS_PER_RUN}`);
     for (const m of bekleyen) {
       try {
         const { token, zaman } = await requestTimestamp(tsa.url, sealPreimage(m.onceki_kok, m.icerik), tsa.fetch);
         await db.execute(sql`
           UPDATE evidence_seals SET zaman_damgasi = ${token}, damga_zamani = ${zaman.toISOString()}, damga_kaynagi = ${tsa.url}
-          WHERE gun = ${m.gun} AND zaman_damgasi IS NULL`);
+          WHERE sirket_id = gtts_varsayilan_sirket() AND gun = ${m.gun} AND zaman_damgasi IS NULL`);
         damgalanan++;
       } catch (err) {
         damga_hatasi++;
@@ -154,12 +155,12 @@ export interface VerifyOptions {
 export async function verifySeals(db: Db, opts: VerifyOptions = {}): Promise<SealCheck[]> {
   const muhurler = await queryRows<{ gun: string; onceki_kok: string; icerik: string; kok: string; zaman_damgasi: Buffer | null }>(db, sql`
     SELECT gun::text AS gun, onceki_kok, icerik, kok, zaman_damgasi FROM evidence_seals
-    WHERE (${opts.from ?? null}::date IS NULL OR gun >= ${opts.from ?? null}::date)
+    WHERE sirket_id = gtts_varsayilan_sirket() AND (${opts.from ?? null}::date IS NULL OR gun >= ${opts.from ?? null}::date)
       AND (${opts.to ?? null}::date IS NULL OR gun <= ${opts.to ?? null}::date)
     ORDER BY gun`);
   if (muhurler.length === 0) return [];
   // Zincir için aralıktan önceki mühür.
-  const [once] = await queryRows<{ kok: string }>(db, sql`SELECT kok FROM evidence_seals WHERE gun < ${muhurler[0]!.gun}::date ORDER BY gun DESC LIMIT 1`);
+  const [once] = await queryRows<{ kok: string }>(db, sql`SELECT kok FROM evidence_seals WHERE sirket_id = gtts_varsayilan_sirket() AND gun < ${muhurler[0]!.gun}::date ORDER BY gun DESC LIMIT 1`);
   const imha = new Set(
     (await queryRows<{ id: string }>(db, sql`SELECT id::text AS id FROM employees WHERE imha_zamani IS NOT NULL`)).map((r) => r.id),
   );

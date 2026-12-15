@@ -5,7 +5,7 @@ import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { buildApp } from "../src/app.js";
-import { createDb, type Db } from "../src/db/client.js";
+import { CompanyPool, createDb, type Db } from "../src/db/client.js";
 import { migrate } from "../src/db/migrate.js";
 import { runHealthChecks, ScannerWatch } from "../src/jobs/system-health.js";
 import { readiness } from "../src/jobs/readiness.js";
@@ -52,7 +52,7 @@ describe.skipIf(!url)("sistem sağlığı", () => {
     await c.query("DROP SCHEMA public CASCADE; CREATE SCHEMA public;");
     await c.end();
     await migrate(url!, () => {});
-    pool = new pg.Pool({ connectionString: url });
+    pool = new CompanyPool({ connectionString: url });
     db = createDb(pool);
     await pool.query(`
       INSERT INTO offices (id, kod, ad, tur, ogle_baslangic, ogle_bitis, saat_dilimi) VALUES

@@ -5,7 +5,7 @@ import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { buildApp } from "../src/app.js";
-import { createDb } from "../src/db/client.js";
+import { CompanyPool, createDb } from "../src/db/client.js";
 import { migrate } from "../src/db/migrate.js";
 import { CERT_HEADER, certHeaderValue, createTestAuth, makeCsr, registerDevice, type RegisteredDevice, type TestAuth } from "./helpers/auth.js";
 import { openCollection } from "./helpers/toplama.js";
@@ -35,7 +35,7 @@ describe.skipIf(!url)("yenileme ve yönetim", () => {
     await c.query("DROP SCHEMA public CASCADE; CREATE SCHEMA public;");
     await c.end();
     await migrate(url!, () => {});
-    pool = new pg.Pool({ connectionString: url });
+    pool = new CompanyPool({ connectionString: url });
     await pool.query(`INSERT INTO employees (id, crm_personel_id, ad_soyad) VALUES ($1, 'CRM-1', 'Ali Kaya'), ($2, 'CRM-ADMIN', 'Sistem Yöneticisi')`, [randomUUID(), admin]);
     auth = await createTestAuth();
     app = await buildApp(createDb(pool), { logger: false }, { userAuth: auth.userAuth, agentAuth: auth.agentAuth });

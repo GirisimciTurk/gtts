@@ -9,7 +9,7 @@ import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { ReportDelivery, ReportSubscription } from "@gtts/api";
 import { buildApp } from "../src/app.js";
-import { createDb, type Db } from "../src/db/client.js";
+import { CompanyPool, createDb, type Db } from "../src/db/client.js";
 import { migrate } from "../src/db/migrate.js";
 import {
   deliverReports, dueAt, httpSender, isPrivateAddress, nextPeriodEnd, periodEnd, periodStart, sign, targetProblem, type Resolver, type Sender,
@@ -113,7 +113,7 @@ describe.skipIf(!url)("abonelikler ve gönderim", () => {
     await admin.query("DROP SCHEMA public CASCADE; CREATE SCHEMA public;");
     await admin.end();
     await migrate(url!, () => {});
-    pool = new pg.Pool({ connectionString: url });
+    pool = new CompanyPool({ connectionString: url });
     db = createDb(pool);
     await pool.query(`INSERT INTO offices (id, ad, kod) VALUES (1, 'İstanbul', 'IST')`);
     for (const [ad, id] of Object.entries(k)) {

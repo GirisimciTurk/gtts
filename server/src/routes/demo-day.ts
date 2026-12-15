@@ -315,7 +315,7 @@ export const demoDayRoutes = (db: Db, auth: UserAuthOptions | null, saat: () => 
         await db.transaction(async (tx) => {
           await tx.execute(sql`
             INSERT INTO demo_days (hafta, canli_baglanti, kayit_baglanti, guncelleyen) VALUES (${b.hafta}::date, ${b.canli_baglanti}, ${b.kayit_baglanti}, ${user.employeeId})
-            ON CONFLICT (hafta) DO UPDATE SET canli_baglanti = EXCLUDED.canli_baglanti, kayit_baglanti = EXCLUDED.kayit_baglanti,
+            ON CONFLICT (sirket_id, hafta) DO UPDATE SET canli_baglanti = EXCLUDED.canli_baglanti, kayit_baglanti = EXCLUDED.kayit_baglanti,
               guncelleyen = EXCLUDED.guncelleyen, guncelleme = now()`);
           await audit(tx, user.employeeId, "DEMO_DAY_OTURUM", `demo_day:${b.hafta}`, { canli_baglanti: b.canli_baglanti, kayit_baglanti: b.kayit_baglanti });
         });

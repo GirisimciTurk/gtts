@@ -1,15 +1,49 @@
 import pg from "pg";
-import type { SQL } from "drizzle-orm";
+import { sql, type SQL } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { PgDialect } from "drizzle-orm/pg-core";
 import * as schema from "./schema.js";
+import { currentCompany, runInCompany } from "./company.js";
 
 export type Db = NodePgDatabase<typeof schema> & { $client: pg.Pool };
 
 export function createPool(connectionString: string): pg.Pool {
   // Pilot sunucusu 4 GB RAM: bağlantı sayısını düşük tut.
   // Bağlantı 15 sn'de alınamazsa istek hata verir: bir kilitlenme bütün sunucuyu sonsuza dek bekletmesin.
-  return new pg.Pool({ connectionString, max: 10, connectionTimeoutMillis: 15_000 });
+  return new CompanyPool({ connectionString, max: 10, connectionTimeoutMillis: 15_000 });
+}
+
+type ConnectCallback = (err: Error | undefined, client: pg.PoolClient | undefined, release: (err?: Error | boolean) => void) => void;
+
+/**
+ * Pool whose connections always carry the company of the code that asked for them (company.ts). `query` goes through
+ * `connect` too, so this is the single place where the company reaches the database. No company = empty setting:
+ * row level security then returns nothing and refuses writes.
+ */
+export class CompanyPool extends pg.Pool {
+  private readonly applied = new WeakMap<object, string>();
+
+  override connect(): Promise<pg.PoolClient>;
+  override connect(callback: ConnectCallback): void;
+  override connect(callback?: ConnectCallback): Promise<pg.PoolClient> | void {
+    const company = currentCompany() ?? "";
+    const ready = super.connect().then(async (client) => {
+      if (this.applied.get(client) === company) return client;
+      try {
+        await client.query("SELECT set_config('gtts.sirket', $1, false)", [company]);
+      } catch (err) {
+        client.release(err as Error);
+        throw err;
+      }
+      this.applied.set(client, company);
+      return client;
+    });
+    if (!callback) return ready;
+    ready.then(
+      (client) => callback(undefined, client, client.release.bind(client)),
+      (err: Error) => callback(err, undefined, () => {}),
+    );
+  }
 }
 
 export function createDb(pool: pg.Pool): Db {
@@ -85,4 +119,22 @@ function serialized(client: pg.PoolClient): pg.PoolClient {
     return run;
   };
   return new Proxy(client, { get: (target, prop) => (prop === "query" ? query : Reflect.get(target, prop, target)) });
+}
+
+/** Open companies, oldest (the first one) first. */
+export async function openCompanies(db: Db): Promise<string[]> {
+  return (await queryRows<{ id: string }>(db, sql`SELECT id FROM gtts_sirketler() AS id`)).map((r) => r.id);
+}
+
+/** Background work: once per open company, each in its own scope. One company's failure does not stop the others. */
+export async function forEachCompany<T>(db: Db, fn: (company: string) => Promise<T>, onError: (err: unknown, company: string) => void): Promise<T[]> {
+  const out: T[] = [];
+  for (const company of await openCompanies(db)) {
+    try {
+      out.push(await runInCompany(company, () => fn(company)));
+    } catch (err) {
+      await runInCompany(company, () => onError(err, company));
+    }
+  }
+  return out;
 }

@@ -263,7 +263,7 @@ export const errorRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPlugin
         if (!var_?.n) throw new HttpError(404, "Hata kaydı bulunamadı");
         await db.execute(sql`
           INSERT INTO error_resolutions (parmak_izi, cozen, notu) VALUES (${iz}, ${req.authUser!.employeeId}, ${req.body.not || null})
-          ON CONFLICT (parmak_izi) DO UPDATE SET cozen = EXCLUDED.cozen, zaman = now(), notu = EXCLUDED.notu`);
+          ON CONFLICT (sirket_id, parmak_izi) DO UPDATE SET cozen = EXCLUDED.cozen, zaman = now(), notu = EXCLUDED.notu`);
         return reply.code(204).send(null);
       },
     );

@@ -35,6 +35,7 @@ import { businessDayOf } from "../compute/tz.js";
 import { HttpError } from "../http-error.js";
 import { listOwnFieldDays, submitFieldDay } from "../field-days.js";
 import { currentDay } from "./me.js";
+import { setTracking } from "../tracking.js";
 import { addWork, loadWork, planOpenTask, setWorkDone } from "../daily-work.js";
 import { buildPlan, buildReport, closeDay, planRow, resolveDate, savePlan } from "../day-plan.js";
 
@@ -251,12 +252,29 @@ export const agentDayRoutes = (db: Db, auth: AgentAuthOptions | null): FastifyPl
         const now = new Date();
         const tarih = resolveDate(emp, req.params.tarih, now);
         if (tarih !== businessDayOf(now, emp.saatDilimi)) throw new HttpError(400, "Güne yalnızca bugün başlanabilir");
-        const [row] = await queryRows<{ zaman: Date }>(
-          db,
-          sql`INSERT INTO collection_overrides (employee_id, is_gunu, tur, device_id)
-              VALUES (${emp.id}, ${tarih}::date, 'BASLAT', ${device.id}) RETURNING zaman`,
-        );
-        return { tarih, zaman: row!.zaman.toISOString() };
+        return { tarih, zaman: (await setTracking(db, emp, true, device.id, now)).toISOString() };
+      },
+    );
+
+    app.post(
+      "/agent/day/:tarih/pause",
+      {
+        schema: {
+          tags: ["ajan"],
+          summary: "Takibi duraklat: \"Güne başla\"ya kadar olay toplanmaz",
+          description: "Gün kapanmaz; duraklatılan süre çalışma sayılmaz. Yalnızca bugün için.",
+          security,
+          params: DayParams,
+          response: { 200: StartResponse, ...errors },
+        },
+      },
+      async (req) => {
+        const device = req.authDevice!;
+        const emp = await employee(device.employeeId);
+        const now = new Date();
+        const tarih = resolveDate(emp, req.params.tarih, now);
+        if (tarih !== businessDayOf(now, emp.saatDilimi)) throw new HttpError(400, "Takip yalnızca bugün duraklatılabilir");
+        return { tarih, zaman: (await setTracking(db, emp, false, device.id, now)).toISOString() };
       },
     );
 

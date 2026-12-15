@@ -9,7 +9,7 @@ import { join } from "node:path";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { buildApp } from "../src/app.js";
-import { createDb } from "../src/db/client.js";
+import { CompanyPool, createDb } from "../src/db/client.js";
 import { migrate } from "../src/db/migrate.js";
 import { FsStore } from "../src/attachments/store.js";
 import { destroyPersons, duePersons, KEPT, PERSON_PLAN } from "../src/destruction/person.js";
@@ -52,8 +52,8 @@ describe.skipIf(!url)("kişi bazında imha", () => {
     await c.query("DROP SCHEMA public CASCADE; CREATE SCHEMA public;");
     await c.end();
     await migrate(url!, () => {});
-    pool = new pg.Pool({ connectionString: url });
-    imhaPool = new pg.Pool({ connectionString: url, options: "-c role=gtts_imha" });
+    pool = new CompanyPool({ connectionString: url });
+    imhaPool = new CompanyPool({ connectionString: url, options: "-c role=gtts_imha" });
     dir = await mkdtemp(join(tmpdir(), "gtts-imha-"));
     store = new FsStore(dir);
 
@@ -212,7 +212,7 @@ describe.skipIf(!url)("kişi bazında imha", () => {
 
   it("yalnızca saklama süresi dolan kişi listelenir", async () => {
     const due = await duePersons(createDb(imhaPool), NOW);
-    expect(due).toEqual([{ id: giden, crm_personel_id: "CRM-GIDEN", ayrilis: "2020-11-01" }]);
+    expect(due).toEqual([{ id: giden, sirket_id: "00000000-0000-4000-8000-000000000001", crm_personel_id: "CRM-GIDEN", ayrilis: "2020-11-01" }]);
   });
 
   it("kilidi bitmemiş dosyası olan kişiye dokunulmaz", async () => {

@@ -32,3 +32,4 @@ export * from "./payouts.js";
 export * from "./coffee.js";
 export * from "./demoday.js";
 export * from "./marketing.js";
+export * from "./company.js";

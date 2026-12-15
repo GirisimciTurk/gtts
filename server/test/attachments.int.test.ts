@@ -11,7 +11,7 @@ import { join } from "node:path";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { buildApp } from "../src/app.js";
-import { createDb } from "../src/db/client.js";
+import { CompanyPool, createDb } from "../src/db/client.js";
 import { migrate } from "../src/db/migrate.js";
 import { FsStore } from "../src/attachments/store.js";
 import { ClamdScanner } from "../src/attachments/scanner.js";
@@ -92,7 +92,7 @@ describe.skipIf(!url)("ekler", () => {
     await admin.query("DROP SCHEMA public CASCADE; CREATE SCHEMA public;");
     await admin.end();
     await migrate(url!, () => {});
-    pool = new pg.Pool({ connectionString: url });
+    pool = new CompanyPool({ connectionString: url });
     for (const k of kisiler) await pool.query(`INSERT INTO employees (id, crm_personel_id, ad_soyad) VALUES ($1, $2, $2)`, [id[k], k]);
     const [a, b] = [randomUUID(), randomUUID()];
     await pool.query(`INSERT INTO org_units (id, ad, tur, yonetici_id) VALUES ($1, 'A', 'EKIP', $3), ($2, 'B', 'EKIP', NULL)`, [a, b, id.lider]);
@@ -273,7 +273,7 @@ describe.skipIf(!url)("ekler", () => {
 
       const { rows: [{ depo_anahtari }] } = await pool.query(`SELECT depo_anahtari FROM attachments WHERE id = $1`, [ekId]);
       // İmha aracı gtts_imha rolüyle çalışır: yetkiler gerçekten bu rolle denenir.
-      const imhaPool = new pg.Pool({ connectionString: url, options: "-c role=gtts_imha" });
+      const imhaPool = new CompanyPool({ connectionString: url, options: "-c role=gtts_imha" });
       try {
         const sonuc = await executeDestructions(createDb(imhaPool), new FsStore(dir), "test görevlisi");
         expect(sonuc).toEqual([{ emir: emir.json().id, ek: ekId, silinen_surum: 1 }]);

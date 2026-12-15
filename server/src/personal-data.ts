@@ -37,6 +37,7 @@ export const SECTIONS: Section[] = [
   by("employee_preferences", "employee_id", "tercihler", "Dil, bölge ve biçim tercihleriniz"),
   by("permission_assignments", "employee_id", "yetkiler", "Size verilen yetkiler ve rol şablonları"),
   by("permission_revokes", "employee_id", "kaldirilan_yetkiler", "Şablondan gelip sizden kaldırılan yetkiler"),
+  by("company_invites", "employee_id", "sirket_daveti", "Şirkete katılırken kabul ettiğiniz davet"),
   by("delegations", "veren_id", "vekaletler_verdiginiz", "Yerinize vekil bıraktığınız dönemler"),
   by("delegations", "vekil_id", "vekaletler_aldiginiz", "Başkasına vekil olduğunuz dönemler"),
   by("shift_assignments", "employee_id", "vardiyalar", "Size atanan vardiyalar"),
@@ -105,6 +106,7 @@ export const SECTIONS: Section[] = [
 /** Kişiye bağlı olup dışa aktarılmayan sütunlar ve nedeni. */
 export const NOT_EXPORTED: Record<string, string> = {
   "access_log.goruntuleyen": "kişinin başkalarının verisini görüntülemesi: o kişilerin verisi",
+  "company_invites.davet_eden": "gönderilen davet: davet edilen kişinin verisi",
   "api_clients.olusturan": "yönetim işlemi (rapor istemcisi oluşturan)",
   "attachment_destructions.talep_eden": "yönetim işlemi (ek imha talebi)",
   "calendar_events.olusturan": "başkasının takvimine eklenen etkinlik: o kişinin verisi",

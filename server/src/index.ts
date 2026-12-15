@@ -1,6 +1,7 @@
 import { buildApp } from "./app.js";
 import { loadConfig } from "./config.js";
 import { createDb, createPool } from "./db/client.js";
+import { requireExplicitCompany } from "./db/company.js";
 import { readFile } from "node:fs/promises";
 import { remoteJwks } from "./auth/user-token.js";
 import { loadDeviceCa } from "./auth/device-ca.js";
@@ -14,6 +15,7 @@ import { httpSender } from "./jobs/report-delivery.js";
 import { parseCertificates } from "./evidence/tsa.js";
 
 const config = loadConfig();
+requireExplicitCompany();
 const pool = createPool(config.DATABASE_URL);
 const db = createDb(pool);
 const userAuth =

@@ -8,7 +8,7 @@ import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { buildApp } from "../src/app.js";
 import { issueDeviceCertificate } from "../src/auth/device-ca.js";
-import { createDb } from "../src/db/client.js";
+import { CompanyPool, createDb } from "../src/db/client.js";
 import { migrate } from "../src/db/migrate.js";
 import { addDays } from "../src/compute/tz.js";
 import { openCollection } from "./helpers/toplama.js";
@@ -39,7 +39,7 @@ describe.skipIf(!url)("ajan uç noktaları", () => {
     await admin.end();
     await migrate(url!, () => {});
 
-    pool = new pg.Pool({ connectionString: url });
+    pool = new CompanyPool({ connectionString: url });
     await pool.query(`INSERT INTO offices (id, ad, ag_gecidi_maclari) VALUES (1, 'Merkez', '{aa:bb:cc:dd:ee:ff}')`);
     await pool.query(
       `INSERT INTO employees (id, crm_personel_id, office_id) VALUES ($1, 'CRM-1', 1), ($2, 'CRM-2', 1)`,

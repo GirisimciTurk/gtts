@@ -6,7 +6,7 @@ import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { createDb, queryRows, withViewer, type Db } from "../src/db/client.js";
+import { CompanyPool, createDb, queryRows, withViewer, type Db } from "../src/db/client.js";
 import { migrate } from "../src/db/migrate.js";
 import { runDailyCompute } from "../src/jobs/daily-compute.js";
 
@@ -33,7 +33,7 @@ describe.skipIf(!url)("satır düzeyi güvenlik", () => {
     await admin.query("DROP SCHEMA public CASCADE; CREATE SCHEMA public;");
     await admin.end();
     await migrate(url!, () => {});
-    pool = new pg.Pool({ connectionString: url });
+    pool = new CompanyPool({ connectionString: url });
     db = createDb(pool);
     for (const [k, v] of Object.entries(id).filter(([k]) => !["ekipA", "ekipB", "dept"].includes(k))) {
       await pool.query(`INSERT INTO employees (id, crm_personel_id) VALUES ($1, $2)`, [v, k]);

@@ -7,7 +7,7 @@ import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { AdminErrorDetailResponse, AdminErrorsResponse } from "@gtts/api";
 import { buildApp } from "../src/app.js";
-import { createDb } from "../src/db/client.js";
+import { CompanyPool, createDb } from "../src/db/client.js";
 import { migrate } from "../src/db/migrate.js";
 import { DAILY_DISTINCT_LIMIT, fingerprint, purgeOldErrors, ServerErrorSink } from "../src/error-log.js";
 import { createTestAuth, registerDevice, type RegisteredDevice, type TestAuth } from "./helpers/auth.js";
@@ -29,7 +29,7 @@ describe.skipIf(!url)("hata kaydı", () => {
     await admin.query("DROP SCHEMA public CASCADE; CREATE SCHEMA public;");
     await admin.end();
     await migrate(url!, () => {});
-    pool = new pg.Pool({ connectionString: url });
+    pool = new CompanyPool({ connectionString: url });
     await pool.query(
       `INSERT INTO employees (id, crm_personel_id, ad_soyad) VALUES ($1, 'P-0001', 'Ayşe Yılmaz'), ($2, 'P-0009', 'Sistem Yöneticisi')`,
       [ayse, yonetici],

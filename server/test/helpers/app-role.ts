@@ -1,3 +1,4 @@
+import { CompanyPool } from "../../src/db/client.js";
 import pg from "pg";
 
 /**
@@ -6,5 +7,5 @@ import pg from "pg";
  * işleri bu havuzla kurun, test verisini ayrı (süper kullanıcı) havuzla yazın.
  */
 export function appRolePool(connectionString: string): pg.Pool {
-  return new pg.Pool({ connectionString, options: "-c role=gtts_app" });
+  return new CompanyPool({ connectionString, options: "-c role=gtts_app" });
 }

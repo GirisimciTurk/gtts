@@ -7,6 +7,7 @@
  * iat ve exp zorunlu, en fazla 1 saat.
  */
 import type { FastifyReply, FastifyRequest } from "fastify";
+import { HOME_COMPANY, setCompany } from "../db/company.js";
 import { DEFAULT_SYNC_CLIENT_ID, bearer, verifyCrmToken, type UserAuthOptions } from "./user-token.js";
 
 export const SERVICE_TOKEN_MAX_AGE = "1h";
@@ -18,6 +19,8 @@ export function requireService(opts: UserAuthOptions | null) {
     if (!token) return reply.code(401).send({ hata: "Bearer token gerekli" });
     try {
       await verifyCrmToken(opts, token, { maxAge: SERVICE_TOKEN_MAX_AGE, azp: opts.syncClientId ?? DEFAULT_SYNC_CLIENT_ID });
+      // CRM sync and the people list belong to the first company; /platform routes choose theirs themselves.
+      setCompany(HOME_COMPANY);
     } catch {
       return reply.code(401).send({ hata: "Geçerli bir CRM servis hesabı token'ı gerekli" });
     }

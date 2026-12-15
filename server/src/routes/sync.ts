@@ -107,7 +107,7 @@ export const syncRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPluginA
           await each(tx, birimler, unitKey, async (sp, u) => {
             const r = await one<{ eklendi: boolean }>(sp, sql`
               INSERT INTO org_units (id, crm_birim_id, ad, tur) VALUES (${randomUUID()}, ${u.crm_birim_id}, ${u.ad}, ${u.tur})
-              ON CONFLICT (crm_birim_id) DO UPDATE SET ad = EXCLUDED.ad, tur = EXCLUDED.tur
+              ON CONFLICT (sirket_id, crm_birim_id) DO UPDATE SET ad = EXCLUDED.ad, tur = EXCLUDED.tur
               RETURNING (xmax = 0) AS eklendi`);
             result.birimler[r?.eklendi ? "eklenen" : "guncellenen"]++;
           });
@@ -152,7 +152,7 @@ export const syncRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPluginA
               VALUES (${randomUUID()}, ${e.crm_personel_id}, ${e.ad_soyad}, ${e.eposta.toLowerCase()}, ${officeId},
                 ${e.ulke}, ${e.saat_dilimi}, ${e.mesai_baslangic}::time, ${e.mesai_bitis}::time,
                 ${sql.param(gunler)}::smallint[], ${e.ise_giris}::date, ${e.dogum_tarihi}::date, ${e.ayrilis}::date, ${e.aktif})
-              ON CONFLICT (crm_personel_id) DO UPDATE SET
+              ON CONFLICT (sirket_id, crm_personel_id) DO UPDATE SET
                 ad_soyad = EXCLUDED.ad_soyad, eposta = EXCLUDED.eposta, office_id = EXCLUDED.office_id,
                 ulke = EXCLUDED.ulke, saat_dilimi = EXCLUDED.saat_dilimi,
                 -- Serbest uzmanın ve pazarlamacının mesaisi olmaz (SyncHUB'da belirlenir); CRM'deki mesai onlara yazılmaz.

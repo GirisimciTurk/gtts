@@ -7,7 +7,7 @@ import pg from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { AgentEventType } from "@gtts/api";
 import { windowPrompts } from "../src/agent/prompts.js";
-import { createDb, type Db } from "../src/db/client.js";
+import { CompanyPool, createDb, type Db } from "../src/db/client.js";
 import { migrate } from "../src/db/migrate.js";
 import { zonedToUtc } from "../src/compute/tz.js";
 
@@ -37,7 +37,7 @@ describe.skipIf(!url)("pencere ipuçları", () => {
     await admin.query("DROP SCHEMA public CASCADE; CREATE SCHEMA public;");
     await admin.end();
     await migrate(url!, () => {});
-    pool = new pg.Pool({ connectionString: url });
+    pool = new CompanyPool({ connectionString: url });
     db = createDb(pool);
     await pool.query(`INSERT INTO employees (id, crm_personel_id, mesai_baslangic, mesai_bitis) VALUES ($1, 'CRM-1', '09:00', '18:00')`, [emp]);
   });
