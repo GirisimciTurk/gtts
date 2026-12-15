@@ -320,8 +320,7 @@ button.tehlike { background: var(--kirmizi); border-color: var(--kirmizi); color
 .kupa-formu .hata { margin: 0; min-height: 0; }
 .kupa-formu .hata:empty { display: none; }
 .kupalar { margin: 0; grid-template-columns: repeat(3, 1fr); }
-.kupalar label { padding: 6px 8px; font-size: 12px; gap: 6px; }
-.kupalar small { color: GrayText; }
+.kupalar label { padding: 6px 8px; gap: 6px; justify-content: center; }
 .kupa-alt { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .kupa-alt .not { margin: 0; }
 .kupa-satiri { align-items: flex-start; }
@@ -329,7 +328,6 @@ button.tehlike { background: var(--kirmizi); border-color: var(--kirmizi); color
 
 @media (max-width: 620px) {
   .takdir-kpi { grid-template-columns: repeat(2, 1fr); }
-  .kupalar { grid-template-columns: 1fr; }
   .karar .gerekce { width: 180px; }
 }
 

@@ -563,13 +563,13 @@ async function yukleBasari(zorla = false) {
 
   const raf = Object.entries(ben.govde.aldiklarim.kupa_basina ?? {}).filter(([, n]) => n > 0).sort((x, y) => y[1] - x[1]);
   $("kupa-rafi").replaceChildren(...(raf.length
-    ? raf.map(([k, n]) => el("span", { class: "kupa" }, el("span", { "aria-hidden": "true" }, "🏆"), el("b", {}, ham(String(n))), t(KUPA[k]?.[0] ?? k)))
+    ? raf.map(([k, n]) => el("span", { class: "kupa" }, el("span", { "aria-hidden": "true" }, "🏆"), el("b", {}, ham(String(n))), t(KUPA[k] ?? k)))
     : [el("span", { class: "bos" }, t("Henüz kupan yok; iş arkadaşların sana kupa verince burada görünür."))]));
   const k = son?.durum === 200 ? son.govde.kupalar.find((x) => x.alan.employee_id === benim && !x.gizlendi) : null;
   $("son-kupa").hidden = !k;
   if (k) {
     $("son-kupa").replaceChildren(ham(k.mesaj),
-      el("footer", {}, ham([k.veren?.ad_soyad, t(KUPA[k.kupa]?.[0] ?? k.kupa), zamanMetni(k.zaman)].filter(Boolean).join(" · "))));
+      el("footer", {}, ham([k.veren?.ad_soyad, t(KUPA[k.kupa] ?? k.kupa), zamanMetni(k.zaman)].filter(Boolean).join(" · "))));
   }
 
   const rozet = onur.durum === 200 ? onur.govde.rozet : null;
@@ -1707,20 +1707,18 @@ function ekipCiz() {
 // Web'deki Takdir: haftalık jetonla iş arkadaşına gerekçeli kupa, son kupalar ve bu ayın Başarı Puanı.
 
 const KUPA = {
-  SORUN_COZME: ["Sorun Çözme", "Bir sorunu çözdü, birinin işini açtı"],
-  INOVASYON: ["İnovasyon", "Yeni bir yol, araç ya da fikir getirdi"],
-  KRIZ: ["Kriz Kurtarma", "Acil bir durumda işi kurtardı"],
-  BILGELIK: ["Bilgelik", ""], MERAK: ["Merak", ""], SINERJI: ["Sinerji", ""], ACIK_GOREV: ["Açık Görev", ""],
+  KUPA: "Kupa", BILGELIK: "Bilgelik", MERAK: "Merak", SINERJI: "Sinerji", ACIK_GOREV: "Açık Görev",
 };
-const KUPA_PUANI = { SORUN_COZME: 10, INOVASYON: 15, KRIZ: 25 };
+// A cup from a colleague has no kind; the giver only picks the points.
+const KUPA_PUANLARI = [10, 15, 20];
 const KADEME = { BRONZ: "Bronz", GUMUS: "Gümüş", ALTIN: "Altın", SUPERNOVA: "Süpernova" };
 let takdirDurumu = null;
 
 function kupaFormuHazirla() {
-  if ($("kupa-turu").childElementCount) return;
-  $("kupa-turu").append(...Object.keys(KUPA_PUANI).map((k, i) => el("label", { title: t(KUPA[k][1]) },
-    el("input", { type: "radio", name: "kupa", value: k, checked: i === 0 }),
-    el("span", {}, el("strong", {}, t(KUPA[k][0])), el("small", {}, ham(` +${KUPA_PUANI[k]}`))))));
+  if ($("kupa-puani").childElementCount) return;
+  $("kupa-puani").append(...KUPA_PUANLARI.map((p, i) => el("label", {},
+    el("input", { type: "radio", name: "kupa", value: p, checked: i === 0 }),
+    el("strong", {}, ham(`+${p}`)))));
   for (const id of ["kupa-kisi", "kupa-mesaj"]) $(id).addEventListener("input", kupaDenetle);
   $("kupa-mesaj").addEventListener("keydown", (e) => {
     if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !$("kupa-ver").disabled) $("kupa-ver").click();
@@ -1736,7 +1734,7 @@ async function kupaVer() {
   $("kupa-hata").textContent = "";
   const r = await api("POST", "/agent/web/recognitions", {
     alan_id: $("kupa-kisi").value,
-    kupa: document.querySelector("#kupa-turu input:checked").value,
+    puan: Number(document.querySelector("#kupa-puani input:checked").value),
     mesaj: $("kupa-mesaj").value.trim(),
   });
   if (r.durum !== 201 && r.durum !== 200) {
@@ -1791,7 +1789,7 @@ async function yukleTakdir() {
     ? kupalar.map((k) => el("div", { class: "satir kupa-satiri", title: k.gizlendi ? t("Gizlendi: {g}", { g: k.gizlendi.gerekce }) : null },
         el("div", { class: "baslik" },
           el("div", {},
-            el("span", { class: "etiket" }, ham(`${t(KUPA[k.kupa]?.[0] ?? k.kupa)} +${k.puan}`)), " ",
+            el("span", { class: "etiket" }, ham(k.kupa === "KUPA" ? `🏆 +${k.puan}` : `${t(KUPA[k.kupa] ?? k.kupa)} +${k.puan}`)), " ",
             k.veren ? ham(`${k.veren.ad_soyad ?? "—"} → `) : null, el("strong", {}, ham(k.alan.ad_soyad ?? "—")),
             k.gizlendi ? el("span", { class: "etiket gri" }, " ", t("gizlendi")) : null),
           el("small", {}, ham(k.mesaj))),

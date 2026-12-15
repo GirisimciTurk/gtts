@@ -11,6 +11,8 @@ import {
   ErrorResponse,
   HAFTALIK_JETON,
   KISI_BASI_HAFTALIK,
+  ESKI_KUPA_PUANI,
+  KISI_KUPA_PUANLARI,
   KUPA_PUANI,
   KUPALAR,
   SISTEM_KUPALARI,
@@ -36,9 +38,7 @@ const errors = { 400: ErrorResponse, 401: ErrorResponse, 403: ErrorResponse, 404
 
 /** Bildirimdeki kupa adları. */
 const KUPA_ADI: Record<Kupa, { tr: string; en: string }> = {
-  SORUN_COZME: { tr: "Sorun Çözme Kupası", en: "Problem Solver Cup" },
-  INOVASYON: { tr: "İnovasyon Kupası", en: "Innovation Cup" },
-  KRIZ: { tr: "Kriz Kurtarma Kupası", en: "Crisis Rescue Cup" },
+  KUPA: { tr: "Kupa", en: "Cup" },
   BILGELIK: { tr: "Bilgelik Kupası", en: "Wisdom Cup" },
   MERAK: { tr: "Merak Puanı", en: "Curiosity Points" },
   SINERJI: { tr: "Sinerji Kupası", en: "Synergy Cup" },
@@ -90,10 +90,9 @@ const rowsOf = async <T>(x: Exec, q: ReturnType<typeof sql>): Promise<T[]> => (a
 const haftaSql = (saatDilimi: string) => sql`date_trunc('week', now() AT TIME ZONE ${saatDilimi})::date`;
 
 /** Alana bildirim, alanın dilinde; okuma ve yazma `w` (işlem) üzerinden. */
-async function notifyReceiver(w: Exec, id: string, alan: string, kupa: Kupa, veren: string | null) {
+async function notifyReceiver(w: Exec, id: string, alan: string, kupa: Kupa, puan: number, veren: string | null) {
   const dil = (await loadPreferences(w, [alan])).get(alan)?.dil ?? "tr";
   const ad = KUPA_ADI[kupa][dil];
-  const puan = KUPA_PUANI[kupa];
   let kim = "";
   if (veren) {
     const [v] = await rowsOf<{ ad: string }>(w, sql`SELECT coalesce(ad_soyad, crm_personel_id) AS ad FROM employees WHERE id = ${veren}`);
@@ -125,7 +124,7 @@ export async function awardSystemKupa(
     FROM employees e WHERE e.id = ${k.alan_id}
     ON CONFLICT (alan_id, kupa, kaynak) WHERE kaynak IS NOT NULL DO NOTHING`);
   if (!res.rowCount) return null;
-  await notifyReceiver(w, id, k.alan_id, k.kupa, null);
+  await notifyReceiver(w, id, k.alan_id, k.kupa, KUPA_PUANI[k.kupa], null);
   return id;
 }
 
@@ -246,7 +245,7 @@ export const recognitionRoutes = (db: Db, auth: UserAuthOptions | null): Fastify
           tags,
           summary: "Kupa ver: bir takdir jetonu harcar",
           description:
-            `Sorun çözme (+${KUPA_PUANI.SORUN_COZME}), inovasyon (+${KUPA_PUANI.INOVASYON}) ya da kriz kurtarma (+${KUPA_PUANI.KRIZ}). ` +
+            `\`puan\`: ${KISI_KUPA_PUANLARI.join(", ")}. Kupanın türü yoktur; \`kupa\` yalnızca eski masaüstü sürümleri içindir. ` +
             `Haftada ${HAFTALIK_JETON} jeton, bir kişiye en fazla ${KISI_BASI_HAFTALIK}; kendine verilmez. Gerekçe en az 10 karakter. ` +
             "Kupa akışta herkese görünür, alana bildirim gider, denetim kaydına yazılır.",
           security,
@@ -257,6 +256,7 @@ export const recognitionRoutes = (db: Db, auth: UserAuthOptions | null): Fastify
       async (req, reply) => {
         const user = req.authUser!;
         const b = req.body;
+        const puan = b.puan ?? ESKI_KUPA_PUANI[b.kupa!];
         if (b.alan_id === user.employeeId) throw new HttpError(400, "Kendine kupa veremezsin");
         const [alan] = await queryRows<{ aktif: boolean; imha: boolean; pazarlamaci: boolean }>(
           db,
@@ -285,9 +285,9 @@ export const recognitionRoutes = (db: Db, auth: UserAuthOptions | null): Fastify
           }
           await tx.execute(sql`
             INSERT INTO recognitions (id, alan_id, veren_id, kupa, puan, mesaj, hafta)
-            VALUES (${id}, ${b.alan_id}, ${user.employeeId}, ${b.kupa}, ${KUPA_PUANI[b.kupa]}, ${b.mesaj}, ${s!.hafta}::date)`);
-          await audit(tx, user.employeeId, "KUPA_VER", `recognition:${id}`, { alan_id: b.alan_id, kupa: b.kupa });
-          await notifyReceiver(tx, id, b.alan_id, b.kupa, user.employeeId);
+            VALUES (${id}, ${b.alan_id}, ${user.employeeId}, 'KUPA', ${puan}, ${b.mesaj}, ${s!.hafta}::date)`);
+          await audit(tx, user.employeeId, "KUPA_VER", `recognition:${id}`, { alan_id: b.alan_id, puan });
+          await notifyReceiver(tx, id, b.alan_id, "KUPA", puan, user.employeeId);
         });
         const [row] = await queryRows<Row>(db, sql`${SELECT} WHERE r.id = ${id}`);
         reply.code(201);

@@ -141,7 +141,7 @@ describe.skipIf(!url)("kişi bazında imha", () => {
     await q(`INSERT INTO demo_votes (hafta, employee_id, entry_id) VALUES ('2020-09-28', $1, $2), ('2020-09-28', $3, $4)`, [giden, mudurunIsi, mudur, isi]);
     // Aldığı kupanın ve sahnesi silinen sunumun denetim satırları gidenin adını taşır: silinir.
     const kupa = (await q(
-      `INSERT INTO recognitions (id, alan_id, veren_id, kupa, puan, mesaj, hafta) VALUES (gen_random_uuid(), $1, $2, 'KRIZ', 10, 'Teşekkürler', '2020-09-28') RETURNING id`,
+      `INSERT INTO recognitions (id, alan_id, veren_id, kupa, puan, mesaj, hafta) VALUES (gen_random_uuid(), $1, $2, 'KUPA', 10, 'Teşekkürler', '2020-09-28') RETURNING id`,
       [giden, mudur],
     )).rows[0].id as string;
     await q(

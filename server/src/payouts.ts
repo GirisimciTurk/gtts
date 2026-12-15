@@ -14,9 +14,7 @@ export type ParaBirimi = "USD" | "EUR" | "TRY";
 export type Kurlar = Record<ParaBirimi, number>;
 
 const KUPA_ADI: Record<string, string> = {
-  SORUN_COZME: "Sorun Çözme Kupası",
-  INOVASYON: "İnovasyon Kupası",
-  KRIZ: "Kriz Kurtarma Kupası",
+  KUPA: "Kupa",
   BILGELIK: "Bilgelik Kupası",
   MERAK: "Merak Kupası",
   SINERJI: "Sinerji Kupası",

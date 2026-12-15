@@ -30,8 +30,8 @@ describe.skipIf(!url)("Takdir kupaları (SynergyHub 2. aşama)", () => {
       headers: { authorization: `Bearer ${await auth.userToken(kim, roller.length ? { roller } : {})}` },
       ...(payload === undefined ? {} : { payload: payload as Record<string, unknown> }),
     });
-  const ver = (kim: string, alan: string, kupa = "SORUN_COZME", mesaj = "Gece yarısı üretim hatasını buldu, teşekkürler") =>
-    call(kim, "POST", "/recognitions", { alan_id: alan, kupa, mesaj });
+  const ver = (kim: string, alan: string, puan: number = 10, mesaj = "Gece yarısı üretim hatasını buldu, teşekkürler") =>
+    call(kim, "POST", "/recognitions", { alan_id: alan, puan, mesaj });
 
   beforeAll(async () => {
     const admin = new pg.Client({ connectionString: url });
@@ -64,36 +64,37 @@ describe.skipIf(!url)("Takdir kupaları (SynergyHub 2. aşama)", () => {
     await pool?.end();
   });
 
-  it("kupa verilir: puanı türünden gelir, akışta görünür, alana bildirim gider, denetime yazılır", async () => {
-    const r = await ver("P-AYSE", id.john, "KRIZ");
+  it("kupa verilir: puanını veren seçer, türü yoktur, akışta görünür, alana bildirim gider, denetime yazılır", async () => {
+    const r = await ver("P-AYSE", id.john, 20);
     expect(r.statusCode, r.body).toBe(201);
     expect(r.json()).toMatchObject({
-      kupa: "KRIZ",
-      puan: 25,
+      kupa: "KUPA",
+      puan: 20,
       veren: { employee_id: id.ayse, ad_soyad: "Ayşe", sehir: "İstanbul" },
       alan: { employee_id: id.john, sehir: "Boston" },
       gizlendi: null,
     });
     // Serbest uzman da verir ve alır; akışı herkes görür.
-    expect((await ver("P-JOHN", id.jan, "INOVASYON")).statusCode).toBe(201);
+    expect((await ver("P-JOHN", id.jan, 15)).statusCode).toBe(201);
     const akis = (await call("P-B1", "GET", "/recognitions")).json();
-    expect(akis.kupalar.map((k: { kupa: string }) => k.kupa)).toEqual(["INOVASYON", "KRIZ"]);
+    expect(akis.kupalar.map((k: { kupa: string; puan: number }) => [k.kupa, k.puan])).toEqual([["KUPA", 15], ["KUPA", 20]]);
     expect(akis.devam).toBeNull();
 
     const { rows: bildirim } = await pool.query(`SELECT tur, baslik, govde, baglanti FROM notifications WHERE alici_id = $1`, [id.john]);
     expect(bildirim).toEqual([
-      { tur: "TAKDIR", baslik: "Kriz Kurtarma Kupası (+25)", govde: "Ayşe sana kupa gönderdi", baglanti: { ekran: "takdir", kupa_id: r.json().id } },
+      { tur: "TAKDIR", baslik: "Kupa (+20)", govde: "Ayşe sana kupa gönderdi", baglanti: { ekran: "takdir", kupa_id: r.json().id } },
     ]);
     const { rows: denetim } = await pool.query(`SELECT yapan, islem FROM audit_log WHERE hedef = $1`, [`recognition:${r.json().id}`]);
     expect(denetim).toEqual([{ yapan: id.ayse, islem: "KUPA_VER" }]);
   });
 
-  it("kendine, ayrılmış çalışana ve kişi kupası olmayan türle verilmez; gerekçe en az 10 karakter", async () => {
+  it("kendine, ayrılmış çalışana ve 10, 15, 20 dışında puanla verilmez; gerekçe en az 10 karakter", async () => {
     expect((await ver("P-AYSE", id.ayse)).json().hata).toBe("Kendine kupa veremezsin");
     expect((await ver("P-AYSE", id.giden)).json().hata).toBe("Ayrılmış bir çalışana kupa verilmez");
     expect((await ver("P-AYSE", randomUUID())).statusCode).toBe(404);
-    expect((await ver("P-AYSE", id.jan, "BILGELIK")).statusCode).toBe(400);
-    expect((await ver("P-AYSE", id.jan, "SORUN_COZME", "sağol")).statusCode).toBe(400);
+    expect((await ver("P-AYSE", id.jan, 25)).statusCode).toBe(400);
+    expect((await call("P-AYSE", "POST", "/recognitions", { alan_id: id.jan, mesaj: "Puansız teşekkür olmaz" })).statusCode).toBe(400);
+    expect((await ver("P-AYSE", id.jan, 10, "sağol")).statusCode).toBe(400);
   });
 
   it("haftada 5 jeton, bir kişiye en fazla 2; durum /recognitions/me'de", async () => {
@@ -114,8 +115,15 @@ describe.skipIf(!url)("Takdir kupaları (SynergyHub 2. aşama)", () => {
 
     const john = (await call("P-JOHN", "GET", "/recognitions/me")).json();
     expect(john.kalan_jeton).toBe(4);
-    expect(john.aldiklarim).toMatchObject({ toplam: { adet: 2, puan: 35 }, bu_ay: { adet: 2, puan: 35 } });
-    expect(john.aldiklarim.kupa_basina).toMatchObject({ KRIZ: 1, SORUN_COZME: 1, INOVASYON: 0 });
+    expect(john.aldiklarim).toMatchObject({ toplam: { adet: 2, puan: 30 }, bu_ay: { adet: 2, puan: 30 } });
+    expect(john.aldiklarim.kupa_basina).toMatchObject({ KUPA: 2, BILGELIK: 0 });
+  });
+
+  it("accepts the kind older desktop apps send and stores points without a kind", async () => {
+    const r = await call("P-IK", "POST", "/recognitions", { alan_id: id.jan, kupa: "KRIZ", mesaj: "Eski sürümden teşekkürler" });
+    expect(r.statusCode, r.body).toBe(201);
+    expect(r.json()).toMatchObject({ kupa: "KUPA", puan: 20 });
+    await pool.query("DELETE FROM recognitions WHERE id = $1", [r.json().id]);
   });
 
   it("geçen haftanın kupaları bu haftanın hakkından düşmez", async () => {
@@ -184,7 +192,7 @@ describe.skipIf(!url)("Takdir kupaları (SynergyHub 2. aşama)", () => {
   it("aynı kişinin eşzamanlı gönderimleri bağlantı havuzunu kilitlemez", async () => {
     // Gönderim işlem içinde kilit tutarken havuzdan okursa havuz (10 bağlantı) dolunca istekler birbirini bekler.
     const alanlar = [id.b1, id.b2, id.ayse, id.jan, id.john, id.ik];
-    const yanitlar = await Promise.all(Array.from({ length: 14 }, (_, i) => ver("P-B3", alanlar[i % alanlar.length]!, "SORUN_COZME", `Eşzamanlı teşekkür ${i}`)));
+    const yanitlar = await Promise.all(Array.from({ length: 14 }, (_, i) => ver("P-B3", alanlar[i % alanlar.length]!, 10, `Eşzamanlı teşekkür ${i}`)));
     const kodlar = yanitlar.map((r) => r.statusCode);
     expect(kodlar.every((k) => k === 201 || k === 409), kodlar.join(",")).toBe(true);
     expect(kodlar.filter((k) => k === 201)).toHaveLength(5);

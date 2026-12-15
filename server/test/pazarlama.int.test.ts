@@ -149,7 +149,7 @@ describe.skipIf(!url)("Dış pazarlamacı: erişim, katalog ve eşleştirme", ()
     const kart = await call("P-PELIN", "POST", "/tasks", { id: randomUUID(), baslik: "Teklif hazırla", atanan_id: id.mert });
     expect(kart.statusCode).toBe(409);
     expect(kart.json().hata).toBe("Pazarlamacıya görev kartı atanmaz");
-    const kupa = await call("P-AYSE", "POST", "/recognitions", { alan_id: id.mert, kupa: "SORUN_COZME", mesaj: "Harika bir müşteri getirdin, teşekkürler!" });
+    const kupa = await call("P-AYSE", "POST", "/recognitions", { alan_id: id.mert, puan: 10, mesaj: "Harika bir müşteri getirdin, teşekkürler!" });
     expect(kupa.statusCode).toBe(400);
     expect(kupa.json().hata).toBe("Pazarlamacıya kupa verilmez");
     const kisiler = (await call("P-AYSE", "GET", "/recognitions/people")).json().kisiler as { employee_id: string }[];

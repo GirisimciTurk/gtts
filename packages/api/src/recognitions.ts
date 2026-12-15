@@ -9,18 +9,18 @@ import { z } from "zod";
 export const HAFTALIK_JETON = 5;
 export const KISI_BASI_HAFTALIK = 2;
 
-/** Kişiden kişiye verilen kupalar ve puanları. */
-export const KISI_KUPALARI = ["SORUN_COZME", "INOVASYON", "KRIZ"] as const;
+/** A cup from a colleague has no kind; the giver picks one of these points. */
+export const KISI_KUPA_PUANLARI = [10, 15, 20] as const;
+/** Desktop apps released before 15 Dec 2026 send a kind instead of points. */
+export const ESKI_KUPA_PUANI = { SORUN_COZME: 10, INOVASYON: 15, KRIZ: 20 } as const;
 /** Sistemin verdiği kupalar (Soru Sor, Haftanın Merak Sorusu, kahve eşleştirici, Açık Görev Pazarı). */
 export const SISTEM_KUPALARI = ["BILGELIK", "MERAK", "SINERJI", "ACIK_GOREV"] as const;
-export const KUPALAR = [...KISI_KUPALARI, ...SISTEM_KUPALARI] as const;
+export const KUPALAR = ["KUPA", ...SISTEM_KUPALARI] as const;
 export const Kupa = z.enum(KUPALAR);
 export type Kupa = z.infer<typeof Kupa>;
 
-export const KUPA_PUANI: Record<Kupa, number> = {
-  SORUN_COZME: 10,
-  INOVASYON: 15,
-  KRIZ: 25,
+/** Points of the system cups. */
+export const KUPA_PUANI: Record<(typeof SISTEM_KUPALARI)[number], number> = {
   BILGELIK: 15,
   MERAK: 10,
   SINERJI: 10,
@@ -50,12 +50,16 @@ export const Recognition = z.object({
 export type Recognition = z.infer<typeof Recognition>;
 
 /** POST /recognitions */
-export const RecognitionCreate = z.object({
-  alan_id: z.uuid(),
-  kupa: z.enum(KISI_KUPALARI),
-  /** Neden: ne yaptı, neye yaradı. */
-  mesaj: z.string().trim().min(10).max(500),
-});
+export const RecognitionCreate = z
+  .object({
+    alan_id: z.uuid(),
+    puan: z.literal([...KISI_KUPA_PUANLARI]).optional(),
+    /** Older desktop apps only; see ESKI_KUPA_PUANI. */
+    kupa: z.enum(["SORUN_COZME", "INOVASYON", "KRIZ"]).optional(),
+    /** Neden: ne yaptı, neye yaradı. */
+    mesaj: z.string().trim().min(10).max(500),
+  })
+  .refine((b) => b.puan !== undefined || b.kupa !== undefined, { path: ["puan"], message: "Kaç puan vereceğini seç" });
 
 /** GET /recognitions — şirket içi akış, yeniden eskiye. */
 export const RecognitionsQuery = z.object({

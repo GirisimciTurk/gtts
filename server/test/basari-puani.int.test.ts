@@ -27,7 +27,7 @@ describe.skipIf(!url)("Başarı Puanı, Günün Yıldızı, Haftanın En İyisi 
     app.inject({ method: "GET", url: `/api/v1${path}`, headers: { authorization: `Bearer ${await auth.userToken(kim, claims)}` } });
   const ozet = (kim: string, gun: string, saat: number) =>
     pool.query(`INSERT INTO daily_summaries (employee_id, is_gunu, net_calisma_sn) VALUES ($1, $2, $3)`, [kim, gun, saat * 3600]);
-  const kupa = (alan: string, zaman: string, tur = "SORUN_COZME", ek: { gizli?: boolean } = {}) =>
+  const kupa = (alan: string, zaman: string, tur = "KUPA", ek: { gizli?: boolean } = {}) =>
     pool.query(
       `INSERT INTO recognitions (id, alan_id, veren_id, kupa, puan, mesaj, hafta, kaynak, zaman, gizlenme, gizleyen, gizleme_gerekcesi)
        VALUES ($1, $2, $3, $4, 10, 'Teşekkürler, çok yardımcı oldun', date_trunc('week', $5::timestamptz)::date, $6, $5::timestamptz,
@@ -94,7 +94,7 @@ describe.skipIf(!url)("Başarı Puanı, Günün Yıldızı, Haftanın En İyisi 
     await ozet(id.ayse, "2026-11-23", 8);
     await kupa(id.ayse, "2026-11-23T10:00:00+03:00");
     await kupa(id.ali, "2026-11-23T11:00:00+03:00", "BILGELIK");
-    await kupa(id.ali, "2026-11-23T12:00:00+03:00", "KRIZ", { gizli: true });
+    await kupa(id.ali, "2026-11-23T12:00:00+03:00", "KUPA", { gizli: true });
     const odeme = await kart(id.john, "Ödeme entegrasyonu", 5, "2026-11-23T20:00:00-05:00");
 
     expect(await finalizeAchievements(db, "2026-11-23")).toEqual({ gun: 1, odul: 1 });
@@ -189,7 +189,7 @@ describe.skipIf(!url)("Başarı Puanı, Günün Yıldızı, Haftanın En İyisi 
       { gun: "2026-11-24", bp: 19, katki: 3, kesin: true },
       { gun: "2026-11-27", bp: 910, katki: 910, kesin: true },
     ]);
-    expect(d.kalemler).toContainEqual({ gun: "2026-11-23", tur: "KUPA", miktar: 1, bp: 3, aciklama: "SORUN_COZME", kesin: true });
+    expect(d.kalemler).toContainEqual({ gun: "2026-11-23", tur: "KUPA", miktar: 1, bp: 3, aciklama: "KUPA", kesin: true });
     expect(d.kalemler).toContainEqual({ gun: "2026-11-27", tur: "KART", miktar: 13, bp: 130, aciklama: "Modül 0", kesin: true });
     expect(d.oduller.map((o: { tur: string; donem: string; odeme_turu: string }) => [o.tur, o.donem, o.odeme_turu])).toEqual([
       ["GUNUN_YILDIZI", "2026-11-27"],
@@ -198,9 +198,9 @@ describe.skipIf(!url)("Başarı Puanı, Günün Yıldızı, Haftanın En İyisi 
     ].map((x) => [...x, "PERFORMANS_PRIMI"]));
 
     // Kesinleşmemiş gün anlık hesaplanır.
-    await kupa(id.ayse, new Date().toISOString(), "INOVASYON");
+    await kupa(id.ayse, new Date().toISOString(), "KUPA");
     const canli = (await call("P-AYSE", "/me/achievements")).json();
-    expect(canli.kalemler).toContainEqual(expect.objectContaining({ tur: "KUPA", bp: 3, aciklama: "INOVASYON", kesin: false }));
+    expect(canli.kalemler).toContainEqual(expect.objectContaining({ tur: "KUPA", bp: 3, aciklama: "KUPA", kesin: false }));
     expect(canli.toplam_bp - canli.kesin_bp).toBeGreaterThanOrEqual(3);
 
     const hall = await call("P-JOHN", "/achievements/hall");

@@ -30861,9 +30861,7 @@
                           "kupa": {
                             "type": "string",
                             "enum": [
-                              "SORUN_COZME",
-                              "INOVASYON",
-                              "KRIZ",
+                              "KUPA",
                               "BILGELIK",
                               "MERAK",
                               "SINERJI",
@@ -31152,7 +31150,7 @@
         "tags": [
           "takdir"
         ],
-        "description": "Sorun çözme (+10), inovasyon (+15) ya da kriz kurtarma (+25). Haftada 5 jeton, bir kişiye en fazla 2; kendine verilmez. Gerekçe en az 10 karakter. Kupa akışta herkese görünür, alana bildirim gider, denetim kaydına yazılır.",
+        "description": "`puan`: 10, 15, 20. Kupanın türü yoktur; `kupa` yalnızca eski masaüstü sürümleri içindir. Haftada 5 jeton, bir kişiye en fazla 2; kendine verilmez. Gerekçe en az 10 karakter. Kupa akışta herkese görünür, alana bildirim gider, denetim kaydına yazılır.",
         "requestBody": {
           "required": true,
           "content": {
@@ -31164,6 +31162,14 @@
                     "type": "string",
                     "format": "uuid",
                     "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "puan": {
+                    "type": "number",
+                    "enum": [
+                      10,
+                      15,
+                      20
+                    ]
                   },
                   "kupa": {
                     "type": "string",
@@ -31181,7 +31187,6 @@
                 },
                 "required": [
                   "alan_id",
-                  "kupa",
                   "mesaj"
                 ]
               }
@@ -31209,9 +31214,7 @@
                     "kupa": {
                       "type": "string",
                       "enum": [
-                        "SORUN_COZME",
-                        "INOVASYON",
-                        "KRIZ",
+                        "KUPA",
                         "BILGELIK",
                         "MERAK",
                         "SINERJI",
@@ -31587,9 +31590,7 @@
                           "propertyNames": {
                             "type": "string",
                             "enum": [
-                              "SORUN_COZME",
-                              "INOVASYON",
-                              "KRIZ",
+                              "KUPA",
                               "BILGELIK",
                               "MERAK",
                               "SINERJI",
@@ -31602,9 +31603,7 @@
                             "maximum": 9007199254740991
                           },
                           "required": [
-                            "SORUN_COZME",
-                            "INOVASYON",
-                            "KRIZ",
+                            "KUPA",
                             "BILGELIK",
                             "MERAK",
                             "SINERJI",
@@ -32042,9 +32041,7 @@
                     "kupa": {
                       "type": "string",
                       "enum": [
-                        "SORUN_COZME",
-                        "INOVASYON",
-                        "KRIZ",
+                        "KUPA",
                         "BILGELIK",
                         "MERAK",
                         "SINERJI",

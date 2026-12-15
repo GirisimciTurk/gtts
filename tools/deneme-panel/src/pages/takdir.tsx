@@ -1,7 +1,7 @@
 import type { Kupa, Recognition, RecognitionPeopleResponse, RecognitionsMeResponse, RecognitionsResponse } from "@gtts/api";
 import { BP_KURALI, KUPA_PUANI_USD } from "@gtts/api";
 import type { z } from "zod";
-import { BookOpen, Handshake, LifeBuoy, Lightbulb, Sparkles, Target, Trophy, Wrench } from "lucide-react";
+import { BookOpen, Handshake, Sparkles, Target, Trophy } from "lucide-react";
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { api, send, useApi } from "../api";
 import { Async, Avatar, Badge, Button, Card, cx, Empty, Field, Input, Notice, PageHeader, RefreshButton, Segmented, Select, Stat, Textarea } from "../components/ui";
@@ -13,26 +13,23 @@ import { YildizRozeti } from "./basari";
 type Feed = z.infer<typeof RecognitionsResponse>;
 type Me = z.infer<typeof RecognitionsMeResponse>;
 type People = z.infer<typeof RecognitionPeopleResponse>;
-type KisiKupa = Extract<Kupa, "SORUN_COZME" | "INOVASYON" | "KRIZ">;
 
-/** Kupa adları, puanları ve simgeleri (sunucudaki KUPA_PUANI ile aynı; zod şemaları panele girmesin diye kopya). */
+/** Names and icons of the cups. A cup from a colleague has no kind; the named ones come from the system. */
 export const KUPA = {
-  SORUN_COZME: { ad: "Sorun Çözme", puan: 10, icon: <Wrench size={14} />, aciklama: "Bir sorunu çözdü, birinin işini açtı" },
-  INOVASYON: { ad: "İnovasyon", puan: 15, icon: <Lightbulb size={14} />, aciklama: "Yeni bir yol, araç ya da fikir getirdi" },
-  KRIZ: { ad: "Kriz Kurtarma", puan: 25, icon: <LifeBuoy size={14} />, aciklama: "Acil bir durumda işi kurtardı" },
-  BILGELIK: { ad: "Bilgelik", puan: 15, icon: <BookOpen size={14} />, aciklama: "Soru Sor'da aydınlatıcı yanıt" },
-  MERAK: { ad: "Merak", puan: 10, icon: <Sparkles size={14} />, aciklama: "Haftanın Merak Sorusuna katıldı" },
-  SINERJI: { ad: "Sinerji", puan: 10, icon: <Handshake size={14} />, aciklama: "Kahve eşleştiricide tanıştı" },
-  ACIK_GOREV: { ad: "Açık Görev", puan: 20, icon: <Target size={14} />, aciklama: "Açık Görev Pazarından üstlendiği işi teslim etti" },
-} satisfies Record<Kupa, { ad: string; puan: number; icon: ReactNode; aciklama: string }>;
+  KUPA: { ad: "Kupa", icon: <Trophy size={14} /> },
+  BILGELIK: { ad: "Bilgelik", icon: <BookOpen size={14} /> },
+  MERAK: { ad: "Merak", icon: <Sparkles size={14} /> },
+  SINERJI: { ad: "Sinerji", icon: <Handshake size={14} /> },
+  ACIK_GOREV: { ad: "Açık Görev", icon: <Target size={14} /> },
+} satisfies Record<Kupa, { ad: string; icon: ReactNode }>;
 
-const KISI_KUPALARI: KisiKupa[] = ["SORUN_COZME", "INOVASYON", "KRIZ"];
+/** Same as KISI_KUPA_PUANLARI on the server (copied so the zod schemas stay out of the panel bundle). */
+const PUANLAR = [10, 15, 20] as const;
 
-export function KupaRozeti({ kupa }: { kupa: Kupa }) {
-  const k = KUPA[kupa];
+function KupaRozeti({ kupa, puan }: { kupa: Kupa; puan: number }) {
   return (
-    <Badge tone={kupa === "KRIZ" ? "warning" : kupa === "INOVASYON" ? "good" : "info"} icon={k.icon}>
-      {k.ad} +{k.puan}
+    <Badge tone={kupa === "KUPA" ? "warning" : "info"} icon={KUPA[kupa].icon}>
+      {kupa === "KUPA" ? "" : `${KUPA[kupa].ad} `}+{puan}
     </Badge>
   );
 }
@@ -115,7 +112,7 @@ export function TakdirPage({ yetki }: { yetki: Yetkim }) {
               }
             />
             <div className="flex flex-wrap content-start gap-1.5 rounded-xl bg-surface p-4 ring-1 ring-black/5 shadow-sm dark:ring-white/10">
-              <div className="w-full text-xs font-medium text-ink-2">Kupa türüne göre</div>
+              <div className="w-full text-xs font-medium text-ink-2">Aldıkların</div>
               {(Object.keys(KUPA) as Kupa[])
                 .filter((k) => m.aldiklarim.kupa_basina[k] > 0)
                 .map((k) => (
@@ -170,7 +167,7 @@ export function TakdirPage({ yetki }: { yetki: Yetkim }) {
 function KupaVer({ me, onDone }: { me: Me | null; onDone: () => void }) {
   const people = useApi<People>("recognitions/people");
   const [alan, setAlan] = useState("");
-  const [kupa, setKupa] = useState<KisiKupa>("SORUN_COZME");
+  const [puan, setPuan] = useState<(typeof PUANLAR)[number]>(10);
   const [mesaj, setMesaj] = useState("");
   const a = useAction();
   const verilen = useMemo(() => new Map((me?.bu_hafta_verilen ?? []).map((v) => [v.employee_id, v.adet])), [me]);
@@ -179,7 +176,7 @@ function KupaVer({ me, onDone }: { me: Me | null; onDone: () => void }) {
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     await a.run(async () => {
-      await send("POST", "recognitions", { alan_id: alan, kupa, mesaj });
+      await send("POST", "recognitions", { alan_id: alan, puan, mesaj });
       setMesaj("");
       setAlan("");
       onDone();
@@ -199,25 +196,21 @@ function KupaVer({ me, onDone }: { me: Me | null; onDone: () => void }) {
             }))}
           />
         </Field>
-        <fieldset className="space-y-2">
-          <legend className="mb-1.5 text-sm font-medium">Kupa</legend>
-          {KISI_KUPALARI.map((k) => (
-            <label
-              key={k}
-              className={cx(
-                "flex cursor-pointer items-start gap-2.5 rounded-lg px-3 py-2 ring-1 ring-black/10 dark:ring-white/15",
-                kupa === k && "bg-accent/8 ring-2 ring-accent",
-              )}
-            >
-              <input type="radio" name="kupa" className="mt-1" checked={kupa === k} onChange={() => setKupa(k)} />
-              <span>
-                <span className="flex items-center gap-1.5 text-sm font-medium">
-                  {KUPA[k].icon} {KUPA[k].ad} <span className="text-ink-2">+{KUPA[k].puan}</span>
-                </span>
-                <span className="block text-xs text-ink-2">{KUPA[k].aciklama}</span>
-              </span>
-            </label>
-          ))}
+        <fieldset>
+          <legend className="mb-1.5 text-sm font-medium">Kaç puan</legend>
+          <div className="grid grid-cols-3 gap-2">
+            {PUANLAR.map((p) => (
+              <label
+                key={p}
+                className={cx(
+                  "flex cursor-pointer items-center justify-center gap-2 rounded-lg px-3 py-2 text-sm font-medium tabular-nums ring-1 ring-black/10 dark:ring-white/15",
+                  puan === p && "bg-accent/8 ring-2 ring-accent",
+                )}
+              >
+                <input type="radio" name="puan" checked={puan === p} onChange={() => setPuan(p)} />+{p}
+              </label>
+            ))}
+          </div>
         </fieldset>
         <Field label="Neden" hint={`Ne yaptı, neye yaradı. En az 10 karakter; herkes görür. ${mesaj.trim().length}/500`}>
           <Textarea rows={3} maxLength={500} required value={mesaj} onChange={(e) => setMesaj(e.target.value)} />
@@ -256,7 +249,7 @@ function KupaKarti({ k, ik, onHidden }: { k: Recognition; ik: boolean; onHidden:
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <span className="font-medium">{alan}</span>
             {k.alan.sehir && <span className="text-xs text-ink-2">{k.alan.sehir}</span>}
-            <KupaRozeti kupa={k.kupa} />
+            <KupaRozeti kupa={k.kupa} puan={k.puan} />
           </div>
           <p className="mt-1.5 text-sm whitespace-pre-line">{k.mesaj}</p>
           <div className="mt-1.5 text-xs text-ink-2">

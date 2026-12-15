@@ -75,8 +75,8 @@ describe.skipIf(!url)("Hakediş ve muhasebe aktarımı (SynergyHub 6. aşama)", 
       [id.muh, id.ik, id.lider, id.ayse, id.john, id.jan],
     );
     // 30 Kasım (pazartesi, ay sonu). John: 5 SP'lik kartı 10 saatle teslim etti; 150 USD'lik Açık Görevi (3 SP)
-    // 4 saatle teslim etti; Kriz Kurtarma kupası (25 puan). Jan: 2 saat beyan, Sorun Çözme kupası (10 puan).
-    // Ayşe (tam zamanlı): 2 SP'lik kart, İnovasyon kupası (15 puan).
+    // 4 saatle teslim etti; 25 puanlık kupa. Jan: 2 saat beyan, 10 puanlık kupa.
+    // Ayşe (tam zamanlı): 2 SP'lik kart, 15 puanlık kupa.
     const a = await kart(id.john, "Fatura PDF şablonu", 5, "2026-11-30T12:00:00-05:00");
     await beyan(id.john, a, 600, "2026-11-30T12:00:00-05:00", { sp: 5 });
     const c = await kart(id.john, "Ödeme entegrasyonu", 3, "2026-11-30T13:00:00-05:00");
@@ -86,12 +86,12 @@ describe.skipIf(!url)("Hakediş ve muhasebe aktarımı (SynergyHub 6. aşama)", 
       [randomUUID(), id.lider, id.john, c],
     );
     await beyan(id.john, c, 240, "2026-11-30T13:00:00-05:00", { sp: 3 });
-    await kupa(id.john, "KRIZ", 25, "2026-11-30T10:00:00-05:00");
+    await kupa(id.john, "KUPA", 25, "2026-11-30T10:00:00-05:00");
     const d = await kart(id.jan, "Tasarım taslakları", null, null);
     await beyan(id.jan, d, 120, "2026-11-30T11:00:00+01:00");
-    await kupa(id.jan, "SORUN_COZME", 10, "2026-11-30T09:00:00+01:00");
+    await kupa(id.jan, "KUPA", 10, "2026-11-30T09:00:00+01:00");
     await kart(id.ayse, "Raporlar", 2, "2026-11-30T15:00:00+03:00");
-    await kupa(id.ayse, "INOVASYON", 15, "2026-11-30T16:00:00+03:00");
+    await kupa(id.ayse, "KUPA", 15, "2026-11-30T16:00:00+03:00");
     auth = await createTestAuth();
     app = await buildApp(db, { logger: false }, { userAuth: auth.userAuth, agentAuth: auth.agentAuth });
   });
@@ -159,7 +159,7 @@ describe.skipIf(!url)("Hakediş ve muhasebe aktarımı (SynergyHub 6. aşama)", 
       [
         ["ACIK_GOREV", 1, 150, "Ödeme entegrasyonu"],
         ["BASARI_ODULU", 1, 25, "Günün Yıldızı 2026-11-30"],
-        ["KUPA", 25, 12.5, "Kriz Kurtarma Kupası"],
+        ["KUPA", 25, 12.5, "Kupa"],
         ["SAAT", 10, 400, "Fatura PDF şablonu · 2026-11-23 haftası"],
         ["SAAT", 4, 160, "Ödeme entegrasyonu · 2026-11-23 haftası"],
         ["STORY_POINT", 3, 15, "Ödeme entegrasyonu"],

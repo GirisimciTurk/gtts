@@ -487,7 +487,7 @@ Serbest uzmanlar ve şehirler arası ekipler için SyncHUB modülü; aşama aşa
   Penceresini her şehrin saatine çevirir (`tools/deneme-panel/src/sehirler.ts`).
 - **Takdir jetonları ve kupalar** (`recognitions`, `packages/api/src/recognitions.ts`): herkesin haftada
   5 jetonu olur (verenin saat dilimiyle pazartesiden); her jeton gerekçeli bir kupadır, bir kişiye haftada
-  en fazla 2. Kişiden kişiye Sorun Çözme +10, İnovasyon +15, Kriz Kurtarma +25; sistem Bilgelik +15,
+  en fazla 2. Kişiden kişiye kupanın türü yoktur, veren 10, 15 ya da 20 puan seçer; sistem Bilgelik +15,
   Merak +10 ve Sinerji +10 verir (`awardSystemKupa`, aynı `kaynak` için bir kez). Sınırlar kişi başına
   danışma kilidiyle eşzamanlı isteklerde de tutar. Akış şirket içinde herkese açıktır; İK gerekçeyle gizler
   (`KUPA_GIZLE`), gizlenen kupayı yalnızca İK, veren ve alan görür (RLS) ve puana sayılmaz. Alana `TAKDIR`
