@@ -1,0 +1,156 @@
+# SyncHUB on the EKYP server (README.md in this folder). Runs from /opt/synchub.
+#
+# Differences from ../docker-compose.yml (SyncHUB on its own server):
+# - No PostgreSQL: the tables live in EKYP's database, schema `synchub` (host PostgreSQL, loopback only). That is
+#   why the Node services use the host network; every one of them listens on 127.0.0.1.
+# - No Caddy: the server's own Caddy serves synchub.ekyp.tr (synchub.caddy).
+# - No Redis: the Time Service does not use it.
+# Ports (loopback): 8790 Time Service, 8791 gateway (panel, sign-in), 8792 RustFS, 8793 ClamAV.
+
+name: synchub
+
+x-node: &node
+  restart: unless-stopped
+  network_mode: host
+  logging: { driver: json-file, options: { max-size: "10m", max-file: "3" } }
+
+x-s3: &s3
+  S3_ENDPOINT: http://127.0.0.1:8792
+  S3_BUCKET: gtts-ekler
+
+services:
+  # Applies new migrations and exits. Runs as the owner of the schema, which is not a superuser here.
+  migrate:
+    image: gtts-server:${GTTS_SURUM:?}
+    network_mode: host
+    command: ["node", "server/dist/db/migrate.js"]
+    environment:
+      MIGRATION_DATABASE_URL: postgres://gtts_owner:${POSTGRES_OWNER_PASSWORD:?}@127.0.0.1:5432/${EKYP_DB:-ekyptr}
+      DB_SCHEMA: synchub
+    restart: "no"
+    mem_limit: 256m
+
+  server:
+    <<: *node
+    image: gtts-server:${GTTS_SURUM:?}
+    environment:
+      <<: *s3
+      # search_path (synchub) is set on the login role (veritabani.sh).
+      DATABASE_URL: postgres://gtts_app_user:${GTTS_APP_PASSWORD:?}@127.0.0.1:5432/${EKYP_DB:-ekyptr}
+      HOST: 127.0.0.1
+      PORT: "8790"
+      LOG_LEVEL: info
+      GTTS_SURUM: ${GTTS_SURUM}
+      CRM_JWKS_URL: http://127.0.0.1:8791/jwks
+      CRM_ISSUER: https://${GTTS_DOMAIN:?}/deneme-crm
+      JOBS_ENABLED: "true"
+      DEVICE_CA_CERT_FILE: /run/gtts/device-ca.pem
+      DEVICE_CA_KEY_FILE: /run/gtts/device-ca-key.pem
+      CLIENT_CERT_HEADER: X-Client-Cert
+      ATTACHMENT_STORE: s3
+      S3_ACCESS_KEY_FILE: /run/gtts/s3-access-key
+      S3_SECRET_KEY_FILE: /run/gtts/s3-secret-key
+      CLAMAV_HOST: 127.0.0.1
+      CLAMAV_PORT: "8793"
+      AGENT_UPDATE_DIR: /srv/depo
+      SPECIAL_KEY_FILE: /run/gtts/ozel-ek-anahtari
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_TLS: ${SMTP_TLS:-starttls}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD_FILE: ${SMTP_HOST:+/run/gtts/smtp-password}
+      SMTP_FROM: ${SMTP_FROM:-}
+      ALARM_EMAIL: ${ALARM_EMAIL:-}
+      ATTACHMENT_QUOTA_GB: ${ATTACHMENT_QUOTA_GB:-20}
+      BACKUP_EXPECTED: "true"
+      TSA_URL: ${TSA_URL:-}
+      TSA_CA_FILE: ${TSA_KOK:+/run/gtts/tsa-kok.pem}
+      WEB_PANEL_URL: https://${GTTS_DOMAIN}/deneme-crm/panel/
+      EKYP_HOOK_SECRET_FILE: ${EKYP_HOOK:+/run/gtts/ekyp-hook-secret}
+    volumes:
+      - ./secrets:/run/gtts:ro
+      - ./depo:/srv/depo:ro
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      rustfs: { condition: service_started }
+    mem_limit: 384m
+
+  # Web gateway: the panel, sign-in with the EKYP account, device approval for the desktop agent.
+  gateway:
+    <<: *node
+    image: gtts-deneme-crm:${GTTS_SURUM:?}
+    environment:
+      DEV_DIR: /data
+      DEV_CRM_HOST: 127.0.0.1
+      DEV_CRM_PORT: "8791"
+      DEV_CRM_ISSUER: https://${GTTS_DOMAIN}/deneme-crm
+      DEV_CRM_PROXY: "0"
+      DEV_CRM_DEV_TOKEN: "0"
+      DEV_CRM_DATA_FILE: /run/gtts/deneme-crm.json
+      DEV_CRM_API_URL: http://127.0.0.1:8790/api/v1
+      EKYP_SSO_ISSUER: https://api.ekyp.tr/oidc
+      EKYP_SSO_CLIENT_ID: synchub
+      EKYP_SSO_CLIENT_SECRET_FILE: /run/gtts/ekyp-sso-secret
+      EKYP_SSO_WEB_ORIGIN: https://ekyp.tr
+      EKYP_SSO_ADMIN_ORIGIN: https://admin.ekyp.tr
+    volumes:
+      - ./secrets/deneme-crm.json:/run/gtts/deneme-crm.json:ro
+      - ./secrets/ekyp-sso-secret:/run/gtts/ekyp-sso-secret:ro
+      - denemecrm:/data
+    depends_on: [server]
+    mem_limit: 160m
+
+  # Daily encrypted backup of the synchub schema and the attachments. EKYP's own backup leaves this schema out.
+  backup:
+    <<: *node
+    image: gtts-server:${GTTS_SURUM:?}
+    command: ["node", "server/dist/tools/backup.js"]
+    environment:
+      <<: *s3
+      BACKUP_DATABASE_URL: postgres://gtts_owner:${POSTGRES_OWNER_PASSWORD}@127.0.0.1:5432/${EKYP_DB:-ekyptr}
+      BACKUP_SCHEMA: synchub
+      BACKUP_DIR: /yedek
+      BACKUP_AGE_RECIPIENTS: ${BACKUP_AGE_RECIPIENTS:?}
+      BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-14}
+      BACKUP_TIME: ${BACKUP_TIME:-03:30}
+      ATTACHMENT_STORE: s3
+      S3_ACCESS_KEY_FILE: /run/gtts/s3-access-key
+      S3_SECRET_KEY_FILE: /run/gtts/s3-secret-key
+    volumes:
+      - ./secrets:/run/gtts:ro
+      - ${BACKUP_HOST_DIR:-/var/backups/gtts}:/yedek
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    mem_limit: 256m
+
+  rustfs:
+    image: rustfs/rustfs:1.0.7@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c
+    restart: unless-stopped
+    environment:
+      RUSTFS_VOLUMES: /data
+      RUSTFS_ADDRESS: 0.0.0.0:9000
+      RUSTFS_CONSOLE_ENABLE: "false"
+      RUSTFS_ACCESS_KEY: ${RUSTFS_ACCESS_KEY:?}
+      RUSTFS_SECRET_KEY: ${RUSTFS_SECRET_KEY:?}
+    ports: ["127.0.0.1:8792:9000"]
+    volumes: ["rustfsdata:/data"]
+    mem_limit: 512m
+
+  # This server also carries EKYP's calls: ClamAV must not take 2.2 GB during its daily signature update.
+  # ConcurrentDatabaseReload=no unloads the old database before loading the new one (scans wait meanwhile) and
+  # TestDatabases=no skips freshclam's trial load.
+  clamav:
+    image: clamav/clamav:1.5-debian13-slim@sha256:5d5e5c417136d53eb326985c8cb7b39427e8cd70f1d8d1ab039622d80322e7cf
+    restart: unless-stopped
+    environment:
+      CLAMD_CONF_ConcurrentDatabaseReload: "no"
+      FRESHCLAM_CONF_TestDatabases: "no"
+    ports: ["127.0.0.1:8793:3310"]
+    volumes: ["clamavdb:/var/lib/clamav"]
+    mem_limit: 1600m
+    cpus: 0.5
+
+volumes:
+  denemecrm:
+  rustfsdata:
+  clamavdb:

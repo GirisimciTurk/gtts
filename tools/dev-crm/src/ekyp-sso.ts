@@ -20,6 +20,9 @@
  *   EKYP_SSO_CLIENT_SECRET_FILE  file holding the client secret (EKYP: OIDC_SYNCHUB_CLIENT_SECRET)
  *   EKYP_SSO_WEB_ORIGIN          origin of the EKYP web app (https://ekyp.tr): the only page allowed to frame
  *                                the panel and the only one told about a sign-out
+ *   EKYP_SSO_ADMIN_ORIGIN        optional: origin of the EKYP admin panel (https://admin.ekyp.tr). The panel may
+ *                                then also be framed and opened from there: /panel/sso/giris?kaynak=admin signs
+ *                                in on the admin panel's own authorization screen, with the admin session.
  * The redirect URI is fixed: <DEV_CRM_ISSUER>/panel/sso/donus (register it at EKYP exactly like this).
  */
 import { randomBytes, timingSafeEqual } from "node:crypto";
@@ -33,6 +36,8 @@ export interface EkypSsoConfig {
   clientSecret: string;
   /** Origin of the EKYP web app (frame-ancestors, sign-out message target). */
   webOrigin: string;
+  /** Origin of the EKYP admin panel; null when SyncHUB is not opened from there. */
+  adminOrigin?: string | null;
   /** <gateway>/panel/sso/donus */
   redirectUri: string;
 }
@@ -41,7 +46,11 @@ export interface EkypSsoConfig {
 export function ekypSsoConfigFromEnv(env: NodeJS.ProcessEnv, gatewayIssuer: string): EkypSsoConfig | null {
   const names = ["EKYP_SSO_ISSUER", "EKYP_SSO_CLIENT_ID", "EKYP_SSO_CLIENT_SECRET_FILE", "EKYP_SSO_WEB_ORIGIN"] as const;
   const set = names.filter((n) => env[n]?.trim());
-  if (set.length === 0) return null;
+  const adminOrigin = env.EKYP_SSO_ADMIN_ORIGIN?.trim().replace(/\/$/, "") || null;
+  if (set.length === 0) {
+    if (adminOrigin) throw new Error(`EKYP sign-in: EKYP_SSO_ADMIN_ORIGIN needs ${names.join(", ")}`);
+    return null;
+  }
   if (set.length !== names.length) throw new Error(`EKYP sign-in: ${names.join(", ")} must be set together`);
   const issuer = env.EKYP_SSO_ISSUER!.trim().replace(/\/$/, "");
   const webOrigin = env.EKYP_SSO_WEB_ORIGIN!.trim().replace(/\/$/, "");
@@ -49,9 +58,12 @@ export function ekypSsoConfigFromEnv(env: NodeJS.ProcessEnv, gatewayIssuer: stri
     if (!secureUrl(value)) throw new Error(`EKYP sign-in: ${name} must be an https URL (http only on localhost)`);
   }
   if (new URL(webOrigin).origin !== webOrigin) throw new Error("EKYP sign-in: EKYP_SSO_WEB_ORIGIN must be an origin (no path)");
+  if (adminOrigin && (!secureUrl(adminOrigin) || new URL(adminOrigin).origin !== adminOrigin)) {
+    throw new Error("EKYP sign-in: EKYP_SSO_ADMIN_ORIGIN must be an https origin (http only on localhost, no path)");
+  }
   const clientSecret = readFileSync(env.EKYP_SSO_CLIENT_SECRET_FILE!.trim(), "utf8").trim();
   if (clientSecret.length < 32) throw new Error("EKYP sign-in: the client secret must be at least 32 characters");
-  return { issuer, clientId: env.EKYP_SSO_CLIENT_ID!.trim(), clientSecret, webOrigin, redirectUri: `${gatewayIssuer}/panel/sso/donus` };
+  return { issuer, clientId: env.EKYP_SSO_CLIENT_ID!.trim(), clientSecret, webOrigin, adminOrigin, redirectUri: `${gatewayIssuer}/panel/sso/donus` };
 }
 
 function secureUrl(value: string): boolean {
@@ -66,6 +78,9 @@ function secureUrl(value: string): boolean {
 
 /** What the sign-in was started for: the panel, or approving a desktop agent's device code. */
 export type SsoPurpose = { kind: "panel" } | { kind: "device"; deviceCode: string };
+
+/** Which EKYP app the browser comes from: the web app or the admin panel (each has its own EKYP session). */
+export type SsoSource = "web" | "admin";
 
 /** A failed sign-in: the message is shown to the person (Turkish), status is the HTTP status. */
 export class SsoError extends Error {
@@ -148,12 +163,15 @@ export class EkypSso {
   }
 
   /** Starts a sign-in: where to send the browser and the state cookie to set. */
-  async begin(purpose: SsoPurpose): Promise<{ location: string; cookie: string }> {
+  async begin(purpose: SsoPurpose, source: SsoSource = "web"): Promise<{ location: string; cookie: string }> {
     const { doc } = await this.meta();
     const state = randomBytes(24).toString("base64url");
     const nonce = randomBytes(24).toString("base64url");
     this.pending.set(state, { nonce, purpose, expires: Date.now() + STATE_TTL_MS });
-    const target = new URL(doc.authorization_endpoint);
+    // Same provider and client either way; only the screen that mints the code differs.
+    const target = new URL(
+      source === "admin" && this.cfg.adminOrigin ? `${this.cfg.adminOrigin}/oidc/authorize` : doc.authorization_endpoint,
+    );
     target.search = new URLSearchParams({
       client_id: this.cfg.clientId,
       redirect_uri: this.cfg.redirectUri,

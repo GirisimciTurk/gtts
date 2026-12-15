@@ -21,8 +21,11 @@ export function ekypGirisi(): boolean {
   return typeof document !== "undefined" && document.querySelector('meta[name="gtts-giris"]')?.getAttribute("content") === "ekyp";
 }
 
-/** Starts the EKYP sign-in (relative to /panel/). */
-export const EKYP_GIRIS_ADRESI = "sso/giris";
+/**
+ * Starts the EKYP sign-in (relative to /panel/). `devam`: the panel itself signs in again, so the gateway
+ * returns to the EKYP app it was opened from (web app or admin panel).
+ */
+export const EKYP_GIRIS_ADRESI = "sso/giris?devam=1";
 
 const CIKTI = "gtts-ekyp-cikti";
 

@@ -30,7 +30,7 @@ import { readFile } from "node:fs/promises";
 import type http from "node:http";
 import path from "node:path";
 import { sayfa, sonucSayfasi, type SayfaOptions } from "./device-page.js";
-import { SSO_MESSAGES, SsoError, type EkypSso } from "./ekyp-sso.js";
+import { SSO_MESSAGES, SsoError, type EkypSso, type SsoSource } from "./ekyp-sso.js";
 import { beklemeMetni, istemciIp, type GirisSiniri } from "./limits.js";
 import { passwordProblem, type Passwords } from "./passwords.js";
 
@@ -74,6 +74,8 @@ interface Session {
 
 const SESSION_MS = 12 * 3_600_000;
 const COOKIE = "gtts_deneme";
+/** Remembers that the panel was opened from the EKYP admin panel, for a later silent sign-in (session expired). */
+const SOURCE_COOKIE = "gtts_kaynak";
 const SIFRESIZ = "Şifren tanımlı değil; yöneticinden ya da İK'dan geçici şifre iste.";
 const KAPANDI = "Hesabın artık etkin değil; oturumun kapatıldı.";
 /** Zaman Servisinin etkin olmayan kullanıcıya verdiği 403 (Türkçe ve İngilizce). */
@@ -189,8 +191,18 @@ export function panelHandler(o: PanelOptions) {
   };
 
   const sso = o.sso ?? null;
-  /** Framing: only the EKYP web app may embed the panel (EKYP sign-in); otherwise nobody. */
-  const frameAncestors = sso ? `'self' ${sso.client.cfg.webOrigin}` : "'none'";
+  const adminOrigin = sso?.client.cfg.adminOrigin ?? null;
+  /** Framing: only the EKYP web app and admin panel may embed the panel (EKYP sign-in); otherwise nobody. */
+  const frameAncestors = sso ? ["'self'", sso.client.cfg.webOrigin, ...(adminOrigin ? [adminOrigin] : [])].join(" ") : "'none'";
+  /**
+   * EKYP opens the panel with an explicit entry (`?kaynak=admin`, or nothing for the web app). The panel's own
+   * re-sign-in (`?devam=1`) goes back to wherever it was opened from.
+   */
+  const sourceOf = (req: http.IncomingMessage, url: URL): SsoSource => {
+    if (!adminOrigin) return "web";
+    if (url.searchParams.has("devam")) return /(?:^|;\s*)gtts_kaynak=admin(?:;|$)/.test(req.headers.cookie ?? "") ? "admin" : "web";
+    return url.searchParams.get("kaynak") === "admin" ? "admin" : "web";
+  };
   const newSession = (sub: string, roller: string[]): string => {
     const id = randomBytes(24).toString("base64url");
     sessions.set(id, { sub, roller, expires: Date.now() + SESSION_MS });
@@ -209,8 +221,10 @@ export function panelHandler(o: PanelOptions) {
 
     if (sso && req.method === "GET" && p === "/panel/sso/giris") {
       try {
-        const { location, cookie } = await sso.client.begin({ kind: "panel" });
-        return void res.writeHead(303, { location, "set-cookie": cookie, "cache-control": "no-store" }).end();
+        const source = sourceOf(req, url);
+        const { location, cookie } = await sso.client.begin({ kind: "panel" }, source);
+        const sourceCookie = `${SOURCE_COOKIE}=${source}; Path=${basePath}; HttpOnly; SameSite=Lax; Max-Age=${SESSION_MS / 500}${secure}`;
+        return void res.writeHead(303, { location, "set-cookie": [cookie, sourceCookie], "cache-control": "no-store" }).end();
       } catch (err) {
         return ssoErrorPage(res, err);
       }
@@ -239,10 +253,12 @@ export function panelHandler(o: PanelOptions) {
     }
 
     // Sign-out from EKYP: the EKYP web app opens this in a hidden frame when the person signs out of EKYP,
-    // so the panel session ends with the EKYP one. The script tells the EKYP page it is done.
+    // so the panel session ends with the EKYP one (the admin panel does the same with ?kaynak=admin). The
+    // script tells the EKYP page it is done.
     if (sso && req.method === "GET" && p === "/panel/sso/cikis") {
       const id = cookieId(req);
       if (id) sessions.delete(id);
+      const opener = sourceOf(req, url) === "admin" ? adminOrigin! : sso.client.cfg.webOrigin;
       res.writeHead(200, {
         "content-type": "text/html; charset=utf-8",
         "cache-control": "no-store",
@@ -251,7 +267,7 @@ export function panelHandler(o: PanelOptions) {
         "content-security-policy": `default-src 'none'; script-src 'self'; frame-ancestors ${frameAncestors}; base-uri 'none'`,
       });
       return void res.end(
-        `<!doctype html><html lang="tr" data-ekyp-origin="${sso.client.cfg.webOrigin.replace(/[&<>"']/g, "")}"><meta charset="utf-8"><title>SyncHUB</title><script src="cikis.js"></script></html>`,
+        `<!doctype html><html lang="tr" data-ekyp-origin="${opener.replace(/[&<>"']/g, "")}"><meta charset="utf-8"><title>SyncHUB</title><script src="cikis.js"></script></html>`,
       );
     }
     if (sso && req.method === "GET" && p === "/panel/sso/cikis.js") {

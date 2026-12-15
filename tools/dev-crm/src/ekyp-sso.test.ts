@@ -74,6 +74,18 @@ describe("EKYP sign-in", () => {
     assert.ok(cookie.startsWith(`${STATE_COOKIE}=${q.get("state")}`));
   });
 
+  it("uses the admin panel's authorization screen only when opened from there and configured", async () => {
+    const cfg = { issuer, clientId: CLIENT, clientSecret: SECRET, webOrigin: "http://localhost:5173", redirectUri: `${GATEWAY}/panel/sso/donus` };
+    const at = async (s: EkypSso, source?: "web" | "admin") => {
+      const u = new URL((await s.begin({ kind: "panel" }, source)).location);
+      return `${u.origin}${u.pathname}`;
+    };
+    const withAdmin = new EkypSso({ ...cfg, adminOrigin: "http://localhost:5174" });
+    assert.equal(await at(withAdmin), "http://localhost:5173/oidc/authorize");
+    assert.equal(await at(withAdmin, "admin"), "http://localhost:5174/oidc/authorize");
+    assert.equal(await at(new EkypSso(cfg), "admin"), "http://localhost:5173/oidc/authorize");
+  });
+
   it("accepts a verified email from a valid ID token and authenticates with the client secret", async () => {
     const s = sso();
     const { state, nonce, cookie } = await start(s);
@@ -130,14 +142,19 @@ describe("EKYP sign-in configuration", () => {
       clientId: CLIENT,
       clientSecret: SECRET,
       webOrigin: "https://ekyp.tr",
+      adminOrigin: null,
       redirectUri: "https://synchub.ekyp.tr/deneme-crm/panel/sso/donus",
     });
+    assert.equal(ekypSsoConfigFromEnv({ ...full, EKYP_SSO_ADMIN_ORIGIN: "https://admin.ekyp.tr/" }, GATEWAY)?.adminOrigin, "https://admin.ekyp.tr");
   });
 
   it("refuses partial settings, plain http off localhost, a path in the origin and a short secret", () => {
     assert.throws(() => ekypSsoConfigFromEnv({ EKYP_SSO_ISSUER: full.EKYP_SSO_ISSUER }, GATEWAY));
     assert.throws(() => ekypSsoConfigFromEnv({ ...full, EKYP_SSO_ISSUER: "http://api.ekyp.tr/oidc" }, GATEWAY));
     assert.throws(() => ekypSsoConfigFromEnv({ ...full, EKYP_SSO_WEB_ORIGIN: "https://ekyp.tr/x" }, GATEWAY));
+    assert.throws(() => ekypSsoConfigFromEnv({ ...full, EKYP_SSO_ADMIN_ORIGIN: "http://admin.ekyp.tr" }, GATEWAY));
+    assert.throws(() => ekypSsoConfigFromEnv({ ...full, EKYP_SSO_ADMIN_ORIGIN: "https://admin.ekyp.tr/x" }, GATEWAY));
+    assert.throws(() => ekypSsoConfigFromEnv({ EKYP_SSO_ADMIN_ORIGIN: "https://admin.ekyp.tr" }, GATEWAY));
     const short = path.join(dir, "short");
     writeFileSync(short, "kisa");
     assert.throws(() => ekypSsoConfigFromEnv({ ...full, EKYP_SSO_CLIENT_SECRET_FILE: short }, GATEWAY));

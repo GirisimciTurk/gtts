@@ -1,0 +1,57 @@
+# SyncHUB on the EKYP server. kur.sh installs this as /etc/caddy/ek/synchub.caddy (imported by EKYP's Caddyfile)
+# with @KOPRU_SIRRI@ filled in. Framing (ekyp.tr, admin.ekyp.tr) is decided by the gateway's own CSP.
+synchub.ekyp.tr {
+	tls {
+		client_auth {
+			# Desktop agents present a device certificate; browsers have none.
+			mode verify_if_given
+			trust_pool file /etc/caddy/ek/synchub-device-ca.pem
+		}
+	}
+	header {
+		Strict-Transport-Security "max-age=63072000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
+	encode zstd gzip
+	request_body {
+		max_size 30MB
+	}
+
+	# Agent package repository (public, signed).
+	handle_path /depo/* {
+		root * /opt/synchub/depo
+		@betik path *.ps1
+		header @betik Content-Type "text/plain; charset=utf-8"
+		file_server
+	}
+
+	# Old address (installed agents): the old server checks the device certificate and forwards it with the shared
+	# secret. Only then are its certificate header and client address believed.
+	@kopru header X-GTTS-Kopru @KOPRU_SIRRI@
+	handle @kopru {
+		handle_path /deneme-crm/* {
+			reverse_proxy 127.0.0.1:8791 {
+				trusted_proxies @ESKI_IP@
+				header_up -X-GTTS-Kopru
+			}
+		}
+		handle {
+			reverse_proxy 127.0.0.1:8790 {
+				trusted_proxies @ESKI_IP@
+				header_up -X-GTTS-Kopru
+			}
+		}
+	}
+
+	handle_path /deneme-crm/* {
+		reverse_proxy 127.0.0.1:8791
+	}
+	# X-Client-Cert is always set here: whatever a client sent itself is overwritten.
+	handle {
+		reverse_proxy 127.0.0.1:8790 {
+			header_up X-Client-Cert {http.request.tls.client.certificate_der_base64}
+		}
+	}
+}

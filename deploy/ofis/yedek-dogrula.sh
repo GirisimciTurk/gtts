@@ -36,6 +36,9 @@ P="psql -X -q -v ON_ERROR_STOP=1 -U postgres -d gtts"
 for r in gtts_owner gtts_app gtts_imha gtts_kullanici gtts_app_user gtts_imha_user; do
   $P -c "DO \$\$ BEGIN CREATE ROLE $r NOLOGIN; EXCEPTION WHEN duplicate_object THEN NULL; END \$\$"
 done
+# EKYP'nin ortak veritabanından gelen döküm yalnızca `synchub` şemasını taşır: eklenti dökümde yoktur.
+$P -c "CREATE EXTENSION IF NOT EXISTS btree_gist"
+$P -c "ALTER DATABASE gtts SET search_path = synchub, public"
 age -d -i /anahtar "/yedek/db/$DUMP" > /tmp/gtts.dump
 pg_restore -U postgres -d gtts --exit-on-error /tmp/gtts.dump
 rm -f /tmp/gtts.dump

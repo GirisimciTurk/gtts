@@ -1,0 +1,18 @@
+# The OLD SyncHUB server after the move. Installed agents keep using this address, so it stays and forwards
+# everything to synchub.ekyp.tr; the device certificate is checked here, as before.
+#
+# tasi.sh puts this into deploy/caddy-ek/ in place of deneme-crm.caddy (the fragment is imported inside the site
+# block, before its own catch-all `handle`, so this one wins). The main Caddyfile is NOT touched: on that server it
+# also carries gtcodebase.tech (Gitea), which is not in this repository.
+
+# People go to the new address (the EKYP sign-in is bound to it), package downloads too.
+@yeni_adres path /deneme-crm/panel /deneme-crm/panel/* /deneme-crm/device /depo/*
+redir @yeni_adres https://synchub.ekyp.tr{uri} 307
+
+handle {
+	reverse_proxy https://synchub.ekyp.tr {
+		header_up Host synchub.ekyp.tr
+		header_up X-GTTS-Kopru @KOPRU_SIRRI@
+		header_up X-Client-Cert {http.request.tls.client.certificate_der_base64}
+	}
+}

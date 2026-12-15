@@ -156,7 +156,7 @@ export async function personalData(db: Db, employeeId: string, now = new Date())
   const sutunlar = await queryRows<{ tablo: string; sutun: string }>(
     db,
     sql`SELECT table_name AS tablo, column_name AS sutun FROM information_schema.columns
-        WHERE table_schema = 'public' AND table_name = ANY(${textArray(tablolar)}::text[])`,
+        WHERE table_schema = current_schema() AND table_name = ANY(${textArray(tablolar)}::text[])`,
   );
   const gizli = (tablo: string) => textArray(sutunlar.filter((c) => c.tablo === tablo && HIDDEN.test(c.sutun)).map((c) => c.sutun));
 

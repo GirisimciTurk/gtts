@@ -221,6 +221,7 @@ services:
       EKYP_SSO_CLIENT_ID: ${EKYP_SSO_CLIENT_ID:-}
       EKYP_SSO_CLIENT_SECRET_FILE: ${EKYP_SSO_CLIENT_SECRET_FILE:-}
       EKYP_SSO_WEB_ORIGIN: ${EKYP_SSO_WEB_ORIGIN:-}
+      EKYP_SSO_ADMIN_ORIGIN: ${EKYP_SSO_ADMIN_ORIGIN:-}
     volumes:
       - ./secrets/deneme-crm.json:/run/gtts/deneme-crm.json:ro
       - ./secrets/deneme-crm-sifre:/run/gtts/deneme-crm-sifre:ro

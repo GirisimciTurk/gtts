@@ -1,0 +1,38 @@
+# SyncHUB'ı EKYP sunucusuna taşıma
+
+Bittiğinde: SyncHUB `https://synchub.ekyp.tr` adresinde, EKYP sunucusunda çalışır; tabloları EKYP'in `ekyptr`
+veritabanında ayrı `synchub` şemasındadır; herkes EKYP hesabıyla girer. Eski adres açık kalır ve yeni sunucuya
+yönlendirir, bu yüzden kurulu masaüstü programlarına dokunulmaz.
+
+## Önce
+
+1. DNS: `synchub.ekyp.tr` → EKYP sunucusunun adresi (A kaydı).
+2. EKYP backend'in SyncHUB'ı tanıyan sürümü yayında olmalı (tek giriş istemcisi, yedeğin `synchub` şemasını
+   atlaması, Caddyfile). Atlanırsa EKYP'in yedeği bozulur; `hazirla` bunu denetler ve durur.
+3. Her personelin SyncHUB'daki e-postası, EKYP hesabının doğrulanmış e-postasıyla aynı olmalı ve hesaba verimx7
+   erişimi verilmiş olmalı. Taşıma sonunda kimin giremeyeceği tablo hâlinde yazılır (`kur.sh esles`).
+
+## Taşıma (yöneticinin bilgisayarında)
+
+    deploy/ekyp/tasi.sh hazirla   # kesinti yok: sunucuyu denetler, imajları derleyip kopyalar
+    deploy/ekyp/tasi.sh tasi      # birkaç dakika kesinti; bilgisayarlar bu sırada kaydeder, sonra gönderir
+    deploy/ekyp/tasi.sh geri      # eski sunucuya dönüş (taşımadan sonra oluşan kayıtlar aktarılmaz)
+
+EKYP sunucusunun root parolası bir kez sorulur. `tasi` yarıda kalırsa eski sunucu kendiliğinden geri açılır ve yeni
+sunucudaki yarım kurulum silinir. Tabloların satır sayıları iki tarafta karşılaştırılır; tutmazsa taşıma durur.
+
+Ardından EKYP web ve yönetim panelinin yeni sürümü yayına alınır: menüdeki SyncHUB bağlantısı ondan sonra görünür.
+
+## Veritabanı
+
+- `gtts_owner` şemanın sahibidir, süper kullanıcı değildir. EKYP'in rolü `synchub` şemasını, SyncHUB'ın rolleri
+  EKYP'in tablolarını okuyamaz.
+- Göçler: `DB_SCHEMA=synchub` ile aynı `server/migrations` dosyaları çalışır.
+- Yedek ayrıdır: EKYP'in yedeği bu şemayı almaz; SyncHUB kendi şifreli yedeğini `/var/backups/gtts` altına alır.
+  Ofis cihazının yedekleri yeni sunucudan çekmesi için `deploy/yedek-erisimi.sh` orada bir kez çalıştırılır.
+- EKYP'i eski bir yedeğe döndürmek SyncHUB'a dokunmaz, tersi de öyle.
+
+## Bellek
+
+ClamAV bu ayarlarla yaklaşık 1,1 GB kullanır, güncellemede 1,4 GB'a çıkar. `hazirla`, sunucuda 2,5 GB kullanılabilir
+bellek yoksa durur.
