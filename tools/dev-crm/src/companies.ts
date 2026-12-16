@@ -35,6 +35,14 @@ export function splitAccountId(id: string): { sub: string; sirket: string } {
 
 export const companyClaim = (sirket: string): { sirket?: string } => (sirket === HOME_COMPANY ? {} : { sirket });
 
+/** Where a person comes in: a management account only exists in the EKYP admin panel. */
+export type Entry = "web" | "admin" | "device";
+
+export const ENTRY_MESSAGES = {
+  managementOnly: "Bu bir yönetim hesabı: SyncHUB'ı EKYP yönetim panelinden aç. Yönetim hesabına bilgisayar bağlanmaz.",
+  notManager: "Bu EKYP hesabının SyncHUB'da yönettiği bir şirket yok. Kendi hesabın için SyncHUB'ı EKYP'den (Araçlar) aç.",
+} as const;
+
 /** A refusal of the Time Service worth showing to the person. */
 export class CompanyError extends Error {
   constructor(
@@ -51,6 +59,7 @@ export class Companies {
     private readonly serviceToken: () => Promise<string>,
     private readonly rolesOf: (sub: string) => string[],
     private readonly fetchImpl: typeof fetch = fetch,
+    private readonly policy: { openSignUp: boolean; management: ReadonlySet<string> } = { openSignUp: false, management: new Set() },
   ) {}
 
   private async call<T>(path: string, body: unknown): Promise<T> {
@@ -88,6 +97,26 @@ export class Companies {
   async of(email: string): Promise<{ accounts: Account[]; invites: PendingInvite[] }> {
     const r = await this.call<MembershipsResponse>("/memberships", { eposta: email });
     return { accounts: r.uyelikler.map((m) => this.account(m)), invites: r.davetler };
+  }
+
+  /**
+   * The accounts a signed-in person comes in with. Everybody with an EKYP account has a SyncHUB account (16 Dec 2026):
+   * without a company or an open invitation they get their personal space here, on first use, so EKYP accounts that
+   * never touch SyncHUB leave no data in it. A management account opens only from the admin panel.
+   */
+  async enter(email: string, name: string, entry: Entry): Promise<{ accounts: Account[]; invites: PendingInvite[] }> {
+    const r = await this.of(email);
+    if (entry !== "admin" && r.accounts.some((a) => this.policy.management.has(a.id))) throw new CompanyError(ENTRY_MESSAGES.managementOnly, 403);
+    if (r.accounts.length || r.invites.length || !this.policy.openSignUp) return r;
+    if (entry === "admin") throw new CompanyError(ENTRY_MESSAGES.notManager, 403);
+    try {
+      return { accounts: [await this.create(email, name, "KISISEL")], invites: [] };
+    } catch (err) {
+      // Two tabs at once: the other one has created it.
+      const again = err instanceof CompanyError && err.status === 409 ? await this.of(email) : null;
+      if (again?.accounts.length) return again;
+      throw err;
+    }
   }
 
   async create(email: string, name: string, tur: CompanyKind, ad?: string): Promise<Account> {

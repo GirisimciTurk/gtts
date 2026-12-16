@@ -255,7 +255,7 @@ export function panelHandler(o: PanelOptions) {
     if (sso && req.method === "GET" && p === "/panel/sso/giris") {
       try {
         const source = sourceOf(req, url);
-        const { location, cookie } = await sso.client.begin({ kind: "panel" }, source);
+        const { location, cookie } = await sso.client.begin({ kind: "panel", source }, source);
         const sourceCookie = `${SOURCE_COOKIE}=${source}; Path=${basePath}; HttpOnly; SameSite=Lax; Max-Age=${SESSION_MS / 500}${secure}`;
         return void res.writeHead(303, { location, "set-cookie": [cookie, sourceCookie], "cache-control": "no-store" }).end();
       } catch (err) {
@@ -273,9 +273,9 @@ export function panelHandler(o: PanelOptions) {
       }
       const person: Person = { email: sonuc.email, name: sonuc.name?.trim() || sonuc.email.split("@")[0]! };
       if (sonuc.purpose.kind === "device") return sso.onDeviceSignIn(req, res, sonuc.purpose.deviceCode, person);
-      let uye: Awaited<ReturnType<Companies["of"]>>;
+      let uye: Awaited<ReturnType<Companies["enter"]>>;
       try {
-        uye = await sso.companies.of(person.email);
+        uye = await sso.companies.enter(person.email, person.name, sonuc.purpose.source);
       } catch (err) {
         return ssoErrorPage(res, err instanceof CompanyError ? new SsoError(err.message, err.status) : err);
       }

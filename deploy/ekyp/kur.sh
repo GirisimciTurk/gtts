@@ -6,6 +6,10 @@
 #   kur.sh veri      secrets and data (database, attachments, gateway) from /opt/synchub/gelen
 #   kur.sh ac        EKYP sign-in client, services, Caddy; waits until healthy
 #   kur.sh esles     changes nothing: which SyncHUB people can sign in with an EKYP account
+#   kur.sh guncelle SURUM           new images (already loaded): restarts SyncHUB, puts the old version back if it fails
+#   kur.sh yonetim                  asks which SyncHUB account is the top administrator and its EKYP e-mail; that
+#                                   account opens only from the EKYP admin panel and cannot connect a computer
+#   kur.sh herkese ac|kapat         SyncHUB for every EKYP account (EKYP and SyncHUB settings together)
 #   kur.sh kaldir    undo of an unfinished move: services, data and site are removed (EKYP stays as it was);
 #                    after a finished move it deletes live data and therefore wants --veriyi-sil
 set -euo pipefail
@@ -188,8 +192,62 @@ kaldir() {
 	ok "SyncHUB bu sunucudan kaldırıldı; EKYP verisine dokunulmadı"
 }
 
+saglikli() { # commit or empty
+	for _ in $(seq 1 60); do curl -fsS http://127.0.0.1:8790/api/v1/health 2>/dev/null | grep '"durum":"ok"' | grep "\"commit\":\"$1" >/dev/null && break; sleep 2; done
+	curl -fsS http://127.0.0.1:8790/api/v1/health | grep '"durum":"ok"' | grep "\"commit\":\"$1" >/dev/null || return 1
+	for _ in $(seq 1 30); do curl -fsS -o /dev/null http://127.0.0.1:8791/jwks 2>/dev/null && return 0; sleep 1; done
+	return 1
+}
+
+guncelle() {
+	local yeni=${1:?sürüm} eski; eski=$(env_get "$KOK/.env" GTTS_SURUM)
+	[ -e "$KOK/tasindi" ] || die "SyncHUB bu sunucuda değil"
+	docker image inspect "gtts-server:$yeni" "gtts-deneme-crm:$yeni" >/dev/null 2>&1 || die "imajlar yüklenmemiş: $yeni"
+	step "SyncHUB $eski → $yeni"
+	cp -a "$KOK/docker-compose.yml" "$KOK/docker-compose.yml.onceki"
+	install -m 644 "$HERE/docker-compose.yml" "$KOK/docker-compose.yml"
+	env_set "$KOK/.env" GTTS_SURUM "$yeni"
+	if compose up -d && saglikli "$yeni"; then ok "çalışıyor"; return; fi
+	cp -a "$KOK/docker-compose.yml.onceki" "$KOK/docker-compose.yml"; env_set "$KOK/.env" GTTS_SURUM "$eski"
+	compose up -d; saglikli "$eski" || die "eski sürüm de açılmadı: docker logs synchub-server-1"
+	die "yeni sürüm açılmadı; eski sürüm ($eski) geri kondu"
+}
+
+yonetim() {
+	local no eposta durum
+	grep -q SYNCHUB_YONETIM_HESAPLARI "$KOK/docker-compose.yml" || die "önce: tasi.sh guncelle"
+	step "Yönetim hesabı"
+	gtts_psql -c "SELECT crm_personel_id AS no, ad_soyad AS personel FROM employees WHERE aktif AND sirket_id = '00000000-0000-4000-8000-000000000001' ORDER BY ad_soyad" </dev/null
+	read -r -p "Yönetim hesabının numarası (no): " no
+	[[ $no =~ ^[A-Za-z0-9_-]{1,64}$ ]] || die "numara geçersiz"
+	read -r -p "Yönetim paneline girdiğin EKYP hesabının e-postası: " eposta
+	eposta=${eposta,,}
+	durum=$(cd / && printf '%s\n' "SELECT email_verified FROM users WHERE email = :'e'::citext" | sudo -u postgres psql -X -At -v ON_ERROR_STOP=1 -v "e=$eposta" -d ekyptr)
+	[ "$durum" = t ] || die "bu e-postayla doğrulanmış EKYP hesabı yok"
+	durum=$(printf '%s\n' "UPDATE employees SET eposta = :'e' WHERE crm_personel_id = :'no' AND aktif AND sirket_id = '00000000-0000-4000-8000-000000000001' RETURNING ad_soyad" \
+		| gtts_psql -q -At -v "e=$eposta" -v "no=$no") || die "e-posta yazılamadı (başka bir personelde kayıtlı olabilir)"
+	[ -n "$durum" ] || die "bu numarada etkin personel yok"
+	env_set "$KOK/.env" SYNCHUB_YONETIM_HESAPLARI "$no"
+	compose up -d gateway && saglikli "" || die "ağ geçidi açılmadı: docker logs synchub-gateway-1"
+	ok "$durum: yalnız EKYP yönetim panelinden açılır, bilgisayar bağlanamaz"
+}
+
+herkese() {
+	local acik
+	case "${1:-}" in ac) acik=1 ;; kapat) acik=0 ;; *) die "kur.sh herkese ac|kapat" ;; esac
+	grep -q SYNCHUB_YONETIM_HESAPLARI "$KOK/docker-compose.yml" || die "önce: tasi.sh guncelle"
+	step "SyncHUB'ı her EKYP hesabına $1"
+	env_set "$KOK/.env" SYNCHUB_ACIK_KAYIT $acik
+	compose up -d gateway && saglikli "" || die "ağ geçidi açılmadı: docker logs synchub-gateway-1"
+	env_set "$API_ENV" OIDC_SYNCHUB_OPEN "$([ $acik = 1 ] && echo true || echo false)"
+	systemctl restart ekyptr-api
+	for _ in $(seq 1 30); do curl -fsS -o /dev/null http://127.0.0.1:8080/healthz 2>/dev/null && break; sleep 1; done
+	curl -fsS -o /dev/null http://127.0.0.1:8080/healthz || die "EKYP API açılmadı: journalctl -u ekyptr-api -n 50"
+	ok "tamam"
+}
+
 case "${1:-}" in
-denetle | veri | ac | esles | kaldir) "$@" ;;
+denetle | veri | ac | esles | kaldir | guncelle | yonetim | herkese) "$@" ;;
 docker) docker_ac ;;
-*) sed -n '2,13p' "$0"; exit 2 ;;
+*) sed -n '2,17p' "$0"; exit 2 ;;
 esac

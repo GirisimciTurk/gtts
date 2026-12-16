@@ -5,7 +5,7 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, before, beforeEach, describe, it } from "node:test";
-import { Companies, HOME_COMPANY, accountId, splitAccountId } from "./companies.js";
+import { Companies, ENTRY_MESSAGES, HOME_COMPANY, accountId, splitAccountId } from "./companies.js";
 import type { EkypSso } from "./ekyp-sso.js";
 import { girisSiniri } from "./limits.js";
 import { panelHandler } from "./panel.js";
@@ -30,6 +30,8 @@ describe("companies in the panel gateway", () => {
   let api: http.Server;
   let base = "";
   let open = false;
+  let source: "web" | "admin" = "web";
+  const management = new Set<string>();
   let memberships: ReturnType<typeof membership>[] = [];
   let invites: { id: string; sirket_adi: string; davet_eden: string; bitis: string }[] = [];
   let calls: { url: string; body: unknown; token: string }[] = [];
@@ -56,12 +58,12 @@ describe("companies in the panel gateway", () => {
     await new Promise<void>((r) => api.listen(0, "127.0.0.1", r));
     const apiUrl = `http://127.0.0.1:${(api.address() as AddressInfo).port}`;
     const dir = mkdtempSync(path.join(tmpdir(), "gtts-panel-"));
-    const companies = new Companies(apiUrl, async () => "service", (sub) => (sub === "CRM-1" ? ["IK"] : []));
+    const companies = new Companies(apiUrl, async () => "service", (sub) => (sub === "CRM-1" ? ["IK"] : []), fetch, { get openSignUp() { return open; }, management });
     // The sign-in itself is covered by ekyp-sso.test.ts: here EKYP always answers with the same person.
     const client = {
       cfg: { webOrigin: "http://localhost:5173", adminOrigin: null },
       clearStateCookie: () => "gtts_sso=; Max-Age=0",
-      finish: async () => ({ purpose: { kind: "panel" }, email: "deniz@ornek.test", name: "Deniz Test" }),
+      finish: async () => ({ purpose: { kind: "panel", source }, email: "deniz@ornek.test", name: "Deniz Test" }),
     } as unknown as EkypSso;
     let handler: ReturnType<typeof panelHandler> | undefined;
     server = http.createServer((req, res) => void handler!(req, res, new URL(req.url!, base)));
@@ -88,6 +90,8 @@ describe("companies in the panel gateway", () => {
   });
   beforeEach(() => {
     open = false;
+    source = "web";
+    management.clear();
     memberships = [];
     invites = [];
     calls = [];
@@ -159,16 +163,55 @@ describe("companies in the panel gateway", () => {
     assert.deepEqual(answer, { url: `/platform/invites/${FRESH}/answer`, body: { eposta: "deniz@ornek.test", ad_soyad: "Deniz Test", kabul: true }, token: "Bearer service" });
   });
 
+  it("opens a personal account by itself on the first sign-in when sign-up is open, once", async () => {
+    open = true;
+    const first = await me((await signIn()).cookie);
+    assert.deepEqual([first.kurulum, first.sirket_id, first.sirketler.length], [undefined, FRESH, 1]);
+    assert.deepEqual(calls.find((c) => c.url === "/platform/companies")!.body, { eposta: "deniz@ornek.test", ad_soyad: "Deniz Test", tur: "KISISEL" });
+    await signIn();
+    assert.equal(calls.filter((c) => c.url === "/platform/companies").length, 1);
+  });
+
+  it("does not open a personal account over a waiting invitation, or from the admin panel", async () => {
+    open = true;
+    invites = [{ id: OTHER, sirket_adi: "Davet AŞ", davet_eden: "Ece", bitis: "2026-12-29T00:00:00.000Z" }];
+    assert.equal((await me((await signIn()).cookie)).kurulum, true);
+    invites = [];
+    source = "admin";
+    const r = await signIn();
+    assert.equal(r.status, 403);
+    assert.match(r.text, /yönettiği bir şirket yok/);
+    assert.equal(calls.filter((c) => c.url === "/platform/companies").length, 0);
+  });
+
+  it("opens a management account only from the admin panel", async () => {
+    open = true;
+    management.add("CRM-1");
+    memberships = [membership(HOME_COMPANY, "Ana", "CRM-1")];
+    const r = await signIn();
+    assert.equal(r.status, 403);
+    assert.ok(!r.cookie.includes("gtts_deneme"));
+    assert.equal(calls.filter((c) => c.url === "/platform/companies").length, 0);
+    source = "admin";
+    assert.equal((await me((await signIn()).cookie)).crm_personel_id, "CRM-1");
+  });
+
+  it("gives no account for connecting a computer to a management account", async () => {
+    const c = (list: unknown[]) => new Companies("http://api", async () => "t", () => [], async () => Response.json({ uyelikler: list, davetler: [] }), { openSignUp: true, management: new Set(["CRM-1"]) });
+    await assert.rejects(c([membership(HOME_COMPANY, "Ana", "CRM-1"), membership(OTHER, "Başka AŞ")]).enter("a@b.test", "A", "device"), { message: ENTRY_MESSAGES.managementOnly, status: 403 });
+    // The same number in another company is another person.
+    assert.equal((await c([membership(OTHER, "Başka AŞ", "CRM-1")]).enter("a@b.test", "A", "device")).accounts.length, 1);
+  });
+
   it("creates a company when sign-up is open and shows the server's refusal", async () => {
     open = true;
     const { cookie } = await signIn();
-    assert.equal((await me(cookie)).kurulum, true);
     assert.equal((await post("sirket/kur", cookie, { tur: "SIRKET", ad: " x " })).status, 400);
     assert.equal((await post("sirket/kur", cookie, { tur: "BASKA" })).status, 400);
     const full = await post("sirket/kur", cookie, { tur: "SIRKET", ad: "Dolu" });
     assert.equal(full.status, 409);
     assert.match(((await full.json()) as { hata: string }).hata, /En fazla 3/);
-    assert.equal((await post("sirket/kur", cookie, { tur: "KISISEL" })).status, 200);
+    assert.equal((await post("sirket/kur", cookie, { tur: "SIRKET", ad: "Yeni AŞ" })).status, 200);
     assert.equal((await me(cookie)).sirket_id, FRESH);
   });
 

@@ -109,6 +109,8 @@ services:
       EKYP_SSO_ADMIN_ORIGIN: https://admin.ekyp.tr
       # 1: anybody who may sign in can create a company or use SyncHUB alone (README "Herkese açma").
       SYNCHUB_ACIK_KAYIT: ${SYNCHUB_ACIK_KAYIT:-0}
+      # Account numbers that open only from the EKYP admin panel and cannot connect a computer (kur.sh yonetim).
+      SYNCHUB_YONETIM_HESAPLARI: ${SYNCHUB_YONETIM_HESAPLARI:-}
     volumes:
       - ./secrets/deneme-crm.json:/run/gtts/deneme-crm.json:ro
       - ./secrets/ekyp-sso-secret:/run/gtts/ekyp-sso-secret:ro

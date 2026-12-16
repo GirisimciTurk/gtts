@@ -77,7 +77,7 @@ function secureUrl(value: string): boolean {
 }
 
 /** What the sign-in was started for: the panel, or approving a desktop agent's device code. */
-export type SsoPurpose = { kind: "panel" } | { kind: "device"; deviceCode: string };
+export type SsoPurpose = { kind: "panel"; source: SsoSource } | { kind: "device"; deviceCode: string };
 
 /** Which EKYP app the browser comes from: the web app or the admin panel (each has its own EKYP session). */
 export type SsoSource = "web" | "admin";
@@ -116,7 +116,7 @@ export const SSO_MESSAGES = {
   noEmail: "EKYP hesabının e-posta adresi doğrulanmamış; önce EKYP'de e-postanı doğrula.",
   notEmployee:
     "Bu EKYP hesabı SyncHUB'da personel olarak kayıtlı değil. Yöneticinden seni Personel ekranından EKYP e-postanla eklemesini iste.",
-  noCompany: "Önce SyncHUB'ı EKYP'den (Araçlar) bir kez aç ve nasıl kullanacağını seç: şirket kur, davetle katıl ya da tek başına kullan. Sonra kodu yeniden gir.",
+  inviteWaiting: "Seni bekleyen bir şirket daveti var. Önce SyncHUB'ı EKYP'den (Araçlar) açıp daveti yanıtla, sonra kodu yeniden gir.",
   unreachable: "EKYP'ye ulaşılamadı; biraz sonra yeniden dene.",
 } as const;
 

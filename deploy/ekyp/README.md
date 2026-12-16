@@ -28,10 +28,19 @@ kullanır: `GTTS_WEBHOOK_URL`, `GTTS_WEBHOOK_SECRET` (EKYP) ve `secrets/ekyp-hoo
 “alınamadı” der. Windows paketinin yeni adrese bağlanması için depo değişkeni `SYNCHUB_ALAN=synchub.ekyp.tr` ayarlanır
 ve paketler yeniden yayınlanır.
 
+## Hesaplar
+
+- EKYP hesabı olan herkesin SyncHUB hesabı vardır: şirketi ve bekleyen daveti olmayan kişi SyncHUB'ı ya da cihaz onayını
+  ilk açtığında kişisel alanı kendiliğinden kurulur (yalnız kendisi görür). Sonradan şirket kurabilir, davet kabul
+  edebilir. Hiç açmayanın SyncHUB'da kaydı oluşmaz.
+- Yönetim hesabı (en üst yönetici) yalnız EKYP yönetim panelinden açılır; web'den ve cihaz onayından geri çevrilir, yani
+  bilgisayar bağlanamaz. `deploy/ekyp/tasi.sh yonetim` hangi hesap olduğunu ve panele giren EKYP e-postasını sorar.
+- Yeni sürüm: `deploy/ekyp/tasi.sh guncelle`. Açılmazsa eski sürüm kendiliğinden geri gelir.
+
 ## Herkese açma
 
 Taşımadan sonra SyncHUB yalnız verimx7 erişimi verilenlere ve şirketin personeline açıktır. Başka şirketlere ve tek
-başına kullananlara açmak iki ayardır; ikisi birlikte açılır:
+başına kullananlara açmak iki ayardır; ikisini birlikte `deploy/ekyp/tasi.sh herkese ac` açar, `herkese kapat` kapatır:
 
 - EKYP: `OIDC_SYNCHUB_OPEN=true` (doğrulanmış her EKYP hesabı SyncHUB'a girebilir, Araçlar'da kartı görür).
 - SyncHUB: `/opt/synchub/.env` içinde `SYNCHUB_ACIK_KAYIT=1` (şirket kurma ve tek başına kullanma).

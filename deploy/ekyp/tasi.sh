@@ -6,6 +6,9 @@
 #                     server and copies them
 #   tasi.sh tasi      the move: ~5 minutes without SyncHUB (installed agents keep recording and send later)
 #   tasi.sh geri      back to the old server
+#   tasi.sh guncelle  after the move: builds this commit on the old server and installs it (SyncHUB restarts)
+#   tasi.sh yonetim   names the top administrator account (kur.sh yonetim)
+#   tasi.sh herkese ac|kapat   SyncHUB for every EKYP account
 #
 # ESKI / YENI override the ssh targets.
 set -euo pipefail
@@ -119,7 +122,31 @@ geri() {
 	echo "✓ Eski sunucu açık. EKYP sunucusundaki veri duruyor; silmek için orada: bash /opt/synchub/kur/kur.sh kaldir --veriyi-sil"
 }
 
+kur_kopyala() { git -C "$REPO" archive HEAD:deploy/ekyp | yeni "tar -x -C /opt/synchub/kur"; }
+
+guncelle() {
+	[ -z "$(git -C "$REPO" status --porcelain -- server packages tools/dev-crm tools/deneme-panel deploy)" ] \
+		|| die "commit edilmemiş değişiklik var; kurulacak sürüm commit'ten alınır"
+	yeni "test -e /opt/synchub/tasindi" || die "SyncHUB henüz taşınmamış"
+	step "İmajlar eski sunucuda derleniyor ($COMMIT)"
+	# Not /opt/synchub-tasi: that folder holds what `geri` needs.
+	eski "rm -rf /opt/synchub-derle && mkdir -p /opt/synchub-derle"
+	git -C "$REPO" archive HEAD | eski "tar -x -C /opt/synchub-derle"
+	eski "cd /opt/synchub-derle && docker build -q -t gtts-server:$COMMIT -f deploy/server.Dockerfile . && docker build -q -t gtts-deneme-crm:$COMMIT -f deploy/deneme-crm.Dockerfile ."
+	step "İmajlar EKYP sunucusuna kopyalanıyor"
+	eski "docker save gtts-server:$COMMIT gtts-deneme-crm:$COMMIT | gzip -1" | yeni "gunzip | docker load"
+	kur_kopyala
+	yeni "bash /opt/synchub/kur/kur.sh guncelle $COMMIT"
+	eski "rm -rf /opt/synchub-derle"
+	echo; echo "✓ SyncHUB güncellendi ($COMMIT)"
+}
+yonetim() { kur_kopyala; yeni -t "bash /opt/synchub/kur/kur.sh yonetim"; }
+herkese() {
+	case "${1:-}" in ac | kapat) ;; *) die "$0 herkese ac|kapat" ;; esac
+	kur_kopyala; yeni "bash /opt/synchub/kur/kur.sh herkese $1"
+}
+
 case "${1:-}" in
-hazirla | tasi | geri) "$1" ;;
-*) sed -n '2,12p' "$0"; exit 2 ;;
+hazirla | tasi | geri | guncelle | yonetim | herkese) "$@" ;;
+*) sed -n '2,15p' "$0"; exit 2 ;;
 esac

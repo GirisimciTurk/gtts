@@ -56,7 +56,7 @@ function sso(): EkypSso {
 
 /** Starts a sign-in and returns the state, nonce and the cookie header the browser would send back. */
 async function start(s: EkypSso) {
-  const { location, cookie } = await s.begin({ kind: "panel" });
+  const { location, cookie } = await s.begin({ kind: "panel", source: "web" });
   const q = new URL(location).searchParams;
   return { state: q.get("state")!, nonce: q.get("nonce")!, cookie: cookie.split(";")[0]!, q };
 }
@@ -77,7 +77,7 @@ describe("EKYP sign-in", () => {
   it("uses the admin panel's authorization screen only when opened from there and configured", async () => {
     const cfg = { issuer, clientId: CLIENT, clientSecret: SECRET, webOrigin: "http://localhost:5173", redirectUri: `${GATEWAY}/panel/sso/donus` };
     const at = async (s: EkypSso, source?: "web" | "admin") => {
-      const u = new URL((await s.begin({ kind: "panel" }, source)).location);
+      const u = new URL((await s.begin({ kind: "panel", source: source ?? "web" }, source)).location);
       return `${u.origin}${u.pathname}`;
     };
     const withAdmin = new EkypSso({ ...cfg, adminOrigin: "http://localhost:5174" });
@@ -92,7 +92,7 @@ describe("EKYP sign-in", () => {
     nextAudience = CLIENT;
     nextClaims = { nonce, email: "Ayse@Example.com", email_verified: true, name: "Ayşe" };
     const r = await s.finish(...callback(state, cookie));
-    assert.deepEqual(r, { purpose: { kind: "panel" }, email: "ayse@example.com", name: "Ayşe" });
+    assert.deepEqual(r, { purpose: { kind: "panel", source: "web" }, email: "ayse@example.com", name: "Ayşe" });
     assert.equal(lastTokenAuth, `Basic ${Buffer.from(`${CLIENT}:${SECRET}`).toString("base64")}`);
     // The state is single use.
     await assert.rejects(s.finish(...callback(state, cookie)), (e: unknown) => e instanceof SsoError && e.message === SSO_MESSAGES.expired);

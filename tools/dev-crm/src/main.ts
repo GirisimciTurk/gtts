@@ -118,6 +118,11 @@ const SSO = EKYP_SSO ? new EkypSso(EKYP_SSO) : null;
  * everybody: then only employees and invited people get in.
  */
 const OPEN_SIGN_UP = process.env.SYNCHUB_ACIK_KAYIT === "1";
+/**
+ * SYNCHUB_YONETIM_HESAPLARI=P-0001,…: management accounts (account ids, companies.ts). They open only from the EKYP
+ * admin panel and no computer can be connected to them.
+ */
+const MANAGEMENT = new Set((process.env.SYNCHUB_YONETIM_HESAPLARI ?? "").split(",").map((s) => s.trim()).filter(Boolean));
 
 const file = (name: string) => path.join(DEV_DIR, name);
 const rand = (n = 32) => randomBytes(n).toString("base64url");
@@ -308,15 +313,16 @@ function ekypDeviceSignIn(companies: Companies) {
       return sayfa(res, SAYFA, sonucSayfasi.hata("Kodun süresi dolmuş ya da kod kullanılmış. SyncHUB kurulumunda yeni kod al.", `${ISSUER}/device`), {}, 400);
     }
     let hesaplar: Account[];
+    let davetler: unknown[];
     try {
-      ({ accounts: hesaplar } = await companies.of(person.email));
+      ({ accounts: hesaplar, invites: davetler } = await companies.enter(person.email, person.name, "device"));
     } catch (err) {
       const metin = err instanceof CompanyError ? err.message : SSO_MESSAGES.failed;
-      return sayfa(res, SAYFA, sonucSayfasi.hata(metin, `${ISSUER}/device`), {}, 502);
+      return sayfa(res, SAYFA, sonucSayfasi.hata(metin, `${ISSUER}/device`), {}, err instanceof CompanyError ? err.status : 502);
     }
     if (!hesaplar.length) {
       console.log("device sign-in refused: no company for this EKYP email");
-      return sayfa(res, SAYFA, sonucSayfasi.hata(OPEN_SIGN_UP ? SSO_MESSAGES.noCompany : SSO_MESSAGES.notEmployee, `${ISSUER}/device`), {}, 403);
+      return sayfa(res, SAYFA, sonucSayfasi.hata(davetler.length ? SSO_MESSAGES.inviteWaiting : SSO_MESSAGES.notEmployee, `${ISSUER}/device`), {}, 403);
     }
     const onay = rand(24);
     const csrf = rand(24);
@@ -509,7 +515,7 @@ async function main() {
     return USERS.get(key);
   };
 
-  const companies = API_URL ? new Companies(API_URL, serviceToken, (sub) => FILE_ROLES.get(sub) ?? []) : null;
+  const companies = API_URL ? new Companies(API_URL, serviceToken, (sub) => FILE_ROLES.get(sub) ?? [], fetch, { openSignUp: OPEN_SIGN_UP, management: MANAGEMENT }) : null;
   const panel = API_URL
     ? panelHandler({
         issuer: ISSUER,
