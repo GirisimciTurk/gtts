@@ -501,6 +501,7 @@ async function main() {
       if (k.ad_soyad) NAMES.set(k.crm_personel_id, k.ad_soyad);
       if (k.aktif && k.eposta) USERS.set(k.eposta.toLowerCase(), { sub: k.crm_personel_id, roller: FILE_ROLES.get(k.crm_personel_id) ?? [] });
     }
+    peopleLoaded = true;
   };
   const findUser = async (email: string | null | undefined) => {
     const key = email?.trim().toLowerCase() ?? "";
