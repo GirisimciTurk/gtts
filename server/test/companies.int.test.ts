@@ -7,7 +7,7 @@ import { randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import type { Membership } from "@gtts/api";
+import { PROCESSING_AGREEMENT_VERSION, type Membership } from "@gtts/api";
 import { buildApp } from "../src/app.js";
 import { createDb, queryRows, withViewer, type Db } from "../src/db/client.js";
 import { HOME_COMPANY, requireExplicitCompany, runInCompany } from "../src/db/company.js";
@@ -96,7 +96,7 @@ describe.skipIf(!url)("companies", () => {
   });
 
   it("creates a company with its founder as head; limits apply", async () => {
-    const r = await service("/companies", { eposta: "Ada@acme.test", ad_soyad: "Ada Kurucu", tur: "SIRKET", ad: "Acme" });
+    const r = await service("/companies", { eposta: "Ada@acme.test", ad_soyad: "Ada Kurucu", tur: "SIRKET", ad: "Acme", sozlesme: PROCESSING_AGREEMENT_VERSION });
     expect(r.statusCode, r.body).toBe(201);
     acme = r.json();
     expect(acme).toMatchObject({ sirket_adi: "Acme", tur: "SIRKET", crm_personel_id: "P-0001" });
@@ -104,7 +104,14 @@ describe.skipIf(!url)("companies", () => {
     solo = s.json();
     expect(s.statusCode).toBe(201);
     expect((await service("/companies", { eposta: "ada@acme.test", ad_soyad: "Ada", tur: "KISISEL" })).statusCode).toBe(409);
-    expect((await service("/companies", { eposta: "ada@acme.test", ad_soyad: "Ada", tur: "SIRKET" })).statusCode).toBe(400);
+    expect((await service("/companies", { eposta: "ada@acme.test", ad_soyad: "Ada", tur: "SIRKET", sozlesme: PROCESSING_AGREEMENT_VERSION })).statusCode).toBe(400);
+    // No team without the data processing agreement; which version and when stays with the company.
+    for (const sozlesme of [undefined, "2020-01-01"]) {
+      const red = await service("/companies", { eposta: "ada@acme.test", ad_soyad: "Ada", tur: "SIRKET", ad: "Sözleşmesiz", sozlesme });
+      expect(red.statusCode).toBe(400);
+    }
+    const { rows: sozlesmeler } = await owner.query("SELECT tur, sozlesme_surumu AS surum, sozlesme_zamani IS NOT NULL AS zaman FROM companies WHERE id = ANY($1) ORDER BY tur", [[acme.sirket_id, solo.sirket_id]]);
+    expect(sozlesmeler).toEqual([{ tur: "KISISEL", surum: null, zaman: false }, { tur: "SIRKET", surum: PROCESSING_AGREEMENT_VERSION, zaman: true }]);
     const m = (await service("/memberships", { eposta: "ADA@acme.test" })).json();
     expect(m.uyelikler.map((u: Membership) => u.sirket_adi)).toEqual(["Acme", "Kişisel alanım"]);
 

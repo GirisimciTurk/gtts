@@ -3,6 +3,7 @@
  * tools/deneme-panel/src/index.css'ten, koyu tema dahil). Satır içi stil dışında betik yok; sayfa
  * çerçevelenemez ve önbelleğe alınmaz.
  */
+import { PRIVACY_NOTICE_URL } from "@gtts/api";
 import type http from "node:http";
 
 export const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -120,7 +121,8 @@ function aydinlatma(hesaplar: { sirketAdi: string; tur: "SIRKET" | "KISISEL" }[]
       <li>Bilgisayarının adı ve işletim sistemi</li></ul>
       <p><strong>Kaydedilmez:</strong> ekran görüntüsü, yazdıkların, açtığın siteler ve programlar.</p>
       <p><strong>Kim görür?</strong> ${gorenler.charAt(0).toLocaleUpperCase("tr")}${gorenler.slice(1)}.</p>
-      <p>Kayıt mesainden bir saat önce başlar, iki saat sonra durur. İstediğin an saatin yanındaki simgeden takibi duraklatabilirsin.</p></div>`;
+      <p>Kayıt mesainden bir saat önce başlar, iki saat sonra durur. İstediğin an saatin yanındaki simgeden takibi duraklatabilirsin.</p>
+      <p><a href="${PRIVACY_NOTICE_URL}" target="_blank" rel="noopener">Aydınlatma metninin tamamı</a></p></div>`;
 }
 
 const PLATFORM: Record<string, string> = { windows: "Windows", linux: "Linux", macos: "macOS" };

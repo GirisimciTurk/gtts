@@ -80562,6 +80562,10 @@
                     "type": "string",
                     "minLength": 2,
                     "maxLength": 120
+                  },
+                  "sozlesme": {
+                    "type": "string",
+                    "maxLength": 20
                   }
                 },
                 "required": [

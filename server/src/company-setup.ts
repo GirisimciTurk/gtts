@@ -56,6 +56,7 @@ export async function createCompany(db: Db, b: CompanyCreate): Promise<Membershi
   const email = b.eposta.toLowerCase();
   const id = randomUUID();
   const personal = b.tur === "KISISEL";
+  const agreement = personal ? null : b.sozlesme!;
   const name = personal ? "Kişisel alanım" : b.ad!;
   const no = await runInCompany(id, () =>
     db.transaction(async (tx) => {
@@ -65,7 +66,8 @@ export async function createCompany(db: Db, b: CompanyCreate): Promise<Membershi
       if ((rows[0]?.n ?? 0) >= (personal ? 1 : MAX_COMPANIES)) {
         throw new HttpError(409, personal ? "Kişisel alanın zaten var" : `En fazla ${MAX_COMPANIES} ekip ya da şirket kurabilirsin`);
       }
-      await tx.execute(sql`INSERT INTO companies (id, ad, tur, kuran) VALUES (${id}, ${name}, ${b.tur}, ${email})`);
+      await tx.execute(sql`INSERT INTO companies (id, ad, tur, kuran, sozlesme_surumu, sozlesme_zamani)
+        VALUES (${id}, ${name}, ${b.tur}, ${email}, ${agreement}, ${agreement && sql`now()`})`);
       for (const [ad, birim, bakiyeden, ozel] of LEAVE_TYPES) {
         await tx.execute(sql`INSERT INTO leave_types (ad, birim, bakiyeden_duser, ozel_nitelikli) VALUES (${ad}, ${birim}, ${bakiyeden}, ${ozel})`);
       }
@@ -86,7 +88,7 @@ export async function createCompany(db: Db, b: CompanyCreate): Promise<Membershi
         INSERT INTO org_units (id, crm_birim_id, ad, tur, ust_birim_id, yonetici_id) VALUES
           (${kok}, 'B-0001', ${name}, 'SIRKET', NULL, ${kisi}), (${birim}, 'B-0002', ${personal ? "Benim" : "Genel"}, 'DEPARTMAN', ${kok}, ${kisi})`);
       await tx.execute(sql`INSERT INTO unit_memberships (employee_id, unit_id, baslangic) VALUES (${kisi}, ${birim}, ${bugun}::date)`);
-      await audit(tx, kisi, "SIRKET_KUR", `company:${id}`, { ad: name, tur: b.tur });
+      await audit(tx, kisi, "SIRKET_KUR", `company:${id}`, { ad: name, tur: b.tur, ...(agreement ? { sozlesme: agreement } : {}) });
       return personelNo;
     }),
   );

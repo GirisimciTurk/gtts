@@ -1,3 +1,4 @@
+import { PROCESSING_AGREEMENT_VERSION } from "@gtts/api";
 import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
 import http from "node:http";
@@ -208,10 +209,13 @@ describe("companies in the panel gateway", () => {
     const { cookie } = await signIn();
     assert.equal((await post("sirket/kur", cookie, { tur: "SIRKET", ad: " x " })).status, 400);
     assert.equal((await post("sirket/kur", cookie, { tur: "BASKA" })).status, 400);
-    const full = await post("sirket/kur", cookie, { tur: "SIRKET", ad: "Dolu" });
+    const full = await post("sirket/kur", cookie, { tur: "SIRKET", ad: "Dolu", sozlesme: PROCESSING_AGREEMENT_VERSION });
     assert.equal(full.status, 409);
     assert.match(((await full.json()) as { hata: string }).hata, /En fazla 3/);
-    assert.equal((await post("sirket/kur", cookie, { tur: "SIRKET", ad: "Yeni AŞ" })).status, 200);
+    // The data processing agreement must be accepted, in its current version.
+    assert.equal((await post("sirket/kur", cookie, { tur: "SIRKET", ad: "Yeni AŞ" })).status, 400);
+    assert.equal((await post("sirket/kur", cookie, { tur: "SIRKET", ad: "Yeni AŞ", sozlesme: "2020-01-01" })).status, 400);
+    assert.equal((await post("sirket/kur", cookie, { tur: "SIRKET", ad: "Yeni AŞ", sozlesme: PROCESSING_AGREEMENT_VERSION })).status, 200);
     assert.equal((await me(cookie)).sirket_id, FRESH);
   });
 

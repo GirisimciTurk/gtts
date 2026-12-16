@@ -1,4 +1,4 @@
-import type { CompanyInvite, CompanyInvitesResponse, ManagedUnit, PendingInvite } from "@gtts/api";
+import { PRIVACY_NOTICE_URL, PROCESSING_AGREEMENT_URL, type CompanyInvite, type CompanyInvitesResponse, type ManagedUnit, type PendingInvite } from "@gtts/api";
 import type { z } from "zod";
 import { Building2, Check, ChevronsUpDown, LogOut, Mail, Trash2, User } from "lucide-react";
 import { useState, type FormEvent, type ReactNode } from "react";
@@ -18,6 +18,14 @@ const reopen = () => {
   window.location.reload();
 };
 
+function LegalLink({ href, children }: { href: string; children: ReactNode }) {
+  return (
+    <a href={href} target="_blank" rel="noopener" className="font-medium text-accent hover:underline">
+      {children}
+    </a>
+  );
+}
+
 const KISISEL_ACIKLAMA = "Bilgisayarının çalışma saatlerini yalnızca kendin için tut. Kimse davet edilemez, kayıtlarını senden başkası görmez.";
 
 function Invites({ davetler, onDeclined }: { davetler: PendingInvite[]; onDeclined: () => void }) {
@@ -34,7 +42,8 @@ function Invites({ davetler, onDeclined }: { davetler: PendingInvite[]; onDeclin
                 {d.davet_eden} seni davet etti · {tarihKisa(yerelTarih(d.bitis))} tarihine kadar geçerli
               </p>
               <p className="mt-2 text-sm text-ink-2">
-                Katılırsan yöneticilerin ve insan kaynakları, bilgisayarını bağladıktan sonraki çalışma saatlerini görür.
+                Katılırsan yöneticilerin ve insan kaynakları, bilgisayarını bağladıktan sonraki çalışma saatlerini görür.{" "}
+                <LegalLink href={PRIVACY_NOTICE_URL}>Aydınlatma metni</LegalLink>
               </p>
               <div className="mt-3 flex flex-wrap gap-2">
                 <Button variant="primary" disabled={a.busy} onClick={() => void a.run(() => answerInvite(d.id, true)).then((ok) => ok && reopen())}>
@@ -55,6 +64,7 @@ function Invites({ davetler, onDeclined }: { davetler: PendingInvite[]; onDeclin
 
 function CreateCompany({ autoFocus }: { autoFocus?: boolean }) {
   const [ad, setAd] = useState("");
+  const [kabul, setKabul] = useState(false);
   const a = useAction();
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -65,8 +75,15 @@ function CreateCompany({ autoFocus }: { autoFocus?: boolean }) {
       <Field label="Ekip ya da şirket adı">
         <Input required minLength={2} maxLength={120} autoFocus={autoFocus} autoComplete="organization" value={ad} onChange={(e) => setAd(e.target.value)} />
       </Field>
+      <label className="flex items-start gap-2.5 text-sm text-ink-2">
+        <input type="checkbox" required checked={kabul} onChange={(e) => setKabul(e.target.checked)} className="mt-0.5 size-4 shrink-0 accent-accent" />
+        <span>
+          <LegalLink href={PROCESSING_AGREEMENT_URL}>Veri işleme sözleşmesini</LegalLink> ekibim ya da şirketim adına kabul ediyorum. Ekleyeceğim
+          kişileri, bilgisayarlarını bağlamadan önce bilgilendireceğim.
+        </span>
+      </label>
       <Feedback a={a} />
-      <Button type="submit" variant="primary" disabled={a.busy || ad.trim().length < 2}>
+      <Button type="submit" variant="primary" disabled={a.busy || !kabul || ad.trim().length < 2}>
         {a.busy ? "Kuruluyor…" : "Kur"}
       </Button>
     </form>
@@ -77,6 +94,9 @@ function PersonalSpace() {
   const a = useAction();
   return (
     <div className="space-y-3">
+      <p className="text-sm">
+        <LegalLink href={PRIVACY_NOTICE_URL}>Aydınlatma metni</LegalLink>
+      </p>
       <Feedback a={a} />
       <Button disabled={a.busy} onClick={() => void a.run(() => createCompany("KISISEL")).then((ok) => ok && reopen())}>
         {a.busy ? "Açılıyor…" : "Tek başıma kullan"}

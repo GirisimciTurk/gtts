@@ -1,4 +1,4 @@
-import type { CompanyKind, PendingInvite } from "@gtts/api";
+import { PROCESSING_AGREEMENT_VERSION, type CompanyKind, type PendingInvite } from "@gtts/api";
 import { useCallback, useEffect, useState } from "react";
 
 /** Deneme CRM'inin panel uçları; panel /panel/ altında sunulduğu için adresler göreli. */
@@ -152,7 +152,9 @@ export async function logout(): Promise<void> {
 
 const companyRequest = (action: string, body: unknown) => request(`sirket/${action}`, { method: "POST", headers: PANEL, body: JSON.stringify(body) });
 export const openCompany = (sirket_id: string) => companyRequest("sec", { sirket_id });
-export const createCompany = (tur: CompanyKind, ad?: string) => companyRequest("kur", { tur, ad });
+/** A company is created with the version of the data processing agreement its founder accepted. */
+export const createCompany = (tur: CompanyKind, ad?: string) =>
+  companyRequest("kur", tur === "SIRKET" ? { tur, ad, sozlesme: PROCESSING_AGREEMENT_VERSION } : { tur });
 export const answerInvite = (id: string, kabul: boolean) => companyRequest("davet", { id, kabul });
 
 /** Şifreler deneme CRM'inde tutulur (gerçek CRM bağlanınca girişi o yapar); Zaman Servisine gitmez. */

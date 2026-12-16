@@ -1,4 +1,4 @@
-import type { AccountResponse as AccountSchema } from "@gtts/api";
+import { PRIVACY_NOTICE_URL, type AccountResponse as AccountSchema } from "@gtts/api";
 import type { z } from "zod";
 import { Copy, Download, KeyRound, Laptop, Monitor } from "lucide-react";
 import { useState, type FormEvent, type ReactNode } from "react";
@@ -268,7 +268,10 @@ function Verilerim() {
         <p className="max-w-2xl text-sm text-ink-2">
           SyncHUB'ın hakkında tuttuğu bütün kayıtlar tek dosyada: olayların, günlük özetlerin, izinlerin, görevlerin,
           cihazların, bildirimlerin ve verini kimin görüntülediği (KVKK madde 11). Başkaları hakkında yaptığın
-          işlemler o kişilerin verisi olduğu için dosyada yok. Her indirme kayda geçer.
+          işlemler o kişilerin verisi olduğu için dosyada yok. Her indirme kayda geçer.{" "}
+          <a href={PRIVACY_NOTICE_URL} target="_blank" rel="noopener" className="font-medium text-accent hover:underline">
+            Aydınlatma metni
+          </a>
         </p>
         <Button onClick={indir} disabled={durum === "iniyor"}>
           <Download size={15} /> {durum === "iniyor" ? "Hazırlanıyor…" : "Verilerimi indir"}

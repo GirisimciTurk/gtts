@@ -119,8 +119,8 @@ export class Companies {
     }
   }
 
-  async create(email: string, name: string, tur: CompanyKind, ad?: string): Promise<Account> {
-    return this.account(await this.call<Membership>("/companies", { eposta: email, ad_soyad: name, tur, ...(tur === "SIRKET" ? { ad } : {}) }));
+  async create(email: string, name: string, tur: CompanyKind, ad?: string, sozlesme?: string): Promise<Account> {
+    return this.account(await this.call<Membership>("/companies", { eposta: email, ad_soyad: name, tur, ...(tur === "SIRKET" ? { ad, sozlesme } : {}) }));
   }
 
   async answer(email: string, name: string, inviteId: string, kabul: boolean): Promise<Account | null> {

@@ -25,6 +25,7 @@
  * Zaman Servisi kişinin artık etkin çalışan olmadığını söylerse (403) oturum kapanır; panel giriş
  * ekranına döner. İstekler kişinin IP'siyle (X-Forwarded-For) iletilir: Hesabım'daki oturum bilgisi.
  */
+import { PROCESSING_AGREEMENT_VERSION } from "@gtts/api";
 import { randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
@@ -398,7 +399,8 @@ export function panelHandler(o: PanelOptions) {
           if (b.tur !== "SIRKET" && b.tur !== "KISISEL") return json(res, 400, { hata: "Geçersiz istek" });
           const ad = typeof b.ad === "string" ? b.ad.trim() : "";
           if (b.tur === "SIRKET" && (ad.length < 2 || ad.length > 120)) return json(res, 400, { hata: "Ekip ya da şirket adı 2 ile 120 karakter arasında olmalı" });
-          hesap = await sso.companies.create(email, name, b.tur, ad);
+          if (b.tur === "SIRKET" && b.sozlesme !== PROCESSING_AGREEMENT_VERSION) return json(res, 400, { hata: "Veri işleme sözleşmesini kabul etmelisin; sayfayı yenileyip yeniden dene" });
+          hesap = await sso.companies.create(email, name, b.tur, ad, PROCESSING_AGREEMENT_VERSION);
         } else if (p === "/panel/sirket/davet") {
           if (typeof b.id !== "string" || typeof b.kabul !== "boolean") return json(res, 400, { hata: "Geçersiz istek" });
           hesap = await sso.companies.answer(email, name, b.id, b.kabul);

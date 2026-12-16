@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { PROCESSING_AGREEMENT_VERSION } from "./legal.js";
 
 /**
  * Companies (15 Dec 2026): SyncHUB opens to every EKYP account. A person signs in with EKYP, then creates a company,
@@ -42,8 +43,11 @@ export const CompanyCreate = z
     tur: CompanyKind,
     /** Company name; not used for KISISEL. */
     ad: z.string().trim().min(2, "Ekip ya da şirket adı en az 2 karakter olmalı").max(120).optional(),
+    /** Version of the data processing agreement the founder accepted; not used for KISISEL. */
+    sozlesme: z.string().max(20).optional(),
   })
-  .refine((b) => b.tur === "KISISEL" || b.ad !== undefined, { message: "Ekip ya da şirket adı gerekli", path: ["ad"] });
+  .refine((b) => b.tur === "KISISEL" || b.ad !== undefined, { message: "Ekip ya da şirket adı gerekli", path: ["ad"] })
+  .refine((b) => b.tur === "KISISEL" || b.sozlesme === PROCESSING_AGREEMENT_VERSION, { message: "Veri işleme sözleşmesini kabul etmelisin; sayfayı yenileyip yeniden dene", path: ["sozlesme"] });
 export type CompanyCreate = z.infer<typeof CompanyCreate>;
 
 export const InviteParams = z.object({ id: z.uuid() });
