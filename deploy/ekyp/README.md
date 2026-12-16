@@ -19,7 +19,7 @@ yönlendirir, bu yüzden kurulu masaüstü programlarına dokunulmaz.
     deploy/ekyp/tasi.sh geri      # eski sunucuya dönüş (taşımadan sonra oluşan kayıtlar aktarılmaz)
 
 EKYP sunucusunun root parolası bir kez sorulur. `tasi` yarıda kalırsa eski sunucu kendiliğinden geri açılır ve yeni
-sunucudaki yarım kurulum silinir. Tabloların satır sayıları iki tarafta karşılaştırılır; tutmazsa taşıma durur.
+sunucudaki yarım kurulum silinir. Bu bilgisayarın bağlantısı koparsa eski sunucu 30 dakika içinde kendini geri açar. Tabloların satır sayıları iki tarafta karşılaştırılır; tutmazsa taşıma durur.
 
 Ardından EKYP web ve yönetim panelinin yeni sürümü yayına alınır: menüdeki SyncHUB bağlantısı ondan sonra görünür.
 

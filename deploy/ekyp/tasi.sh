@@ -18,7 +18,9 @@ eski() { ssh -i "$HOME/.ssh/id_gtts" -o ServerAliveInterval=30 "$ESKI" "$@"; }
 yeni() { ssh -o ControlMaster=auto -o "ControlPath=$SOKET" -o ControlPersist=1h -o ServerAliveInterval=30 "$YENI" "$@"; }
 step() { printf '\n==> %s\n' "$*"; }
 die() { printf '✗ %s\n' "$*" >&2; exit 1; }
-COMMIT=$(git -C "$REPO" rev-parse --short=7 HEAD)
+# The version is the last commit that changed what goes into the images; changes to these scripts need no new build.
+COMMIT=$(git -C "$REPO" log -1 --format=%H -- server packages tools/dev-crm tools/deneme-panel assets deploy/server.Dockerfile \
+	deploy/deneme-crm.Dockerfile package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.base.json | cut -c1-7)
 ED=/opt/gtts/deploy # old server
 GELEN=/opt/synchub/gelen
 
@@ -41,16 +43,26 @@ hazirla() {
 }
 
 # Old server exactly as before: services up, the gateway's proxy fragment instead of the bridge.
+ESKI_AC="cd $ED && rm -f caddy-ek/kopru.caddy
+	[ ! -f /opt/synchub-tasi/deneme-crm.caddy ] || mv /opt/synchub-tasi/deneme-crm.caddy caddy-ek/deneme-crm.caddy
+	docker compose up -d --no-build postgres rustfs server deneme-crm backup
+	docker compose exec -T caddy caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile"
+# The old server also does this BY ITSELF if the move is not finished in time: when this computer loses its
+# connection it cannot tell the old server to come back.
+SIGORTA=synchub-geri
+SIGORTA_DK=${SIGORTA_DK:-30}
+sigorta_kur() {
+	printf '%s\n' "$ESKI_AC" | eski "cat > /opt/synchub-tasi/geri.sh
+		systemctl stop $SIGORTA.timer $SIGORTA.service 2>/dev/null; systemctl reset-failed $SIGORTA.service 2>/dev/null
+		systemd-run -q --unit $SIGORTA --on-active=${SIGORTA_DK}min bash /opt/synchub-tasi/geri.sh && systemctl is-active --quiet $SIGORTA.timer"
+}
 eski_ac() {
-	eski "cd $ED && rm -f caddy-ek/kopru.caddy
-		[ ! -f /opt/synchub-tasi/deneme-crm.caddy ] || mv /opt/synchub-tasi/deneme-crm.caddy caddy-ek/deneme-crm.caddy
-		docker compose up -d --no-build postgres rustfs server deneme-crm backup
-		docker compose exec -T caddy caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile"
+	eski "$ESKI_AC" && eski "systemctl stop $SIGORTA.timer 2>/dev/null; true"
 }
 yarida() {
 	trap - EXIT
 	printf '\n✗ taşıma yarıda kaldı; eski sunucu geri açılıyor\n' >&2
-	eski_ac || echo "✗ eski sunucu açılamadı: $ESKI, $ED" >&2
+	eski_ac || echo "✗ eski sunucuya ulaşılamadı; en geç $SIGORTA_DK dakika içinde kendiliğinden açılır ($ESKI, $ED)" >&2
 	yeni "bash /opt/synchub/kur/kur.sh kaldir" || echo "✗ yeni sunucu temizlenemedi: kur.sh kaldir" >&2
 	exit 1
 }
@@ -59,6 +71,10 @@ tasi() {
 	yeni "test -s $GELEN/surum" || die "önce: $0 hazirla"
 	[ "$(yeni "cat $GELEN/surum")" = "$COMMIT" ] || die "hazırlanan sürüm bu commit değil; yeniden: $0 hazirla"
 	yeni "bash /opt/synchub/kur/kur.sh denetle"
+	step "Paketler ve eski yedekler kopyalanıyor (SyncHUB açık; yavaş hatta 10 dakikayı bulabilir)"
+	eski "tar -c -C $ED/depo -f - ." | yeni "umask 077; cat > $GELEN/depo.tar"
+	eski "tar -c --numeric-owner -C /var/backups/gtts -f - ." | yeni "umask 077; cat > $GELEN/yedek.tar"
+	sigorta_kur || die "eski sunucuda kendiliğinden geri açılma kurulamadı; hiçbir şey değiştirilmedi"
 	# Until the bridge is in place any failure brings the old server back and cleans up the new one.
 	# EXIT, not ERR: `die` and Ctrl+C must be covered too.
 	trap yarida EXIT
@@ -72,18 +88,18 @@ tasi() {
 		(cd $ED && docker compose stop postgres)
 		cp $ED/.env env; [ -s kopru-sirri ] || openssl rand -hex 32 > kopru-sirri
 		tar -c --numeric-owner -C $ED/secrets -f secrets.tar .
-		tar -c -C $ED/depo -f depo.tar .
-		tar -c --numeric-owner -C /var/backups/gtts -f yedek.tar .
 		for v in pgdata rustfsdata denemecrm; do tar -c --numeric-owner -C \$(docker volume inspect gtts_\$v --format '{{.Mountpoint}}') -f \$v.tar .; done"
-	eski "tar -cz -C /opt/synchub-tasi sayim.eski env kopru-sirri secrets.tar depo.tar yedek.tar pgdata.tar rustfsdata.tar denemecrm.tar" | yeni "umask 077; tar -xz -C $GELEN"
+	eski "tar -cz -C /opt/synchub-tasi sayim.eski env kopru-sirri secrets.tar pgdata.tar rustfsdata.tar denemecrm.tar" | yeni "umask 077; tar -xz -C $GELEN"
 	step "EKYP sunucusuna kuruluyor"
 	yeni "bash /opt/synchub/kur/kur.sh veri && bash /opt/synchub/kur/kur.sh ac"
 	step "Eski adres yeni sunucuya yönlendiriliyor"
 	# kopru.caddy replaces the gateway's fragment; the old one is kept for `geri`.
-	eski "set -e; cd $ED; sed \"s/@KOPRU_SIRRI@/\$(cat /opt/synchub-tasi/kopru-sirri)/\" /opt/synchub-tasi/kaynak/deploy/ekyp/kopru.caddy > /opt/synchub-tasi/kopru.caddy
+	eski "set -e; systemctl is-active --quiet $SIGORTA.timer || { echo 'süre doldu; eski sunucu kendini geri açtı' >&2; exit 1; }
+		cd $ED; sed \"s/@KOPRU_SIRRI@/\$(cat /opt/synchub-tasi/kopru-sirri)/\" /opt/synchub-tasi/kaynak/deploy/ekyp/kopru.caddy > /opt/synchub-tasi/kopru.caddy
 		[ ! -f caddy-ek/deneme-crm.caddy ] || mv caddy-ek/deneme-crm.caddy /opt/synchub-tasi/deneme-crm.caddy
 		install -m 600 /opt/synchub-tasi/kopru.caddy caddy-ek/kopru.caddy
-		docker compose exec -T caddy caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile"
+		docker compose exec -T caddy caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile
+		systemctl stop $SIGORTA.timer"
 	local alan; alan=$(eski "grep '^GTTS_DOMAIN=' $ED/.env | cut -d= -f2")
 	for _ in $(seq 1 20); do curl -fsS "https://$alan/api/v1/health" 2>/dev/null | grep "\"commit\":\"$COMMIT\"" >/dev/null && break; sleep 2; done
 	curl -fsS "https://$alan/api/v1/health" | grep "\"commit\":\"$COMMIT\"" >/dev/null || die "eski adres yeni sunucudan yanıt almıyor"
