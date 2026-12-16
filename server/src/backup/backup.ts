@@ -35,8 +35,6 @@ export interface BackupOptions {
   recipients: readonly string[];
   /** Tablo sahibi bağlantısı (satır güvenliğine takılmadan bütün veri). */
   databaseUrl: string;
-  /** Only this schema is dumped (EKYP's shared database); undefined: the whole database. */
-  schema?: string;
   /** pg_dump komutu (varsayılan PATH'teki pg_dump). */
   pgDump?: string;
   /** Ek deposu; null ise yalnızca veritabanı yedeklenir. */
@@ -117,7 +115,7 @@ async function dumpDatabase(o: BackupOptions, out: string): Promise<{ bayt: numb
     PGPASSWORD: decodeURIComponent(u.password),
     PGDATABASE: decodeURIComponent(u.pathname.slice(1)),
   };
-  const child = spawn(o.pgDump ?? "pg_dump", ["--format=custom", "--no-password", ...(o.schema ? [`--schema=${o.schema}`] : [])], { env, stdio: ["ignore", "pipe", "pipe"] });
+  const child = spawn(o.pgDump ?? "pg_dump", ["--format=custom", "--no-password"], { env, stdio: ["ignore", "pipe", "pipe"] });
   let stderr = "";
   child.stderr.setEncoding("utf8").on("data", (d: string) => {
     if (stderr.length < 4000) stderr += d;

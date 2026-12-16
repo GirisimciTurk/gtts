@@ -1,20 +1,20 @@
 # SyncHUB'ı EKYP sunucusuna taşıma
 
-Bittiğinde: SyncHUB `https://synchub.ekyp.tr` adresinde, EKYP sunucusunda çalışır; tabloları EKYP'in `ekyptr`
-veritabanında ayrı `synchub` şemasındadır; herkes EKYP hesabıyla girer. Eski adres açık kalır ve yeni sunucuya
+Bittiğinde: SyncHUB `https://synchub.ekyp.tr` adresinde, EKYP sunucusunda Docker içinde ve kendi PostgreSQL'iyle
+çalışır; EKYP'in veritabanına dokunmaz. Herkes EKYP hesabıyla girer. Eski adres açık kalır ve yeni sunucuya
 yönlendirir, bu yüzden kurulu masaüstü programlarına dokunulmaz.
 
 ## Önce
 
 1. DNS: `synchub.ekyp.tr` → EKYP sunucusunun adresi (A kaydı).
-2. EKYP backend'in SyncHUB'ı tanıyan sürümü yayında olmalı (tek giriş istemcisi, yedeğin `synchub` şemasını
-   atlaması, Caddyfile). Atlanırsa EKYP'in yedeği bozulur; `hazirla` bunu denetler ve durur.
+2. EKYP backend'in SyncHUB'ı tanıyan sürümü yayında olmalı (tek giriş istemcisi, Caddyfile) ve
+   `install-verimx7.sh` çalıştırılmış olmalı; `hazirla` ikisini de denetler ve durur.
 3. Her personelin SyncHUB'daki e-postası, EKYP hesabının doğrulanmış e-postasıyla aynı olmalı ve hesaba verimx7
    erişimi verilmiş olmalı. Taşıma sonunda kimin giremeyeceği tablo hâlinde yazılır (`kur.sh esles`).
 
 ## Taşıma (yöneticinin bilgisayarında)
 
-    deploy/ekyp/tasi.sh hazirla   # kesinti yok: sunucuyu denetler, imajları derleyip kopyalar
+    deploy/ekyp/tasi.sh hazirla   # kesinti yok: sunucuyu denetler, Docker'ını açar, imajları kopyalar
     deploy/ekyp/tasi.sh tasi      # birkaç dakika kesinti; bilgisayarlar bu sırada kaydeder, sonra gönderir
     deploy/ekyp/tasi.sh geri      # eski sunucuya dönüş (taşımadan sonra oluşan kayıtlar aktarılmaz)
 
@@ -41,12 +41,15 @@ kotası (`ATTACHMENT_QUOTA_GB`) bütün şirketlerin toplamıdır; şirket baş�
 
 ## Veritabanı
 
-- `gtts_owner` şemanın sahibidir, süper kullanıcı değildir. EKYP'in rolü `synchub` şemasını, SyncHUB'ın rolleri
-  EKYP'in tablolarını okuyamaz.
-- Göçler: `DB_SCHEMA=synchub` ile aynı `server/migrations` dosyaları çalışır.
-- Yedek ayrıdır: EKYP'in yedeği bu şemayı almaz; SyncHUB kendi şifreli yedeğini `/var/backups/gtts` altına alır.
-  Ofis cihazının yedekleri yeni sunucudan çekmesi için `deploy/yedek-erisimi.sh` orada bir kez çalıştırılır.
-- EKYP'i eski bir yedeğe döndürmek SyncHUB'a dokunmaz, tersi de öyle.
+- SyncHUB'ın kendi PostgreSQL 16'sı (`synchub-postgres-1`), eski sunucudakiyle aynı imaj. Veri klasörü olduğu gibi
+  kopyalanır; dönüştürme yoktur. EKYP ile SyncHUB birbirinin tablolarını okuyamaz, yalnız imzalı kancayla konuşur.
+- Yedek ayrıdır: SyncHUB kendi şifreli yedeğini `/var/backups/gtts` altına alır. Ofis cihazının yedekleri yeni
+  sunucudan çekmesi için `deploy/yedek-erisimi.sh` orada bir kez çalıştırılır.
+
+## Docker
+
+Sistem Docker'ı CI kurulurken kapatılmıştı: CI işleri root yetkili bir Docker'a ulaşmasın. `hazirla` onu yeniden açar ve
+CI kullanıcısının ulaşamadığını ölçer; ulaşabiliyorsa geri kapatır. Dışarı port açılmaz (yalnız 127.0.0.1:8790 ve 8791).
 
 ## Bellek
 

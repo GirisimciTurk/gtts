@@ -2,10 +2,12 @@
 # SyncHUB on the EKYP server — runs there as ROOT, from /opt/synchub/kur (tasi.sh copies it and calls the steps).
 #
 #   kur.sh denetle   changes nothing: is the server ready for the move?
-#   kur.sh veri      secrets, volumes and the database from /opt/synchub/gelen
+#   kur.sh docker    the same check without Docker, then switches the system Docker on
+#   kur.sh veri      secrets and data (database, attachments, gateway) from /opt/synchub/gelen
 #   kur.sh ac        EKYP sign-in client, services, Caddy; waits until healthy
 #   kur.sh esles     changes nothing: which SyncHUB people can sign in with an EKYP account
-#   kur.sh kaldir    undo: stops the services, drops the schema and the site (EKYP stays as it was)
+#   kur.sh kaldir    undo of an unfinished move: services, data and site are removed (EKYP stays as it was);
+#                    after a finished move it deletes live data and therefore wants --veriyi-sil
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 KOK=/opt/synchub
@@ -15,7 +17,8 @@ DOMAIN=synchub.ekyp.tr
 EK=/etc/caddy/ek
 ESKI_IP=${ESKI_IP:-179.67.227.16}
 ESKI_ALAN=${ESKI_ALAN:-179-67-227-16.sslip.io}
-PORTS="8790 8791 8792 8793"
+PORTS="8790 8791"
+RUNNER=gh-runner # runs CI jobs on this server; must never reach the system Docker
 
 step() { printf '\n== %s ==\n' "$*"; }
 die() { printf '✗ %s\n' "$*" >&2; exit 1; }
@@ -29,26 +32,45 @@ env_set() { # dosya anahtar değer; dosyanın sahibi ve izni korunur
 	cat "$tmp" >"$1"; rm -f "$tmp"
 }
 compose() { docker compose --project-directory "$KOK" -f "$KOK/docker-compose.yml" "$@"; }
-psql_db() { sudo -u postgres psql -X -At -v ON_ERROR_STOP=1 -d ekyptr "$@"; }
+gtts_psql() { compose exec -T postgres psql -X -v ON_ERROR_STOP=1 -U gtts_owner -d gtts "$@"; }
 
 denetle() {
 	local hata=0 bos
 	kontrol() { if eval "$2" >/dev/null 2>&1; then ok "$1"; else printf '  ✗ %s\n' "$1 — $3"; hata=1; fi; }
-	kontrol "docker compose" "docker compose version" "kurulu değil"
-	kontrol "PostgreSQL 16 ve ekyptr veritabanı" "[ \"\$(psql_db -c 'SHOW server_version_num' | cut -c1-2)\" = 16 ]" "başka sürüm ya da erişilemiyor"
-	kontrol "synchub şeması henüz yok" "[ \"\$(psql_db -c \"SELECT count(*) FROM pg_namespace WHERE nspname='synchub'\")\" = 0 ]" "yarım kalmış taşıma: kur.sh kaldir"
-	kontrol "EKYP yedeği synchub şemasını atlıyor" "grep -q -- --exclude-schema=synchub $APP/backup.sh" "backend'in bu değişikliği içeren sürümü önce yayına alınmalı (yoksa EKYP yedeği bozulur)"
-	kontrol "son EKYP yedeği başarılı" "[ \"\$(systemctl show -p Result --value ekyptr-backup.service)\" = success ]" "önce yedek düzeltilmeli: journalctl -u ekyptr-backup"
+	kontrol "docker compose" "docker compose version" "kurulu değil: apt install docker-compose-v2"
+	if [ "${1:-}" != dockersiz ]; then
+		kontrol "Docker servisi çalışıyor" "docker info" "kapalı: kur.sh docker"
+		kontrol "SyncHUB verisi henüz yok" "[ -z \"\$(docker volume ls -q -f name=^synchub_)\" ]" "yarım kalmış taşıma: kur.sh kaldir"
+	fi
+	kontrol "CI kullanıcısı ($RUNNER) docker grubunda değil" "! id -nG $RUNNER 2>/dev/null | tr ' ' '\n' | grep -qx docker" "gruptan çıkarılmalı (gpasswd -d $RUNNER docker): sistem Docker'ına ulaşan root olur"
+	kontrol "verimx7 yeni yerinde" "[ -s /opt/verimx7/ekyp/index.html ]" "önce install-verimx7.sh çalıştırılmalı (yeni Caddyfile o klasörü sunar)"
 	kontrol "EKYP API'si SyncHUB'ı tek giriş istemcisi olarak tanıyor" "grep -q OIDC_SYNCHUB_CLIENT_ID $APP/ekyptr-api" "backend'in yeni sürümü önce yayına alınmalı"
 	kontrol "EKYP tek giriş sağlayıcısı açık" "[ -n \"\$(env_get $API_ENV OIDC_ISSUER)\" ]" "install-verimx7.sh çalıştırılmamış"
 	kontrol "EKYP Caddyfile'ı $EK parçalarını okuyor" "grep -q '^import $EK/' $APP/Caddyfile" "backend'in yeni sürümü önce yayına alınmalı"
 	kontrol "$DOMAIN bu sunucuyu gösteriyor" "getent ahostsv4 $DOMAIN | awk '{print \$1}' | grep -qxF \"\$(ip -4 route get 1.1.1.1 | sed -n 's/.* src \([0-9.]*\).*/\1/p')\"" "DNS A kaydı eklenmeli"
+	kontrol "Caddy cihaz sertifikasını denetleyebiliyor" "caddy list-modules | grep -x tls.ca_pool.source.file" "Caddy 2.8 ya da yenisi gerekir"
 	for p in $PORTS; do kontrol "$p portu boş" "! ss -Hltn 'sport = :$p' | grep -q ." "başka bir program kullanıyor"; done
 	bos=$(awk '/MemAvailable/{print int($2/1024)}' /proc/meminfo)
 	kontrol "kullanılabilir bellek ${bos} MB (en az 2500)" "[ $bos -ge 2500 ]" "ClamAV tek başına ~1,1 GB ister; EKYP aramalarıyla aynı makine"
 	kontrol "boş disk en az 8 GB" "[ \$(df -Pm /opt | awk 'NR==2{print \$4}') -ge 8000 ]" "yer açın"
-	[ $hata = 0 ] || die "sunucu hazır değil; hiçbir şey değiştirilmedi"
+	[ $hata = 0 ] || die "sunucu hazır değil"
 	echo "Sunucu hazır."
+}
+
+# The system Docker was switched off and masked when the CI runner was set up (EKYP repo,
+# deploy/gh-runner/runner-faz1.sh): CI jobs use their own rootless Docker and must not reach one that runs as root.
+# That still holds, now by the socket's permissions (root and the empty group docker).
+docker_ac() {
+	denetle dockersiz
+	step "Docker servisi"
+	systemctl unmask docker.service docker.socket >/dev/null 2>&1
+	systemctl enable --now docker.socket docker.service >/dev/null 2>&1 || die "Docker açılmadı: journalctl -u docker -n 50"
+	docker info >/dev/null 2>&1 || die "Docker yanıt vermiyor: journalctl -u docker -n 50"
+	if id "$RUNNER" >/dev/null 2>&1 && sudo -u "$RUNNER" env -u DOCKER_HOST docker -H unix:///run/docker.sock version >/dev/null 2>&1; then
+		systemctl disable --now docker.service docker.socket; systemctl mask docker.service docker.socket
+		die "$RUNNER sistem Docker'ına ulaşabiliyor; Docker yeniden kapatıldı"
+	fi
+	ok "açık; CI kullanıcısı ulaşamıyor"
 }
 
 veri() {
@@ -70,18 +92,16 @@ veri() {
 	install -d -o 1000 -g gtts-yedek -m 2750 "$v"
 	tar -x --numeric-owner -C "$v" -f "$g/yedek.tar"; chown -R 1000:gtts-yedek "$v"
 	step "Veri birimleri"
-	for v in rustfsdata denemecrm; do
-		docker volume create "synchub_$v" >/dev/null
+	for v in pgdata rustfsdata denemecrm; do
+		# Labels: Compose then treats the volume as its own.
+		docker volume create --label com.docker.compose.project=synchub --label "com.docker.compose.volume=$v" "synchub_$v" >/dev/null
 		tar -x --numeric-owner -C "$(docker volume inspect "synchub_$v" --format '{{.Mountpoint}}')" -f "$g/$v.tar"
 		ok "$v"
 	done
-	step "Veritabanı (ekyptr → synchub şeması)"
-	# Read key by key: the file is in Compose's format, not a shell script (values may contain spaces and < >).
-	POSTGRES_OWNER_PASSWORD=$(env_get "$KOK/.env" POSTGRES_OWNER_PASSWORD) \
-		GTTS_APP_PASSWORD=$(env_get "$KOK/.env" GTTS_APP_PASSWORD) \
-		GTTS_IMHA_PASSWORD=$(env_get "$KOK/.env" GTTS_IMHA_PASSWORD) \
-		bash "$HERE/veritabani.sh" yukle "$g/synchub.dump"
-	bash "$HERE/veritabani.sh" sayim | psql_db -F '|' >"$g/sayim.yeni"
+	step "Veritabanı"
+	compose up -d --wait postgres
+	gtts_psql -At <"$HERE/sayim.sql" >"$g/sayim.yeni"
+	[ -s "$g/sayim.yeni" ] || die "veritabanı okunamadı"
 	diff "$g/sayim.eski" "$g/sayim.yeni" || die "satır sayıları eski sunucuyla tutmuyor"
 	ok "$(wc -l <"$g/sayim.yeni") tablonun satır sayıları eski sunucuyla aynı"
 }
@@ -126,34 +146,41 @@ ac() {
 	for _ in $(seq 1 60); do curl -fsS "https://$DOMAIN/api/v1/health" >/dev/null 2>&1 && break; sleep 2; done
 	curl -fsS "https://$DOMAIN/api/v1/health" | grep '"durum":"ok"' >/dev/null || die "https://$DOMAIN yanıt vermiyor (sertifika/DNS?): journalctl -u caddy -n 50"
 	ok "https://$DOMAIN"
-	systemctl start --wait ekyptr-backup.service && ok "EKYP yedeği şema eklendikten sonra da alınıyor" \
-		|| die "EKYP yedeği başarısız: journalctl -u ekyptr-backup -n 50"
 	esles
 }
 
-# One database now: who can sign in is a single query.
+# SyncHUB's people are copied into a temporary table of EKYP's database; nothing stays there.
 esles() {
 	step "EKYP hesabıyla girebilecek personel"
-	sudo -u postgres psql -X -d ekyptr -c "
-	SELECT e.ad_soyad AS personel,
-	       CASE WHEN e.eposta IS NULL THEN 'SyncHUB''da e-postası yok'
-	            WHEN u.id IS NULL THEN 'bu e-postayla EKYP hesabı yok'
-	            WHEN NOT u.email_verified THEN 'EKYP e-postası doğrulanmamış'
-	            WHEN a.user_id IS NULL THEN 'verimx7 erişimi verilmemiş (kurucuysa gerekmez)'
-	            ELSE 'girebilir' END AS durum
-	FROM synchub.employees e
-	LEFT JOIN public.users u ON u.email = e.eposta::citext
-	LEFT JOIN public.verimx7_access a ON a.user_id = u.id
-	WHERE e.aktif ORDER BY 2, 1"
+	{
+		echo "CREATE TEMP TABLE e (ad_soyad text, eposta text);"
+		echo "COPY e FROM stdin WITH (FORMAT csv);"
+		gtts_psql -q -c "COPY (SELECT ad_soyad, eposta FROM employees WHERE aktif) TO stdout WITH (FORMAT csv)"
+		printf '%s\n' '\.'
+		cat <<-'SQL'
+			SELECT e.ad_soyad AS personel,
+			       CASE WHEN e.eposta IS NULL THEN 'SyncHUB''da e-postası yok'
+			            WHEN u.id IS NULL THEN 'bu e-postayla EKYP hesabı yok'
+			            WHEN NOT u.email_verified THEN 'EKYP e-postası doğrulanmamış'
+			            WHEN a.user_id IS NULL THEN 'verimx7 erişimi verilmemiş (kurucuysa gerekmez)'
+			            ELSE 'girebilir' END AS durum
+			FROM e
+			LEFT JOIN users u ON u.email = e.eposta::citext
+			LEFT JOIN verimx7_access a ON a.user_id = u.id
+			ORDER BY 2, 1;
+		SQL
+	} | (cd / && sudo -u postgres psql -X -q -v ON_ERROR_STOP=1 -d ekyptr)
 }
 
 kaldir() {
+	[ ! -e "$KOK/tasindi" ] || [ "${1:-}" = --veriyi-sil ] \
+		|| die "SyncHUB taşınmış ve bu sunucuda yaşıyor; verisini silmek için: kur.sh kaldir --veriyi-sil"
 	step "Geri alma"
-	[ -f "$KOK/docker-compose.yml" ] && compose down || true
+	[ ! -f "$KOK/docker-compose.yml" ] || compose down -v || true
 	rm -f "$EK/synchub.caddy" "$EK/synchub-device-ca.pem"
 	caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile >/dev/null 2>&1 && systemctl reload caddy
-	bash "$HERE/veritabani.sh" kaldir
-	docker volume rm -f synchub_rustfsdata synchub_denemecrm >/dev/null 2>&1 || true
+	docker volume rm -f synchub_clamavdb synchub_pgdata synchub_rustfsdata synchub_denemecrm >/dev/null 2>&1 || true
+	rm -f "$KOK/docker-compose.yml" "$KOK/.env" "$KOK/tasindi"
 	for k in OIDC_SYNCHUB_CLIENT_ID OIDC_SYNCHUB_CLIENT_SECRET OIDC_SYNCHUB_REDIRECT_URIS; do sed -i "/^$k=/d" "$API_ENV"; done
 	[ -z "$(env_get "$API_ENV" GTTS_WEBHOOK_URL)" ] || env_set "$API_ENV" GTTS_WEBHOOK_URL "https://$ESKI_ALAN"
 	systemctl restart ekyptr-api
@@ -161,6 +188,7 @@ kaldir() {
 }
 
 case "${1:-}" in
-denetle | veri | ac | esles | kaldir) "$1" ;;
-*) sed -n '2,11p' "$0"; exit 2 ;;
+denetle | veri | ac | esles | kaldir) "$@" ;;
+docker) docker_ac ;;
+*) sed -n '2,13p' "$0"; exit 2 ;;
 esac

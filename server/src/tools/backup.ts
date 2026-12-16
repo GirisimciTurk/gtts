@@ -3,7 +3,6 @@
  * servisi olarak sürekli çalışır: her gün BACKUP_TIME'da (İstanbul saati), son başarılı yedek 24 saatten
  * eskiyse açılışta hemen yedek alır; başarısız olursa saatte bir yeniden dener.
  *   BACKUP_DATABASE_URL=postgres://gtts_owner:…@postgres:5432/gtts   (tablo sahibi: bütün satırlar)
- *   BACKUP_SCHEMA=synchub   yalnızca bu şema (EKYP'nin ortak veritabanında; boşsa bütün veritabanı)
  *   BACKUP_DIR=/yedek
  *   BACKUP_AGE_RECIPIENTS=age1…[,age1…]   ofisteki yedek anahtarının açık anahtarı (gizli anahtar sunucuya konmaz)
  *   BACKUP_KEEP_DAYS=14  BACKUP_TIME=03:30
@@ -51,7 +50,6 @@ const options: BackupOptions = {
   recipients,
   databaseUrl: need("BACKUP_DATABASE_URL"),
   pgDump: process.env.PG_DUMP,
-  schema: process.env.BACKUP_SCHEMA || undefined,
   store,
   keepDays,
 };

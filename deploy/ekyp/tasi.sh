@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# Moves SyncHUB from its own server to the EKYP server and into EKYP's database. Runs on the administrator's
+# Moves SyncHUB with its database from its own server to the EKYP server. Runs on the administrator's
 # computer; asks for the EKYP server's root password once (the connection is shared). README.md in this folder.
 #
-#   tasi.sh hazirla   no downtime: checks the EKYP server, builds the images on the OLD server and copies them
+#   tasi.sh hazirla   no downtime: checks the EKYP server, switches its Docker on, builds the images on the OLD
+#                     server and copies them
 #   tasi.sh tasi      the move: ~5 minutes without SyncHUB (installed agents keep recording and send later)
 #   tasi.sh geri      back to the old server
 #
@@ -26,7 +27,8 @@ hazirla() {
 		|| die "commit edilmemiş değişiklik var; kurulacak sürüm commit'ten alınır"
 	step "EKYP sunucusu denetleniyor"
 	git -C "$REPO" archive HEAD:deploy/ekyp | yeni "install -d -m 700 /opt/synchub/kur $GELEN && tar -x -C /opt/synchub/kur"
-	yeni "bash /opt/synchub/kur/kur.sh denetle"
+	yeni "bash /opt/synchub/kur/kur.sh docker && bash /opt/synchub/kur/kur.sh denetle"
+	eski "getent ahostsv4 synchub.ekyp.tr >/dev/null" || die "eski sunucu synchub.ekyp.tr adresini henüz bulamıyor (DNS yayılıyor); biraz sonra yeniden deneyin"
 	step "İmajlar eski sunucuda derleniyor ($COMMIT)"
 	eski "rm -rf /opt/synchub-tasi && mkdir -p /opt/synchub-tasi/kaynak"
 	git -C "$REPO" archive HEAD | eski "tar -x -C /opt/synchub-tasi/kaynak"
@@ -34,7 +36,7 @@ hazirla() {
 	step "İmajlar EKYP sunucusuna kopyalanıyor"
 	eski "docker save gtts-server:$COMMIT gtts-deneme-crm:$COMMIT | gzip -1" | yeni "gunzip | docker load"
 	echo "$COMMIT" | yeni "cat > $GELEN/surum"
-	yeni "cd /opt/synchub/kur && GTTS_SURUM=$COMMIT POSTGRES_OWNER_PASSWORD=x GTTS_APP_PASSWORD=x GTTS_DOMAIN=x BACKUP_AGE_RECIPIENTS=x RUSTFS_ACCESS_KEY=x RUSTFS_SECRET_KEY=x docker compose pull -q rustfs clamav"
+	yeni "cd /opt/synchub/kur && GTTS_SURUM=$COMMIT POSTGRES_OWNER_PASSWORD=x GTTS_APP_PASSWORD=x GTTS_DOMAIN=x BACKUP_AGE_RECIPIENTS=x RUSTFS_ACCESS_KEY=x RUSTFS_SECRET_KEY=x docker compose pull -q postgres rustfs clamav"
 	echo; echo "Hazır. Taşımak için: $0 tasi"
 }
 
@@ -42,7 +44,7 @@ hazirla() {
 eski_ac() {
 	eski "cd $ED && rm -f caddy-ek/kopru.caddy
 		[ ! -f /opt/synchub-tasi/deneme-crm.caddy ] || mv /opt/synchub-tasi/deneme-crm.caddy caddy-ek/deneme-crm.caddy
-		docker compose up -d --no-build rustfs server deneme-crm backup
+		docker compose up -d --no-build postgres rustfs server deneme-crm backup
 		docker compose exec -T caddy caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile"
 }
 yarida() {
@@ -64,15 +66,16 @@ tasi() {
 	eski "cd $ED && docker compose stop server deneme-crm backup rustfs"
 	step "Veri alınıyor"
 	eski "set -e; umask 077; cd /opt/synchub-tasi; c=gtts-postgres-1
-		docker exec \$c pg_dump -U gtts_owner -d gtts --format=custom > eski.dump
-		bash kaynak/deploy/ekyp/veritabani.sh sayim | docker exec -i \$c psql -X -At -U gtts_owner -d gtts > sayim.eski
-		bash kaynak/deploy/ekyp/veritabani.sh donustur eski.dump synchub.dump
+		docker exec -i \$c psql -X -At -v ON_ERROR_STOP=1 -U gtts_owner -d gtts < kaynak/deploy/ekyp/sayim.sql > sayim.eski
+		[ -s sayim.eski ]
+		# The data folder is copied as it is (same PostgreSQL image on both sides), so the server must be stopped.
+		(cd $ED && docker compose stop postgres)
 		cp $ED/.env env; [ -s kopru-sirri ] || openssl rand -hex 32 > kopru-sirri
 		tar -c --numeric-owner -C $ED/secrets -f secrets.tar .
 		tar -c -C $ED/depo -f depo.tar .
 		tar -c --numeric-owner -C /var/backups/gtts -f yedek.tar .
-		for v in rustfsdata denemecrm; do tar -c --numeric-owner -C \$(docker volume inspect gtts_\$v --format '{{.Mountpoint}}') -f \$v.tar .; done"
-	eski "tar -cz -C /opt/synchub-tasi synchub.dump sayim.eski env kopru-sirri secrets.tar depo.tar yedek.tar rustfsdata.tar denemecrm.tar" | yeni "umask 077; tar -xz -C $GELEN"
+		for v in pgdata rustfsdata denemecrm; do tar -c --numeric-owner -C \$(docker volume inspect gtts_\$v --format '{{.Mountpoint}}') -f \$v.tar .; done"
+	eski "tar -cz -C /opt/synchub-tasi sayim.eski env kopru-sirri secrets.tar depo.tar yedek.tar pgdata.tar rustfsdata.tar denemecrm.tar" | yeni "umask 077; tar -xz -C $GELEN"
 	step "EKYP sunucusuna kuruluyor"
 	yeni "bash /opt/synchub/kur/kur.sh veri && bash /opt/synchub/kur/kur.sh ac"
 	step "Eski adres yeni sunucuya yönlendiriliyor"
@@ -85,8 +88,9 @@ tasi() {
 	for _ in $(seq 1 20); do curl -fsS "https://$alan/api/v1/health" 2>/dev/null | grep "\"commit\":\"$COMMIT\"" >/dev/null && break; sleep 2; done
 	curl -fsS "https://$alan/api/v1/health" | grep "\"commit\":\"$COMMIT\"" >/dev/null || die "eski adres yeni sunucudan yanıt almıyor"
 	trap - EXIT
-	yeni "rm -rf $GELEN" # secrets and the dump; everything is in place now
-	echo; echo "✓ SyncHUB artık https://synchub.ekyp.tr adresinde, EKYP veritabanında. Eski veri $ESKI üzerinde duruyor; geri dönüş: $0 geri"
+	yeni "touch /opt/synchub/tasindi && rm -rf $GELEN" # secrets and data copies; everything is in place now
+	eski "cd /opt/synchub-tasi && rm -f env *.tar"
+	echo; echo "✓ SyncHUB artık https://synchub.ekyp.tr adresinde. Eski veri $ESKI üzerinde duruyor; geri dönüş: $0 geri"
 }
 
 geri() {
@@ -94,10 +98,10 @@ geri() {
 	read -r -p "Eski sunucuya dönülsün mü? (evet) " c; [ "$c" = evet ] || die "vazgeçildi"
 	eski_ac
 	yeni "cd /opt/synchub && docker compose stop"
-	echo "✓ Eski sunucu açık. EKYP sunucusundaki veri duruyor; silmek için orada: bash /opt/synchub/kur/kur.sh kaldir"
+	echo "✓ Eski sunucu açık. EKYP sunucusundaki veri duruyor; silmek için orada: bash /opt/synchub/kur/kur.sh kaldir --veriyi-sil"
 }
 
 case "${1:-}" in
 hazirla | tasi | geri) "$1" ;;
-*) sed -n '2,11p' "$0"; exit 2 ;;
+*) sed -n '2,12p' "$0"; exit 2 ;;
 esac
