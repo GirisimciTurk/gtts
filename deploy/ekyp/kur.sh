@@ -181,6 +181,7 @@ kaldir() {
 	caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile >/dev/null 2>&1 && systemctl reload caddy
 	docker volume rm -f synchub_clamavdb synchub_pgdata synchub_rustfsdata synchub_denemecrm >/dev/null 2>&1 || true
 	rm -f "$KOK/docker-compose.yml" "$KOK/.env" "$KOK/tasindi"
+	[ ! -d "$KOK/gelen" ] || find "$KOK/gelen" -type f ! -name surum -delete # copies of the data and secrets
 	for k in OIDC_SYNCHUB_CLIENT_ID OIDC_SYNCHUB_CLIENT_SECRET OIDC_SYNCHUB_REDIRECT_URIS; do sed -i "/^$k=/d" "$API_ENV"; done
 	[ -z "$(env_get "$API_ENV" GTTS_WEBHOOK_URL)" ] || env_set "$API_ENV" GTTS_WEBHOOK_URL "https://$ESKI_ALAN"
 	systemctl restart ekyptr-api
