@@ -25,7 +25,7 @@
  * Zaman Servisi kişinin artık etkin çalışan olmadığını söylerse (403) oturum kapanır; panel giriş
  * ekranına döner. İstekler kişinin IP'siyle (X-Forwarded-For) iletilir: Hesabım'daki oturum bilgisi.
  */
-import { PROCESSING_AGREEMENT_VERSION } from "@gtts/api";
+import { PROCESSING_AGREEMENT_VERSION, type TeamChange } from "@gtts/api";
 import { randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
@@ -83,6 +83,8 @@ interface Session {
   hesap: Pick<Account, "id" | "sub" | "roller"> & Partial<Account> | null;
   /** EKYP sign-in: lets the person switch company, create one or answer an invitation. */
   kisi: Person | null;
+  /** Management account that came in from the EKYP admin panel: may open the list of all teams. */
+  yonetim: boolean;
   expires: number;
 }
 type Active = Session & { hesap: NonNullable<Session["hesap"]> };
@@ -223,9 +225,9 @@ export function panelHandler(o: PanelOptions) {
   /** The company used last in this browser opens again. */
   const lastCompany = (req: http.IncomingMessage) => /(?:^|;\s*)gtts_sirket=([0-9a-f-]{36})(?:;|$)/.exec(req.headers.cookie ?? "")?.[1];
   const companyCookie = (sirket: string) => `${COMPANY_COOKIE}=${sirket}; Path=${basePath}; HttpOnly; SameSite=Lax; Max-Age=31536000${secure}`;
-  const newSession = (hesap: Session["hesap"], kisi: Person | null = null): string => {
+  const newSession = (hesap: Session["hesap"], kisi: Person | null = null, yonetim = false): string => {
     const id = randomBytes(24).toString("base64url");
-    sessions.set(id, { hesap, kisi, expires: Date.now() + SESSION_MS });
+    sessions.set(id, { hesap, kisi, yonetim, expires: Date.now() + SESSION_MS });
     return `${COOKIE}=${id}; Path=${basePath}; HttpOnly; SameSite=Strict; Max-Age=${SESSION_MS / 1000}${secure}`;
   };
   /** The person's companies and open invitations; a failed lookup must not close an open session. */
@@ -237,8 +239,9 @@ export function panelHandler(o: PanelOptions) {
     return {
       kisiler,
       sirket_id: s.hesap?.sirket ?? null,
-      sirketler: r?.accounts.map((a) => ({ id: a.sirket, ad: a.sirketAdi, tur: a.tur })) ?? [],
+      sirketler: r?.accounts.map((a) => ({ id: a.sirket, ad: a.sirketAdi, tur: a.tur, yonetici: a.yonetici, askida: a.askida })) ?? [],
       davetler: r?.invites ?? [],
+      yonetim: s.yonetim,
       sirket_kurulabilir: sso.openSignUp,
     };
   };
@@ -275,8 +278,10 @@ export function panelHandler(o: PanelOptions) {
       const person: Person = { email: sonuc.email, name: sonuc.name?.trim() || sonuc.email.split("@")[0]! };
       if (sonuc.purpose.kind === "device") return sso.onDeviceSignIn(req, res, sonuc.purpose.deviceCode, person);
       let uye: Awaited<ReturnType<Companies["enter"]>>;
+      let yonetim = false;
       try {
         uye = await sso.companies.enter(person.email, person.name, sonuc.purpose.source);
+        yonetim = sonuc.purpose.source === "admin" && (await sso.companies.managementOf(person.email)) !== null;
       } catch (err) {
         return ssoErrorPage(res, err instanceof CompanyError ? new SsoError(err.message, err.status) : err);
       }
@@ -289,7 +294,7 @@ export function panelHandler(o: PanelOptions) {
       const eski = cookieId(req);
       if (eski) sessions.delete(eski);
       console.log(`EKYP sign-in: ${hesap?.id ?? "first run"}`);
-      res.setHeader("set-cookie", [sso.client.clearStateCookie(), newSession(hesap, person)]);
+      res.setHeader("set-cookie", [sso.client.clearStateCookie(), newSession(hesap, person, yonetim)]);
       return void res.writeHead(303, { location: `${base}/`, "cache-control": "no-store" }).end();
     }
 
@@ -394,13 +399,14 @@ export function panelHandler(o: PanelOptions) {
         if (p === "/panel/sirket/sec") {
           hesap = (await sso.companies.of(email)).accounts.find((a) => a.sirket === b.sirket_id) ?? null;
           if (!hesap) return json(res, 404, { hata: "Ekip ya da şirket bulunamadı" });
+          if (hesap.askida) return json(res, 403, { hata: "Bu ekip EKYP yönetimi tarafından askıya alındı" });
         } else if (p === "/panel/sirket/kur") {
           if (!sso.openSignUp) return json(res, 403, { hata: "Ekip ya da şirket kurma henüz açık değil" });
           if (b.tur !== "SIRKET" && b.tur !== "KISISEL") return json(res, 400, { hata: "Geçersiz istek" });
           const ad = typeof b.ad === "string" ? b.ad.trim() : "";
           if (b.tur === "SIRKET" && (ad.length < 2 || ad.length > 120)) return json(res, 400, { hata: "Ekip ya da şirket adı 2 ile 120 karakter arasında olmalı" });
           if (b.tur === "SIRKET" && b.sozlesme !== PROCESSING_AGREEMENT_VERSION) return json(res, 400, { hata: "Veri işleme sözleşmesini kabul etmelisin; sayfayı yenileyip yeniden dene" });
-          hesap = await sso.companies.create(email, name, b.tur, ad, PROCESSING_AGREEMENT_VERSION);
+          hesap = await sso.companies.create(email, name, b.tur, ad, PROCESSING_AGREEMENT_VERSION, s.yonetim);
         } else if (p === "/panel/sirket/davet") {
           if (typeof b.id !== "string" || typeof b.kabul !== "boolean") return json(res, 400, { hata: "Geçersiz istek" });
           hesap = await sso.companies.answer(email, name, b.id, b.kabul);
@@ -409,6 +415,35 @@ export function panelHandler(o: PanelOptions) {
         s.hesap = hesap;
         console.log(`company opened: ${hesap.id}`);
         return json(res, 200, { tamam: true }, { "set-cookie": companyCookie(hesap.sirket) });
+      } catch (err) {
+        if (err instanceof CompanyError) return json(res, err.status, { hata: err.message });
+        throw err;
+      }
+    }
+
+    // All teams: only a management account signed in from the EKYP admin panel. Whether it still is one is asked each time.
+    if (p === "/panel/yonetim/ekipler" || p.startsWith("/panel/yonetim/ekipler/")) {
+      if (!s) return json(res, 401, { hata: "Oturum yok" });
+      if (!sso || !s.kisi || !s.yonetim) return json(res, 403, { hata: "Bütün ekipleri yalnızca EKYP yönetim hesabı görür" });
+      const id = p.slice("/panel/yonetim/ekipler/".length);
+      if (id && !/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id)) return json(res, 404, { hata: "Ekip bulunamadı" });
+      try {
+        const yapan = await sso.companies.managementOf(s.kisi.email);
+        if (!yapan) return json(res, 403, { hata: "Bütün ekipleri yalnızca EKYP yönetim hesabı görür" });
+        if (req.method === "GET") return json(res, 200, id ? await sso.companies.team(id) : await sso.companies.teams());
+        if (req.method !== "POST" || !id) return json(res, 405, { hata: "Desteklenmeyen yöntem" });
+        if (req.headers["x-gtts-panel"] !== "1") return json(res, 403, { hata: "Panel başlığı eksik" });
+        if (!isJson(req)) return json(res, 415, { hata: "JSON bekleniyor" });
+        let degisiklik: TeamChange;
+        try {
+          // The Time Service validates it (TeamChangeRequest).
+          degisiklik = JSON.parse(await readBody(req)) as TeamChange;
+        } catch {
+          return json(res, 400, { hata: "Geçersiz istek" });
+        }
+        const sonuc = await sso.companies.changeTeam(id, yapan, degisiklik);
+        console.log(`team changed: ${id} ${degisiklik.islem} by ${yapan}`);
+        return json(res, 200, sonuc);
       } catch (err) {
         if (err instanceof CompanyError) return json(res, err.status, { hata: err.message });
         throw err;

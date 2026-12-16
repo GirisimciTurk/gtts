@@ -17,7 +17,7 @@ import { DEVICE_DELETED_CODE, DEVICE_DISABLED_CODE, EMPLOYEE_INACTIVE_CODE } fro
 import { queryRows, type Db } from "../db/client.js";
 import { setCompany } from "../db/company.js";
 import { verifyDeviceCertificate, type DeviceCa } from "./device-ca.js";
-import { bearer, verifyCrmToken, type UserAuthOptions, type UserRole } from "./user-token.js";
+import { bearer, COMPANY_SUSPENDED, verifyCrmToken, type UserAuthOptions, type UserRole } from "./user-token.js";
 import { agentVersionFromUserAgent } from "../agent/update-manifest.js";
 
 export const AGENT_CLIENT_ID = "gtts-ajan";
@@ -121,14 +121,15 @@ export function requireDevice(db: Db, opts: AgentAuthOptions | null) {
     if (!owner?.sirket) return reply.code(401).send({ hata: "Cihaz kayıtlı değil" });
     setCompany(owner.sirket);
     const [device] = await queryRows<
-      AuthDevice & { aktif: boolean; silindi: boolean; parmakizi: string; onceki: string | null; crm: string; calisanAktif: boolean }
+      AuthDevice & { aktif: boolean; silindi: boolean; parmakizi: string; onceki: string | null; crm: string; calisanAktif: boolean; askida: boolean }
     >(
       db,
       sql`SELECT d.id, d.employee_id AS "employeeId", d.office_id AS "officeId", d.sahiplik, d.platform, d.aktif,
                  d.silinme_zamani IS NOT NULL AS silindi,
                  d.sertifika_parmakizi AS parmakizi, d.onceki_parmakizi AS onceki,
-                 e.crm_personel_id AS crm, e.aktif AS "calisanAktif"
-          FROM devices d JOIN employees e ON e.id = d.employee_id
+                 e.crm_personel_id AS crm, e.aktif AS "calisanAktif",
+                 c.askiya_alinma IS NOT NULL AS askida
+          FROM devices d JOIN employees e ON e.id = d.employee_id JOIN companies c ON c.id = d.sirket_id
           WHERE d.id = ${cert.deviceId}`,
     );
     // Parmak izi uyuşmuyorsa cihaz yeniden kaydedilmiştir. Bir önceki sertifika, yenileme yanıtı ajana
@@ -146,6 +147,8 @@ export function requireDevice(db: Db, opts: AgentAuthOptions | null) {
       await commandDelivered(db, device.id);
       return reply.code(403).send({ hata: "Cihaz yönetici tarafından devre dışı bırakıldı", kod: DEVICE_DISABLED_CODE });
     }
+    // Suspended company: the agent stops recording and waits, as for a disabled computer; it resumes by itself.
+    if (device.askida) return reply.code(403).send({ hata: COMPANY_SUSPENDED, kod: DEVICE_DISABLED_CODE });
     // Ayrılan çalışanın bilgisayarı: ajan kimliğini silip yeniden kayda açılır (devralan ya da yeniden kuran
     // kendi hesabıyla girer). Token beklenmez: ayrılanın CRM oturumu zaten kapalıdır.
     if (!device.calisanAktif) return reply.code(403).send({ hata: "Çalışanın kaydı kapalı", kod: EMPLOYEE_INACTIVE_CODE });

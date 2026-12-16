@@ -114,6 +114,8 @@ const PAZARLAMACI_ROTALARI: ReadonlySet<string> = new Set(
 );
 export const PAZARLAMACI_GIREMEZ = "Pazarlamacı hesabı yalnızca kendi satış alanına, hakedişine ve hesabına girer";
 
+export const COMPANY_SUSPENDED = "Bu ekip EKYP yönetimi tarafından askıya alındı";
+
 export function pazarlamaciGirebilir(url: string | undefined): boolean {
   return url !== undefined && (PAZARLAMACI_ROTALARI.has(url) || url.startsWith("/api/v1/marketing/"));
 }
@@ -158,10 +160,12 @@ export function requireUser(db: Db, opts: UserAuthOptions | null, secenek: { izs
     }
 
     const res = await db.execute(
-      sql`SELECT id, saat_dilimi, calisma_turu = 'PAZARLAMACI' AS pazarlamaci FROM employees WHERE crm_personel_id = ${sub} AND aktif`,
+      sql`SELECT e.id, e.saat_dilimi, e.calisma_turu = 'PAZARLAMACI' AS pazarlamaci, c.askiya_alinma IS NOT NULL AS askida
+          FROM employees e JOIN companies c ON c.id = e.sirket_id WHERE e.crm_personel_id = ${sub} AND e.aktif`,
     );
-    const row = res.rows[0] as { id: string; saat_dilimi: string; pazarlamaci: boolean } | undefined;
+    const row = res.rows[0] as { id: string; saat_dilimi: string; pazarlamaci: boolean; askida: boolean } | undefined;
     if (!row) return reply.code(403).send({ hata: "Kullanıcı aktif bir çalışan değil" });
+    if (row.askida) return reply.code(403).send({ hata: COMPANY_SUSPENDED });
     if (row.pazarlamaci) {
       if (!pazarlamaciGirebilir(req.routeOptions?.url)) return reply.code(403).send({ hata: PAZARLAMACI_GIREMEZ });
       // Şirket içi yetki ve roller (token rolleri dahil) pazarlamacıda etkisizdir.

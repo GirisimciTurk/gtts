@@ -45,7 +45,7 @@ const PERMISSION_TEMPLATES: [ad: string, aciklama: string, yetkiler: string[]][]
 
 export async function membershipsOf(db: Db, email: string): Promise<MembershipsResponse> {
   const [uyelikler, davetler] = await Promise.all([
-    queryRows<Membership>(db, sql`SELECT sirket_id, sirket_adi, tur, crm_personel_id, ad_soyad FROM gtts_uyelikler(${email})`),
+    queryRows<Membership>(db, sql`SELECT sirket_id, sirket_adi, tur, crm_personel_id, ad_soyad, yonetici, askida FROM gtts_uyelikler(${email})`),
     queryRows<{ id: string; sirket_adi: string; davet_eden: string; bitis: Date }>(db, sql`SELECT id, sirket_adi, davet_eden, bitis FROM gtts_davetler(${email})`),
   ]);
   return { uyelikler, davetler: davetler.map((d) => ({ ...d, bitis: d.bitis.toISOString() })) };
@@ -63,7 +63,7 @@ export async function createCompany(db: Db, b: CompanyCreate): Promise<Membershi
       // Two clicks must not create two companies past the limit.
       await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`sirket-kur:${email}`}))`);
       const { rows } = await tx.execute<{ n: number }>(sql`SELECT gtts_kurdugu_sirketler(${email}, ${b.tur}) AS n`);
-      if ((rows[0]?.n ?? 0) >= (personal ? 1 : MAX_COMPANIES)) {
+      if ((personal || !b.sinirsiz) && (rows[0]?.n ?? 0) >= (personal ? 1 : MAX_COMPANIES)) {
         throw new HttpError(409, personal ? "Kişisel alanın zaten var" : `En fazla ${MAX_COMPANIES} ekip ya da şirket kurabilirsin`);
       }
       await tx.execute(sql`INSERT INTO companies (id, ad, tur, kuran, sozlesme_surumu, sozlesme_zamani)
@@ -92,7 +92,7 @@ export async function createCompany(db: Db, b: CompanyCreate): Promise<Membershi
       return personelNo;
     }),
   );
-  return { sirket_id: id, sirket_adi: name, tur: b.tur, crm_personel_id: no, ad_soyad: b.ad_soyad };
+  return { sirket_id: id, sirket_adi: name, tur: b.tur, crm_personel_id: no, ad_soyad: b.ad_soyad, yonetici: true, askida: false };
 }
 
 /** Accepting makes the person an employee of the inviting company; the email must be the invited one. */
@@ -119,7 +119,7 @@ export async function answerInvite(db: Db, inviteId: string, b: { eposta: string
       await tx.execute(sql`INSERT INTO unit_memberships (employee_id, unit_id, baslangic) VALUES (${kisi}, ${rows[0].birim_id}, ${bugun}::date)`);
       await tx.execute(sql`UPDATE company_invites SET employee_id = ${kisi} WHERE id = ${inviteId}`);
       await audit(tx, kisi, "DAVET_KABUL", `employee:${kisi}`, { davet: inviteId, davet_eden: rows[0].davet_eden, personel_no: no });
-      return { sirket_id: davet.sirket_id, sirket_adi: davet.sirket_adi, tur: "SIRKET" as const, crm_personel_id: no, ad_soyad: b.ad_soyad };
+      return { sirket_id: davet.sirket_id, sirket_adi: davet.sirket_adi, tur: "SIRKET" as const, crm_personel_id: no, ad_soyad: b.ad_soyad, yonetici: false, askida: false };
     }),
   );
 }
@@ -134,7 +134,7 @@ export async function purgeInvites(db: Db, now: Date): Promise<void> {
 export async function accountStatus(db: Db, email: string, now = new Date()): Promise<Omit<EkypAccountResponse, "indirme">> {
   const { uyelikler, davetler } = await membershipsOf(db, email);
   const out: Omit<EkypAccountResponse, "indirme"> = { uyelikler: [], davetler };
-  for (const u of uyelikler) {
+  for (const u of uyelikler.filter((x) => !x.askida)) {
     out.uyelikler.push(
       await runInCompany(u.sirket_id, async () => {
         const [kisi] = await queryRows<{ id: string; tur: string }>(
@@ -162,7 +162,7 @@ export async function accountStatus(db: Db, email: string, now = new Date()): Pr
 
 /** Pause or resume from the card in EKYP, only in a company the person works in. */
 export async function setAccountTracking(db: Db, email: string, companyId: string, on: boolean): Promise<void> {
-  const uyelik = (await membershipsOf(db, email)).uyelikler.find((u) => u.sirket_id === companyId.toLowerCase());
+  const uyelik = (await membershipsOf(db, email)).uyelikler.find((u) => u.sirket_id === companyId.toLowerCase() && !u.askida);
   if (!uyelik) throw new HttpError(404, "Şirket bulunamadı");
   await runInCompany(uyelik.sirket_id, async () => {
     const [kisi] = await queryRows<{ id: string }>(

@@ -54,12 +54,16 @@ export async function resolveApprover(db: Db, employeeId: string, tarih: string,
 /**
  * Talep bu kullanıcının onay kuyruğunda mı: hesaplanan onaylayan. Onaylayan yoksa (en üst kademedeki
  * kişi, örneğin genel müdür, ya da yöneticisi olmayan birim) talep İK'nın kuyruğuna düşer; aksi halde
- * kimsenin kuyruğunda görünmezdi.
+ * kimsenin kuyruğunda görünmezdi. Şirketin yöneticileri (0064) sahibine ve İK'ya düşen talepleri birlikte görür.
  */
 export async function ownsQueue(db: Db, userId: string, hr: boolean, employeeId: string, tarih: string, now = new Date()): Promise<boolean> {
   if (userId === employeeId) return false;
   const approver = await resolveApprover(db, employeeId, tarih, now);
-  return approver === userId || (approver === null && hr);
+  if (approver === userId || (approver === null && hr)) return true;
+  const [r] = await queryRows<{ ok: boolean }>(db, sql`
+    SELECT EXISTS (SELECT 1 FROM gtts_yonettigi_kok(${userId}::uuid) k JOIN org_units u ON u.id = k
+                   WHERE ${approver}::uuid IS NULL OR u.yonetici_id = ${approver}::uuid) AS ok`);
+  return r?.ok ?? false;
 }
 
 /**

@@ -14,7 +14,9 @@ import { Passwords } from "./passwords.js";
 
 const OTHER = "11111111-2222-4333-8444-555555555555";
 const FRESH = "66666666-7777-4888-9999-aaaaaaaaaaaa";
-const membership = (sirket_id: string, sirket_adi: string, no = "P-0001", tur = "SIRKET") => ({ sirket_id, sirket_adi, tur, crm_personel_id: no, ad_soyad: "Deniz Test" });
+const membership = (sirket_id: string, sirket_adi: string, no = "P-0001", tur = "SIRKET", ek: { askida?: boolean; yonetici?: boolean } = {}) => ({
+  sirket_id, sirket_adi, tur, crm_personel_id: no, ad_soyad: "Deniz Test", yonetici: false, askida: false, ...ek,
+});
 
 describe("account ids", () => {
   it("keeps plain personnel numbers for the first company and qualifies the others", () => {
@@ -53,6 +55,7 @@ describe("companies in the panel gateway", () => {
           return send(201, memberships.at(-1));
         }
         if (req.url?.startsWith("/platform/invites/")) return send(200, { uyelik: body!.kabul ? membership(OTHER, "Davet AŞ", "P-0007") : null });
+        if (req.url?.startsWith("/platform/teams")) return body?.degisiklik && (body.degisiklik as { ad?: string }).ad === "x" ? send(409, { hata: "Olmaz" }) : send(200, { ekipler: [], kisisel_alan: 2 });
         return send(200, { ok: true });
       });
     });
@@ -195,6 +198,53 @@ describe("companies in the panel gateway", () => {
     assert.equal(calls.filter((c) => c.url === "/platform/companies").length, 0);
     source = "admin";
     assert.equal((await me((await signIn()).cookie)).crm_personel_id, "CRM-1");
+  });
+
+  it("shows all teams only to a management account that came in from the admin panel", async () => {
+    management.add("CRM-1");
+    memberships = [membership(HOME_COMPANY, "Ana", "CRM-1"), membership(OTHER, "Başka AŞ")];
+    const teams = (cookie: string, path = "", init: RequestInit = {}) => fetch(`${base}/panel/yonetim/ekipler${path}`, { ...init, headers: { cookie, ...init.headers } });
+    assert.equal((await teams("")).status, 401);
+    source = "admin";
+    const { cookie } = await signIn();
+    assert.equal((await me(cookie)).yonetim, true);
+    assert.deepEqual(await (await teams(cookie)).json(), { ekipler: [], kisisel_alan: 2 });
+    // The right belongs to the person, not to the open company, and the actor is taken from the session.
+    assert.equal((await post("sirket/sec", cookie, { sirket_id: OTHER })).status, 200);
+    const gonder = (ad: string, headers: Record<string, string> = { "x-gtts-panel": "1" }) =>
+      teams(cookie, `/${OTHER}`, { method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify({ islem: "AD", ad, yapan: "P-9" }) });
+    assert.equal((await gonder("Yeni")).status, 200);
+    assert.deepEqual(calls.findLast((c) => c.url === `/platform/teams/${OTHER}`)!.body, { yapan: "CRM-1", degisiklik: { islem: "AD", ad: "Yeni", yapan: "P-9" } });
+    assert.equal((await gonder("x")).status, 409);
+    assert.equal((await gonder("Yeni", {})).status, 403);
+    assert.equal((await teams(cookie, "/..%2Fcompanies")).status, 404);
+    // No longer a management account: the open session loses it at once.
+    management.clear();
+    assert.equal((await teams(cookie)).status, 403);
+  });
+
+  it("gives nobody else the list of teams", async () => {
+    memberships = [membership(OTHER, "Başka AŞ", "P-0001", "SIRKET", { yonetici: true })];
+    for (source of ["web", "admin"] as const) {
+      const { cookie } = await signIn();
+      const m = await me(cookie);
+      assert.equal(m.yonetim, false);
+      assert.deepEqual(m.sirketler, [{ id: OTHER, ad: "Başka AŞ", tur: "SIRKET", yonetici: true, askida: false }]);
+      assert.equal((await fetch(`${base}/panel/yonetim/ekipler`, { headers: { cookie } })).status, 403);
+    }
+  });
+
+  it("does not open a suspended company; the person still has SyncHUB for themselves", async () => {
+    memberships = [membership(OTHER, "Askıdaki", "P-0001", "SIRKET", { askida: true })];
+    const kapali = await signIn();
+    assert.equal(kapali.status, 403);
+    open = true;
+    const { cookie } = await signIn();
+    const m = await me(cookie);
+    assert.equal(m.sirket_id, FRESH);
+    assert.ok(m.sirketler.some((s: { askida: boolean }) => s.askida));
+    assert.equal((await post("sirket/sec", cookie, { sirket_id: OTHER })).status, 403);
+    assert.equal((await me(cookie)).sirket_id, FRESH);
   });
 
   it("gives no account for connecting a computer to a management account", async () => {

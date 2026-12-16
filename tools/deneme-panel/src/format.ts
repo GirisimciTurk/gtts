@@ -40,6 +40,9 @@ export function tarihKisa(tarih: string): string {
   return gunBicimi(tarih, { day: "numeric", month: "short", weekday: "short" });
 }
 
+/** "5 Ara 2026" */
+export const tarihYilli = (tarih: string) => gunBicimi(tarih, { day: "numeric", month: "short", year: "numeric" });
+
 export function gunAdi(tarih: string): string {
   return gunBicimi(tarih, { weekday: "short" });
 }

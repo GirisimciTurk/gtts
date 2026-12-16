@@ -53,13 +53,14 @@ interface PersonRow {
   mesai_bitis: string | null;
   calisma_gunleri: number[];
   genel_mudur: boolean;
+  sirket_yoneticisi: boolean;
 }
 
 const personSelect = sql`
   SELECT e.id, e.crm_personel_id, e.ad_soyad, m.unit_id AS birim_id, u.ad AS birim, e.saat_dilimi, e.esnek_mesai,
          to_char(e.mesai_baslangic, 'HH24:MI') AS mesai_baslangic, to_char(e.mesai_bitis, 'HH24:MI') AS mesai_bitis,
          e.calisma_gunleri::int[] AS calisma_gunleri,
-         EXISTS (SELECT 1 FROM org_units g WHERE g.ust_birim_id IS NULL AND g.tur = 'SIRKET' AND g.yonetici_id = e.id) AS genel_mudur
+         EXISTS (SELECT 1 FROM org_units g WHERE g.ust_birim_id IS NULL AND g.tur = 'SIRKET' AND g.yonetici_id = e.id) AS genel_mudur, e.sirket_yoneticisi
   FROM employees e
   LEFT JOIN LATERAL (SELECT unit_id FROM unit_memberships WHERE employee_id = e.id AND bitis IS NULL ORDER BY baslangic DESC LIMIT 1) m ON true
   LEFT JOIN org_units u ON u.id = m.unit_id
@@ -69,9 +70,9 @@ export const shiftRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPlugin
   async (app) => {
     app.addHook("preHandler", requireUser(db, auth));
 
-    /** Kişinin vardiyasını değiştirebilir mi: birimi kapsamda; kendisi ve genel müdür yalnızca genel müdürce. */
+    /** Kişinin vardiyasını değiştirebilir mi: birimi kapsamda; kendisi ve genel müdür yalnızca genel müdürce, yönetici yalnızca genel müdür ve yöneticilerce. */
     const canEdit = (u: { employeeId: string; yetki: Parameters<typeof covers>[0] }, p: PersonRow) =>
-      (p.id !== u.employeeId || u.yetki.genelMudur) && (!p.genel_mudur || p.id === u.employeeId) && covers(u.yetki, "MESAI_DUZENLE", p.birim_id);
+      (p.id !== u.employeeId || u.yetki.genelMudur) && (!p.genel_mudur || p.id === u.employeeId) && (!p.sirket_yoneticisi || u.yetki.genelMudur) && covers(u.yetki, "MESAI_DUZENLE", p.birim_id);
 
     app.get(
       "/manage/shift-templates",

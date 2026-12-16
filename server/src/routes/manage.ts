@@ -6,7 +6,7 @@
  * - Her işlem, hedef kişinin şu anki birimini (birim değişikliğinde yeni birimi de) kapsayan yetkiyle yapılır;
  *   birimi olmayan kişi için şirket geneli yetki gerekir.
  * - Kimse kendi kaydını, yetkisini değiştiremez ve kendini işten çıkaramaz (genel müdür kendi kartını düzenleyebilir).
- * - Genel müdürün kaydına yalnızca kendisi dokunur.
+ * - Genel müdürün kaydına yalnızca kendisi dokunur; şirket yöneticisininkine genel müdür ve diğer yöneticiler.
  * - Yetki veren yalnızca sahip olduğu yetkiyi, kendi kapsamı içinde verir ya da geri alır.
  * - Bir birimin yöneticisini, o birimin üst birimini kapsayan BIRIM_YONET değiştirir (şirket biriminin
  *   yöneticisini yalnızca genel müdür).
@@ -17,6 +17,7 @@ import { sql } from "drizzle-orm";
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
 import {
   COMPANY_ONLY_PERMISSIONS,
+  EmployeeAdminSet,
   EmployeeCreate,
   AuditQuery,
   AuditResponse,
@@ -56,7 +57,8 @@ import { queryRows, rowsOf, type Db } from "../db/client.js";
 import { requireUser, type AuthUser, type UserAuthOptions } from "../auth/user-token.js";
 import { covers, hasAny, isCompanyHead, loadPermissions, toScopes, type Permissions } from "../auth/permissions.js";
 import { HttpError } from "../http-error.js";
-import { audit } from "../audit.js";
+import { audit, PLATFORM_ACTOR, PLATFORM_ACTOR_NAME } from "../audit.js";
+import { setCompanyAdmin } from "../teams.js";
 import { nextNumber } from "../numbers.js";
 import { HOME_COMPANY, currentCompany } from "../db/company.js";
 import { addDays, businessDayOf } from "../compute/tz.js";
@@ -119,6 +121,7 @@ interface EmpRow {
   aktif: boolean;
   yonettigi: { id: string; ad: string }[];
   genel_mudur: boolean;
+  sirket_yoneticisi: boolean;
 }
 
 /** Personel satırları; birim açık ekip üyeliğinden, mola hakkı kişi ya da birim zincirinden. */
@@ -135,7 +138,7 @@ function employeeQuery(where: ReturnType<typeof sql>) {
              ) SELECT gunluk_mola_dk FROM z WHERE gunluk_mola_dk IS NOT NULL ORDER BY d LIMIT 1))::int AS etkin_mola_dk,
            e.ise_giris::text, e.ayrilis::text, e.aktif,
            coalesce((SELECT json_agg(json_build_object('id', y.id, 'ad', y.ad) ORDER BY y.ad) FROM org_units y WHERE y.yonetici_id = e.id), '[]') AS yonettigi,
-           EXISTS (SELECT 1 FROM org_units g WHERE g.ust_birim_id IS NULL AND g.tur = 'SIRKET' AND g.yonetici_id = e.id) AS genel_mudur
+           EXISTS (SELECT 1 FROM org_units g WHERE g.ust_birim_id IS NULL AND g.tur = 'SIRKET' AND g.yonetici_id = e.id) AS genel_mudur, e.sirket_yoneticisi
     FROM employees e
     LEFT JOIN LATERAL (SELECT unit_id FROM unit_memberships WHERE employee_id = e.id AND bitis IS NULL ORDER BY baslangic DESC LIMIT 1) m ON true
     LEFT JOIN org_units u ON u.id = m.unit_id
@@ -166,11 +169,14 @@ const toEmployee = (r: EmpRow): ManagedEmployee => ({
   aktif: r.aktif,
   yonettigi: r.yonettigi,
   genel_mudur: r.genel_mudur,
+  sirket_yoneticisi: r.sirket_yoneticisi,
 });
 
 async function loadEmployee(db: Pick<Db, "execute">, id: string): Promise<EmpRow | undefined> {
   return one<EmpRow>(db, employeeQuery(sql`e.id = ${id}::uuid`));
 }
+
+const ADMIN_PROTECTED = "Yöneticinin kaydını yalnızca ekibin sahibi ve diğer yöneticiler değiştirir";
 
 /** Kişiye bir işlem için dokunulabilir mi: kendisi değil, genel müdür değil (genel müdür hariç), birimi kapsamda. */
 function requireTarget(user: AuthUser, target: EmpRow, yetki: Permission, opts: { self?: boolean } = {}) {
@@ -178,6 +184,7 @@ function requireTarget(user: AuthUser, target: EmpRow, yetki: Permission, opts: 
     throw new HttpError(403, "Kendi kaydında bu işlemi yapamazsın");
   }
   if (target.id !== user.employeeId && target.genel_mudur) throw new HttpError(403, "Genel müdürün kaydını yalnızca kendisi değiştirir");
+  if (target.id !== user.employeeId && target.sirket_yoneticisi && !user.yetki.genelMudur) throw new HttpError(403, ADMIN_PROTECTED);
   if (!covers(user.yetki, yetki, target.birim_id)) throw new HttpError(403, KAPSAM_DISI);
 }
 
@@ -261,6 +268,7 @@ function canGrant(p: Permissions, yetki: Permission, birim: string | null): bool
 function assertGrant(user: AuthUser, target: EmpRow, yetkiler: readonly Permission[], birim: string | null) {
   if (target.id === user.employeeId) throw new HttpError(403, "Kendi yetkilerini değiştiremezsin");
   if (target.genel_mudur) throw new HttpError(403, "Genel müdürün yetkileri değiştirilemez");
+  if (target.sirket_yoneticisi) throw new HttpError(403, "Yönetici her yetkiye sahiptir; önce yöneticiliğini kaldır");
   if (!covers(user.yetki, "YETKI_VER", target.birim_id)) throw new HttpError(403, KAPSAM_DISI);
   for (const y of yetkiler) {
     if (birim !== null && COMPANY_ONLY_PERMISSIONS.includes(y)) throw new HttpError(400, `${y} yalnızca şirket genelinde verilir`);
@@ -285,6 +293,7 @@ export const manageRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPlugi
         return {
           employee_id: u.employeeId,
           genel_mudur: u.yetki.genelMudur,
+          sahip: await isCompanyHead(db, u.employeeId),
           calisma_turu: kisi?.calisma_turu ?? "TAM_ZAMANLI",
           yetkiler: toScopes(u.yetki),
           sirket: { ...sirket, ana: sirket.id === HOME_COMPANY },
@@ -344,7 +353,7 @@ export const manageRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPlugi
           kayitlar: sayfa.map((r) => ({
             id: Number(r.id),
             zaman: r.zaman.toISOString(),
-            yapan: { id: r.yapan, ad: r.yapan_ad, crm_personel_id: r.yapan_no },
+            yapan: { id: r.yapan, ad: r.yapan === PLATFORM_ACTOR ? PLATFORM_ACTOR_NAME : r.yapan_ad, crm_personel_id: r.yapan_no },
             islem: r.islem,
             hedef: r.hedef,
             hedef_kisi: r.hedef_id ? { id: r.hedef_id, ad: r.hedef_ad } : null,
@@ -639,7 +648,7 @@ export const manageRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPlugi
           return toEmployee((await loadEmployee(db, t.id))!);
         }
         await db.transaction(async (tx) => {
-          await tx.execute(sql`UPDATE employees SET ayrilis = ${req.body.ayrilis}::date, aktif = false WHERE id = ${t.id}`);
+          await tx.execute(sql`UPDATE employees SET ayrilis = ${req.body.ayrilis}::date, aktif = false, sirket_yoneticisi = false WHERE id = ${t.id}`);
           await tx.execute(sql`
             UPDATE unit_memberships SET bitis = greatest(${req.body.ayrilis}::date + 1, baslangic + 1)
             WHERE employee_id = ${t.id} AND bitis IS NULL`);
@@ -909,6 +918,30 @@ export const manageRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPlugi
         // CRM token rolleri yalnızca kişinin kendi oturumunda bilinir; başkası için SyncHUB'daki kaynaklar gösterilir.
         const p = t.id === u.employeeId ? u.yetki : await loadPermissions(db, t.id);
         return { employee_id: t.id, genel_mudur: p.genelMudur, yetkiler: toScopes(p) };
+      },
+    );
+
+    app.put(
+      "/manage/employees/:id/admin",
+      {
+        schema: {
+          tags,
+          summary: "Kişiyi ekibin yöneticisi yap ya da yöneticiliğini kaldır (ekibin sahibi ve yöneticileri)",
+          description: "Yönetici, ekibin sahibi gibi her yetkiye şirket genelinde sahiptir ve herkesin çalışma kaydını görür; ekibi devredemez.",
+          security,
+          params: ManagedEmployeeParams,
+          body: EmployeeAdminSet,
+          response: { 200: ManagedEmployee, ...errors },
+        },
+      },
+      async (req) => {
+        const u = req.authUser!;
+        if (!u.yetki.genelMudur) throw new HttpError(403, "Yöneticileri yalnızca ekibin sahibi ve yöneticileri belirler");
+        if (req.params.id === u.employeeId) throw new HttpError(403, "Kendi yöneticiliğini değiştiremezsin");
+        const [sirket] = await queryRows<{ tur: CompanyKind }>(db, sql`SELECT tur FROM companies WHERE id = gtts_sirket()`);
+        if (sirket?.tur === "KISISEL") throw new HttpError(403, "Kişisel alanda yönetici olmaz");
+        await db.transaction((tx) => setCompanyAdmin(tx, req.params.id, req.body.yonetici, u.employeeId));
+        return toEmployee((await loadEmployee(db, req.params.id))!);
       },
     );
 

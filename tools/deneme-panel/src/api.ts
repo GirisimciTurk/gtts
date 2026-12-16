@@ -1,14 +1,16 @@
-import { PROCESSING_AGREEMENT_VERSION, type CompanyKind, type PendingInvite } from "@gtts/api";
+import { PROCESSING_AGREEMENT_VERSION, type CompanyKind, type PendingInvite, type TeamChange, type TeamDetail, type TeamsResponse } from "@gtts/api";
 import { useCallback, useEffect, useState } from "react";
 
 /** Deneme CRM'inin panel uçları; panel /panel/ altında sunulduğu için adresler göreli. */
 export interface CompanyState {
   /** Open company; null during the first run. */
   sirket_id: string | null;
-  sirketler: { id: string; ad: string; tur: CompanyKind }[];
+  sirketler: { id: string; ad: string; tur: CompanyKind; yonetici: boolean; askida: boolean }[];
   davetler: PendingInvite[];
   /** May this account create a company or a personal space (SYNCHUB_ACIK_KAYIT). */
   sirket_kurulabilir: boolean;
+  /** EKYP management account, opened from the EKYP admin panel: sees the list of all teams. */
+  yonetim?: boolean;
 }
 
 /** Signed in with EKYP, but the account has no company in SyncHUB yet. */
@@ -157,6 +159,12 @@ export const createCompany = (tur: CompanyKind, ad?: string) =>
   companyRequest("kur", tur === "SIRKET" ? { tur, ad, sozlesme: PROCESSING_AGREEMENT_VERSION } : { tur });
 export const answerInvite = (id: string, kabul: boolean) => companyRequest("davet", { id, kabul });
 
+/** All teams (EKYP management account only); the gateway answers these itself. */
+export const getTeams = () => request<TeamsResponse>("yonetim/ekipler");
+export const getTeam = (id: string) => request<TeamDetail>(`yonetim/ekipler/${id}`);
+export const changeTeam = (id: string, degisiklik: TeamChange) =>
+  request<TeamDetail>(`yonetim/ekipler/${id}`, { method: "POST", headers: PANEL, body: JSON.stringify(degisiklik) });
+
 /** Şifreler deneme CRM'inde tutulur (gerçek CRM bağlanınca girişi o yapar); Zaman Servisine gitmez. */
 const sifreIstegi = (yol: string, govde: unknown) => request(yol, { method: "POST", headers: PANEL, body: JSON.stringify(govde) });
 
@@ -264,7 +272,10 @@ export interface Loaded<T> {
   reload: () => void;
 }
 
-export function useApi<T>(path: string | null): Loaded<T> {
+export const useApi = <T,>(path: string | null): Loaded<T> => useRequest<T>(path, api);
+
+/** Loads `key` with `load`; `load` must be a stable function. */
+export function useRequest<T>(path: string | null, load: (path: string) => Promise<T>): Loaded<T> {
   const [state, setState] = useState<{ data: T | null; error: ApiError | null; loading: boolean }>({
     data: null,
     error: null,
@@ -275,7 +286,7 @@ export function useApi<T>(path: string | null): Loaded<T> {
     if (path === null) return;
     let alive = true;
     setState((s) => ({ ...s, loading: true, error: null }));
-    api<T>(path)
+    load(path)
       .then((data) => alive && setState({ data, error: null, loading: false }))
       .catch((e: unknown) => {
         if (!alive) return;
@@ -284,7 +295,7 @@ export function useApi<T>(path: string | null): Loaded<T> {
     return () => {
       alive = false;
     };
-  }, [path, tick]);
+  }, [path, tick, load]);
   const reload = useCallback(() => setTick((t) => t + 1), []);
   return { ...state, reload };
 }

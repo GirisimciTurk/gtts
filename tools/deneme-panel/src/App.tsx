@@ -1,5 +1,6 @@
 import {
   Activity,
+  LayoutDashboard,
   Award,
   Banknote,
   Bell,
@@ -69,18 +70,20 @@ import { ExceptionsPage, NotificationsPage, PlansPage, PresencePage, SummariesPa
 import { TakdirPage } from "./pages/takdir";
 import { SoruPage } from "./pages/soru";
 import { CompanySwitcher, SetupPage } from "./pages/company";
+import { OverviewPage, showOverview } from "./pages/overview";
+import { TeamsPage } from "./pages/teams";
 import { IlanlarPage, MusterilerimPage, PazarlamaPage, SatisIslerimPage, SatislarimPage } from "./pages/pazarlama";
 
 interface Route {
   id: string;
   ad: string;
   icon: ReactNode;
-  grup: "Ben" | "Satış" | "Topluluk" | "Ekip" | "Yönetim" | "Sistem";
+  grup: "EKYP" | "Ben" | "Satış" | "Topluluk" | "Ekip" | "Yönetim" | "Sistem";
   /** Menüde görünme koşulu (etkin yetkiler); yoksa herkese. */
   goster?: (y: Yetkim) => boolean;
   /** Menüdeki sayı rozeti. */
   rozet?: "bildirim" | "onay";
-  render: (me: Me, y: Yetkim, reloadMe: () => void) => ReactNode;
+  render: (me: Me, y: Yetkim, reloadMe: () => void, onayBekleyen: number) => ReactNode;
 }
 
 const sistem = (y: Yetkim) => can(y, "SISTEM_YONETIMI");
@@ -103,6 +106,9 @@ const KISISEL_EKRANLARI = new Map([
   ["cihazlar", null],
 ]);
 
+/** Only with `me.yonetim`: the EKYP management account, whatever company is open. */
+const TEAMS_ROUTE: Route = { id: "ekipler", ad: "Bütün ekipler", icon: <Building2 size={16} />, grup: "EKYP", render: (me, _y, reloadMe) => <TeamsPage me={me} reloadMe={reloadMe} /> };
+
 const ROUTES: Route[] = [
   { id: "bugun", ad: "Bugünüm", icon: <Sun size={16} />, grup: "Ben", goster: tamZamanli, render: (_m, y) => <MyDayPage yetki={y} /> },
   { id: "hafta", ad: "Haftam", icon: <CalendarDays size={16} />, grup: "Ben", goster: tamZamanli, render: () => <MyWeekPage /> },
@@ -121,6 +127,7 @@ const ROUTES: Route[] = [
   { id: "pazar", ad: "Açık Görev Pazarı", icon: <Store size={16} />, grup: "Topluluk", render: (_m, y) => <PazarPage yetki={y} /> },
   { id: "kahve", ad: "Kahve Ruleti", icon: <Coffee size={16} />, grup: "Topluluk", render: (_m, y) => <KahvePage yetki={y} /> },
   { id: "demo-day", ad: "Demo Day", icon: <Presentation size={16} />, grup: "Topluluk", render: (_m, y) => <DemoDayPage yetki={y} /> },
+  { id: "ozet", ad: "Ekip özeti", icon: <LayoutDashboard size={16} />, grup: "Ekip", goster: showOverview, render: (_m, y, reloadMe, onay) => <OverviewPage yetki={y} reloadMe={reloadMe} onayBekleyen={onay} /> },
   { id: "canli", ad: "Canlı durum", icon: <Activity size={16} />, grup: "Ekip", goster: tamZamanli, render: (me) => <PresencePage me={me} /> },
   { id: "planlar", ad: "Ekip planları", icon: <ClipboardList size={16} />, grup: "Ekip", goster: tamZamanli, render: (_m, y) => <PlansPage yetki={y} /> },
   { id: "ozetler", ad: "Günlük özetler", icon: <Table2 size={16} />, grup: "Ekip", goster: tamZamanli, render: (_m, y) => <SummariesPage yetki={y} /> },
@@ -178,7 +185,7 @@ const ROUTES: Route[] = [
 
 function unvan(y: Yetkim | null): string {
   if (!y) return "";
-  if (y.genel_mudur) return "Genel müdür";
+  if (y.genel_mudur) return !y.sahip ? "Yönetici" : y.sirket.ana ? "Genel müdür" : "Ekibin sahibi";
   if (pazarlamaciMi(y)) return "Pazarlamacı";
   if (serbestMi(y)) return "Serbest uzman";
   const r = [can(y, "IK") && "İK", can(y, "MUHASEBE") && "Muhasebe", can(y, "SISTEM_YONETIMI") && "Sistem yöneticisi", can(y, "PAZARLAMA") && "Pazarlama"].filter(Boolean);
@@ -370,26 +377,33 @@ function Shell({ me, reloadMe }: { me: Me; reloadMe: () => void }) {
   const yetki: Yetkim = yetkiState.data ?? {
     employee_id: "",
     genel_mudur: false,
+    sahip: false,
     calisma_turu: "TAM_ZAMANLI",
     yetkiler: [],
     sirket: { id: "", ad: acikSirket?.ad ?? "", tur: acikSirket?.tur ?? "SIRKET", ana: false },
   };
   const kisisel = yetki.sirket.tur === "KISISEL";
-  const routes = ROUTES.filter(
+  const ekipRoutes = ROUTES.filter(
     (r) => (pazarlamaciMi(yetki) ? PAZARLAMACI_EKRANLARI.has(r.id) : true) && (!kisisel || KISISEL_EKRANLARI.has(r.id)) && (!r.goster || r.goster(yetki)),
   ).map((r) => (kisisel ? { ...r, grup: "Ben" as const, ad: KISISEL_EKRANLARI.get(r.id) ?? r.ad } : r));
-  const logoAlti = yetki.sirket.ana || !yetki.sirket.ad ? undefined : yetki.sirket.ad;
+  const routes = me.yonetim ? [TEAMS_ROUTE, ...ekipRoutes] : ekipRoutes;
+  const logoAlti = yetki.sirket.ad || (ekypGirisi() ? "" : undefined);
   const [ekran, adres, go] = useHash();
-  // Açılış ekranı: Bugünüm; serbest uzmanda (Bugünüm'ü yok) Kupa ve alkış; pazarlamacıda Satabileceğim işler.
+  // Açılış ekranı: yönetim hesabında Bütün ekipler, ekibin yöneticilerinde Ekip özeti, diğerlerinde Bugünüm; serbest uzmanda (Bugünüm'ü yok) Kupa ve alkış; pazarlamacıda Satabileceğim işler.
   const route =
     routes.find((r) => r.id === ekran) ??
+    routes.find((r) => r.id === "ekipler") ??
+    routes.find((r) => r.id === "ozet") ??
     routes.find((r) => r.id === "bugun") ??
     routes.find((r) => r.id === "takdir") ??
     routes.find((r) => r.id === "satis-islerim") ??
     routes[0]!;
   const [menu, setMenu] = useState(false);
   const [sorun, setSorun] = useState(false);
-  const gruplar = ["Ben", "Satış", "Topluluk", "Ekip", "Yönetim", "Sistem"] as const;
+  // Who runs the team sees the team first; everybody else their own day.
+  const gruplar = showOverview(yetki)
+    ? (["EKYP", "Ekip", "Yönetim", "Ben", "Satış", "Topluluk", "Sistem"] as const)
+    : (["EKYP", "Ben", "Satış", "Topluluk", "Ekip", "Yönetim", "Sistem"] as const);
   const rozet = useRozetler(yetkiState.data !== null && showApprovals(yetkiState.data), route.id);
   const rozetAdi = { bildirim: "okunmamış", onay: "karar bekliyor" } as const;
 
@@ -519,7 +533,7 @@ function Shell({ me, reloadMe }: { me: Me; reloadMe: () => void }) {
             </Notice>
           </div>
         )}
-        {yetkiState.loading && !yetkiState.data ? <Skeleton className="h-40 w-full" /> : <Fragment key={adres}><PersonalContext.Provider value={kisisel}>{route.render(me, yetki, reloadMe)}</PersonalContext.Provider></Fragment>}
+        {yetkiState.loading && !yetkiState.data ? <Skeleton className="h-40 w-full" /> : <Fragment key={adres}><PersonalContext.Provider value={kisisel}>{route.render(me, yetki, reloadMe, rozet.onay)}</PersonalContext.Provider></Fragment>}
       </main>
       <FeedbackDrawer open={sorun} onClose={() => setSorun(false)} sayfa={route.ad} />
     </div>

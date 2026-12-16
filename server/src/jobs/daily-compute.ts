@@ -256,7 +256,7 @@ export async function applyPlannedExits(db: Db, now: Date): Promise<number> {
   const n = now.toISOString();
   const res = await db.execute(sql`
     WITH biten AS (
-      UPDATE employees e SET aktif = false
+      UPDATE employees e SET aktif = false, sirket_yoneticisi = false
       WHERE e.aktif AND e.ayrilis IS NOT NULL
         AND e.ayrilis < ((${n}::timestamptz AT TIME ZONE e.saat_dilimi) - interval '5 hours')::date
       RETURNING e.id, e.ayrilis

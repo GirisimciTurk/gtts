@@ -21,6 +21,10 @@ export const Membership = z.object({
   tur: CompanyKind,
   crm_personel_id: z.string(),
   ad_soyad: z.string().nullable(),
+  /** Head or administrator of the company. */
+  yonetici: z.boolean(),
+  /** Suspended by the EKYP management: cannot be opened. */
+  askida: z.boolean(),
 });
 export type Membership = z.infer<typeof Membership>;
 
@@ -43,6 +47,8 @@ export const CompanyCreate = z
     tur: CompanyKind,
     /** Company name; not used for KISISEL. */
     ad: z.string().trim().min(2, "Ekip ya da şirket adı en az 2 karakter olmalı").max(120).optional(),
+    /** Set by the gateway for the EKYP management account: no limit on the number of teams. */
+    sinirsiz: z.boolean().optional(),
     /** Version of the data processing agreement the founder accepted; not used for KISISEL. */
     sozlesme: z.string().max(20).optional(),
   })
@@ -54,6 +60,55 @@ export const InviteParams = z.object({ id: z.uuid() });
 export const InviteAnswer = z.object({ eposta: Email, ad_soyad: z.string().trim().min(1).max(200), kabul: z.boolean() });
 /** The new membership; null when the invitation was declined. */
 export const InviteAnswerResponse = z.object({ uyelik: Membership.nullable() });
+
+// ---- All teams, for the EKYP management account (through the gateway only) ----
+
+export const Team = z.object({
+  id: z.uuid(),
+  ad: z.string(),
+  kurulus: z.iso.datetime(),
+  askiya_alinma: z.iso.datetime().nullable(),
+  aski_gerekce: z.string().nullable(),
+  sahip: z.object({ id: z.uuid(), ad: z.string().nullable(), eposta: z.string().nullable() }).nullable(),
+  /** The first company runs the server: it cannot be suspended or handed over. */
+  ana: z.boolean(),
+  kisi: z.number().int(),
+  yonetici: z.number().int(),
+  cihaz: z.number().int(),
+  davet: z.number().int(),
+  son_baglanti: z.iso.datetime().nullable(),
+});
+export type Team = z.infer<typeof Team>;
+/** POST /platform/teams: sizes only, no working hours. Personal spaces are a number. */
+export const TeamsResponse = z.object({ ekipler: z.array(Team), kisisel_alan: z.number().int() });
+export type TeamsResponse = z.infer<typeof TeamsResponse>;
+
+export const TeamParams = z.object({ id: z.uuid() });
+export const TeamMember = z.object({
+  id: z.uuid(),
+  ad: z.string().nullable(),
+  eposta: z.string().nullable(),
+  birim: z.string().nullable(),
+  rol: z.enum(["SAHIP", "YONETICI", "UYE"]),
+  /** May be made administrator or owner (marketers are outsiders). */
+  atanabilir: z.boolean(),
+  cihaz: z.number().int(),
+  son_baglanti: z.iso.datetime().nullable(),
+});
+export type TeamMember = z.infer<typeof TeamMember>;
+export const TeamDetail = z.object({ ekip: Team, uyeler: z.array(TeamMember) });
+export type TeamDetail = z.infer<typeof TeamDetail>;
+
+/** One change at a time. */
+export const TeamChange = z.discriminatedUnion("islem", [
+  z.object({ islem: z.literal("AD"), ad: z.string().trim().min(2).max(120) }),
+  z.object({ islem: z.literal("ASKI"), askida: z.boolean(), gerekce: z.string().trim().max(300).optional() }),
+  z.object({ islem: z.literal("YONETICI"), employee_id: z.uuid(), yonetici: z.boolean() }),
+  z.object({ islem: z.literal("SAHIP"), employee_id: z.uuid() }),
+]);
+export type TeamChange = z.infer<typeof TeamChange>;
+/** `yapan`: personnel number of the management account, for the audit log. */
+export const TeamChangeRequest = z.object({ yapan: z.string().min(1).max(100), degisiklik: TeamChange });
 
 // ---- Invitations, manager side ----
 

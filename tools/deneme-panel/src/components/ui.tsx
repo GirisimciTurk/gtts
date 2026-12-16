@@ -535,7 +535,8 @@ export function Drawer({ open, onClose, title, subtitle, children }: {
     };
   }, [open]);
   if (!open) return null;
-  return (
+  // On the body: opened from the menu, the page's own layers would otherwise show through.
+  return createPortal(
     <div className="fixed inset-0 z-40 flex justify-end">
       <div className="absolute inset-0 bg-black/30" onClick={onClose} />
       <aside ref={panel} role="dialog" aria-modal="true" aria-labelledby={baslikId} className="relative flex h-full w-full max-w-xl flex-col bg-surface shadow-xl">
@@ -552,7 +553,8 @@ export function Drawer({ open, onClose, title, subtitle, children }: {
         </header>
         <div className="flex-1 overflow-y-auto px-6 py-5">{children}</div>
       </aside>
-    </div>
+    </div>,
+    document.body,
   );
 }
 

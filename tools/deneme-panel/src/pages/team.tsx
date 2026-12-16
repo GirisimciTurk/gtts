@@ -75,7 +75,7 @@ function EkipSecici({ yetki, value, onChange, bos }: { yetki: Yetkim; value: str
 
 // ───────────── Canlı durum ─────────────
 
-const DURUM: Record<PresenceState, { ad: string; tone: Tone; icon: ReactNode }> = {
+export const DURUM: Record<PresenceState, { ad: string; tone: Tone; icon: ReactNode }> = {
   AKTIF: { ad: "Aktif", tone: "good", icon: <CircleCheck size={12} /> },
   TOPLANTIDA: { ad: "Toplantıda", tone: "info", icon: <Users size={12} /> },
   SAHADA: { ad: "Sahada", tone: "info", icon: <MapPin size={12} /> },

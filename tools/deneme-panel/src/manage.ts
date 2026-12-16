@@ -24,7 +24,7 @@ export const YETKILER = Object.keys(YETKI) as Permission[];
 export const YALNIZ_SIRKET: Permission[] = ["IK", "MUHASEBE", "SISTEM_YONETIMI", "PAZARLAMA"];
 
 export const KAYNAK: Record<PermissionScope["kaynaklar"][number], string> = {
-  GENEL_MUDUR: "Genel müdür",
+  GENEL_MUDUR: "Ekibin yönetimi",
   YONETICI: "Birim yöneticisi",
   ROL: "CRM rolü",
   SABLON: "Şablon",

@@ -76,7 +76,10 @@ export type CalismaTuru = z.infer<typeof CalismaTuru>;
 
 export const ManageMeResponse = z.object({
   employee_id: z.uuid(),
+  /** Head of the company or one of its administrators: every permission, company-wide. */
   genel_mudur: z.boolean(),
+  /** Head of the company itself: only they hand it over. */
+  sahip: z.boolean(),
   /** Oturumdaki kişinin çalışma türü: serbest uzmana mesai, izin ve puantaj ekranları gösterilmez. */
   calisma_turu: CalismaTuru,
   yetkiler: z.array(PermissionScope),
@@ -120,7 +123,12 @@ export const ManagedEmployee = z.object({
   /** Yöneticisi olduğu birimler. */
   yonettigi: z.array(Ref),
   genel_mudur: z.boolean(),
+  /** Company administrator: the head's permissions and view, except handing the company over. */
+  sirket_yoneticisi: z.boolean(),
 });
+
+/** PUT /manage/employees/{id}/admin */
+export const EmployeeAdminSet = z.object({ yonetici: z.boolean() });
 export type ManagedEmployee = z.infer<typeof ManagedEmployee>;
 
 export const ManagedEmployeesQuery = z.object({ durum: z.enum(["aktif", "ayrilan", "hepsi"]).default("aktif") });

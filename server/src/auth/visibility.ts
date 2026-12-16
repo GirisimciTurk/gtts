@@ -23,7 +23,10 @@ export async function presenceVisibleEmployees(db: Db, user: AuthUser, tarih: st
       WHERE vekil_id = ${me} AND baslangic <= now() AND bitis > now() AND iptal_zamani IS NULL
     ),
     yonetilen AS (
-      SELECT u.id FROM org_units u WHERE u.yonetici_id IN (SELECT id FROM yetki)
+      SELECT id FROM (
+        SELECT u.id FROM org_units u WHERE u.yonetici_id IN (SELECT id FROM yetki)
+        UNION ALL SELECT k FROM gtts_yonettigi_kok(${me}::uuid) k
+      ) tepe
       UNION
       SELECT c.id FROM org_units c JOIN yonetilen y ON c.ust_birim_id = y.id
     ),

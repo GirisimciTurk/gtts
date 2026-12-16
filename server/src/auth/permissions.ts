@@ -2,7 +2,8 @@
  * Yetkiler · 2026-12-04 kararı (bkz. packages/api/src/manage.ts ve migrations/0033_yonetim.sql).
  *
  * Etkin yetki kaynakları:
- * - GENEL_MUDUR: şirket biriminin (ust_birim_id NULL, tur SIRKET) yöneticisi ya da vekili; her yetki, şirket geneli.
+ * - GENEL_MUDUR: şirket biriminin (ust_birim_id NULL, tur SIRKET) yöneticisi, vekili ya da şirket yöneticisi
+ *   (employees.sirket_yoneticisi, 0064); her yetki, şirket geneli.
  * - YONETICI: birim yöneticisi (vekalet dahil); yönettiği birimlerde PERSONEL_GORUNTULE ve GOREV_ATA.
  * - ROL: CRM token'ındaki roller (IK, MUHASEBE, SISTEM_YONETICISI → SISTEM_YONETIMI), şirket geneli.
  * - SABLON ve KISI: permission_assignments; kapsam birim (alt birimler dahil) ya da şirket.
@@ -45,7 +46,8 @@ export async function loadPermissions(db: Executor, employeeId: string, tokenRol
         ),
         gm AS (
           SELECT EXISTS (SELECT 1 FROM org_units WHERE ust_birim_id IS NULL AND tur = 'SIRKET'
-                         AND yonetici_id IN (SELECT id FROM kisi)) AS var
+                         AND yonetici_id IN (SELECT id FROM kisi))
+                 OR EXISTS (SELECT 1 FROM gtts_yonettigi_kok(${employeeId}::uuid)) AS var
         ),
         kaldirilan AS (SELECT yetki FROM permission_revokes WHERE employee_id = ${employeeId}::uuid),
         atama AS (

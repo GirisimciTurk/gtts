@@ -62,7 +62,7 @@ function Invites({ davetler, onDeclined }: { davetler: PendingInvite[]; onDeclin
   );
 }
 
-function CreateCompany({ autoFocus }: { autoFocus?: boolean }) {
+export function CreateCompany({ autoFocus }: { autoFocus?: boolean }) {
   const [ad, setAd] = useState("");
   const [kabul, setKabul] = useState(false);
   const a = useAction();
@@ -191,13 +191,14 @@ export function CompanySwitcher({ me, ad, onReload }: { me: Me; ad: string; onRe
                 <li key={s.id}>
                   <button
                     type="button"
-                    disabled={a.busy || secili}
+                    disabled={a.busy || secili || s.askida}
                     aria-current={secili || undefined}
                     onClick={() => void a.run(() => openCompany(s.id)).then((ok) => ok && reopen())}
                     className="flex w-full items-center gap-3 rounded-xl px-4 py-3 text-left ring-1 ring-hairline enabled:hover:bg-ink/5"
                   >
                     {s.tur === "KISISEL" ? <User size={17} className="text-ink-2" /> : <Building2 size={17} className="text-ink-2" />}
                     <span className="min-w-0 flex-1 truncate font-medium">{s.ad}</span>
+                    {s.askida ? <Badge tone="warning">Askıya alındı</Badge> : s.tur === "SIRKET" && <Badge tone={s.yonetici ? "info" : "neutral"}>{s.yonetici ? "Yönetici" : "Üye"}</Badge>}
                     {secili && <Check size={17} className="text-accent" aria-label="Açık olan" />}
                   </button>
                 </li>

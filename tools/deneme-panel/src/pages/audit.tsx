@@ -13,6 +13,15 @@ type Employees = z.infer<typeof ManagedEmployeesResponse>;
 
 /** İşlem kodlarının okunur adları; listede olmayan kod olduğu gibi gösterilir. */
 const ISLEM: Record<string, string> = {
+  SIRKET_KUR: "Ekip kurma",
+  SIRKET_ADI: "Ekip adı değişikliği",
+  SIRKET_ASKIYA_AL: "Ekibi askıya alma",
+  SIRKET_ASKIDAN_CIKAR: "Ekibi yeniden açma",
+  SIRKET_DEVRET: "Ekibin sahibini değiştirme",
+  SIRKET_YONETICISI_YAP: "Yönetici yapma",
+  SIRKET_YONETICISI_KALDIR: "Yöneticiliği kaldırma",
+  EKIP_YONETIMI: "Bütün ekipler: değişiklik",
+  DAVET_KABUL: "Davetin kabulü",
   PERSONEL_EKLE: "İşe alma",
   PERSONEL_TOPLU_EKLE: "Toplu işe alma",
   PERSONEL_DUZENLE: "Personel kartı",
@@ -96,6 +105,7 @@ const HEDEF: Record<string, string> = {
   device: "Cihaz",
   task: "Görev",
   permission_template: "Yetki şablonu",
+  company: "Ekip",
 };
 const hedefAdi = (h: string) => {
   const [tur, ...geri] = h.split(":");

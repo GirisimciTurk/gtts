@@ -31,7 +31,7 @@ import {
   UserPlus,
   Users,
 } from "lucide-react";
-import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { canInvite, InviteDrawer, PendingInvites } from "./company";
 import { ekypGirisi, randomPassword, send, setPersonPassword, useApi } from "../api";
 import { TemporaryPassword } from "../components/password";
@@ -160,6 +160,7 @@ export function PersonnelPage({ yetki }: { yetki: Yetkim }) {
   const units = useApi<Units>("manage/units");
   const offices = useApi<Offices>("manage/offices");
   const [secili, setSecili] = useState<ManagedEmployee | null>(null);
+  const istenen = useRef(hashParam("kisi"));
   /** Az önce işe alınan kişinin ilk şifresi: kartında bir kez gösterilir. */
   const [ilkSifre, setIlkSifre] = useState<{ id: string; sifre: string } | null>(null);
   const [yeni, setYeni] = useState(false);
@@ -183,7 +184,11 @@ export function PersonnelPage({ yetki }: { yetki: Yetkim }) {
   };
   // Liste yenilenince açık kart da güncellenir (ör. planlanan çıkış iptal edildi).
   useEffect(() => {
-    setSecili((s) => (s && state.data?.personel.find((p) => p.id === s.id)) ?? s);
+    if (!state.data) return;
+    // #/personel?kisi=… opens that person's card once (team overview).
+    const acilacak = istenen.current;
+    istenen.current = null;
+    setSecili((s) => state.data?.personel.find((p) => p.id === (s?.id ?? acilacak)) ?? s);
   }, [state.data]);
 
   return (
@@ -281,7 +286,8 @@ export function PersonnelPage({ yetki }: { yetki: Yetkim }) {
                           <div className="min-w-0">
                             <div className="flex items-center gap-1.5 font-medium">
                               {p.ad_soyad ?? p.crm_personel_id}
-                              {p.genel_mudur && <Crown size={13} className="text-warning-ink" aria-label="Genel müdür" />}
+                              {p.genel_mudur && <Crown size={13} className="text-warning-ink" aria-label="Ekibin sahibi" />}
+                              {p.sirket_yoneticisi && <Badge tone="info">Yönetici</Badge>}
                             </div>
                             <div className="truncate text-xs text-ink-2">{p.eposta ?? p.crm_personel_id}</div>
                             {p.aktif && p.ayrilis && <div className="text-xs text-warning-ink">Ayrılacak: {tarihKisa(p.ayrilis)}</div>}
@@ -531,9 +537,9 @@ function PersonDrawer({ kisi, yetki, units, offices, ilkSifre, onClose, onChange
 }) {
   const birim = kisi.birim?.id ?? null;
   const ben = kisi.id === yetki.employee_id;
-  const dokunulmaz = (kisi.genel_mudur && !ben) || !kisi.aktif;
+  const dokunulmaz = ((kisi.genel_mudur || (kisi.sirket_yoneticisi && !yetki.genel_mudur)) && !ben) || !kisi.aktif;
   const duzenle = (y: Permission) => !dokunulmaz && can(yetki, y, birim) && (!ben || yetki.genel_mudur);
-  const yetkiVer = !ben && !kisi.genel_mudur && kisi.aktif && can(yetki, "YETKI_VER", birim);
+  const yetkiVer = !ben && !kisi.genel_mudur && !kisi.sirket_yoneticisi && kisi.aktif && can(yetki, "YETKI_VER", birim);
   const cikar = !ben && !dokunulmaz && can(yetki, "PERSONEL_CIKAR", birim);
   // Kendi şifresini Hesabım'dan değiştirir; genel müdürün ve ayrılanın şifresi verilmez (deneme CRM'i de denetler).
   // EKYP sign-in: passwords live in EKYP, there is nothing to reset here.
@@ -550,7 +556,8 @@ function PersonDrawer({ kisi, yetki, units, offices, ilkSifre, onClose, onChange
       title={
         <span className="flex items-center gap-2">
           {kisi.ad_soyad ?? kisi.crm_personel_id}
-          {kisi.genel_mudur && <Badge tone="warning" icon={<Crown size={12} />}>Genel müdür</Badge>}
+          {kisi.genel_mudur && <Badge tone="warning" icon={<Crown size={12} />}>{yetki.sirket.ana ? "Genel müdür" : "Ekibin sahibi"}</Badge>}
+          {kisi.sirket_yoneticisi && <Badge tone="info">Yönetici</Badge>}
           {!kisi.aktif && <Badge tone="neutral">Ayrıldı {tarihKisa(kisi.ayrilis ?? "")}</Badge>}
           {planli && <Badge tone="warning">Ayrılacak {tarihKisa(kisi.ayrilis ?? "")}</Badge>}
         </span>
@@ -587,7 +594,10 @@ function PersonDrawer({ kisi, yetki, units, offices, ilkSifre, onClose, onChange
         </>
       )}
       {tab === "mesai" && <HoursTab kisi={kisi} mesai={duzenle("MESAI_DUZENLE")} mola={duzenle("MOLA_DUZENLE")} onChanged={onChanged} />}
-      {tab === "yetki" && <PermissionsTab kisi={kisi} yetki={yetki} units={units} edit={yetkiVer} />}
+      {tab === "yetki" && !ben && !kisi.genel_mudur && kisi.aktif && yetki.genel_mudur && yetki.sirket.tur === "SIRKET" && kisi.calisma_turu !== "PAZARLAMACI" && (
+        <AdminRole kisi={kisi} onChanged={onChanged} />
+      )}
+      {tab === "yetki" && <PermissionsTab key={String(kisi.sirket_yoneticisi)} kisi={kisi} yetki={yetki} units={units} edit={yetkiVer} />}
       {tab === "cikis" && cikar && (
         <TerminateTab
           kisi={kisi}
@@ -599,6 +609,32 @@ function PersonDrawer({ kisi, yetki, units, offices, ilkSifre, onClose, onChange
         />
       )}
     </Drawer>
+  );
+}
+
+/** Administrator of the team: one switch instead of thirteen permissions. */
+function AdminRole({ kisi, onChanged }: { kisi: ManagedEmployee; onChanged: (k?: ManagedEmployee) => void }) {
+  const a = useAction();
+  const yonetici = kisi.sirket_yoneticisi;
+  return (
+    <section className="mb-6 rounded-xl p-4 ring-1 ring-hairline">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0 flex-1 basis-56">
+          <h3 className="text-sm font-semibold">{yonetici ? "Bu kişi yönetici" : "Yönetici yap"}</h3>
+          <p className="mt-0.5 text-sm text-ink-2">
+            Yönetici, ekibin sahibi gibi herkesin çalışma kaydını görür, onay verir, kişi ekler ve çıkarır. Ekibi başkasına devredemez.
+          </p>
+        </div>
+        <Button
+          variant={yonetici ? "secondary" : "primary"}
+          disabled={a.busy}
+          onClick={() => void a.run(async () => onChanged(await send<ManagedEmployee>("PUT", `manage/employees/${kisi.id}/admin`, { yonetici: !yonetici })))}
+        >
+          <ShieldCheck size={15} /> {yonetici ? "Yöneticiliği kaldır" : "Yönetici yap"}
+        </Button>
+      </div>
+      {a.error && <div className="mt-3"><Feedback a={a} /></div>}
+    </section>
   );
 }
 
@@ -957,7 +993,7 @@ function PermissionsTab({ kisi, yetki, units, edit }: { kisi: ManagedEmployee; y
         {(e) => (
           <div>
             <h3 className="mb-2 text-sm font-semibold">Etkin yetkiler</h3>
-            {e.genel_mudur && <Notice tone="info">Genel müdür her yetkiye şirket genelinde sahiptir; değiştirilemez.</Notice>}
+            {e.genel_mudur && <Notice tone="info">{kisi.genel_mudur ? "Ekibin sahibi" : "Yönetici"} her yetkiye şirket genelinde sahiptir; yetkileri tek tek değiştirilemez.</Notice>}
             <ul className="divide-y divide-hairline">
               {YETKILER.map((y) => {
                 const s = e.yetkiler.find((x) => x.yetki === y);
@@ -1108,7 +1144,7 @@ export function UnitsPage({ yetki }: { yetki: Yetkim }) {
             </p>
             <p>
               Birim yöneticisi biriminde ve alt birimlerinde personeli görür ve görev atar. Yöneticiyi, üst birimi kapsayan “Birimleri yönet” yetkisi olan
-              değiştirir; şirketin yöneticisi genel müdürdür.
+              değiştirir; en üstteki birimin yöneticisi ekibin sahibidir.
             </p>
           </>
         }
@@ -1238,7 +1274,7 @@ function UnitDrawer({ unit, units, people, yetki, onClose, onSaved }: {
   onSaved: (u: ManagedUnit) => void;
 }) {
   const yonet = can(yetki, "BIRIM_YONET", unit.id);
-  const yoneticiDegis = unit.ust_birim_id === null ? yetki.genel_mudur : can(yetki, "BIRIM_YONET", unit.ust_birim_id);
+  const yoneticiDegis = unit.ust_birim_id === null ? yetki.sahip : can(yetki, "BIRIM_YONET", unit.ust_birim_id);
   const mola = can(yetki, "MOLA_DUZENLE", unit.id);
   const [f, setF] = useState({
     ad: unit.ad,

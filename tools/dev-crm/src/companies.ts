@@ -7,7 +7,7 @@
  * number in the first company (as before companies existed), `<company>:<number>` in the others, because numbers are
  * only unique inside a company.
  */
-import type { CompanyKind, MembershipsResponse, Membership, PendingInvite } from "@gtts/api";
+import type { CompanyKind, MembershipsResponse, Membership, PendingInvite, TeamChange, TeamDetail, TeamsResponse } from "@gtts/api";
 
 export const HOME_COMPANY = "00000000-0000-4000-8000-000000000001";
 
@@ -21,6 +21,10 @@ export interface Account {
   adSoyad: string;
   /** Token roles, only known for the first company (organisation file). */
   roller: string[];
+  /** Head or administrator of the company. */
+  yonetici: boolean;
+  /** Suspended by the EKYP management: listed, but cannot be opened. */
+  askida: boolean;
 }
 
 export const accountId = (sirket: string, sub: string): string => (sirket === HOME_COMPANY ? sub : `${sirket}:${sub}`);
@@ -41,6 +45,7 @@ export type Entry = "web" | "admin" | "device";
 export const ENTRY_MESSAGES = {
   managementOnly: "Bu bir yönetim hesabı: SyncHUB'ı EKYP yönetim panelinden aç. Yönetim hesabına bilgisayar bağlanmaz.",
   notManager: "Bu EKYP hesabının SyncHUB'da yönettiği bir ekip ya da şirket yok. Kendi hesabın için SyncHUB'ı EKYP'den (Araçlar) aç.",
+  suspended: "Ekibin EKYP yönetimi tarafından askıya alındı. Ekibinin yöneticisine ya da EKYP'ye yaz.",
 } as const;
 
 /** A refusal of the Time Service worth showing to the person. */
@@ -62,13 +67,13 @@ export class Companies {
     private readonly policy: { openSignUp: boolean; management: ReadonlySet<string> } = { openSignUp: false, management: new Set() },
   ) {}
 
-  private async call<T>(path: string, body: unknown): Promise<T> {
+  private async call<T>(path: string, body?: unknown): Promise<T> {
     let res: Response;
     try {
       res = await this.fetchImpl(`${this.apiUrl}/platform${path}`, {
-        method: "POST",
-        headers: { authorization: `Bearer ${await this.serviceToken()}`, "content-type": "application/json" },
-        body: JSON.stringify(body),
+        method: body === undefined ? "GET" : "POST",
+        headers: { authorization: `Bearer ${await this.serviceToken()}`, ...(body === undefined ? {} : { "content-type": "application/json" }) },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       });
     } catch {
       throw new CompanyError("Sunucuya ulaşılamadı, biraz sonra yeniden dene.", 502);
@@ -76,7 +81,7 @@ export class Companies {
     const answer = (await res.json().catch(() => null)) as (T & { hata?: unknown; ayrinti?: unknown }) | null;
     if (res.ok && answer) return answer;
     if (res.status >= 500 || res.status === 401) {
-      console.error(`POST /platform${path} → ${res.status}`);
+      console.error(`/platform${path} → ${res.status}`);
       throw new CompanyError("Sunucuya ulaşılamadı, biraz sonra yeniden dene.", 502);
     }
     throw new CompanyError(typeof answer?.hata === "string" ? answer.hata : "İstek yapılamadı", res.status);
@@ -91,6 +96,8 @@ export class Companies {
       tur: m.tur,
       adSoyad: m.ad_soyad ?? m.crm_personel_id,
       roller: m.sirket_id === HOME_COMPANY ? this.rolesOf(m.crm_personel_id) : [],
+      yonetici: m.yonetici,
+      askida: m.askida,
     };
   }
 
@@ -107,21 +114,36 @@ export class Companies {
   async enter(email: string, name: string, entry: Entry): Promise<{ accounts: Account[]; invites: PendingInvite[] }> {
     const r = await this.of(email);
     if (entry !== "admin" && r.accounts.some((a) => this.policy.management.has(a.id))) throw new CompanyError(ENTRY_MESSAGES.managementOnly, 403);
-    if (r.accounts.length || r.invites.length || !this.policy.openSignUp) return r;
+    const open = r.accounts.filter((a) => !a.askida);
+    if (open.length || r.invites.length) return { ...r, accounts: open };
+    if (!this.policy.openSignUp) {
+      if (r.accounts.length) throw new CompanyError(ENTRY_MESSAGES.suspended, 403);
+      return r;
+    }
     if (entry === "admin") throw new CompanyError(ENTRY_MESSAGES.notManager, 403);
     try {
       return { accounts: [await this.create(email, name, "KISISEL")], invites: [] };
     } catch (err) {
       // Two tabs at once: the other one has created it.
       const again = err instanceof CompanyError && err.status === 409 ? await this.of(email) : null;
-      if (again?.accounts.length) return again;
+      const accounts = again?.accounts.filter((a) => !a.askida) ?? [];
+      if (accounts.length) return { accounts, invites: again!.invites };
       throw err;
     }
   }
 
-  async create(email: string, name: string, tur: CompanyKind, ad?: string, sozlesme?: string): Promise<Account> {
-    return this.account(await this.call<Membership>("/companies", { eposta: email, ad_soyad: name, tur, ...(tur === "SIRKET" ? { ad, sozlesme } : {}) }));
+  async create(email: string, name: string, tur: CompanyKind, ad?: string, sozlesme?: string, unlimited = false): Promise<Account> {
+    return this.account(await this.call<Membership>("/companies", { eposta: email, ad_soyad: name, tur, ...(tur === "SIRKET" ? { ad, sozlesme, ...(unlimited ? { sinirsiz: true } : {}) } : {}) }));
   }
+
+  /** Personnel number of the management account behind this email; null for everybody else. Asked on every request. */
+  async managementOf(email: string): Promise<string | null> {
+    return (await this.of(email)).accounts.find((a) => this.policy.management.has(a.id))?.sub ?? null;
+  }
+
+  teams = () => this.call<TeamsResponse>("/teams");
+  team = (id: string) => this.call<TeamDetail>(`/teams/${encodeURIComponent(id)}`);
+  changeTeam = (id: string, yapan: string, degisiklik: TeamChange) => this.call<TeamDetail>(`/teams/${encodeURIComponent(id)}`, { yapan, degisiklik });
 
   async answer(email: string, name: string, inviteId: string, kabul: boolean): Promise<Account | null> {
     const { uyelik } = await this.call<{ uyelik: Membership | null }>(`/invites/${encodeURIComponent(inviteId)}/answer`, { eposta: email, ad_soyad: name, kabul });
