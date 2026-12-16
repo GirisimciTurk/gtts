@@ -489,6 +489,7 @@ async function main() {
   // aktarılır; giriş için kişi listesi SyncHUB'dan (GET /sync/people) 30 sn'de bir ve bilinmeyen e-postada yenilenir.
   const serviceToken = () => issue(SYNC_CLIENT, { azp: SYNC_CLIENT }, "10m");
   let lastRefresh = 0;
+  let peopleLoaded = false;
   const refreshUsers = async () => {
     if (!API_URL || !DATA) return;
     lastRefresh = Date.now();
@@ -583,6 +584,8 @@ async function main() {
           return json(res, 200, await tokenResponse(grant.sub));
         }
         if (grantType === "refresh_token") {
+          // Right after a start the list of people is still empty: nobody has left, the agent asks again later.
+          if (API_URL && DATA && !peopleLoaded) return json(res, 503, { error: "temporarily_unavailable" });
           const yeni = yenilemeler.dondur(form.get("refresh_token") ?? "");
           if (!yeni) return json(res, 400, { error: "invalid_grant" });
           // The list of people is the first company's. Elsewhere the Time Service itself turns away a person who left.
