@@ -22,6 +22,8 @@ COPY tools/dev-crm/package.json tools/dev-crm/
 RUN pnpm install --frozen-lockfile --filter @gtts/dev-crm...
 COPY tools/dev-crm tools/dev-crm
 COPY --from=panel /app/tools/deneme-panel/dist tools/deneme-panel/dist
+# The gateway reads constants of @gtts/api at run time (legal.ts).
+COPY --from=panel /app/packages/api/dist packages/api/dist
 # Cihaz giriş sayfasındaki SyncHUB işareti ve sekme simgesi.
 COPY assets/isaret.svg assets/simge.svg assets/
 # Adlandırılmış birim ilk oluşturulurken bu sahipliği alır (imza anahtarı, yenileme token'ları).
