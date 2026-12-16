@@ -9,6 +9,7 @@
 #   kur.sh guncelle SURUM           new images (already loaded): restarts SyncHUB, puts the old version back if it fails
 #   kur.sh yonetim                  asks which SyncHUB account is the top administrator and its EKYP e-mail; that
 #                                   account opens only from the EKYP admin panel and cannot connect a computer
+#   kur.sh calisanlar               asks for the EKYP e-mail of every employee who has no EKYP account yet
 #   kur.sh herkese ac|kapat         SyncHUB for every EKYP account (EKYP and SyncHUB settings together)
 #   kur.sh kaldir    undo of an unfinished move: services, data and site are removed (EKYP stays as it was);
 #                    after a finished move it deletes live data and therefore wants --veriyi-sil
@@ -166,11 +167,9 @@ esles() {
 			       CASE WHEN e.eposta IS NULL THEN 'SyncHUB''da e-postası yok'
 			            WHEN u.id IS NULL THEN 'bu e-postayla EKYP hesabı yok'
 			            WHEN NOT u.email_verified THEN 'EKYP e-postası doğrulanmamış'
-			            WHEN a.user_id IS NULL THEN 'verimx7 erişimi verilmemiş (kurucuysa gerekmez)'
 			            ELSE 'girebilir' END AS durum
 			FROM e
 			LEFT JOIN users u ON u.email = e.eposta::citext
-			LEFT JOIN verimx7_access a ON a.user_id = u.id
 			ORDER BY 2, 1;
 		SQL
 	} | (cd / && sudo -u postgres psql -X -q -v ON_ERROR_STOP=1 -d ekyptr)
@@ -232,6 +231,40 @@ yonetim() {
 	ok "$durum: yalnız EKYP yönetim panelinden açılır, bilgisayar bağlanamaz"
 }
 
+# The display name of the verified EKYP account with this e-mail; empty = there is none.
+ekyp_hesabi() {
+	(cd / && printf '%s\n' "SELECT coalesce(display_name, '') || ' (@' || username || ')' FROM users WHERE email = :'e'::citext AND email_verified" \
+		| sudo -u postgres psql -X -At -v ON_ERROR_STOP=1 -v "e=$1" -d ekyptr)
+}
+
+# Whoever signs in with an e-mail SyncHUB does not know gets a new, empty personal space, so the employees' e-mails
+# must be right before `herkese ac`.
+calisanlar() {
+	local yonetim no ad eposta hesap c kalan=0 ev="'00000000-0000-4000-8000-000000000001'" liste
+	yonetim=$(env_get "$KOK/.env" SYNCHUB_YONETIM_HESAPLARI)
+	[ -n "$yonetim" ] || die "önce: tasi.sh yonetim"
+	step "Çalışanların EKYP hesapları (boş geçmek için Enter)"
+	liste=$(gtts_psql -At -F $'\t' -c "SELECT crm_personel_id, ad_soyad, coalesce(eposta, '-') FROM employees WHERE aktif AND sirket_id = $ev ORDER BY ad_soyad" </dev/null)
+	while IFS=$'\t' read -r -u 3 no ad eposta; do
+		[ "$no" != "$yonetim" ] || continue
+		hesap=$(ekyp_hesabi "$eposta" </dev/null)
+		if [ -n "$hesap" ]; then ok "$ad → $hesap"; continue; fi
+		while :; do
+			read -r -p "$ad — EKYP e-postası: " eposta
+			eposta=${eposta,,}
+			[ -n "$eposta" ] || { kalan=$((kalan + 1)); break; }
+			hesap=$(ekyp_hesabi "$eposta" </dev/null)
+			[ -n "$hesap" ] || { echo "  ✗ bu e-postayla doğrulanmış EKYP hesabı yok"; continue; }
+			read -r -p "  $ad = $hesap, doğru mu? (e/h) " c
+			[ "$c" = e ] || continue
+			if printf '%s\n' "UPDATE employees SET eposta = :'e' WHERE crm_personel_id = :'no' AND aktif AND sirket_id = $ev" \
+				| gtts_psql -q -v "e=$eposta" -v "no=$no"; then ok "kaydedildi"; break; fi
+			echo "  ✗ yazılamadı; bu e-posta başka bir çalışanda olabilir"
+		done
+	done 3<<<"$liste"
+	[ $kalan = 0 ] && ok "bütün çalışanlar EKYP hesabıyla girebilir" || echo "  ! $kalan çalışan eşleşmedi; aynı komut kaldığı yerden sorar"
+}
+
 herkese() {
 	local acik
 	case "${1:-}" in ac) acik=1 ;; kapat) acik=0 ;; *) die "kur.sh herkese ac|kapat" ;; esac
@@ -247,7 +280,7 @@ herkese() {
 }
 
 case "${1:-}" in
-denetle | veri | ac | esles | kaldir | guncelle | yonetim | herkese) "$@" ;;
+denetle | veri | ac | esles | kaldir | guncelle | yonetim | calisanlar | herkese) "$@" ;;
 docker) docker_ac ;;
-*) sed -n '2,17p' "$0"; exit 2 ;;
+*) sed -n '2,18p' "$0"; exit 2 ;;
 esac

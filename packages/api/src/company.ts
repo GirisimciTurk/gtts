@@ -41,9 +41,9 @@ export const CompanyCreate = z
     ad_soyad: z.string().trim().min(1).max(200),
     tur: CompanyKind,
     /** Company name; not used for KISISEL. */
-    ad: z.string().trim().min(2, "Şirket adı en az 2 karakter olmalı").max(120).optional(),
+    ad: z.string().trim().min(2, "Ekip ya da şirket adı en az 2 karakter olmalı").max(120).optional(),
   })
-  .refine((b) => b.tur === "KISISEL" || b.ad !== undefined, { message: "Şirket adı gerekli", path: ["ad"] });
+  .refine((b) => b.tur === "KISISEL" || b.ad !== undefined, { message: "Ekip ya da şirket adı gerekli", path: ["ad"] });
 export type CompanyCreate = z.infer<typeof CompanyCreate>;
 
 export const InviteParams = z.object({ id: z.uuid() });

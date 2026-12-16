@@ -63,7 +63,7 @@ export async function createCompany(db: Db, b: CompanyCreate): Promise<Membershi
       await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`sirket-kur:${email}`}))`);
       const { rows } = await tx.execute<{ n: number }>(sql`SELECT gtts_kurdugu_sirketler(${email}, ${b.tur}) AS n`);
       if ((rows[0]?.n ?? 0) >= (personal ? 1 : MAX_COMPANIES)) {
-        throw new HttpError(409, personal ? "Kişisel alanın zaten var" : `En fazla ${MAX_COMPANIES} şirket kurabilirsin`);
+        throw new HttpError(409, personal ? "Kişisel alanın zaten var" : `En fazla ${MAX_COMPANIES} ekip ya da şirket kurabilirsin`);
       }
       await tx.execute(sql`INSERT INTO companies (id, ad, tur, kuran) VALUES (${id}, ${name}, ${b.tur}, ${email})`);
       for (const [ad, birim, bakiyeden, ozel] of LEAVE_TYPES) {

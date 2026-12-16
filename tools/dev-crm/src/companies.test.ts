@@ -180,7 +180,7 @@ describe("companies in the panel gateway", () => {
     source = "admin";
     const r = await signIn();
     assert.equal(r.status, 403);
-    assert.match(r.text, /yönettiği bir şirket yok/);
+    assert.match(r.text, /yönettiği bir ekip ya da şirket yok/);
     assert.equal(calls.filter((c) => c.url === "/platform/companies").length, 0);
   });
 

@@ -8,6 +8,7 @@
 #   tasi.sh geri      back to the old server
 #   tasi.sh guncelle  after the move: builds this commit on the old server and installs it (SyncHUB restarts)
 #   tasi.sh yonetim   names the top administrator account (kur.sh yonetim)
+#   tasi.sh calisanlar   asks for the EKYP e-mails of the employees (kur.sh calisanlar), before `herkese ac`
 #   tasi.sh herkese ac|kapat   SyncHUB for every EKYP account
 #
 # ESKI / YENI override the ssh targets.
@@ -141,12 +142,13 @@ guncelle() {
 	echo; echo "✓ SyncHUB güncellendi ($COMMIT)"
 }
 yonetim() { kur_kopyala; yeni -t "bash /opt/synchub/kur/kur.sh yonetim"; }
+calisanlar() { kur_kopyala; yeni -t "bash /opt/synchub/kur/kur.sh calisanlar"; }
 herkese() {
 	case "${1:-}" in ac | kapat) ;; *) die "$0 herkese ac|kapat" ;; esac
 	kur_kopyala; yeni "bash /opt/synchub/kur/kur.sh herkese $1"
 }
 
 case "${1:-}" in
-hazirla | tasi | geri | guncelle | yonetim | herkese) "$@" ;;
-*) sed -n '2,15p' "$0"; exit 2 ;;
+hazirla | tasi | geri | guncelle | yonetim | calisanlar | herkese) "$@" ;;
+*) sed -n '2,16p' "$0"; exit 2 ;;
 esac

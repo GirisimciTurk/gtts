@@ -40,7 +40,7 @@ export type Entry = "web" | "admin" | "device";
 
 export const ENTRY_MESSAGES = {
   managementOnly: "Bu bir yönetim hesabı: SyncHUB'ı EKYP yönetim panelinden aç. Yönetim hesabına bilgisayar bağlanmaz.",
-  notManager: "Bu EKYP hesabının SyncHUB'da yönettiği bir şirket yok. Kendi hesabın için SyncHUB'ı EKYP'den (Araçlar) aç.",
+  notManager: "Bu EKYP hesabının SyncHUB'da yönettiği bir ekip ya da şirket yok. Kendi hesabın için SyncHUB'ı EKYP'den (Araçlar) aç.",
 } as const;
 
 /** A refusal of the Time Service worth showing to the person. */

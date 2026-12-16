@@ -392,12 +392,12 @@ export function panelHandler(o: PanelOptions) {
         let hesap: Account | null = null;
         if (p === "/panel/sirket/sec") {
           hesap = (await sso.companies.of(email)).accounts.find((a) => a.sirket === b.sirket_id) ?? null;
-          if (!hesap) return json(res, 404, { hata: "Şirket bulunamadı" });
+          if (!hesap) return json(res, 404, { hata: "Ekip ya da şirket bulunamadı" });
         } else if (p === "/panel/sirket/kur") {
-          if (!sso.openSignUp) return json(res, 403, { hata: "Şirket kurma henüz açık değil" });
+          if (!sso.openSignUp) return json(res, 403, { hata: "Ekip ya da şirket kurma henüz açık değil" });
           if (b.tur !== "SIRKET" && b.tur !== "KISISEL") return json(res, 400, { hata: "Geçersiz istek" });
           const ad = typeof b.ad === "string" ? b.ad.trim() : "";
-          if (b.tur === "SIRKET" && (ad.length < 2 || ad.length > 120)) return json(res, 400, { hata: "Şirket adı 2 ile 120 karakter arasında olmalı" });
+          if (b.tur === "SIRKET" && (ad.length < 2 || ad.length > 120)) return json(res, 400, { hata: "Ekip ya da şirket adı 2 ile 120 karakter arasında olmalı" });
           hesap = await sso.companies.create(email, name, b.tur, ad);
         } else if (p === "/panel/sirket/davet") {
           if (typeof b.id !== "string" || typeof b.kabul !== "boolean") return json(res, 400, { hata: "Geçersiz istek" });

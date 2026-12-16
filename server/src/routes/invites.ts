@@ -57,7 +57,7 @@ export const inviteRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPlugi
         const [birim] = await queryRows<{ tur: string; kisisel: boolean }>(db, sql`
           SELECT u.tur, c.tur = 'KISISEL' AS kisisel FROM org_units u JOIN companies c ON c.id = u.sirket_id WHERE u.id = ${req.body.birim_id}`);
         if (!birim) throw new HttpError(404, "Birim bulunamadı");
-        if (birim.kisisel) throw new HttpError(403, "Kişisel alana başkası davet edilemez; ekip için şirket kur");
+        if (birim.kisisel) throw new HttpError(403, "Kişisel alana başkası davet edilemez; önce ekip ya da şirket kur");
         if (birim.tur === "SIRKET") throw new HttpError(400, "Çalışan doğrudan şirkete bağlanamaz; bir departman ya da ekip seçilmeli");
         if (!covers(u.yetki, "PERSONEL_EKLE", req.body.birim_id)) throw new HttpError(403, "Bu birime personel ekleme yetkin yok");
         const [kayitli] = await queryRows(db, sql`SELECT 1 FROM employees WHERE lower(eposta) = ${eposta}`);

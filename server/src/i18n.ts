@@ -199,7 +199,7 @@ export const EN: Record<string, string> = {
   "Birim bulunamadı: {id}": "Unit not found: {id}",
   // Companies and invitations.
   "Kişisel alanın zaten var": "You already have a personal space",
-  "En fazla {x} şirket kurabilirsin": "You can create at most {x} companies",
+  "En fazla {x} ekip ya da şirket kurabilirsin": "You can create at most {x} teams or companies",
   "Davet bulunamadı ya da süresi doldu": "The invitation was not found or has expired",
   "Davet bulunamadı": "Invitation not found",
   "Bu e-posta şirkette zaten kayıtlı": "This email is already registered in the company",
@@ -209,7 +209,7 @@ export const EN: Record<string, string> = {
   "Sistem sağlığını yalnızca SyncHUB'ı işleten şirket görür": "Only the company running SyncHUB sees the system health",
   "Takip yalnızca bugün duraklatılabilir": "Tracking can only be paused today",
   "Davetleri görme yetkin yok": "You are not allowed to see the invitations",
-  "Kişisel alana başkası davet edilemez; ekip için şirket kur": "Nobody can be invited to a personal space; create a company for a team",
+  "Kişisel alana başkası davet edilemez; önce ekip ya da şirket kur": "Nobody can be invited to a personal space; create a team or company first",
   "Çok fazla bekleyen davet var; önce eskileri iptal et": "There are too many open invitations; cancel old ones first",
   "Bu şirkete kişiler davetle katılır; e-posta adresine davet gönder": "People join this company by invitation; send an invitation to their email",
   "E-posta değiştirilemez; kişi yeni EKYP hesabıyla davet edilmeli": "The email cannot be changed; invite the person with their new EKYP account",

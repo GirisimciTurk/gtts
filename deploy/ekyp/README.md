@@ -35,6 +35,8 @@ ve paketler yeniden yayınlanır.
   edebilir. Hiç açmayanın SyncHUB'da kaydı oluşmaz.
 - Yönetim hesabı (en üst yönetici) yalnız EKYP yönetim panelinden açılır; web'den ve cihaz onayından geri çevrilir, yani
   bilgisayar bağlanamaz. `deploy/ekyp/tasi.sh yonetim` hangi hesap olduğunu ve panele giren EKYP e-postasını sorar.
+- Çalışanların SyncHUB'daki e-postası EKYP hesaplarınınkiyle aynı olmalı, yoksa kendi kayıtları yerine boş bir kişisel
+  alana düşerler. `deploy/ekyp/tasi.sh calisanlar` eşleşmeyenlerin e-postasını tek tek sorar; `herkese ac`tan önce.
 - Yeni sürüm: `deploy/ekyp/tasi.sh guncelle`. Açılmazsa eski sürüm kendiliğinden geri gelir.
 
 ## Herkese açma

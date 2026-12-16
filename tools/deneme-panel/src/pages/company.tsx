@@ -62,12 +62,12 @@ function CreateCompany({ autoFocus }: { autoFocus?: boolean }) {
   };
   return (
     <form onSubmit={submit} className="space-y-3">
-      <Field label="Şirket adı">
+      <Field label="Ekip ya da şirket adı">
         <Input required minLength={2} maxLength={120} autoFocus={autoFocus} autoComplete="organization" value={ad} onChange={(e) => setAd(e.target.value)} />
       </Field>
       <Feedback a={a} />
       <Button type="submit" variant="primary" disabled={a.busy || ad.trim().length < 2}>
-        {a.busy ? "Kuruluyor…" : "Şirketi kur"}
+        {a.busy ? "Kuruluyor…" : "Kur"}
       </Button>
     </form>
   );
@@ -114,13 +114,13 @@ export function SetupPage({ setup, logo, onReload, onSignOut }: { setup: Setup; 
         </Button>
       </header>
       <p className="mb-5 text-ink-2">
-        {davetler.length > 0 ? "Seni bekleyen bir davet var." : acik ? "SyncHUB'ı nasıl kullanacaksın?" : "Hesabın henüz bir şirkete bağlı değil."}
+        {davetler.length > 0 ? "Seni bekleyen bir davet var." : acik ? "SyncHUB'ı nasıl kullanacaksın?" : "Hesabın henüz bir ekibe ya da şirkete bağlı değil."}
       </p>
       <div className="space-y-5">
         {davetler.length > 0 && <Invites davetler={davetler} onDeclined={onReload} />}
         {acik && (
           <div className="grid gap-5 sm:grid-cols-2">
-            <Choice icon={<Building2 size={18} />} title="Şirket kur" text="Ekibini davet et; çalışma saatleri, izin, görev ve puantaj tek yerde. Yöneticisi sen olursun.">
+            <Choice icon={<Building2 size={18} />} title="Ekip ya da şirket kur" text="Birlikte çalıştıklarını davet et; çalışma saatleri, izin, görev ve puantaj tek yerde. Yöneticisi sen olursun.">
               <CreateCompany />
             </Choice>
             <Choice icon={<User size={18} />} title="Tek başıma" text={KISISEL_ACIKLAMA}>
@@ -161,7 +161,7 @@ export function CompanySwitcher({ me, ad, onReload }: { me: Me; ad: string; onRe
         {c.davetler.length > 0 && <Badge tone="info">{c.davetler.length} davet</Badge>}
         <ChevronsUpDown size={14} className="shrink-0 text-ink-2" />
       </button>
-      <Drawer open={open} onClose={() => setOpen(false)} title="Şirketlerim" subtitle="Her şirketin kayıtları ayrıdır; biri diğerini görmez.">
+      <Drawer open={open} onClose={() => setOpen(false)} title="Ekiplerim ve şirketlerim" subtitle="Her birinin kayıtları ayrıdır; biri diğerini görmez, davetsiz kimse giremez.">
         <div className="space-y-6">
           {c.davetler.length > 0 && <Invites davetler={c.davetler} onDeclined={onReload} />}
           <ul className="space-y-2">
@@ -186,7 +186,7 @@ export function CompanySwitcher({ me, ad, onReload }: { me: Me; ad: string; onRe
           </ul>
           <Feedback a={a} />
           {c.sirket_kurulabilir && (
-            <Card title="Yeni şirket kur">
+            <Card title="Yeni ekip ya da şirket kur">
               <CreateCompany />
             </Card>
           )}
