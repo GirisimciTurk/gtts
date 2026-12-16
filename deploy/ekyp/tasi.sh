@@ -42,11 +42,13 @@ hazirla() {
 	echo; echo "Hazır. Taşımak için: $0 tasi"
 }
 
+# Caddy reads the folder's Caddyfile from stdin: the container may still see an older copy of that file (single-file
+# mount), and loading that one took gtcodebase.tech (Gitea) down on 16 December 2026.
 # Old server exactly as before: services up, the gateway's proxy fragment instead of the bridge.
 ESKI_AC="cd $ED && rm -f caddy-ek/kopru.caddy
 	[ ! -f /opt/synchub-tasi/deneme-crm.caddy ] || mv /opt/synchub-tasi/deneme-crm.caddy caddy-ek/deneme-crm.caddy
 	docker compose up -d --no-build postgres rustfs server deneme-crm backup
-	docker compose exec -T caddy caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile"
+	docker compose exec -T caddy caddy reload --config - --adapter caddyfile < Caddyfile"
 # The old server also does this BY ITSELF if the move is not finished in time: when this computer loses its
 # connection it cannot tell the old server to come back.
 SIGORTA=synchub-geri
@@ -98,7 +100,7 @@ tasi() {
 		cd $ED; sed \"s/@KOPRU_SIRRI@/\$(cat /opt/synchub-tasi/kopru-sirri)/\" /opt/synchub-tasi/kaynak/deploy/ekyp/kopru.caddy > /opt/synchub-tasi/kopru.caddy
 		[ ! -f caddy-ek/deneme-crm.caddy ] || mv caddy-ek/deneme-crm.caddy /opt/synchub-tasi/deneme-crm.caddy
 		install -m 600 /opt/synchub-tasi/kopru.caddy caddy-ek/kopru.caddy
-		docker compose exec -T caddy caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile
+		docker compose exec -T caddy caddy reload --config - --adapter caddyfile < Caddyfile
 		systemctl stop $SIGORTA.timer"
 	local alan; alan=$(eski "grep '^GTTS_DOMAIN=' $ED/.env | cut -d= -f2")
 	for _ in $(seq 1 20); do curl -fsS "https://$alan/api/v1/health" 2>/dev/null | grep "\"commit\":\"$COMMIT\"" >/dev/null && break; sleep 2; done
