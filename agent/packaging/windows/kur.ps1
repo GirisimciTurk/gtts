@@ -12,7 +12,9 @@
 #    güncellemelerin aynı sertifikayla imzalandığını denetler.
 # 2. Depodaki güncel MSI indirilir (PowerShell indirdiği için SmartScreen sormaz); SHA-256 özeti
 #    (surum.json) ve imzacısı (bu sertifika) denetlenir.
-# 3. Sessizce kurulur. SyncHUB saatin yanındaki tepside açılır; çalışan şirket e-postası ve şifresiyle girer.
+# 3. Sessizce kurulur. Windows 11'in Akıllı Uygulama Denetimi paketi engellerse (tanınmış bir sertifika yetkilisinin
+#    imzası yok) ne kaybedileceği söylenir ve yalnız kişi EVET yazarsa denetim kapatılıp kurulum yeniden denenir.
+#    Ardından SyncHUB saatin yanındaki tepside açılır; çalışan şirket e-postası ve şifresiyle girer.
 #
 # Şablondur: deploy/depo-yayinla.sh --alan, depo adresini, kurulum özelliklerini ve sertifikayı
 # (agent/packaging/windows/gtts-imza.cer) doldurup depoya koyar. Windows PowerShell 5.1 ile çalışır.
@@ -88,10 +90,12 @@
             $argumanlar = @("/i", "`"$msi`"", "/qn", "/norestart", "/l*v", "`"$gunluk`"")
             if ($ozellikler) { $argumanlar += $ozellikler }
             if ($env:GTTS_SAHIPLIK) { $argumanlar += "SAHIPLIK=$env:GTTS_SAHIPLIK" }
-            $baslangic = Get-Date
-            $p = Start-Process -FilePath (Join-Path $env:SystemRoot "System32\msiexec.exe") -ArgumentList $argumanlar -Wait -PassThru
-            if ($p.ExitCode -eq 1618) { throw "Bu bilgisayarda başka bir kurulum sürüyor; bitince yeniden deneyin." }
-            if ($p.ExitCode -ne 0 -and $p.ExitCode -ne 3010) {
+            $sacAnahtar = "HKLM:\SYSTEM\CurrentControlSet\Control\CI\Policy"
+            foreach ($deneme in 1..2) {
+                $baslangic = Get-Date
+                $p = Start-Process -FilePath (Join-Path $env:SystemRoot "System32\msiexec.exe") -ArgumentList $argumanlar -Wait -PassThru
+                if ($p.ExitCode -eq 1618) { throw "Bu bilgisayarda başka bir kurulum sürüyor; bitince yeniden deneyin." }
+                if ($p.ExitCode -eq 0 -or $p.ExitCode -eq 3010) { break }
                 # Windows'un uygulama denetimi (Akıllı Uygulama Denetimi ya da şirket ilkesi) SyncHUB'ı engellediyse
                 # nedeni açıkça söylenir. İki biçimde görünür:
                 # - paketin kendisi reddedilir: msiexec 1625 ve günlükte "Note: 1: 1718" (dijital imza ilkesi). Windows
@@ -101,15 +105,33 @@
                 $engel = $imzaReddi -or (Get-WinEvent -LogName "Microsoft-Windows-CodeIntegrity/Operational" -MaxEvents 50 -ErrorAction SilentlyContinue |
                     Where-Object { $_.TimeCreated -ge $baslangic -and $_.Id -in 3033, 3077 -and ($_.Message -like "*gtts*" -or $_.Message -like "*\Windows\Installer\*") } |
                     Select-Object -First 1)
-                if ($engel) {
-                    # Akıllı Uygulama Denetimi açıkken (1) yalnız Microsoft'un tanıdığı bir sertifika yetkilisinin imzası
-                    # geçer; şirketin kendi sertifikasını güvenilir yapmak ona yetmez. Kapatılması geri alınamaz: kullanıcı
-                    # bunu bilerek seçmeli, betik kapatmaz.
-                    $sac = (Get-ItemProperty "HKLM:\SYSTEM\CurrentControlSet\Control\CI\Policy" -ErrorAction SilentlyContinue).VerifiedAndReputablePolicyState
-                    $neden = if ($sac -eq 1) { "Akıllı Uygulama Denetimi açık" } else { "Windows'un uygulama denetimi ya da şirket ilkesi" }
-                    throw "$neden; SyncHUB paketini engelledi, hiçbir şey kurulmadı. Sistem yöneticinize başvurun (msiexec $($p.ExitCode); günlük: $gunluk)."
+                if (-not $engel) { throw "Kurulum tamamlanamadı (msiexec $($p.ExitCode)). Kurulum günlüğü: $gunluk" }
+                $sac = (Get-ItemProperty $sacAnahtar -ErrorAction SilentlyContinue).VerifiedAndReputablePolicyState
+                if ($deneme -gt 1) {
+                    throw "Akıllı Uygulama Denetimi kapatıldı ama Windows yeniden başlatılmadan geçerli olmadı. Bilgisayarı yeniden başlatıp aynı komutu bir kez daha çalıştırın."
                 }
-                throw "Kurulum tamamlanamadı (msiexec $($p.ExitCode)). Kurulum günlüğü: $gunluk"
+                if ($sac -ne 1) {
+                    throw "Windows'un uygulama denetimi ya da şirket ilkesi SyncHUB paketini engelledi, hiçbir şey kurulmadı. Sistem yöneticinize başvurun (msiexec $($p.ExitCode); günlük: $gunluk)."
+                }
+                # Akıllı Uygulama Denetimi açıkken (1) yalnız Microsoft'un tanıdığı bir sertifika yetkilisinin imzası
+                # geçer; şirketin kendi sertifikasını güvenilir yapmak ona yetmez. Kapatmak yalnız kişinin açık onayıyla:
+                # Windows çoğu sürümde yeniden açılmasına izin vermez, bu yüzden ne kaybedileceği önce söylenir. Onay
+                # verilmezse ya da sorulamıyorsa (etkileşimsiz çalıştırma) hiçbir şey değişmez.
+                Write-Host ""
+                Write-Host "Bu bilgisayarda Akıllı Uygulama Denetimi açık ve SyncHUB'ı engelliyor." -ForegroundColor Yellow
+                Write-Host "SyncHUB'ın kurulup çalışabilmesi için bu korumanın kapatılması gerekiyor. Akıllı Uygulama Denetimi," -ForegroundColor Yellow
+                Write-Host "Windows'un tanımadığı ya da imzasız programları çalıştırmadan durduran ek bir korumadır; Microsoft" -ForegroundColor Yellow
+                Write-Host "Defender ve güvenlik duvarı açık kalır. Windows çoğu bilgisayarda bu korumanın sonradan yeniden" -ForegroundColor Yellow
+                Write-Host "açılmasına izin vermez." -ForegroundColor Yellow
+                $cevap = if ([Environment]::UserInteractive) { Read-Host "Kapatıp kuruluma devam etmek için EVET yazın (vazgeçmek için Enter)" } else { "" }
+                if ("$cevap".Trim() -cne "EVET") {
+                    throw "Akıllı Uygulama Denetimi açık kaldı; SyncHUB kurulmadı, hiçbir şey değişmedi."
+                }
+                Set-ItemProperty -LiteralPath $sacAnahtar -Name VerifiedAndReputablePolicyState -Value 0 -Type DWord
+                $ci = Join-Path $env:SystemRoot "System32\CiTool.exe"
+                if (Test-Path -LiteralPath $ci) { & $ci --refresh --json | Out-Null }
+                Start-Sleep -Seconds 3
+                Write-Host "==> Akıllı Uygulama Denetimi kapatıldı; yeniden kuruluyor"
             }
             Remove-Item -LiteralPath $msi
         }
