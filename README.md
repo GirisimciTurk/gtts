@@ -318,7 +318,9 @@ sed 's/__ALAN__/<alan>/' deneme/gtts-sac-kapat-kur.cmd > depo/windows/gtts-sac-k
 
 Windows 11'de Akıllı Uygulama Denetimi açıksa SyncHUB'ın kendi sertifikasıyla imzalı paketi çalıştırılmaz:
 kurulum `msiexec 1603` (Hata 1920, servis başlatılamadı) ile geri alınır, Sistem günlüğünde "Uygulama
-Denetimi ilkesi bu dosyayı engelledi" yazar. Deneme için `gtts-sac-kapat-kur.cmd` denetimi (onay
+Denetimi ilkesi bu dosyayı engelledi" yazar. Denetim zorlamadaysa paketin kendisi de reddedilebilir:
+`msiexec 1625`, kurulum günlüğünde `Note: 1: 1718` (18 Ara 2026, sıkı ayarlı Windows 11 sanal makinesinde
+görüldü); `kur.ps1` iki durumda da nedeni söyler. Deneme için `gtts-sac-kapat-kur.cmd` denetimi (onay
 istedikten sonra) kapatıp kurulumu yapar; çalışan bilgisayarları için kalıcı çözüm paketi tanınmış bir
 kod imzalama sertifikasıyla imzalamaktır.
 

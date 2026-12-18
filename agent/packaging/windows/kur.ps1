@@ -93,11 +93,21 @@
             if ($p.ExitCode -eq 1618) { throw "Bu bilgisayarda başka bir kurulum sürüyor; bitince yeniden deneyin." }
             if ($p.ExitCode -ne 0 -and $p.ExitCode -ne 3010) {
                 # Windows'un uygulama denetimi (Akıllı Uygulama Denetimi ya da şirket ilkesi) SyncHUB'ı engellediyse
-                # servis başlamaz ve kurulum geri alınır (1603): nedeni açıkça söylenir.
-                $engel = Get-WinEvent -LogName "Microsoft-Windows-CodeIntegrity/Operational" -MaxEvents 50 -ErrorAction SilentlyContinue |
-                    Where-Object { $_.TimeCreated -ge $baslangic -and $_.Id -in 3033, 3077 -and $_.Message -like "*gtts*" } | Select-Object -First 1
+                # nedeni açıkça söylenir. İki biçimde görünür:
+                # - paketin kendisi reddedilir: msiexec 1625 ve günlükte "Note: 1: 1718" (dijital imza ilkesi). Windows
+                #   paketi C:\Windows\Installer\<sayı>.msi adıyla denetlediği için olayın metninde "gtts" geçmez.
+                # - paket geçer, servis başlamaz ve kurulum geri alınır (1603): olayda gtts-agent.exe adı geçer.
+                $imzaReddi = $p.ExitCode -eq 1625 -and (Select-String -LiteralPath $gunluk -SimpleMatch "Note: 1: 1718" -Quiet -ErrorAction SilentlyContinue)
+                $engel = $imzaReddi -or (Get-WinEvent -LogName "Microsoft-Windows-CodeIntegrity/Operational" -MaxEvents 50 -ErrorAction SilentlyContinue |
+                    Where-Object { $_.TimeCreated -ge $baslangic -and $_.Id -in 3033, 3077 -and ($_.Message -like "*gtts*" -or $_.Message -like "*\Windows\Installer\*") } |
+                    Select-Object -First 1)
                 if ($engel) {
-                    throw "Windows'un uygulama denetimi (Akıllı Uygulama Denetimi) SyncHUB'ı engelledi; kurulum geri alındı. Sistem yöneticinize başvurun (msiexec $($p.ExitCode); günlük: $gunluk)."
+                    # Akıllı Uygulama Denetimi açıkken (1) yalnız Microsoft'un tanıdığı bir sertifika yetkilisinin imzası
+                    # geçer; şirketin kendi sertifikasını güvenilir yapmak ona yetmez. Kapatılması geri alınamaz: kullanıcı
+                    # bunu bilerek seçmeli, betik kapatmaz.
+                    $sac = (Get-ItemProperty "HKLM:\SYSTEM\CurrentControlSet\Control\CI\Policy" -ErrorAction SilentlyContinue).VerifiedAndReputablePolicyState
+                    $neden = if ($sac -eq 1) { "Akıllı Uygulama Denetimi açık" } else { "Windows'un uygulama denetimi ya da şirket ilkesi" }
+                    throw "$neden; SyncHUB paketini engelledi, hiçbir şey kurulmadı. Sistem yöneticinize başvurun (msiexec $($p.ExitCode); günlük: $gunluk)."
                 }
                 throw "Kurulum tamamlanamadı (msiexec $($p.ExitCode)). Kurulum günlüğü: $gunluk"
             }
