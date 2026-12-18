@@ -11,7 +11,9 @@
  */
 import { randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
-import type { CloseRequest, PlanResponse as Plan, ReportResponse as Report } from "@gtts/api";
+import { PLAN_SECTIONS, type CloseRequest, type PlanResponse as Plan, type ReportResponse as Report } from "@gtts/api";
+
+type PlanSection = (typeof PLAN_SECTIONS)[number];
 import { queryRows, type Db } from "./db/client.js";
 import { CLASSIFY_MAP, taskQuery, toTask, type TaskRow } from "./agent/shared.js";
 import { ms, type Interval } from "./compute/intervals.js";
@@ -107,12 +109,41 @@ export async function buildPlan(db: Db, emp: EmployeeRow, tarih: string, now: Da
   const doneToday = (
     await queryRows<TaskRow>(db, taskQuery(sql`t.atanan_id = ${emp.id} AND t.durum = 'TAMAMLANDI' AND t.id = ANY(${sql.param(todayIds)}::uuid[])`))
   ).map(toTask);
+  // Sync fields (verimx7) and project names of the listed tasks.
+  const extra = new Map(
+    (
+      await queryRows<{ id: string; son_tarih: Date | null; oncelik: number; proje_adi: string | null }>(
+        db,
+        sql`SELECT t.id, t.son_tarih, t.oncelik, p.ad AS proje_adi FROM tasks t LEFT JOIN projects p ON p.id = t.proje_id
+            WHERE t.id = ANY(${sql.param([...open, ...doneToday].map((t) => t.id))}::uuid[])`,
+      )
+    ).map((r) => [r.id, r]),
+  );
+  const withSection = (t: (typeof open)[number], dundenKalan: boolean, bugunTamamlandi: boolean) => {
+    const x = extra.get(t.id);
+    const sonTarih = x?.son_tarih ?? null;
+    const oncelik = x?.oncelik ?? 0;
+    const yeni = t.atandi && !planned.has(t.id);
+    const teslim = sonTarih !== null && sonTarih.getTime() < window.bitis.getTime();
+    const bolum: PlanSection = dundenKalan ? "DUNDEN_KALAN" : teslim ? "TESLIM" : yeni ? "YENI" : oncelik >= 3 ? "ONCELIKLI" : "DIGER";
+    return {
+      ...t,
+      dunden_kalan: dundenKalan,
+      bugun_tamamlandi: bugunTamamlandi,
+      son_tarih: sonTarih?.toISOString() ?? null,
+      oncelik,
+      bolum,
+      proje_adi: x?.proje_adi ?? null,
+      otomatik_secili: dundenKalan || teslim || yeni,
+    };
+  };
+  // Ordered by section, then as before (newly assigned and left over first, newest first); no limit on the count.
   const aday = [
     ...open
       .sort((a, b) => rank(a) - rank(b) || b.olusturma_zamani.localeCompare(a.olusturma_zamani))
-      .map((t) => ({ ...t, dunden_kalan: leftover.has(t.id), bugun_tamamlandi: false })),
-    ...doneToday.map((t) => ({ ...t, dunden_kalan: false, bugun_tamamlandi: true })),
-  ];
+      .map((t) => withSection(t, leftover.has(t.id), false)),
+    ...doneToday.map((t) => withSection(t, false, true)),
+  ].sort((a, b) => PLAN_SECTIONS.indexOf(a.bolum) - PLAN_SECTIONS.indexOf(b.bolum));
 
   const toplantilar = await queryRows<{ baslangic: Date; bitis: Date | null }>(
     db,

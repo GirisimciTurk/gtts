@@ -49,6 +49,7 @@ import { businessDayOf } from "../compute/tz.js";
 import { loadPreferences } from "../preferences.js";
 import { managedUnits, subtree } from "../reports/time-by.js";
 import { covers, unitOn } from "../auth/permissions.js";
+import { linkedProjectOf } from "../task-sync.js";
 
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 type Writer = Pick<Tx, "execute">;
@@ -182,13 +183,14 @@ async function canAssign(db: Db, user: AuthUser, hedef: string, gun: string): Pr
   return covers(user.yetki, "GOREV_ATA", birim);
 }
 
-/** Proje, kişinin o günkü ekiplerinden birinin etkin projesi mi. */
+/** Proje, kişinin o günkü ekiplerinden birinin etkin projesi mi (ya da kişinin görevi olan bir verimx7 projesi). */
 async function projectInTeam(db: Db, projeId: string, employeeId: string, gun: string): Promise<boolean> {
   const [p] = await queryRows<{ id: string }>(
     db,
-    sql`SELECT p.id FROM projects p JOIN unit_memberships m ON m.unit_id = p.unit_id
-        WHERE p.id = ${projeId} AND p.aktif AND m.employee_id = ${employeeId}
-          AND m.baslangic <= ${gun}::date AND (m.bitis IS NULL OR m.bitis > ${gun}::date)`,
+    sql`SELECT p.id FROM projects p
+        WHERE p.id = ${projeId} AND p.aktif AND (${linkedProjectOf(employeeId)} OR EXISTS (
+          SELECT 1 FROM unit_memberships m WHERE m.unit_id = p.unit_id AND m.employee_id = ${employeeId}
+            AND m.baslangic <= ${gun}::date AND (m.bitis IS NULL OR m.bitis > ${gun}::date)))`,
   );
   return Boolean(p);
 }
@@ -199,7 +201,7 @@ async function unitByCrmId(db: Db, crmBirimId: string): Promise<{ id: string; ad
 }
 
 /** Görev ataması bildirimi, atananın dilinde. */
-async function notifyAssigned(w: Writer, task: { id: string; baslik: string }, atanan: string, atayan: string, now: Date) {
+export async function notifyAssigned(w: Writer, task: { id: string; baslik: string }, atanan: string, atayan: string, now: Date) {
   const [kim] = await rowsOf<{ ad: string }>(w, sql`SELECT coalesce(ad_soyad, crm_personel_id) AS ad FROM employees WHERE id = ${atayan}`);
   const dil: Preferences["dil"] = (await loadPreferences(w, [atanan])).get(atanan)?.dil ?? "tr";
   const ad = kim?.ad ?? "";
@@ -408,6 +410,10 @@ export const taskRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPluginA
 
         const atanan = b.atanan_id ?? task.atanan_id;
         const reassigned = atanan !== task.atanan_id;
+        if (reassigned) {
+          const [synced] = await queryRows<{ id: string }>(db, sql`SELECT id FROM tasks WHERE id = ${task.id} AND harici_id IS NOT NULL`);
+          if (synced) throw new HttpError(409, "verimx7'den gelen görevin kime atandığı verimx7'de değiştirilir");
+        }
         if (reassigned && task.acik_gorev_id) {
           throw new HttpError(409, "Açık Görev kartı başkasına atanmaz; üstlenen vazgeçince ilan yeniden açılır");
         }
@@ -540,9 +546,11 @@ export const taskRoutes = (db: Db, auth: UserAuthOptions | null): FastifyPluginA
         } else {
           units = memberOf;
         }
+        // Without a team asked for, the verimx7 projects the person has tasks in are listed too.
+        const linked = req.query.birim ? sql`` : sql`OR ${linkedProjectOf(user.employeeId)}`;
         const rows = await queryRows<ProjectRow>(
           db,
-          sql`${projectSelect(sql`p.unit_id = ANY(${sql.param(units)}::uuid[]) ${req.query.pasifler ? sql`` : sql`AND p.aktif`}`)}
+          sql`${projectSelect(sql`(p.unit_id = ANY(${sql.param(units)}::uuid[]) ${linked}) ${req.query.pasifler ? sql`` : sql`AND p.aktif`}`)}
               ORDER BY u.ad, p.aktif DESC, lower(p.ad)`,
         );
         return { projeler: rows.map((r) => toProject(r, yonetilen)) };

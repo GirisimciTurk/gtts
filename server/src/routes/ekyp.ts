@@ -27,6 +27,8 @@ import {
   EkypAccountResponse,
   EkypHookRequest,
   EkypHookResponse,
+  EkypTaskHookRequest,
+  EkypTaskHookResponse,
   ErrorResponse,
 } from "@gtts/api";
 import { accountStatus, disconnectDevice, setAccountTracking } from "../company-setup.js";
@@ -37,6 +39,7 @@ import { requireDevice, type AgentAuthOptions } from "../auth/agent-auth.js";
 import { HttpError } from "../http-error.js";
 import { enqueueDays } from "../compute/queue.js";
 import { addDays, businessDayOf, zonedToUtc } from "../compute/tz.js";
+import { applyTaskHook, linkedProjectOf, taskHookCompanies } from "../task-sync.js";
 
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 
@@ -208,6 +211,38 @@ export const ekypHookRoutes = (db: Db, secret: string | null, updates: UpdateMan
     );
 
     app.post(
+      "/hooks/ekyp/gorev",
+      {
+        preValidation: signed,
+        schema: {
+          tags: ["webhook"],
+          summary: "verimx7 task changes (through EKYP): one SyncHUB task per assignee",
+          description:
+            "The final state of a verimx7 task of a synced EKYP group project; signature as /hooks/ekyp. Each assignee that " +
+            "is an active employee gets a copy in their company; a removed assignee's open copy is cancelled, SILINDI cancels " +
+            "all open copies. The same olay_id is applied once; an older degisiklik_zamani is ignored. Writes from this " +
+            "hook are not sent back to EKYP.",
+          security: [{ ekypImza: [] }],
+          body: EkypTaskHookRequest,
+          response: { 200: EkypTaskHookResponse, 400: ErrorResponse, 401: ErrorResponse, 503: ErrorResponse },
+        },
+      },
+      async (req) => {
+        const now = new Date();
+        const companies = await taskHookCompanies(db, req.body);
+        let islenen = 0;
+        const durumlar: string[] = [];
+        for (const s of companies) {
+          const r = await runInCompany(s, () => db.transaction((tx) => applyTaskHook(tx, req.body, now)));
+          islenen += r.islenen;
+          durumlar.push(r.durum);
+        }
+        req.log.info({ ekyp_gorev: req.body.gorev.harici_id, olay: req.body.olay_id, sirket: companies.length, durumlar, islenen }, "verimx7 task received");
+        return { islenen };
+      },
+    );
+
+    app.post(
       "/hooks/ekyp/account",
       {
         preValidation: signed,
@@ -242,8 +277,10 @@ export const agentEkypRoutes = (db: Db, auth: AgentAuthOptions | null): FastifyP
     /** Çalışanın bugünkü ekiplerinin aktif projeleri: etiket olarak bunlar seçilir. */
     const teamProjects = async (me: string, bugun: string) =>
       queryRows<{ id: string; ad: string }>(db, sql`
-        SELECT DISTINCT p.id, p.ad FROM projects p JOIN unit_memberships m ON m.unit_id = p.unit_id
-        WHERE p.aktif AND m.employee_id = ${me} AND m.baslangic <= ${bugun}::date AND (m.bitis IS NULL OR m.bitis > ${bugun}::date)
+        SELECT p.id, p.ad FROM projects p
+        WHERE p.aktif AND (${linkedProjectOf(me)} OR EXISTS (
+          SELECT 1 FROM unit_memberships m WHERE m.unit_id = p.unit_id AND m.employee_id = ${me}
+            AND m.baslangic <= ${bugun}::date AND (m.bitis IS NULL OR m.bitis > ${bugun}::date)))
         ORDER BY p.ad`);
     const today = async (me: string) => {
       const [e] = await queryRows<{ saat_dilimi: string }>(db, sql`SELECT saat_dilimi FROM employees WHERE id = ${me}`);

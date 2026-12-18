@@ -87,8 +87,9 @@ describe.skipIf(!url)("plan, rapor ve saha", () => {
       expect(res.statusCode).toBe(200);
       const body = res.json();
       expect(body.plan).toBeNull();
-      expect(body.aday_gorevler.map((t: { id: string }) => t.id)).toEqual([task.atanan, task.dunden, task.kendi]);
-      expect(body.aday_gorevler[1]).toMatchObject({ dunden_kalan: true });
+      // Sections: left over first, then newly assigned, then the rest.
+      expect(body.aday_gorevler.map((t: { id: string }) => t.id)).toEqual([task.dunden, task.atanan, task.kendi]);
+      expect(body.aday_gorevler[0]).toMatchObject({ dunden_kalan: true, bolum: "DUNDEN_KALAN", otomatik_secili: true });
       expect(body).toMatchObject({ dunku_not: "Teklifi bitir", kapanmamis_rapor: dun, gun_kapali: false });
       expect(body.plan_yok).toBe(Date.now() >= zonedToUtc(bugun, "11:00", TZ).getTime());
     });

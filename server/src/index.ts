@@ -12,6 +12,7 @@ import { ClamdScanner, noScanner } from "./attachments/scanner.js";
 import { UpdateManifest } from "./agent/update-manifest.js";
 import { SmtpMailer } from "./jobs/email-digest.js";
 import { httpSender } from "./jobs/report-delivery.js";
+import { scheduleTaskSync } from "./jobs/task-sync.js";
 import { parseCertificates } from "./evidence/tsa.js";
 
 const config = loadConfig();
@@ -101,6 +102,11 @@ const stopJobs = config.JOBS_ENABLED
       config.TSA_URL ? { url: config.TSA_URL } : null,
     )
   : async () => {};
+// verimx7 task sync: queued changes go to EKYP every 10 seconds.
+const stopTaskSync = config.JOBS_ENABLED && config.EKYP_API_URL && ekypHookSecret
+  ? scheduleTaskSync(db, { url: config.EKYP_API_URL, secret: ekypHookSecret }, 10_000, app.log)
+  : async () => {};
+if (config.JOBS_ENABLED && !config.EKYP_API_URL !== !ekypHookSecret) app.log.warn("EKYP_API_URL ya da EKYP_HOOK_SECRET_FILE tanımlı değil: görev değişiklikleri verimx7'ye gönderilmez");
 // Ofis alarmı 15 dakikalık sessizliği arar: dakikada bir denetlenir.
 const stopHealth = config.JOBS_ENABLED
   ? scheduleHealthChecks(db, 60_000, app.log, {
@@ -117,6 +123,7 @@ if (config.JOBS_ENABLED && (!mailer || !config.ALARM_EMAIL.length)) {
 
 const shutdown = async () => {
   await stopJobs();
+  await stopTaskSync();
   await stopHealth();
   await app.close();
   await pool.end();

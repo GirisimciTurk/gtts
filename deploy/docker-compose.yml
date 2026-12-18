@@ -88,6 +88,8 @@ services:
       TSA_CA_FILE: ${TSA_KOK:+/run/gtts/tsa-kok.pem}
       # EKYP webhook'u (EKYP_HOOK boşsa /hooks/ekyp 503 döner).
       EKYP_HOOK_SECRET_FILE: ${EKYP_HOOK:+/run/gtts/ekyp-hook-secret}
+      # verimx7 görev eşitlemesinin gönderildiği EKYP API'si (boşsa gönderilmez).
+      EKYP_API_URL: ${EKYP_API_URL:-}
     volumes:
       - ./secrets:/run/gtts:ro
       # Ajan paket deposu (Caddy /depo/ olarak sunar): windows/surum.json varsa Windows ajanı kendini günceller.

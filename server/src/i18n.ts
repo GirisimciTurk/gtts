@@ -116,6 +116,7 @@ export const EN: Record<string, string> = {
   "Görevi yalnızca kendine ya da yönettiğin birimlerdeki kişilere atayabilirsin":
     "You can assign tasks only to yourself or to people in the units you manage",
   "Proje atanan kişinin ekibinin proje listesinde değil": "The project is not in the assignee's team project list",
+  "verimx7'den gelen görevin kime atandığı verimx7'de değiştirilir": "The assignee of a task from verimx7 is changed in verimx7",
   "Geçersiz sayfa imleci": "Invalid page cursor",
   "Görev bulunamadı": "Task not found",
   "Bu görev zaten tamamlandı": "This task is already done",

@@ -35,6 +35,7 @@ import { businessDayOf } from "../compute/tz.js";
 import { OPEN_MEETING_MAX_MS } from "../compute/meetings.js";
 import { loadEmployee } from "../compute/recompute.js";
 import { CLASSIFY_MAP, taskQuery, toTask, type TaskRow } from "../agent/shared.js";
+import { defaultLinkedProject, linkedProjectOf } from "../task-sync.js";
 import { updateOwnTask } from "../daily-work.js";
 
 /** Cihaz saatinin ileride olabileceği pay (saat sapması 2 dk'ya kadar normal sayılır). */
@@ -384,15 +385,18 @@ export const agentInputRoutes = (db: Db, auth: AgentAuthOptions | null): Fastify
           const bugun = businessDayOf(new Date(), emp!.saat_dilimi);
           const [p] = await queryRows<{ id: string }>(
             db,
-            sql`SELECT p.id FROM projects p JOIN unit_memberships m ON m.unit_id = p.unit_id
-                WHERE p.id = ${body.proje_id} AND p.aktif AND m.employee_id = ${me}
-                  AND m.baslangic <= ${bugun}::date AND (m.bitis IS NULL OR m.bitis > ${bugun}::date)`,
+            sql`SELECT p.id FROM projects p
+                WHERE p.id = ${body.proje_id} AND p.aktif AND (${linkedProjectOf(me)} OR EXISTS (
+                  SELECT 1 FROM unit_memberships m WHERE m.unit_id = p.unit_id AND m.employee_id = ${me}
+                    AND m.baslangic <= ${bugun}::date AND (m.bitis IS NULL OR m.bitis > ${bugun}::date)))`,
           );
           if (!p) return reply.code(400).send({ hata: "Proje ekibinizin proje listesinde değil" });
         }
+        // No project chosen: the verimx7 project the person last planned a synced task of, if any.
+        const proje = body.proje_id ?? (await defaultLinkedProject(db, me));
         const created = await db.execute(sql`
           INSERT INTO tasks (id, atanan_id, olusturan_id, baslik, proje_id, crm_musteri_id, is_turu)
-          VALUES (${body.id}, ${me}, ${me}, ${body.baslik}, ${body.proje_id ?? null}, ${body.crm_musteri_id ?? null}, ${body.is_turu ?? null})
+          VALUES (${body.id}, ${me}, ${me}, ${body.baslik}, ${proje}, ${body.crm_musteri_id ?? null}, ${body.is_turu ?? null})
           ON CONFLICT (id) DO NOTHING`);
         const [task] = await queryRows<TaskRow>(db, taskQuery(sql`t.id = ${body.id} AND t.atanan_id = ${me}`));
         if (!task) return reply.code(409).send({ hata: "Bu görev kimliği başka bir kayıtta kullanılmış" });

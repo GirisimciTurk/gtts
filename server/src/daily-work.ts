@@ -22,8 +22,11 @@ import { HttpError } from "./http-error.js";
 import { audit } from "./audit.js";
 import { taskQuery, toTask, type TaskRow } from "./agent/shared.js";
 import { deliverBounty, withdrawDelivery } from "./bounty-delivery.js";
+import { defaultLinkedProject } from "./task-sync.js";
 
 type Executor = Pick<Db, "execute">;
+/** What the timer needs to know about a person: who, and where their business day starts. */
+export type TimerPerson = Pick<EmployeeRow, "id" | "saatDilimi">;
 
 /** Cihaz saatinin ileride olabileceği pay (zamanlayıcı olayları için; agent-inputs ile aynı). */
 const FUTURE_TOLERANCE_MS = 5 * 60 * 1000;
@@ -52,7 +55,7 @@ interface WorkRow {
  * Zamanlayıcının bugün çalıştığı görev: bugünün (iş günü 05:00'ten) son zamanlayıcı olayı bir göreve
  * başlatmaysa o görev, durdurmaysa ya da bugün olay yoksa null.
  */
-export async function runningTask(db: Executor, emp: EmployeeRow, now: Date): Promise<string | null> {
+export async function runningTask(db: Executor, emp: TimerPerson, now: Date): Promise<string | null> {
   const window = businessDayWindow(businessDayOf(now, emp.saatDilimi), emp.saatDilimi);
   const { rows } = await db.execute<{ task_id: string | null }>(sql`
     SELECT task_id FROM timer_events
@@ -66,7 +69,7 @@ export async function runningTask(db: Executor, emp: EmployeeRow, now: Date): Pr
  * Zamanlayıcı çalışıyorsa (taskId verilirse yalnızca o görevde) şu anda durdurur: durdurma olayı yazılır,
  * gün yeniden hesaplanmak üzere kuyruğa girer. Durdurduysa true.
  */
-export async function stopTimer(tx: Executor, emp: EmployeeRow, now: Date, deviceId: string | null, taskId?: string): Promise<boolean> {
+export async function stopTimer(tx: Executor, emp: TimerPerson, now: Date, deviceId: string | null, taskId?: string): Promise<boolean> {
   const calisan = await runningTask(tx, emp, now);
   if (!calisan || (taskId !== undefined && calisan !== taskId)) return false;
   await tx.execute(sql`
@@ -176,9 +179,11 @@ export async function addWork(db: Db, emp: EmployeeRow, tarih: string, baslik: s
   await db.transaction(async (tx) => {
     const plan = await todaysPlan(tx, emp, tarih);
     const taskId = randomUUID();
+    // In the verimx7 project the person last planned a synced task of, if any (the task then goes to verimx7 too).
+    const proje = await defaultLinkedProject(tx, emp.id);
     await tx.execute(sql`
-      INSERT INTO tasks (id, atanan_id, olusturan_id, baslik, olusturma_zamani)
-      VALUES (${taskId}, ${emp.id}, ${emp.id}, ${baslik}, ${now.toISOString()})`);
+      INSERT INTO tasks (id, atanan_id, olusturan_id, baslik, proje_id, olusturma_zamani)
+      VALUES (${taskId}, ${emp.id}, ${emp.id}, ${baslik}, ${proje}, ${now.toISOString()})`);
     await tx.execute(sql`INSERT INTO daily_plan_items (plan_id, task_id, planli) VALUES (${plan}, ${taskId}, true)`);
     await tx.execute(sql`UPDATE daily_plans SET plan_zamani = coalesce(plan_zamani, now()) WHERE id = ${plan}`);
   });

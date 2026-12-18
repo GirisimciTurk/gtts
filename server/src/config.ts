@@ -95,6 +95,11 @@ const Env = z.object({
     .transform((v) => v === "true"),
   /** EKYP webhook'unun HMAC paylaşılan anahtarı (dosyada). Verilmezse /hooks/ekyp 503 döner. */
   EKYP_HOOK_SECRET_FILE: z.string().min(1).optional(),
+  /**
+   * EKYP API base (e.g. https://api.ekyp.tr): verimx7 task sync events are sent to {EKYP_API_URL}/v1/hooks/synchub/gorev,
+   * signed with the EKYP_HOOK_SECRET_FILE secret. Without either one nothing is sent.
+   */
+  EKYP_API_URL: z.string().url().optional(),
 })
   .refine((e) => !e.CRM_JWKS_URL || e.CRM_ISSUER, {
     message: "CRM_JWKS_URL verildiyse CRM_ISSUER da verilmeli",

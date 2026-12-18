@@ -14,6 +14,12 @@ export const DayParams = z.object({ tarih: z.union([z.iso.date(), z.literal("bug
 
 export const PLAN_ITEM_STATES = ["TAMAMLANDI", "DEVAM", "BLOKE"] as const;
 
+/**
+ * Sections of the morning plan, in display order: left over from the last plan, due today or overdue, newly assigned and
+ * never planned, high priority (verimx7 priority 3 or more), everything else.
+ */
+export const PLAN_SECTIONS = ["DUNDEN_KALAN", "TESLIM", "YENI", "ONCELIKLI", "DIGER"] as const;
+
 /** GET /agent/day/{tarih}/plan — "Bugün ne yapacaksın?" penceresinin içeriği. */
 export const PlanResponse = z.object({
   tarih: z.iso.date(),
@@ -25,12 +31,21 @@ export const PlanResponse = z.object({
       plan_zamani: Timestamp.nullable(),
     })
     .nullable(),
-  /** Seçilebilecek açık görevler: yöneticinin yeni atadıkları ve dünden yarım kalanlar en üstte. */
+  /** Seçilebilecek açık görevler, bölüm sırasıyla (`bolum`); sayı sınırı yoktur. */
   aday_gorevler: z.array(
     AgentTask.extend({
       dunden_kalan: z.boolean(),
       /** Bugünün planında ve gün içinde "yapıldı" işaretlendi (Günlük işlerim); planda kalır. */
       bugun_tamamlandi: z.boolean(),
+      /** Due date (verimx7); null when none. */
+      son_tarih: Timestamp.nullable(),
+      /** verimx7 priority 0–5 (0 unset). */
+      oncelik: z.number().int(),
+      /** Section of the plan window; the list is ordered by section. */
+      bolum: z.enum(PLAN_SECTIONS),
+      proje_adi: z.string().nullable(),
+      /** Preselected in the plan window: left over, due today or overdue, or newly assigned and never planned. */
+      otomatik_secili: z.boolean(),
     }),
   ),
   /** Bugünkü toplantılar (yalnızca saat ve süre). */

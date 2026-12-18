@@ -370,6 +370,17 @@ function HizliEkle({ tarih, onWork }: { tarih: string; onWork: (w: Work) => void
   );
 }
 
+type Bolum = PlanResponse["aday_gorevler"][number]["bolum"];
+
+/** Sections of the plan list, in the order the server sends them. */
+const BOLUMLER: { bolum: Bolum; ad: string }[] = [
+  { bolum: "DUNDEN_KALAN", ad: "Dünden kalanlar" },
+  { bolum: "TESLIM", ad: "Teslimi bugün ya da gecikmiş" },
+  { bolum: "YENI", ad: "Yeni atananlar" },
+  { bolum: "ONCELIKLI", ad: "Öncelikli" },
+  { bolum: "DIGER", ad: "Diğer işler" },
+];
+
 interface Aday {
   id: string;
   baslik: string;
@@ -377,6 +388,9 @@ interface Aday {
   atayan: string | null;
   dunden_kalan: boolean;
   bugun_tamamlandi: boolean;
+  bolum: Bolum;
+  son_tarih: string | null;
+  proje_adi: string | null;
 }
 
 /**
@@ -399,9 +413,12 @@ function PlanFormu({ tarih, p, onTarih, onKaydedildi, onVazgec }: {
       atayan: g.atayan?.ad_soyad ?? null,
       dunden_kalan: g.dunden_kalan,
       bugun_tamamlandi: g.bugun_tamamlandi,
+      bolum: g.bolum,
+      son_tarih: g.son_tarih,
+      proje_adi: g.proje_adi,
     })),
   );
-  const [secili, setSecili] = useState<Set<string>>(() => new Set(p.plan ? p.plan.gorevler : p.aday_gorevler.filter((g) => g.atandi || g.dunden_kalan).map((g) => g.id)));
+  const [secili, setSecili] = useState<Set<string>>(() => new Set(p.plan ? p.plan.gorevler : p.aday_gorevler.filter((g) => g.otomatik_secili).map((g) => g.id)));
   const [not, setNot] = useState(p.plan?.not_metni ?? "");
   const [yeni, setYeni] = useState("");
   const kaydet = useAction();
@@ -421,7 +438,7 @@ function PlanFormu({ tarih, p, onTarih, onKaydedildi, onVazgec }: {
     const ok = await ekle.run(async () => {
       // Kendine görev açılır (POST /tasks, atanan verilmezse kendisi); plana seçili eklenir.
       const g = await send<{ id: string; baslik: string }>("POST", "tasks", { id: crypto.randomUUID(), baslik });
-      setAdaylar((l) => [...l, { id: g.id, baslik: g.baslik, atandi: false, atayan: null, dunden_kalan: false, bugun_tamamlandi: false }]);
+      setAdaylar((l) => [...l, { id: g.id, baslik: g.baslik, atandi: false, atayan: null, dunden_kalan: false, bugun_tamamlandi: false, bolum: "DIGER", son_tarih: null, proje_adi: null }]);
       setSecili((s) => new Set(s).add(g.id));
     });
     if (ok) setYeni("");
@@ -455,25 +472,42 @@ function PlanFormu({ tarih, p, onTarih, onKaydedildi, onVazgec }: {
           {p.toplantilar.length} toplantın var: {p.toplantilar.map((t) => `${saat(t.baslangic)}${t.bitis ? `–${saat(t.bitis)}` : ""}`).join(", ")}
         </div>
       )}
-      <FieldGroup label="Yapacağın işler" hint={`${kisisel ? "Dünden" : "Yöneticinin atadıkları ve dünden"} kalanlar işaretli gelir; en az bir iş seç.`}>
+      <FieldGroup
+        label="Yapacağın işler"
+        hint={`Dünden kalanlar, teslimi gelenler${kisisel ? "" : " ve yöneticinin yeni atadıkları"} işaretli gelir; en az bir iş seç.`}
+      >
         {adaylar.length === 0 ? (
           <div className="rounded-lg bg-ink/4 px-3 py-4 text-center text-sm text-ink-2">Açık işin yok; aşağıdan ekle.</div>
         ) : (
-          <ul className="divide-y divide-hairline rounded-lg ring-1 ring-black/5 dark:ring-white/10">
-            {adaylar.map((g) => (
-              <li key={g.id}>
-                <label className="flex min-h-11 cursor-pointer items-center gap-3 px-3 py-2 text-sm hover:bg-ink/[0.03]">
-                  <input type="checkbox" className="h-5 w-5 shrink-0" checked={secili.has(g.id)} onChange={() => degistir(g.id)} />
-                  <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
-                    <span>{g.baslik}</span>
-                    {g.atandi && <Badge tone="info">{g.atayan ?? "Yönetici"} atadı</Badge>}
-                    {g.dunden_kalan && <Badge tone="warning">Dünden kaldı</Badge>}
-                    {g.bugun_tamamlandi && <Badge tone="good">Yapıldı</Badge>}
-                  </span>
-                </label>
-              </li>
-            ))}
-          </ul>
+          <div className="space-y-3">
+            {BOLUMLER.map(({ bolum, ad }) => {
+              const liste = adaylar.filter((g) => g.bolum === bolum);
+              if (!liste.length) return null;
+              return (
+                <section key={bolum} aria-label={ad}>
+                  <div className="mb-1 text-xs font-medium text-ink-2">
+                    {ad} · {liste.length}
+                  </div>
+                  <ul className="divide-y divide-hairline rounded-lg ring-1 ring-black/5 dark:ring-white/10">
+                    {liste.map((g) => (
+                      <li key={g.id}>
+                        <label className="flex min-h-11 cursor-pointer items-center gap-3 px-3 py-2 text-sm hover:bg-ink/[0.03]">
+                          <input type="checkbox" className="h-5 w-5 shrink-0" checked={secili.has(g.id)} onChange={() => degistir(g.id)} />
+                          <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
+                            <span>{g.baslik}</span>
+                            {g.proje_adi && <span className="text-xs text-ink-2">{g.proje_adi}</span>}
+                            {g.son_tarih && <Badge tone={g.bolum === "TESLIM" ? "warning" : "neutral"}>Teslim {tarihKisa(yerelTarih(g.son_tarih))}</Badge>}
+                            {g.atandi && <Badge tone="info">{g.atayan ?? "Yönetici"} atadı</Badge>}
+                            {g.bugun_tamamlandi && <Badge tone="good">Yapıldı</Badge>}
+                          </span>
+                        </label>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              );
+            })}
+          </div>
         )}
       </FieldGroup>
       <form onSubmit={yeniEkle}>

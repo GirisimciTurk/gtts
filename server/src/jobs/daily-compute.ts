@@ -143,6 +143,8 @@ async function runLocked(
   await adim("planli_ayrilis", () => applyPlannedExits(db, now));
   // EKYP olay kimlikleri yalnızca yeniden denemeleri ayıklamak için tutulur (imza zaten 5 dakikadan eskiyi reddeder).
   await adim("ekyp_temizligi", () => db.execute(sql`DELETE FROM ekyp_hook_events WHERE alinma < ${n}::timestamptz - interval '30 days'`));
+  // Task sync events are kept 30 days for troubleshooting (they carry the person's email).
+  await adim("esitleme_temizligi", () => db.execute(sql`DELETE FROM task_sync_outbox WHERE olusturma < ${n}::timestamptz - interval '30 days'`));
   // Ofis ağı görülmeleri yalnızca öneri içindir (0036_ofis_agi.sql); 30 günden eskisi tutulmaz.
   await adim("ofis_agi_temizligi", () => db.execute(sql`DELETE FROM office_network_sightings WHERE gun < ${n}::timestamptz::date - 30`));
   if (store) {

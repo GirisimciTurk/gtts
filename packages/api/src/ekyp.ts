@@ -90,3 +90,41 @@ export const AgentMeetingLabelResponse = z.object({
   /** Etiketi değişen toplantı sayısı (seri için sonraki toplantılar dahil). */
   guncellenen: z.number().int(),
 });
+
+// ───────────── verimx7 task sync (POST /hooks/ekyp/gorev) ─────────────
+
+export const EKYP_TASK_STATES = ["ACIK", "TAMAMLANDI", "SILINDI"] as const;
+
+/**
+ * EKYP sends the final state of a verimx7 task of a synced group project. Same signature as /hooks/ekyp. SyncHUB keeps
+ * one task per assignee (a "copy"); a person no longer among the assignees has their copy cancelled.
+ */
+export const EkypTaskHookRequest = z.object({
+  /** Event id; a resent event is applied once. */
+  olay_id: z.uuid(),
+  /** verimx7 `updated` of the task; an older change than the one already applied is ignored. */
+  degisiklik_zamani: Timestamp,
+  gorev: z.object({
+    /** verimx7 task id, e.g. `verimx7:123`. */
+    harici_id: z.string().min(1).max(200),
+    proje: z.object({ harici_id: z.string().min(1).max(200), ad: z.string().trim().min(1).max(200) }).nullish(),
+    baslik: z.string().trim().min(1).max(250),
+    durum: z.enum(EKYP_TASK_STATES),
+    son_tarih: Timestamp.nullish(),
+    /** verimx7 priority: 0 unset, 1 low … 3 high, 4 urgent, 5 do now. */
+    oncelik: z.number().int().min(0).max(5).default(0),
+    /** Verified EKYP emails of the assignees. */
+    atananlar: z.array(z.email().max(320)).max(200),
+    olusturan: z.email().max(320).nullish(),
+    baglanti: z.string().max(2000).nullish(),
+  }),
+});
+export type EkypTaskHookRequest = z.infer<typeof EkypTaskHookRequest>;
+
+export const EkypTaskHookResponse = z.object({
+  /** SyncHUB task rows written (created, changed or cancelled) in all companies. */
+  islenen: z.number().int(),
+});
+
+/** Actions SyncHUB sends to EKYP (POST {EKYP_API_URL}/v1/hooks/synchub/gorev). */
+export const TASK_SYNC_ACTIONS = ["TAMAMLA", "AC", "YAPILIYOR", "BLOKE", "BIRAK", "OLUSTUR"] as const;
