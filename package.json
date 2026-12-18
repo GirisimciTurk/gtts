@@ -11,6 +11,7 @@
     "build": "pnpm -r build",
     "typecheck": "pnpm -r typecheck",
     "test": "pnpm -r test",
+    "dev:ekyp": "bash tools/ekyp-local.sh",
     "dev": "pnpm --filter @gtts/server dev",
     "db:migrate": "pnpm --filter @gtts/server db:migrate"
   }
