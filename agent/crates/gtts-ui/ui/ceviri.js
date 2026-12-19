@@ -296,6 +296,15 @@ export const EN = {
   "Yöneticinin atadıkları ve dünden kalanlar işaretli gelir. Kendi işlerini aşağıdan tek tek ekle; gün içinde ana penceredeki Günlük işlerim listesinden yaptıkça işaretlersin.":
     "Items your manager assigned and items left from yesterday come pre-selected. Add your own items one by one below; during the day, tick them off in My daily work in the main window.",
   "Açık işin yok; aşağıdan ekleyebilirsin.": "You have no open items; you can add one below.",
+  "Dünden kalanlar, teslimi gelenler ve yeni atananlar işaretli gelir. Kendi işlerini aşağıdan tek tek ekle; gün içinde ana penceredeki Günlük işlerim listesinden yaptıkça işaretlersin.":
+    "Items left from yesterday, items due and newly assigned items come pre-selected. Add your own items one by one below; during the day, tick them off in My daily work in the main window.",
+  "Dünden kalanlar": "Left from yesterday",
+  "Teslimi bugün ya da gecikmiş": "Due today or overdue",
+  "Yeni atananlar": "Newly assigned",
+  "Öncelikli": "High priority",
+  "Diğer işler": "Other items",
+  "Projesiz": "No project",
+  "Teslim {g}": "Due {g}",
   "Plan kaydedilemedi.": "Could not save the plan.",
   "Ertele (30 dk)": "Snooze (30 min)",
   "Ekle": "Add",

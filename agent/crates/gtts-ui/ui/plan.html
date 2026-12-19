@@ -4,6 +4,21 @@
 <meta charset="utf-8">
 <title>Sabah planı</title>
 <link rel="stylesheet" href="ortak.css">
+<style>
+  .plan-isleri { display: grid; gap: 12px; }
+  .plan-isleri .bolum { display: grid; gap: 4px; }
+  .plan-isleri h3 { display: flex; justify-content: space-between; font-size: 12px; font-weight: 600; margin: 0; color: GrayText; }
+  .plan-isleri .sayi { font-variant-numeric: tabular-nums; font-weight: 400; }
+  .plan-isleri .proje { display: block; font-size: 11px; color: GrayText; }
+  .proje-grubu { border: 1px solid color-mix(in srgb, CanvasText 12%, transparent); border-radius: 6px; }
+  .proje-grubu summary { display: flex; gap: 8px; padding: 6px 8px; cursor: pointer; font-size: 13px; }
+  .proje-grubu summary span:first-child { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .proje-grubu summary::-webkit-details-marker { display: none; }
+  .proje-grubu summary::before { content: "▸"; color: GrayText; }
+  .proje-grubu[open] summary::before { content: "▾"; }
+  .proje-grubu[open] summary { border-bottom: 1px solid color-mix(in srgb, CanvasText 12%, transparent); }
+  .proje-grubu .liste { padding: 4px; }
+</style>
 </head>
 <body>
   <div class="acilis" id="acilis" role="status"><img src="isaret.svg" alt="SyncHUB"><div class="acilis-cubuk"><span></span></div><p>Sunucuya bağlanılıyor…</p></div>
@@ -11,7 +26,16 @@
   <p class="alt" id="tarih">…</p>
   <div id="icerik"></div>
   <script type="module">
-    import { pencereVerisi, kapat, ertele, api, saatMetni, tarihMetni, el, ham, t, hataMetni, escIslemi } from "./ortak.js";
+    import { pencereVerisi, kapat, ertele, api, saatMetni, tarihMetni, kisaTarihMetni, el, ham, t, hataMetni, escIslemi } from "./ortak.js";
+
+    // Plan sections in the order the server sends them (server/src/day-plan.ts, PLAN_SECTIONS). High priority is never preselected.
+    const SECTIONS = [
+      { key: "DUNDEN_KALAN", title: "Dünden kalanlar" },
+      { key: "TESLIM", title: "Teslimi bugün ya da gecikmiş" },
+      { key: "YENI", title: "Yeni atananlar" },
+      { key: "ONCELIKLI", title: "Öncelikli" },
+      { key: "DIGER", title: "Diğer işler" },
+    ];
 
     // Şartname v2 → Sabah planı: en az 1 iş (üst sınır yok), isteğe bağlı not (≤500), toplantılar salt okunur,
     // dünkü "yarın için not", ertele (30 dk) bir kez. Plan henüz girilmediyse yöneticinin atadığı işler ve
@@ -40,8 +64,11 @@
           kapatDugmesi());
         return;
       }
-      // Plan girilmediyse yöneticinin atadıkları ve dünden kalanlar işaretli gelir.
-      const secili = new Set(p.plan?.gorevler ?? p.aday_gorevler.filter((g) => g.atandi || g.dunden_kalan).map((g) => g.id));
+      // Without a saved plan the server's picks come preselected (left over, due today or overdue, newly assigned and
+      // never planned). An older server sends no sections: then the old rule, assigned and left over.
+      const sectioned = p.aday_gorevler.every((g) => typeof g.bolum === "string");
+      const preselected = (g) => (typeof g.otomatik_secili === "boolean" ? g.otomatik_secili : g.atandi || g.dunden_kalan);
+      const secili = new Set(p.plan?.gorevler ?? p.aday_gorevler.filter(preselected).map((g) => g.id));
       const parcalar = [];
 
       if (p.kapanmamis_rapor) {
@@ -56,18 +83,56 @@
             el("div", { class: "satir" }, el("span", { class: "baslik" }, `${saatMetni(m.baslangic)} – ${m.bitis ? saatMetni(m.bitis) : "…"}`))))));
       }
 
-      const liste = el("div", { class: "liste" });
-      const satir = (g, isaretli) => el("label", { class: "satir" },
+      // Every checkbox lives in this container (saving and the timer read from it); tasks are laid out by section.
+      const liste = el("div", { class: "plan-isleri" });
+      const satir = (g, isaretli, showProject = true) => el("label", { class: "satir" },
         el("input", {
           type: "checkbox", value: g.id, checked: isaretli, "data-baslik": g.baslik,
           onchange: () => { hata.textContent = ""; zamanGuncelle(); }, ...(g.bugun_tamamlandi ? { "data-yapildi": "" } : {}),
         }),
-        el("span", { class: "baslik" }, ham(g.baslik)),
+        el("span", { class: "baslik" }, ham(g.baslik),
+          showProject && g.proje_adi ? el("small", { class: "proje" }, ham(g.proje_adi)) : null),
+        g.son_tarih ? el("span", { class: g.bolum === "TESLIM" ? "etiket uyari" : "etiket gri" }, t("Teslim {g}", { g: kisaTarihMetni(g.son_tarih) })) : null,
         g.atandi ? el("span", { class: "etiket" }, t("{ad} atadı", { ad: g.atayan?.ad_soyad ?? t("Yönetici") })) : null,
         g.dunden_kalan ? el("span", { class: "etiket uyari" }, "dünden kaldı") : null,
         g.bugun_tamamlandi ? el("span", { class: "etiket gri" }, "yapıldı") : null);
-      for (const g of p.aday_gorevler) liste.append(satir(g, secili.has(g.id)));
-      if (!p.aday_gorevler.length) liste.append(el("p", { class: "bos" }, "Açık işin yok; aşağıdan ekleyebilirsin."));
+      const sectionHeading = (title, n) => el("h3", {}, el("span", {}, title), el("span", { class: "sayi" }, String(n)));
+
+      if (!sectioned) {
+        const flat = el("div", { class: "liste" });
+        for (const g of p.aday_gorevler) flat.append(satir(g, secili.has(g.id)));
+        liste.append(flat);
+      } else {
+        for (const { key, title } of SECTIONS) {
+          const tasks = p.aday_gorevler.filter((g) => g.bolum === key);
+          if (!tasks.length) continue;
+          if (key !== "DIGER") {
+            liste.append(el("div", { class: "bolum" }, sectionHeading(title, tasks.length),
+              el("div", { class: "liste" }, tasks.map((g) => satir(g, secili.has(g.id))))));
+            continue;
+          }
+          // "Other" is grouped by project and collapsed: the list can be long (no limit on the count). A group holding
+          // a checked task opens, so the selection is not hidden.
+          const groups = new Map();
+          for (const g of tasks) {
+            const k = g.proje_adi ?? "";
+            if (!groups.has(k)) groups.set(k, []);
+            groups.get(k).push(g);
+          }
+          const names = [...groups.keys()].sort((a, b) => (a === "") - (b === "") || a.localeCompare(b, "tr"));
+          liste.append(el("div", { class: "bolum" }, sectionHeading(title, tasks.length),
+            names.map((k) => {
+              const group = groups.get(k);
+              return el("details", { class: "proje-grubu", open: group.some((g) => secili.has(g.id)) },
+                el("summary", {}, el("span", {}, k ? ham(k) : "Projesiz"), el("span", { class: "sayi" }, String(group.length))),
+                el("div", { class: "liste" }, group.map((g) => satir(g, secili.has(g.id), false))));
+            })));
+        }
+      }
+      // Tasks added in this window go last, checked.
+      const added = el("div", { class: "liste" });
+      liste.append(added);
+      if (!p.aday_gorevler.length) added.append(el("p", { class: "bos" }, "Açık işin yok; aşağıdan ekleyebilirsin."));
 
       // Yeni iş: alan hemen boşalır ve istek bitene kadar kilitlenir (çift Enter iki iş açmasın); eklenemezse
       // yazılan geri gelir.
@@ -81,8 +146,8 @@
         const r = await api("POST", "/agent/tasks", { id: crypto.randomUUID(), baslik });
         yeniBaslik.disabled = ekle.disabled = false;
         if (r.durum === 200 || r.durum === 201) {
-          liste.querySelector(".bos")?.remove();
-          liste.append(satir({ ...r.govde, dunden_kalan: false, bugun_tamamlandi: false }, true));
+          added.querySelector(".bos")?.remove();
+          added.append(satir({ ...r.govde, dunden_kalan: false, bugun_tamamlandi: false }, true));
           hata.textContent = "";
           zamanGuncelle();
         } else {
@@ -137,7 +202,9 @@
 
       parcalar.push(
         el("section", {}, el("h2", {}, "Bugünkü işlerin"),
-          el("p", { class: "alt" }, "Yöneticinin atadıkları ve dünden kalanlar işaretli gelir. Kendi işlerini aşağıdan tek tek ekle; gün içinde ana penceredeki Günlük işlerim listesinden yaptıkça işaretlersin."),
+          el("p", { class: "alt" }, sectioned
+            ? "Dünden kalanlar, teslimi gelenler ve yeni atananlar işaretli gelir. Kendi işlerini aşağıdan tek tek ekle; gün içinde ana penceredeki Günlük işlerim listesinden yaptıkça işaretlersin."
+            : "Yöneticinin atadıkları ve dünden kalanlar işaretli gelir. Kendi işlerini aşağıdan tek tek ekle; gün içinde ana penceredeki Günlük işlerim listesinden yaptıkça işaretlersin."),
           liste, el("div", { class: "yeni" }, yeniBaslik, ekle)),
         el("section", {}, not),
         el("div", { class: "eylemler" },
