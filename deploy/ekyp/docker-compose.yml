@@ -80,6 +80,8 @@ services:
       TSA_CA_FILE: ${TSA_KOK:+/run/gtts/tsa-kok.pem}
       WEB_PANEL_URL: https://${GTTS_DOMAIN}/deneme-crm/panel/
       EKYP_HOOK_SECRET_FILE: ${EKYP_HOOK:+/run/gtts/ekyp-hook-secret}
+      # Task sync back to EKYP (verimx7): actions are sent only when the hook secret above is set.
+      EKYP_API_URL: ${EKYP_API_URL:-https://api.ekyp.tr}
     volumes:
       - ./secrets:/run/gtts:ro
       - ./depo:/srv/depo:ro
